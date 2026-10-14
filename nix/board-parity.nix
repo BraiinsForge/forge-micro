@@ -17,6 +17,9 @@
 # to this program, or any part thereof, under any terms, and such a grant
 # shall be considered distinct from the grant above.
 
+# The gates over every board crate in a tree, each a function of the
+# tree's root so both trees of the pair import one copy.
+#
 # The board-skeleton parity gate: a board crate must take its task
 # shells from the ubos crates that own them, and its boot sequence from
 # ubos-firmware, rather than write a copy. Nothing else asks that
