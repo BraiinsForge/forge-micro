@@ -31,6 +31,8 @@ extern crate std;
 use std::io::Read;
 use std::string::String;
 
+use super::{FORM_FIELD_MAX_LEN, form_field, percent_decode};
+
 /// The brand tokens `build.rs` stamps, which no shipped page may still
 /// carry. Both pages carry all four, so one list serves both tests.
 const BRAND_TOKENS: [&str; 4] = [
@@ -184,4 +186,80 @@ fn login_asset_is_non_empty_gzip() {
         decompress(crate::LOGIN_HTML_GZ).starts_with("<!DOCTYPE html>"),
         "gzip payload did not decode to HTML"
     );
+}
+
+// ---------------------------------------------------------------------------
+// Login form parsing
+// ---------------------------------------------------------------------------
+
+/// The decoded value as text, or `None`, for a compact assertion.
+fn decoded(input: &str) -> Option<String> {
+    percent_decode(input).map(|value| String::from(value.as_str()))
+}
+
+#[test]
+fn percent_decode_follows_the_form_encoding() {
+    assert_eq!(decoded("root").as_deref(), Some("root"));
+    assert_eq!(decoded("two+words").as_deref(), Some("two words"));
+    assert_eq!(decoded("p%40ss%21").as_deref(), Some("p@ss!"));
+    assert_eq!(decoded("%c3%A9").as_deref(), Some("é"));
+    assert_eq!(decoded("").as_deref(), Some(""));
+}
+
+#[test]
+fn percent_decode_refuses_a_malformed_escape() {
+    assert_eq!(decoded("%4"), None, "an escape cut short at the end");
+    assert_eq!(decoded("ab%"), None, "a bare percent sign at the end");
+    assert_eq!(decoded("%zz"), None, "an escape that is not hexadecimal");
+}
+
+#[test]
+fn percent_decode_refuses_a_value_that_is_not_utf8() {
+    assert_eq!(decoded("%FF"), None);
+}
+
+#[test]
+fn percent_decode_holds_the_length_cap() {
+    let longest = "a".repeat(FORM_FIELD_MAX_LEN);
+    assert_eq!(decoded(&longest).as_deref(), Some(longest.as_str()));
+    assert_eq!(decoded(&std::format!("{longest}a")), None);
+    // An escape counts as the one byte it decodes to.
+    let escaped = "%41".repeat(FORM_FIELD_MAX_LEN);
+    assert_eq!(
+        decoded(&escaped).as_deref(),
+        Some(longest.replace('a', "A").as_str())
+    );
+}
+
+/// The value of `key` in `body` as text, or `None`.
+fn field(body: &str, key: &str) -> Option<String> {
+    form_field(body, key).map(|value| String::from(value.as_str()))
+}
+
+#[test]
+fn form_field_finds_a_key_anywhere_in_the_body() {
+    let body = "username=root&password=p%40ss&remember=1";
+    assert_eq!(field(body, "username").as_deref(), Some("root"));
+    assert_eq!(field(body, "password").as_deref(), Some("p@ss"));
+    assert_eq!(field(body, "remember").as_deref(), Some("1"));
+    assert_eq!(
+        field("username=&password=x", "username").as_deref(),
+        Some("")
+    );
+}
+
+#[test]
+fn form_field_matches_whole_keys_only() {
+    assert_eq!(field("xusername=evil", "username"), None);
+    assert_eq!(
+        field("xusername=evil&username=root", "username").as_deref(),
+        Some("root")
+    );
+    assert_eq!(field("note=username%3Devil", "username"), None);
+}
+
+#[test]
+fn form_field_is_none_for_a_missing_or_undecodable_value() {
+    assert_eq!(field("password=x", "username"), None);
+    assert_eq!(field("username=%zz", "username"), None);
 }
