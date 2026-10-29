@@ -173,10 +173,13 @@ Each chunk therefore costs one request rather than two.
    The OTA engine checks this separately through the park mechanism below.
 
 2. `begin()` verifies the running image is in the confirmed booted state, then
-   calls `park_core1_and_wait()`. This spin-polls `is_parked` on the
-   `ubos_mining::Park` that the board handed to the engine (with a 50 ms
-   budget, 100 µs per poll) after repeatedly calling
-   `request` on it. A board with more than one chain runs
+   calls `request` once on the `ubos_mining::Park` that the board handed to
+   the engine, and then `wait_parked()`. This spin-polls `is_parked` with a
+   50 ms budget and 100 µs per poll, and it calls `resignal` on each poll.
+   When `has_workers` is `false`, no serial actor runs, and `wait_parked()`
+   returns at once. `write_chunk` and `finish` call `wait_parked()` again
+   before each flash access, so an actor that starts during the upload is
+   parked before the next write. A board with more than one chain runs
    one serial actor per chain on core 1, and `is_parked` returns `true`
    only once every live actor has reached its own park point; see [Multiple
    chains and the core-1 park](MINING.md#multiple-chains-and-the-core-1-park).

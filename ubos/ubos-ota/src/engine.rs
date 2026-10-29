@@ -142,19 +142,25 @@ impl<B: OtaBackend> OtaEngine<B> {
         }
     }
 
-    /// Requests the core-1 park and spin-waits until the mining worker
-    /// acknowledges, bounded by [`PARK_POLL_MAX_ATTEMPTS`].
+    /// Spin-waits until every live serial worker acknowledges the park that
+    /// `begin` requested, bounded by [`PARK_POLL_MAX_ATTEMPTS`]. Every flash
+    /// access of a session calls it first, so a worker that joins mid-upload
+    /// is parked before the next access.
+    ///
+    /// When no serial worker is running, nothing can race the flash and
+    /// nothing will ever ack, so it returns `true` without waiting. A worker
+    /// that exited on serial EOF never acks again, and waiting for it would
+    /// fail every upload. A worker that joins later sees the outstanding
+    /// request and parks, and the next call waits for that ack.
     ///
     /// Returns `true` once core 1 is parked, or `false` on timeout. The park
-    /// is requested once and re-signalled on every poll iteration via
+    /// is re-signalled on every poll iteration via
     /// [`ubos_mining::Park::resignal`], whose doc explains why a signal
-    /// rather than a second request. The caller releases the park; this
-    /// only acquires and waits.
-    fn park_core1_and_wait(&self) -> bool {
-        self.park.request();
+    /// rather than a second request.
+    fn wait_parked(&self) -> bool {
         let mut attempts = 0u32;
         loop {
-            if self.park.is_parked() {
+            if !self.park.has_workers() || self.park.is_parked() {
                 return true;
             }
             if attempts >= PARK_POLL_MAX_ATTEMPTS {
@@ -203,7 +209,8 @@ impl<B: OtaBackend> ubos_api::OtaTarget for OtaEngine<B> {
     fn begin(&mut self) -> Result<(), OtaError> {
         self.backend.prepare()?;
 
-        if !self.park_core1_and_wait() {
+        self.park.request();
+        if !self.wait_parked() {
             defmt::warn!("OTA begin: core 1 did not park within timeout; aborting");
             self.park.release();
             // No dedicated timeout variant exists; a failed park means no write
@@ -220,10 +227,16 @@ impl<B: OtaBackend> ubos_api::OtaTarget for OtaEngine<B> {
     /// Writes the next chunk into the staging slot, bracketing the backend
     /// write with `IN_FLASH`/`FLASH_DONE` breadcrumbs so a reset inside the
     /// write is distinguishable from one between writes.
+    ///
+    /// When a serial worker does not park in time, the chunk fails and the
+    /// session stays open with its park held. The caller must `abort` it.
     fn write_chunk(&mut self, data: &[u8]) -> Result<(), OtaError> {
         let Some(offset) = self.write_offset else {
             return Err(OtaError::Flash);
         };
+        if !self.wait_parked() {
+            return Err(OtaError::Flash);
+        }
         #[allow(clippy::cast_possible_truncation)]
         self.backend
             .write_breadcrumb(offset as u32, OtaWritePhase::InFlash);
@@ -248,7 +261,11 @@ impl<B: OtaBackend> ubos_api::OtaTarget for OtaEngine<B> {
             self.park.release();
             return Err(OtaError::Flash);
         }
-        let result = self.backend.activate();
+        let result = if self.wait_parked() {
+            self.backend.activate()
+        } else {
+            Err(OtaError::Flash)
+        };
         self.write_offset = None;
         self.backend.clear_breadcrumb();
         self.park.release();
