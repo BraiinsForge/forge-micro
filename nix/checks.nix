@@ -1030,6 +1030,9 @@ hostClippyChecks
     touch $out
   '';
 
+  # The reason and the rule are in nix/micro-sv2-alignment.nix.
+  micro-sv2-alignment = import ./micro-sv2-alignment.nix { inherit pkgs root; };
+
   # The reason the brand a board ships is stated twice, and the gate
   # itself, are in nix/brand-gates.nix, which both trees of the pair
   # call. The list below is the one question that module cannot answer
