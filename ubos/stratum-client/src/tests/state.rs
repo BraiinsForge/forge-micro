@@ -252,6 +252,31 @@ rusty_fork_test! {
 }
 
 rusty_fork_test! {
+    // A rejected share counts once in the slot of its session and leaves the
+    // accepted total alone.
+    #[test]
+    fn a_rejected_share_counts_in_its_own_slot() {
+        let counters = PoolCountersHandle::take();
+
+        let mut state = StratumState::new(2);
+        state.visit_submit_result(SubmitResult::Rejected {
+            error_code: Some(23),
+            error_message: Some("low difficulty share"),
+            work: 512,
+        });
+
+        assert_eq!(
+            crate::metrics::for_slot(2)
+                .expect("slot 2 in range")
+                .shares_rejected(),
+            1
+        );
+        assert_eq!(counters.shares_rejected(), 1);
+        assert_eq!(counters.shares_accepted(), 0);
+    }
+}
+
+rusty_fork_test! {
     #[test]
     fn clear_difficulty_zeroes_only_the_cleared_slot() {
         let session: crate::asic_session::AsicSession<2> = crate::asic_session::AsicSession::new();
@@ -263,5 +288,44 @@ rusty_fork_test! {
 
         assert_eq!(crate::metrics::for_slot(0).expect("slot 0 in range").snapshot().difficulty.get(), 0);
         assert_eq!(crate::metrics::for_slot(1).expect("slot 1 in range").snapshot().difficulty.get(), 8192);
+    }
+}
+
+rusty_fork_test! {
+    // An extranonce change and a reconnect request leave the current job as
+    // it was, because the next job from the adapter carries what changed.
+    #[test]
+    fn extranonce_and_reconnect_updates_leave_the_current_job_alone() {
+        let mut state = StratumState::new(0);
+        state.visit_new_job(sample_job(1, false));
+        let before = state.job_ring.current().expect("slot present").clone();
+
+        state.visit_session_update(SessionUpdate::SetExtranonce {
+            prefix: &[0xAB; 4],
+            en2_size: 4,
+        });
+        state.visit_session_update(SessionUpdate::Reconnect {
+            host: "pool.example",
+            port: 3333,
+            wait_seconds: 5,
+        });
+
+        assert_eq!(*state.job_ring.current().expect("slot present"), before);
+    }
+}
+
+rusty_fork_test! {
+    // A session that holds no job publishes nothing and spends no
+    // assignment id, so the chip is never handed an empty header.
+    #[test]
+    fn publishing_without_a_job_hands_the_chip_nothing() {
+        let mut state = StratumState::new(0);
+        let asic: crate::asic_session::AsicSession = crate::asic_session::AsicSession::new();
+
+        state.publish_work(asic.pool_handle(0), 1);
+
+        let receiver = asic.work_receiver(0).expect("slot 0 has a receiver");
+        assert!(!receiver.contains_value());
+        assert_eq!(state.next_assignment_id, 0);
     }
 }
