@@ -86,6 +86,25 @@ struct RecordingVisitor {
     last_extranonce_2_size: Option<u8>,
     last_clean_jobs: Option<bool>,
     last_job_version: Option<u32>,
+    last_prefix: Option<Vec<u8>>,
+    accepted_count: Option<u32>,
+    rejection: Option<Rejection>,
+    reconnect: Option<Reconnect>,
+}
+
+/// The cause a pool gave for a rejected share.
+#[derive(Debug, PartialEq)]
+struct Rejection {
+    code: Option<u32>,
+    message: Option<std::string::String>,
+}
+
+/// Where and when a pool asked the client to reconnect.
+#[derive(Debug, PartialEq)]
+struct Reconnect {
+    host: std::string::String,
+    port: u16,
+    wait_seconds: u16,
 }
 
 impl MiningClientVisitor for RecordingVisitor {
@@ -98,8 +117,21 @@ impl MiningClientVisitor for RecordingVisitor {
     fn visit_submit_result(&mut self, result: SubmitResult<'_>) {
         self.submit_results += 1;
         match result {
-            SubmitResult::Accepted { work, .. } => self.accepted_work.push(work),
-            SubmitResult::Rejected { work, .. } => self.rejected_work.push(work),
+            SubmitResult::Accepted { count, work } => {
+                self.accepted_work.push(work);
+                self.accepted_count = Some(count);
+            }
+            SubmitResult::Rejected {
+                error_code,
+                error_message,
+                work,
+            } => {
+                self.rejected_work.push(work);
+                self.rejection = Some(Rejection {
+                    code: error_code,
+                    message: error_message.map(Into::into),
+                });
+            }
         }
     }
     fn visit_session_update(&mut self, update: SessionUpdate<'_>) {
@@ -107,10 +139,21 @@ impl MiningClientVisitor for RecordingVisitor {
         match update {
             SessionUpdate::SetTarget(target) => self.last_target = Some(*target),
             SessionUpdate::SetVersionMask(mask) => self.last_version_mask = Some(mask),
-            SessionUpdate::SetExtranonce { en2_size, .. } => {
+            SessionUpdate::SetExtranonce { prefix, en2_size } => {
+                self.last_prefix = Some(prefix.to_vec());
                 self.last_extranonce_2_size = Some(en2_size);
             }
-            SessionUpdate::Reconnect { .. } => {}
+            SessionUpdate::Reconnect {
+                host,
+                port,
+                wait_seconds,
+            } => {
+                self.reconnect = Some(Reconnect {
+                    host: host.into(),
+                    port,
+                    wait_seconds,
+                });
+            }
         }
     }
 }
@@ -503,4 +546,347 @@ fn build_notify_line(clean_jobs: bool) -> std::string::String {
     std::format!(
         r#"{{"id":null,"method":"mining.notify","params":["1d2e0c4d3d","{prev_hash}","{coinbase_1}","{coinbase_2}",{merkle},"20000004","1705c739","64495522",{clean}]}}"#
     )
+}
+
+/// The difficulty a pending submit in these tests was made at.
+const SUBMIT_DIFFICULTY: u64 = 1024;
+
+/// Feed `payload` as the reply to a pending request of `kind`.
+async fn accept_reply(
+    client: &mut StratumV1Client<'_>,
+    kind: PendingRequestKind,
+    payload: &str,
+) -> RecordingVisitor {
+    let id = client.register_pending(kind);
+    let line = payload.replace("{id}", &std::format!("{id}"));
+    pump_one(client, line.as_bytes()).await
+}
+
+/// The cause the session was ended for, or `None` while it goes on.
+fn rejection(client: &StratumV1Client<'_>) -> Option<SessionRejection> {
+    match client.state {
+        V1State::Rejected(cause) => Some(cause),
+        V1State::Active => None,
+    }
+}
+
+#[tokio::test]
+async fn an_accepted_submit_reports_one_share_at_the_difficulty_it_was_made_at() {
+    let config = test_config();
+    let mut client = StratumV1Client::new(&config);
+    let visitor = accept_reply(
+        &mut client,
+        PendingRequestKind::Submit {
+            pool_difficulty: SUBMIT_DIFFICULTY,
+        },
+        r#"{"id":{id},"result":true,"error":null}"#,
+    )
+    .await;
+    assert_eq!(visitor.submit_results, 1);
+    assert_eq!(visitor.accepted_count, Some(1));
+    assert_eq!(visitor.accepted_work, [SUBMIT_DIFFICULTY]);
+    assert_eq!(visitor.rejection, None);
+    assert_eq!(rejection(&client), None);
+}
+
+#[tokio::test]
+async fn a_rejected_submit_reports_the_code_and_message_of_the_pool() {
+    let config = test_config();
+    let mut client = StratumV1Client::new(&config);
+    let visitor = accept_reply(
+        &mut client,
+        PendingRequestKind::Submit {
+            pool_difficulty: SUBMIT_DIFFICULTY,
+        },
+        r#"{"id":{id},"result":null,"error":[23,"Low difficulty share",null]}"#,
+    )
+    .await;
+    assert_eq!(visitor.accepted_count, None);
+    assert_eq!(
+        visitor.rejection,
+        Some(Rejection {
+            code: Some(23),
+            message: Some("Low difficulty share".into()),
+        })
+    );
+    // A rejected share is the pool's verdict on one share and the session goes on.
+    assert_eq!(rejection(&client), None);
+}
+
+// A `false` result without an error object is a rejection with no cause,
+// and a negative error code has no unsigned form to report.
+#[tokio::test]
+async fn a_rejected_submit_without_a_usable_code_reports_none() {
+    for (reply, expected) in [
+        (
+            r#"{"id":{id},"result":false,"error":null}"#,
+            Rejection {
+                code: None,
+                message: None,
+            },
+        ),
+        (
+            r#"{"id":{id},"result":null,"error":[-1,"Stale",null]}"#,
+            Rejection {
+                code: None,
+                message: Some("Stale".into()),
+            },
+        ),
+    ] {
+        let config = test_config();
+        let mut client = StratumV1Client::new(&config);
+        let visitor = accept_reply(
+            &mut client,
+            PendingRequestKind::Submit {
+                pool_difficulty: SUBMIT_DIFFICULTY,
+            },
+            reply,
+        )
+        .await;
+        assert_eq!(visitor.accepted_count, None, "{reply}");
+        assert_eq!(visitor.rejection, Some(expected), "{reply}");
+    }
+}
+
+// A reply is matched to its request once, so a second reply with the same
+// id counts no second share.
+#[tokio::test]
+async fn a_reply_for_an_id_nothing_waits_for_is_dropped() {
+    let config = test_config();
+    let mut client = StratumV1Client::new(&config);
+    let submit_id = client.register_pending(PendingRequestKind::Submit {
+        pool_difficulty: SUBMIT_DIFFICULTY,
+    });
+    let reply = std::format!(r#"{{"id":{submit_id},"result":true,"error":null}}"#);
+    let first = pump_one(&mut client, reply.as_bytes()).await;
+    assert_eq!(first.submit_results, 1);
+
+    let second = pump_one(&mut client, reply.as_bytes()).await;
+    assert_eq!(second.submit_results, 0);
+    assert_eq!(second.session_updates, 0);
+    assert_eq!(rejection(&client), None);
+}
+
+// A changed extranonce reaches the visitor and every later job, because
+// a share built on the old one hashes a coinbase the pool does not hold.
+#[tokio::test]
+async fn set_extranonce_changes_the_prefix_and_the_size_later_jobs_carry() {
+    let config = test_config();
+    let mut client = StratumV1Client::new(&config);
+    let visitor = pump_one(
+        &mut client,
+        br#"{"id":null,"method":"mining.set_extranonce","params":["cafe",6]}"#,
+    )
+    .await;
+    assert_eq!(visitor.session_updates, 1);
+    assert_eq!(visitor.last_prefix.as_deref(), Some(&[0xca, 0xfe][..]));
+    assert_eq!(visitor.last_extranonce_2_size, Some(6));
+
+    let job = pump_one(&mut client, build_notify_line(false).as_bytes()).await;
+    assert_eq!(job.new_jobs, 1);
+    assert_eq!(job.last_extranonce_2_size, Some(6));
+}
+
+#[tokio::test]
+async fn set_extranonce_past_the_share_buffer_ends_the_session() {
+    let config = test_config();
+    let mut client = StratumV1Client::new(&config);
+    let line = std::format!(
+        r#"{{"id":null,"method":"mining.set_extranonce","params":["cafe",{}]}}"#,
+        MAX_EXTRANONCE_2 + 1
+    );
+    let visitor = pump_one(&mut client, line.as_bytes()).await;
+    assert_eq!(visitor.session_updates, 0);
+    assert_eq!(
+        rejection(&client),
+        Some(SessionRejection::ExtranonceTooLarge)
+    );
+}
+
+#[tokio::test]
+async fn a_subscribe_reply_past_the_share_buffer_ends_the_session() {
+    let config = test_config();
+    let mut client = StratumV1Client::new(&config);
+    let reply = std::format!(
+        r#"{{"id":{{id}},"result":[[["mining.notify","abc"]],"deadbeef",{}],"error":null}}"#,
+        MAX_EXTRANONCE_2 + 1
+    );
+    let visitor = accept_reply(&mut client, PendingRequestKind::Subscribe, &reply).await;
+    assert_eq!(visitor.session_updates, 0);
+    assert_eq!(
+        rejection(&client),
+        Some(SessionRejection::ExtranonceTooLarge)
+    );
+}
+
+#[tokio::test]
+async fn a_refused_subscribe_ends_the_session() {
+    for reply in [
+        r#"{"id":{id},"result":null,"error":[20,"Not supported",null]}"#,
+        r#"{"id":{id},"result":[[["mining.notify","abc"]],"deadbeef",4],"error":[20,"Not supported",null]}"#,
+    ] {
+        let config = test_config();
+        let mut client = StratumV1Client::new(&config);
+        let visitor = accept_reply(&mut client, PendingRequestKind::Subscribe, reply).await;
+        assert_eq!(visitor.session_updates, 0, "{reply}");
+        assert_eq!(
+            rejection(&client),
+            Some(SessionRejection::SubscribeRefused),
+            "{reply}"
+        );
+    }
+}
+
+// An error object and a `false` result both mean the pool takes no share
+// from this worker, so either one ends the session.
+#[tokio::test]
+async fn a_refused_authorize_ends_the_session() {
+    for reply in [
+        r#"{"id":{id},"result":null,"error":[24,"Unauthorized worker",null]}"#,
+        r#"{"id":{id},"result":false,"error":null}"#,
+    ] {
+        let config = test_config();
+        let mut client = StratumV1Client::new(&config);
+        let _ = accept_reply(&mut client, PendingRequestKind::Authorize, reply).await;
+        assert_eq!(
+            rejection(&client),
+            Some(SessionRejection::AuthorizeRefused),
+            "{reply}"
+        );
+        // The cause reaches the work loop through the next drive as well.
+        let (a, _b) = tokio::io::duplex(64);
+        assert_eq!(
+            client.drive(&mut FromTokio::new(a)).await,
+            Err(Error::SessionRejected(SessionRejection::AuthorizeRefused)),
+            "{reply}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_granted_authorize_keeps_the_session() {
+    let config = test_config();
+    let mut client = StratumV1Client::new(&config);
+    let visitor = accept_reply(
+        &mut client,
+        PendingRequestKind::Authorize,
+        r#"{"id":{id},"result":true,"error":null}"#,
+    )
+    .await;
+    assert_eq!(visitor.session_updates, 0);
+    assert_eq!(rejection(&client), None);
+}
+
+#[tokio::test]
+async fn client_reconnect_reports_where_and_when_to_reconnect() {
+    let config = test_config();
+    let mut client = StratumV1Client::new(&config);
+    let visitor = pump_one(
+        &mut client,
+        br#"{"id":null,"method":"client.reconnect","params":["pool.example",3333,5]}"#,
+    )
+    .await;
+    assert_eq!(visitor.session_updates, 1);
+    assert_eq!(
+        visitor.reconnect,
+        Some(Reconnect {
+            host: "pool.example".into(),
+            port: 3333,
+            wait_seconds: 5,
+        })
+    );
+}
+
+/// Drive once against a silent pool and return what the client wrote.
+async fn flushed(client: &mut StratumV1Client<'_>) -> std::string::String {
+    let (a, mut b) = tokio::io::duplex(4096);
+    assert_eq!(
+        client.drive(&mut FromTokio::new(a)).await,
+        Ok(DriveEvent::OutboundFlushed)
+    );
+    let mut received = [0u8; 4096];
+    let n = b.read(&mut received).await.expect("read");
+    std::str::from_utf8(&received[..n]).expect("utf-8").into()
+}
+
+#[tokio::test]
+async fn a_ping_from_the_pool_is_answered_with_its_id() {
+    let config = test_config();
+    let mut client = StratumV1Client::new(&config);
+    let visitor = pump_one(
+        &mut client,
+        br#"{"id":7,"method":"mining.ping","params":[]}"#,
+    )
+    .await;
+    assert_eq!(visitor.session_updates, 0);
+    assert_eq!(
+        flushed(&mut client).await,
+        "{\"id\":7,\"result\":null,\"error\":null}\n"
+    );
+}
+
+// A ping that arrives while a share waits in the outbound slot gets no
+// reply, because a reply written over the share would lose it.
+#[tokio::test]
+async fn a_ping_never_overwrites_a_share_that_waits_to_be_sent() {
+    let config = test_config();
+    let mut client = StratumV1Client::new(&config);
+    let job = pump_one(&mut client, build_notify_line(false).as_bytes()).await;
+    assert_eq!(job.new_jobs, 1);
+
+    // Buffer the ping first, so the share is queued before it is dispatched.
+    let (a, mut b) = tokio::io::duplex(4096);
+    b.write_all(b"{\"id\":7,\"method\":\"mining.ping\",\"params\":[]}\n")
+        .await
+        .expect("write");
+    assert_eq!(
+        client.drive(&mut FromTokio::new(a)).await,
+        Ok(DriveEvent::FrameReceived)
+    );
+    let share = Share {
+        id: JobId(0),
+        nonce: 0xdead_beef,
+        ntime: 0x6044_9522,
+        version_bits: 0,
+        extranonce_2: &[],
+    };
+    client.submit(&share).expect("the outbound slot is free");
+    client.accept(&mut RecordingVisitor::default());
+
+    let sent = flushed(&mut client).await;
+    assert!(sent.contains("\"method\":\"mining.submit\""), "{sent}");
+    assert!(sent.contains("\"deadbeef\""), "{sent}");
+    assert_eq!(sent.matches('\n').count(), 1, "{sent}");
+}
+
+// A line that is no message is dropped, so the lines behind it are still
+// read and the session is not held up by it.
+#[tokio::test]
+async fn an_unparseable_line_is_dropped_and_the_next_line_is_dispatched() {
+    let config = test_config();
+    let mut client = StratumV1Client::new(&config);
+    let garbage = pump_one(&mut client, b"this is not json").await;
+    assert_eq!(
+        garbage.new_jobs + garbage.submit_results + garbage.session_updates,
+        0
+    );
+
+    let visitor = pump_one(
+        &mut client,
+        br#"{"id":null,"method":"mining.set_version_mask","params":["1fffe000"]}"#,
+    )
+    .await;
+    assert_eq!(visitor.last_version_mask, Some(0x1fff_e000));
+}
+
+#[test]
+fn accept_with_no_buffered_line_reports_nothing() {
+    let config = test_config();
+    let mut client = StratumV1Client::new(&config);
+    let mut visitor = RecordingVisitor::default();
+    client.accept(&mut visitor);
+    assert_eq!(
+        visitor.new_jobs + visitor.submit_results + visitor.session_updates,
+        0
+    );
 }
