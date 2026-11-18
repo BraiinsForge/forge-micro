@@ -40,11 +40,16 @@
 extern crate std;
 
 mod message;
+mod preview;
 mod versions;
 
 #[cfg(test)]
 #[path = "tests/fixture.rs"]
 mod tests_fixture;
+
+#[cfg(test)]
+#[path = "tests/memory.rs"]
+mod tests_memory;
 
 #[cfg(test)]
 #[path = "tests/storage.rs"]
@@ -134,12 +139,11 @@ pub use message::Message;
 pub use versions::live::Config;
 pub use versions::{MIN_SCHEMA_PREFIX_LEN, SchemaPrefix, StagedConfig};
 
-use embassy_futures::select::{Either, select};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::channel::Channel;
 use embassy_sync::signal::Signal;
 use embassy_sync::watch::{Receiver, Watch};
-use embassy_time::{Duration, Instant, Timer, with_timeout};
+use embassy_time::{Duration, Instant, with_timeout};
 use portable_atomic::{AtomicBool, AtomicU64, Ordering};
 use ubos_logging::{info, warn};
 
@@ -753,9 +757,10 @@ impl Config {
 /// so a setting the operator has since changed here stays as they left
 /// it. The seed is borrowed, because an async fn that takes it by value
 /// holds it twice. `fee` is the slot from [`FeeSlot::last_of`] the handle
-/// answers for. A network preview is published on the network watch and
+/// answers for. A network change runs as the state machine of the
+/// `preview` module: a preview is published on the network watch and
 /// never persisted, so a reboot mid-window comes up on the committed
-/// config, and `committed.network` stays the revert target while a
+/// config, and the committed network stays the revert target while a
 /// preview is pending. After a [`Message::Downgrade`] the task drops
 /// every command until the reboot, so no write replaces the record the
 /// staged image reads.
@@ -772,86 +777,11 @@ pub async fn run<S: Storage>(
     if let Some(fee) = fee {
         fee::install(fee);
     }
-    let mut committed = load_initial(&mut storage, defaults, info, seed).await;
+    let committed = load_initial(&mut storage, defaults, info, seed).await;
     runner.publish(committed.clone());
-    let mut preview: Option<(NetworkConfig, Instant)> = None;
     info!("config: started");
 
-    loop {
-        let message = if let Some(&(_, deadline)) = preview.as_ref() {
-            match select(runner.next_message(), Timer::at(deadline)).await {
-                Either::First(message) => message,
-                Either::Second(()) => {
-                    preview = None;
-                    clear_pending_status();
-                    NETWORK_WATCH.sender().send(committed.network.clone());
-                    warn!("config: network change not confirmed, reverted");
-                    crate::events::network_reverted();
-                    continue;
-                }
-            }
-        } else {
-            runner.next_message().await
-        };
-
-        match message {
-            Message::Update(new) => {
-                apply_update(runner, &new, &mut storage).await;
-                committed = new;
-            }
-            Message::ApplyNetwork { network, confirm } => {
-                if confirm {
-                    let deadline = Instant::now() + CONFIRM_WINDOW;
-                    arm_pending_status(&network, deadline);
-                    NETWORK_WATCH.sender().send(network.clone());
-                    preview = Some((network, deadline));
-                    info!("config: network preview applied, awaiting confirm");
-                } else {
-                    preview = None;
-                    clear_pending_status();
-                    committed.network = network;
-                    set_network(runner, &committed, &mut storage).await;
-                    NETWORK_WATCH.sender().send(committed.network.clone());
-                    crate::events::network_applied();
-                }
-            }
-            Message::ConfirmNetwork => {
-                if let Some((network, _)) = preview.take() {
-                    clear_pending_status();
-                    committed.network = network;
-                    // The stack already holds the preview.
-                    set_network(runner, &committed, &mut storage).await;
-                    info!("config: network change confirmed");
-                    crate::events::network_applied();
-                } else {
-                    info!("config: confirm network with nothing pending");
-                }
-            }
-            Message::RevertNetwork => {
-                if preview.take().is_some() {
-                    clear_pending_status();
-                    NETWORK_WATCH.sender().send(committed.network.clone());
-                    info!("config: network change reverted by operator");
-                    crate::events::network_reverted();
-                } else {
-                    info!("config: revert network with nothing pending");
-                }
-            }
-            Message::FactoryReset => {
-                preview = None;
-                clear_pending_status();
-                committed =
-                    factory_reset(runner, &mut storage, defaults, info.default_tuning).await;
-                NETWORK_WATCH.sender().send(committed.network.clone());
-                ubos_core::reboot::request_reboot();
-            }
-            Message::Downgrade(staged) => {
-                store_downgraded(&committed, staged, &mut storage).await;
-                DOWNGRADE_DONE.signal(());
-                drop_until_reboot(runner).await;
-            }
-        }
-    }
+    preview::run(runner, storage, committed, defaults, info.default_tuning).await
 }
 
 /// Store the record that the image an OTA staged reads, when that is an
@@ -889,15 +819,6 @@ async fn store_downgraded<S: Storage>(config: &Config, staged: StagedConfig, sto
     crate::events::config_downgraded(versions::NEWEST_VERSION, version.number);
 }
 
-/// Drop every command until the OTA handler reboots into the staged
-/// image, so no write replaces the record that the image reads.
-async fn drop_until_reboot(runner: &Runner) -> ! {
-    loop {
-        let _ = runner.next_message().await;
-        warn!("config: an update is installing, the change is not saved");
-    }
-}
-
 /// Task shell around [`run`], which drives the persisted config store.
 /// Takes the board's storage backend, which bottoms out in its own flash
 /// driver, the [`HashboardDefaults`] of its hashboard, and the firmware's
@@ -918,25 +839,6 @@ macro_rules! config_task {
             ubos_config::run(&mut runner, storage, $defaults, $info, seed.as_ref(), $fee).await
         }
     };
-}
-
-fn arm_pending_status(network: &NetworkConfig, deadline: Instant) {
-    // The mode goes first, so a reader that sees the deadline sees the
-    // matching mode.
-    PENDING_STATUS.is_static.store(
-        matches!(network.mode, NetworkMode::Static { .. }),
-        Ordering::Relaxed,
-    );
-    // Rounded up, so the reported seconds stay positive until the timer
-    // fires.
-    PENDING_STATUS
-        .deadline_secs
-        .store(deadline.as_millis().div_ceil(1000), Ordering::Relaxed);
-}
-
-fn clear_pending_status() {
-    PENDING_STATUS.deadline_secs.store(0, Ordering::Relaxed);
-    PENDING_STATUS.is_static.store(false, Ordering::Relaxed);
 }
 
 /// The persisted [`Config`], or the defaults on any failure, with each
