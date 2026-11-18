@@ -20,7 +20,7 @@
 //! Tests of work publication, session teardown and outbound arbitration.
 
 use super::*;
-use embassy_time::Instant;
+use embassy_time::{Duration, Instant};
 use rusty_fork::rusty_fork_test;
 
 use crate::asic_session::AsicSession;
@@ -337,9 +337,14 @@ rusty_fork_test! {
 /// Scripted I/O events keep the session tests independent of wall-clock time.
 #[derive(Clone, Copy)]
 enum DriveStep {
+    Block,
     BlockWithSolutions,
     CleanJob,
     Flush,
+    /// A flush that ends on its third poll. A timer is ready on its second
+    /// poll at the earliest, so a deadline that is already due fires first
+    /// if the loop armed it.
+    LateFlush,
     End,
 }
 
@@ -356,6 +361,29 @@ struct ScriptedClient<'a> {
     occupied: bool,
     submitted: heapless::Vec<u32, 8>,
     send_error: Option<Error>,
+    submit_error: Option<Error>,
+}
+
+impl<'a> ScriptedClient<'a> {
+    /// A client with a free outbound slot that follows `steps` and refuses
+    /// nothing. A test sets the fields its case needs on top of this one.
+    fn new(asic: &'a AsicSession, steps: &'a [DriveStep]) -> Self {
+        Self {
+            asic,
+            solution: Solution {
+                assignment_id: 0,
+                nonce: 0,
+                ntime: 0,
+                version_bits: 0,
+            },
+            steps,
+            at: 0,
+            occupied: false,
+            submitted: heapless::Vec::new(),
+            send_error: None,
+            submit_error: None,
+        }
+    }
 }
 
 impl MiningClient for ScriptedClient<'_> {
@@ -370,6 +398,9 @@ impl MiningClient for ScriptedClient<'_> {
     fn submit(&mut self, share: &Share<'_>) -> Result<(), Error> {
         if self.occupied {
             return Err(Error::Busy);
+        }
+        if let Some(error) = self.submit_error.take() {
+            return Err(error);
         }
         self.occupied = true;
         self.submitted.push(share.nonce).expect("script fits");
@@ -392,6 +423,14 @@ impl MiningClient for ScriptedClient<'_> {
         let step = *self.steps.get(self.at).expect("script exhausted");
         self.at += 1;
         match step {
+            DriveStep::Block => core::future::pending().await,
+            DriveStep::LateFlush => {
+                embassy_futures::yield_now().await;
+                embassy_futures::yield_now().await;
+                assert!(self.occupied);
+                self.occupied = false;
+                Ok(DriveEvent::OutboundFlushed)
+            }
             DriveStep::BlockWithSolutions => {
                 for nonce in [FIRST_NONCE, SECOND_NONCE] {
                     assert!(self.asic.submit_solution(
@@ -453,6 +492,12 @@ impl SessionExtension for QueuedExtension {
 
 /// Run the production loop through a blocked write and its scripted recovery.
 fn run_script(steps: &[DriveStep]) -> heapless::Vec<u32, 8> {
+    run_script_refusing(steps, None)
+}
+
+/// Run the same script with a client that refuses its first free submit with
+/// `submit_error`, so a test can follow what the loop does with that share.
+fn run_script_refusing(steps: &[DriveStep], submit_error: Option<Error>) -> heapless::Vec<u32, 8> {
     let asic = AsicSession::new();
     let mut state = StratumState::new(0);
     state.visit_new_job(sample_job(1));
@@ -463,18 +508,14 @@ fn run_script(steps: &[DriveStep]) -> heapless::Vec<u32, 8> {
         .try_get()
         .expect("work");
     let mut client = ScriptedClient {
-        asic: &asic,
         solution: Solution {
             assignment_id: assignment.assignment_id,
             nonce: FIRST_NONCE,
             ntime: assignment.ntime,
             version_bits: 0,
         },
-        steps,
-        at: 0,
-        occupied: false,
-        submitted: heapless::Vec::new(),
-        send_error: None,
+        submit_error,
+        ..ScriptedClient::new(&asic, steps)
     };
     let mut extension = QueuedExtension {
         remaining: 2,
@@ -528,20 +569,7 @@ rusty_fork_test! {
     #[test]
     fn extension_queue_results_distinguish_busy_rejected_and_fatal() {
         let asic = AsicSession::new();
-        let mut client = ScriptedClient {
-            asic: &asic,
-            solution: Solution {
-                assignment_id: 0,
-                nonce: 0,
-                ntime: 0,
-                version_bits: 0,
-            },
-            steps: &[],
-            at: 0,
-            occupied: false,
-            submitted: heapless::Vec::new(),
-            send_error: None,
-        };
+        let mut client = ScriptedClient::new(&asic, &[]);
         for (error, expected) in [
             (None, Ok(())),
             (Some(Error::Busy), Ok(())),
@@ -565,5 +593,329 @@ rusty_fork_test! {
                 assert_eq!(extension.results.as_slice(), &[error.map_or(Ok(()), Err)]);
             }
         }
+    }
+}
+
+rusty_fork_test! {
+    // A solution whose assignment has left the work ring names no job, so
+    // the loop drops it before it reaches the pool.
+    #[test]
+    fn a_solution_for_work_the_ring_no_longer_holds_is_never_submitted() {
+        const UNKNOWN_ASSIGNMENT: u32 = 99;
+        let asic = AsicSession::new();
+        let mut state = StratumState::new(0);
+        state.visit_new_job(sample_job(1));
+        state.publish_work(asic.pool_handle(0), 0);
+        let solution = Solution {
+            assignment_id: UNKNOWN_ASSIGNMENT,
+            nonce: FIRST_NONCE,
+            ntime: 0,
+            version_bits: 0,
+        };
+        let mut client = ScriptedClient {
+            solution,
+            ..ScriptedClient::new(&asic, &[])
+        };
+
+        assert_eq!(handle_solution(&mut client, &mut state, solution), Ok(()));
+
+        assert!(client.submitted.is_empty());
+        assert!(!client.occupied);
+    }
+}
+
+rusty_fork_test! {
+    // A share the adapter refuses for a reason other than a busy slot is
+    // dropped, which leaves the slot to the waiting frame, and the session
+    // carries on with the next share.
+    #[test]
+    fn a_share_the_adapter_refuses_is_dropped_and_the_next_one_is_sent() {
+        let sent = run_script_refusing(
+            &[
+                DriveStep::BlockWithSolutions,
+                DriveStep::Flush,
+                DriveStep::Flush,
+                DriveStep::Flush,
+                DriveStep::End,
+            ],
+            Some(Error::Adapter),
+        );
+        assert_eq!(
+            sent.as_slice(),
+            &[EXTENSION_SEND, EXTENSION_SEND, SECOND_NONCE]
+        );
+    }
+}
+
+/// One scripted event of a pool that feeds jobs.
+#[derive(Clone, Copy)]
+enum Feed {
+    /// A frame that carries the job with this id.
+    Job(u32),
+    /// A frame that carries no job.
+    Idle,
+    /// Silence until the loop has published this many assignments in all.
+    UntilPublished(usize),
+}
+
+/// A client that feeds scripted jobs and records what the loop published
+/// and whether the slot showed alive, each time the loop drives it.
+struct FeedClient<'a> {
+    work: embassy_sync::watch::DynReceiver<'a, crate::work::WorkAssignment>,
+    feed: &'a [Feed],
+    at: usize,
+    arriving: Option<u32>,
+    published: heapless::Vec<(u32, u32), 8>,
+    alive: heapless::Vec<bool, 8>,
+}
+
+impl<'a> FeedClient<'a> {
+    fn new(asic: &'a AsicSession, feed: &'a [Feed]) -> Self {
+        Self {
+            work: asic.work_receiver(0).expect("slot 0 has a receiver"),
+            feed,
+            at: 0,
+            arriving: None,
+            published: heapless::Vec::new(),
+            alive: heapless::Vec::new(),
+        }
+    }
+
+    fn record(&mut self, assignment: &crate::work::WorkAssignment) {
+        self.published
+            .push((assignment.assignment_id, assignment.ntime))
+            .expect("script fits");
+    }
+}
+
+impl MiningClient for FeedClient<'_> {
+    async fn connect<T: Read + Write>(&mut self, _transport: &mut T) -> Result<(), Error> {
+        Ok(())
+    }
+
+    fn user(&self) -> &'static str {
+        "feed"
+    }
+
+    fn submit(&mut self, _share: &Share<'_>) -> Result<(), Error> {
+        Ok(())
+    }
+
+    async fn drive<T: Read + Write>(&mut self, _transport: &mut T) -> Result<DriveEvent, Error> {
+        if let Some(assignment) = self.work.try_changed() {
+            self.record(&assignment);
+        }
+        self.alive.push(slot_alive()).expect("script fits");
+        let Some(&step) = self.feed.get(self.at) else {
+            return Err(Error::Transport);
+        };
+        match step {
+            Feed::Job(id) => self.arriving = Some(id),
+            Feed::Idle => {}
+            Feed::UntilPublished(count) => {
+                // The records live in the client because the loop drops this
+                // future on every ticker tick and drives a fresh one.
+                while self.published.len() < count {
+                    let assignment = self.work.changed().await;
+                    self.record(&assignment);
+                }
+            }
+        }
+        self.at += 1;
+        Ok(DriveEvent::FrameReceived)
+    }
+
+    fn accept<V: MiningClientVisitor>(&mut self, visitor: &mut V) {
+        if let Some(id) = self.arriving.take() {
+            visitor.visit_new_job(sample_job(id));
+        }
+    }
+}
+
+/// The reachability flag of slot 0, which every session in these tests runs on.
+fn slot_alive() -> bool {
+    crate::metrics::for_slot(0)
+        .expect("slot 0 in range")
+        .snapshot()
+        .alive
+}
+
+/// Run one session over `feed` and return the client with its records.
+fn run_feed<'a>(
+    asic: &'a AsicSession,
+    feed: &'a [Feed],
+    ntime_roll_period_secs: Option<u32>,
+) -> FeedClient<'a> {
+    let mut client = FeedClient::new(asic, feed);
+    let mut state = StratumState::new(0);
+    let result = embassy_futures::block_on(run_stratum_client(
+        &mut client,
+        &mut NullTransport,
+        asic.pool_handle(0),
+        &mut state,
+        ntime_roll_period_secs,
+        &mut NoExtension,
+    ));
+    assert_eq!(result, Err(Error::Transport));
+    client
+}
+
+rusty_fork_test! {
+    // With no ticker the loop hands each job to the chip exactly once, at
+    // the base ntime, so a frame that brings no new job restarts no sweep.
+    #[test]
+    fn without_a_ticker_each_job_is_published_once_at_its_base_ntime() {
+        let asic = AsicSession::new();
+        let client = run_feed(
+            &asic,
+            &[Feed::Job(1), Feed::Idle, Feed::Idle, Feed::Job(2), Feed::Idle],
+            None,
+        );
+        let base = sample_job(1).ntime;
+        assert_eq!(client.published.as_slice(), &[(0, base), (1, base)]);
+    }
+}
+
+rusty_fork_test! {
+    // The slot shows alive from the first job on and dead once the session
+    // has ended, so a pool that completes a handshake and sends no job never
+    // reads as reachable.
+    #[test]
+    fn the_slot_is_alive_only_while_the_session_holds_a_job() {
+        let asic = AsicSession::new();
+        let client = run_feed(&asic, &[Feed::Idle, Feed::Job(1), Feed::Idle], None);
+        assert_eq!(client.alive.as_slice(), &[false, false, true, true]);
+        assert!(!slot_alive());
+        assert!(!client.work.contains_value());
+    }
+}
+
+rusty_fork_test! {
+    // A period of zero is run as one second, and each tick republishes the
+    // current job with ntime one second further on.
+    #[test]
+    fn the_ticker_republishes_the_job_one_ntime_second_per_tick() {
+        const TICKS: usize = 2;
+        let asic = AsicSession::new();
+        let started = Instant::now();
+        let client = run_feed(&asic, &[Feed::Job(1), Feed::UntilPublished(TICKS)], Some(0));
+        let base = sample_job(1).ntime;
+        assert_eq!(client.published.as_slice(), &[(0, base + 1), (1, base + 2)]);
+        assert!(started.elapsed() >= Duration::from_secs(2));
+    }
+}
+
+/// What a timed extension saw the loop do, in order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ExtensionEvent {
+    Tick,
+    Sent,
+}
+
+/// An extension with a deadline that is already due, which records the
+/// order of its wake and of the release of its frame.
+struct TimedExtension {
+    due: Option<Instant>,
+    waiting: bool,
+    queue_on_tick: bool,
+    events: heapless::Vec<ExtensionEvent, 4>,
+}
+
+impl SessionExtension for TimedExtension {
+    fn connected(&mut self, _user: &str) {}
+    fn frame(&mut self, _frame: ExtensionFrame<'_>) {}
+    fn deadline(&self) -> Option<Instant> {
+        self.due
+    }
+    fn tick(&mut self) {
+        self.due = None;
+        self.waiting = self.queue_on_tick;
+        self.events.push(ExtensionEvent::Tick).expect("script fits");
+    }
+    fn outbound(&self) -> Option<ExtensionFrame<'_>> {
+        self.waiting.then_some(ExtensionFrame {
+            extension_type: 0x1234,
+            msg_type: 0,
+            is_channel_message: false,
+            payload: b"frame",
+        })
+    }
+    fn outbound_result(&mut self, result: Result<(), Error>) {
+        assert_eq!(result, Ok(()));
+        self.waiting = false;
+        self.events.push(ExtensionEvent::Sent).expect("script fits");
+    }
+}
+
+/// Run one session of a client with nothing to mine beside `extension`, and
+/// return what the client sent.
+fn run_timed(
+    steps: &[DriveStep],
+    occupied: bool,
+    extension: &mut TimedExtension,
+) -> heapless::Vec<u32, 8> {
+    let asic = AsicSession::new();
+    let mut state = StratumState::new(0);
+    let mut client = ScriptedClient {
+        occupied,
+        ..ScriptedClient::new(&asic, steps)
+    };
+    let result = embassy_futures::block_on(run_stratum_client(
+        &mut client,
+        &mut NullTransport,
+        asic.pool_handle(0),
+        &mut state,
+        None,
+        extension,
+    ));
+    assert_eq!(result, Err(Error::Transport));
+    client.submitted
+}
+
+rusty_fork_test! {
+    // The loop wakes the extension at its deadline while the pool is
+    // silent, and sends the frame the extension queues in answer.
+    #[test]
+    fn a_due_deadline_wakes_the_extension_and_its_frame_is_sent() {
+        let mut extension = TimedExtension {
+            due: Some(Instant::now()),
+            waiting: false,
+            queue_on_tick: true,
+            events: heapless::Vec::new(),
+        };
+        let sent = run_timed(
+            &[DriveStep::Block, DriveStep::Flush, DriveStep::End],
+            false,
+            &mut extension,
+        );
+        assert_eq!(
+            extension.events.as_slice(),
+            &[ExtensionEvent::Tick, ExtensionEvent::Sent]
+        );
+        assert_eq!(sent.as_slice(), &[EXTENSION_SEND]);
+    }
+}
+
+rusty_fork_test! {
+    // A frame that still waits for the outbound slot holds the deadline
+    // back, so the extension is woken only after that frame is sent.
+    #[test]
+    fn a_waiting_frame_holds_the_deadline_back_until_it_is_sent() {
+        let mut extension = TimedExtension {
+            due: Some(Instant::now()),
+            waiting: true,
+            queue_on_tick: false,
+            events: heapless::Vec::new(),
+        };
+        let sent = run_timed(
+            &[DriveStep::LateFlush, DriveStep::Block, DriveStep::End],
+            true,
+            &mut extension,
+        );
+        assert_eq!(
+            extension.events.as_slice(),
+            &[ExtensionEvent::Sent, ExtensionEvent::Tick]
+        );
+        assert_eq!(sent.as_slice(), &[EXTENSION_SEND]);
     }
 }
