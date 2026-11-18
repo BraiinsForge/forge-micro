@@ -188,3 +188,28 @@ rusty_fork_test! {
         );
     }
 }
+
+rusty_fork_test! {
+    // The first connect after boot is no reconnect, and every later attempt
+    // counts once in the slot that made it.
+    #[test]
+    fn reconnect_attempts_count_from_the_second_on_in_their_own_slot() {
+        let session: AsicSession<2> = AsicSession::new();
+        let handle = session.pool_handle(1);
+        let reconnects = |slot: usize| {
+            session
+                .pool_handle(slot)
+                .counters()
+                .expect("slot in the counter table")
+                .reconnects
+        };
+
+        handle.record_reconnect_attempt();
+        assert_eq!(reconnects(1), 0);
+
+        handle.record_reconnect_attempt();
+        handle.record_reconnect_attempt();
+        assert_eq!(reconnects(1), 2);
+        assert_eq!(reconnects(0), 0);
+    }
+}
