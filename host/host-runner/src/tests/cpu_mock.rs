@@ -81,3 +81,102 @@ fn build_header_layout_is_canonical() {
     // nonce little-endian
     assert_eq!(&header[76..80], &[0xBE, 0xBA, 0xFE, 0xCA]);
 }
+
+/// The mock on `session`. Its loop never returns, and this wrapper gives
+/// the future an output type that `step` can name.
+async fn mock_on(session: &'static AsicSession) -> core::convert::Infallible {
+    run_asic_cpu(session).await
+}
+
+/// Polls the mock once, which runs it up to its next yield.
+///
+/// The mock never returns, so a test steps it by hand and reads the
+/// session between steps.
+fn step(mock: core::pin::Pin<&mut impl Future<Output = core::convert::Infallible>>) {
+    assert!(embassy_futures::poll_once(mock).is_pending());
+}
+
+/// Empties the solution queue of slot 0 and returns what it held.
+fn drain(session: &AsicSession) -> Vec<Solution> {
+    let pool = session.pool_handle(0);
+    core::iter::from_fn(|| pool.try_take_solution()).collect()
+}
+
+#[test]
+fn mock_submits_no_solution_before_work_is_published() {
+    static SESSION: AsicSession = AsicSession::new();
+    let mut mock = core::pin::pin!(mock_on(&SESSION));
+
+    step(mock.as_mut());
+    step(mock.as_mut());
+
+    assert!(drain(&SESSION).is_empty());
+}
+
+#[test]
+fn mock_submits_the_nonces_that_meet_the_target_with_the_work_identity() {
+    static SESSION: AsicSession = AsicSession::new();
+    let mut mock = core::pin::pin!(mock_on(&SESSION));
+    let work = fixture([0xFFu8; 32]);
+    SESSION.pool_handle(0).publish_work(work);
+
+    step(mock.as_mut());
+
+    // Every nonce wins against the most permissive target, and the
+    // queue keeps the first ones the chunk produced.
+    let solutions = drain(&SESSION);
+    assert_eq!(solutions.len(), stratum_client::SOLUTION_QUEUE_DEPTH);
+    for (expected_nonce, solution) in (0u32..).zip(&solutions) {
+        assert_eq!(solution.nonce, expected_nonce);
+        assert_eq!(solution.assignment_id, work.assignment_id);
+        assert_eq!(solution.ntime, work.ntime);
+        assert_eq!(solution.version_bits, 0);
+    }
+}
+
+#[test]
+fn mock_submits_nothing_for_a_target_no_hash_meets() {
+    static SESSION: AsicSession = AsicSession::new();
+    let mut mock = core::pin::pin!(mock_on(&SESSION));
+    SESSION.pool_handle(0).publish_work(fixture([0u8; 32]));
+
+    step(mock.as_mut());
+    step(mock.as_mut());
+
+    assert!(drain(&SESSION).is_empty());
+}
+
+#[test]
+fn mock_continues_the_nonce_range_in_the_next_chunk_of_the_same_work() {
+    static SESSION: AsicSession = AsicSession::new();
+    let mut mock = core::pin::pin!(mock_on(&SESSION));
+    SESSION.pool_handle(0).publish_work(fixture([0xFFu8; 32]));
+    step(mock.as_mut());
+    drain(&SESSION);
+
+    step(mock.as_mut());
+
+    let solutions = drain(&SESSION);
+    assert_eq!(solutions.first().map(|s| s.nonce), Some(HASHES_PER_CHUNK));
+}
+
+#[test]
+fn mock_restarts_from_nonce_zero_when_new_work_arrives() {
+    static SESSION: AsicSession = AsicSession::new();
+    let mut mock = core::pin::pin!(mock_on(&SESSION));
+    SESSION.pool_handle(0).publish_work(fixture([0xFFu8; 32]));
+    step(mock.as_mut());
+    drain(&SESSION);
+
+    let fresh = WorkAssignment {
+        assignment_id: 2,
+        ..fixture([0xFFu8; 32])
+    };
+    SESSION.pool_handle(0).publish_work(fresh);
+    step(mock.as_mut());
+
+    let solutions = drain(&SESSION);
+    let first = solutions.first().expect("the new work yields solutions");
+    assert_eq!(first.assignment_id, 2);
+    assert_eq!(first.nonce, 0);
+}
