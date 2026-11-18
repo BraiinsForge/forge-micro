@@ -21,10 +21,23 @@
 
 extern crate std;
 
-use transitions::check;
+use core::convert::Infallible;
+use core::future::Future;
+use core::pin::pin;
+use core::task::{Context as Task, Waker};
+use embassy_futures::block_on;
+use embassy_time::MockDriver;
+use rusty_fork::rusty_fork_test;
+use transitions::{State, check};
 
-use super::{Context, PreviewState};
+use super::{Context, Pending, PendingNext, PreviewState, Settled, SettledNext};
+use crate::storage::CONFIG_KEY;
+use crate::tests_fixture::{DEFAULTS, default_config};
 use crate::tests_memory::Memory;
+use crate::{
+    CONFIRM_WINDOW, Config, DefaultTuning, Handle, Message, NetworkConfig, NetworkMode, Runner,
+    StagedConfig, decode_blob,
+};
 
 // Every state is reachable from `Settled` and has a path back to it.
 #[test]
@@ -33,4 +46,308 @@ fn declared_edges_are_sound() {
         check::<PreviewState, Context<'static, Memory>>("Settled"),
         Ok(())
     );
+}
+
+/// A context over an empty store, with the defaults as the committed
+/// configuration.
+fn context(runner: &Runner) -> Context<'_, Memory> {
+    Context {
+        runner,
+        storage: Memory::default(),
+        committed: default_config(),
+        defaults: &DEFAULTS,
+        default_tuning: DefaultTuning::Fixed,
+    }
+}
+
+/// A static network whose address ends in `host`, so two previews in
+/// one test differ.
+fn static_network(host: u8) -> NetworkConfig {
+    NetworkConfig {
+        mode: NetworkMode::Static {
+            address: [192, 168, 1, host],
+            prefix_len: 24,
+            gateway: [192, 168, 1, 1],
+            dns: heapless::Vec::new(),
+        },
+        ..NetworkConfig::default()
+    }
+}
+
+/// The network of the stored configuration, or `None` when the store
+/// holds no configuration.
+fn stored_network(context: &Context<'_, Memory>) -> Option<NetworkConfig> {
+    let record = context.storage.records.get(&CONFIG_KEY)?;
+    let config = decode_blob::<Infallible>(record).expect("BUG: the stored record must decode");
+    Some(config.network)
+}
+
+/// The handle and the runner of this process, with the clock at zero.
+fn take() -> (Runner, Handle) {
+    MockDriver::get().reset();
+    Handle::take()
+}
+
+/// Send `message` to the state that runs next.
+fn send(handle: Handle, message: Message) {
+    assert!(handle.try_send(message), "the command channel has room");
+}
+
+/// A preview of `network` that waits for its confirm, with its publish
+/// already read from `live`.
+fn pending(network: NetworkConfig, live: &mut crate::NetworkSubscription) -> Pending {
+    let pending = Pending::arm(network.clone());
+    assert_eq!(live.try_changed(), Some(network));
+    pending
+}
+
+rusty_fork_test! {
+    // A change that asks for a confirm reaches the live stack and the
+    // pending status, and the store stays as it was.
+    #[test]
+    fn settled_previews_a_change_without_storing_it() {
+        let (runner, handle) = take();
+        let mut context = context(&runner);
+        let mut live = handle.subscribe_network();
+        let network = static_network(50);
+
+        send(handle, Message::ApplyNetwork { network: network.clone(), confirm: true });
+        let next = block_on(Settled.run(&mut context));
+
+        assert!(matches!(next, SettledNext::Preview(_)));
+        assert_eq!(live.try_changed(), Some(network));
+        assert_eq!(stored_network(&context), None);
+        assert_eq!(context.committed.network, NetworkConfig::default());
+        assert_eq!(handle.pending_seconds_remaining(), CONFIRM_WINDOW.as_secs());
+        assert_eq!(handle.pending_mode_is_static(), Some(true));
+    }
+
+    // A change without a confirm is stored and published at once.
+    #[test]
+    fn settled_applies_a_change_that_asks_for_no_confirm() {
+        let (runner, handle) = take();
+        let mut context = context(&runner);
+        let mut live = handle.subscribe_network();
+        let network = static_network(50);
+
+        send(handle, Message::ApplyNetwork { network: network.clone(), confirm: false });
+        let next = block_on(Settled.run(&mut context));
+
+        assert!(matches!(next, SettledNext::Stay(_)));
+        assert_eq!(live.try_changed(), Some(network.clone()));
+        assert_eq!(stored_network(&context), Some(network.clone()));
+        assert_eq!(block_on(handle.current()).network, network);
+        assert_eq!(handle.pending_mode_is_static(), None);
+    }
+
+    // A confirm and a revert with nothing pending change nothing.
+    #[test]
+    fn settled_ignores_a_confirm_and_a_revert() {
+        let (runner, handle) = take();
+        let mut context = context(&runner);
+        let mut live = handle.subscribe_network();
+
+        for message in [Message::ConfirmNetwork, Message::RevertNetwork] {
+            send(handle, message);
+            let next = block_on(Settled.run(&mut context));
+            assert!(matches!(next, SettledNext::Stay(_)));
+        }
+
+        assert_eq!(live.try_changed(), None);
+        assert_eq!(stored_network(&context), None);
+    }
+
+    // A config update is stored and published as the committed config.
+    #[test]
+    fn settled_stores_an_update() {
+        let (runner, handle) = take();
+        let mut context = context(&runner);
+        let new = Config {
+            network: static_network(60),
+            ..default_config()
+        };
+
+        send(handle, Message::Update(new.clone()));
+        let next = block_on(Settled.run(&mut context));
+
+        assert!(matches!(next, SettledNext::Stay(_)));
+        assert_eq!(stored_network(&context), Some(new.network.clone()));
+        assert_eq!(block_on(handle.current()), new);
+        assert_eq!(context.committed, new);
+    }
+
+    // A factory reset stores the defaults and publishes their network.
+    #[test]
+    fn settled_resets_to_the_defaults() {
+        let (runner, handle) = take();
+        let mut context = context(&runner);
+        context.committed.network = static_network(60);
+        let mut live = handle.subscribe_network();
+
+        send(handle, Message::FactoryReset);
+        let next = block_on(Settled.run(&mut context));
+
+        assert!(matches!(next, SettledNext::Stay(_)));
+        assert_eq!(live.try_changed(), Some(NetworkConfig::default()));
+        assert_eq!(stored_network(&context), Some(NetworkConfig::default()));
+        assert_eq!(context.committed, default_config());
+    }
+
+    // A confirm stores the preview, and the live stack gets no second
+    // publish of the network it already holds.
+    #[test]
+    fn pending_stores_the_preview_on_a_confirm() {
+        let (runner, handle) = take();
+        let mut context = context(&runner);
+        let mut live = handle.subscribe_network();
+        let network = static_network(50);
+        let state = pending(network.clone(), &mut live);
+
+        send(handle, Message::ConfirmNetwork);
+        let next = block_on(state.run(&mut context));
+
+        assert!(matches!(next, PendingNext::Confirm(_)));
+        assert_eq!(live.try_changed(), None);
+        assert_eq!(stored_network(&context), Some(network.clone()));
+        assert_eq!(block_on(handle.current()).network, network);
+        assert_eq!(handle.pending_seconds_remaining(), 0);
+    }
+
+    // A revert puts the committed network back on the live stack and
+    // stores nothing.
+    #[test]
+    fn pending_restores_the_committed_network_on_a_revert() {
+        let (runner, handle) = take();
+        let mut context = context(&runner);
+        let mut live = handle.subscribe_network();
+        let state = pending(static_network(50), &mut live);
+
+        send(handle, Message::RevertNetwork);
+        let next = block_on(state.run(&mut context));
+
+        assert!(matches!(next, PendingNext::Revert(_)));
+        assert_eq!(live.try_changed(), Some(NetworkConfig::default()));
+        assert_eq!(stored_network(&context), None);
+        assert_eq!(handle.pending_seconds_remaining(), 0);
+    }
+
+    // A preview that nobody confirms reverts when its window ends.
+    #[test]
+    fn pending_reverts_when_the_window_ends() {
+        let (runner, handle) = take();
+        let mut context = context(&runner);
+        let mut live = handle.subscribe_network();
+        let state = pending(static_network(50), &mut live);
+
+        MockDriver::get().advance(CONFIRM_WINDOW);
+        let next = block_on(state.run(&mut context));
+
+        assert!(matches!(next, PendingNext::Expire(_)));
+        assert_eq!(live.try_changed(), Some(NetworkConfig::default()));
+        assert_eq!(stored_network(&context), None);
+        assert_eq!(handle.pending_mode_is_static(), None);
+    }
+
+    // A second preview replaces the first and starts a new window, and
+    // the committed network stays the one a revert goes back to.
+    #[test]
+    fn pending_takes_a_second_preview() {
+        let (runner, handle) = take();
+        let mut context = context(&runner);
+        let mut live = handle.subscribe_network();
+        let state = pending(static_network(50), &mut live);
+        let second = static_network(51);
+        let elapsed = CONFIRM_WINDOW / 2;
+
+        MockDriver::get().advance(elapsed);
+        send(handle, Message::ApplyNetwork { network: second.clone(), confirm: true });
+        let next = block_on(state.run(&mut context));
+
+        let PendingNext::Supersede(state) = next else {
+            panic!("a second preview must replace the first");
+        };
+        assert_eq!(state.network, second);
+        assert_eq!(live.try_changed(), Some(second));
+        assert_eq!(stored_network(&context), None);
+        assert_eq!(context.committed.network, NetworkConfig::default());
+        assert_eq!(handle.pending_seconds_remaining(), CONFIRM_WINDOW.as_secs());
+    }
+
+    // A change without a confirm replaces the preview and is stored.
+    #[test]
+    fn pending_applies_a_change_that_asks_for_no_confirm() {
+        let (runner, handle) = take();
+        let mut context = context(&runner);
+        let mut live = handle.subscribe_network();
+        let state = pending(static_network(50), &mut live);
+        let network = static_network(51);
+
+        send(handle, Message::ApplyNetwork { network: network.clone(), confirm: false });
+        let next = block_on(state.run(&mut context));
+
+        assert!(matches!(next, PendingNext::Apply(_)));
+        assert_eq!(live.try_changed(), Some(network.clone()));
+        assert_eq!(stored_network(&context), Some(network));
+        assert_eq!(handle.pending_seconds_remaining(), 0);
+    }
+
+    // A config update inside the window stores the committed network
+    // and leaves the preview armed.
+    #[test]
+    fn pending_keeps_the_preview_out_of_an_update() {
+        let (runner, handle) = take();
+        let mut context = context(&runner);
+        let mut live = handle.subscribe_network();
+        let preview = static_network(50);
+        let state = pending(preview.clone(), &mut live);
+        let new = default_config();
+
+        send(handle, Message::Update(new.clone()));
+        let next = block_on(state.run(&mut context));
+
+        let PendingNext::Stay(state) = next else {
+            panic!("an update must leave the preview pending");
+        };
+        assert_eq!(state.network, preview);
+        assert_eq!(live.try_changed(), None);
+        assert_eq!(stored_network(&context), Some(new.network));
+        assert_eq!(handle.pending_mode_is_static(), Some(true));
+    }
+
+    // A factory reset drops the preview and publishes the default
+    // network.
+    #[test]
+    fn pending_drops_the_preview_on_a_factory_reset() {
+        let (runner, handle) = take();
+        let mut context = context(&runner);
+        let mut live = handle.subscribe_network();
+        let state = pending(static_network(50), &mut live);
+
+        send(handle, Message::FactoryReset);
+        let next = block_on(state.run(&mut context));
+
+        assert!(matches!(next, PendingNext::Reset(_)));
+        assert_eq!(live.try_changed(), Some(NetworkConfig::default()));
+        assert_eq!(stored_network(&context), Some(NetworkConfig::default()));
+        assert_eq!(handle.pending_seconds_remaining(), 0);
+    }
+
+    // A downgrade ends the machine's work for good, so the preview it
+    // leaves behind must not report a countdown.
+    #[test]
+    fn pending_clears_its_status_before_a_downgrade() {
+        let (runner, handle) = take();
+        let mut context = context(&runner);
+        let mut live = handle.subscribe_network();
+        let state = pending(static_network(50), &mut live);
+        assert_eq!(handle.pending_seconds_remaining(), CONFIRM_WINDOW.as_secs());
+
+        send(handle, Message::Downgrade(StagedConfig::Unrecognized));
+        // The state never returns, so one poll runs it to its wait.
+        let mut run = pin!(state.run(&mut context));
+        assert!(run.as_mut().poll(&mut Task::from_waker(Waker::noop())).is_pending());
+
+        assert_eq!(handle.pending_seconds_remaining(), 0);
+        assert_eq!(handle.pending_mode_is_static(), None);
+    }
 }

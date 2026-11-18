@@ -52,6 +52,10 @@ embassy-futures        = { workspace = true }
 # `STATE_WATCH`, so the host test binary needs a linkable critical-section
 # implementation. The std impl is host-only and never reaches firmware.
 critical-section       = { workspace = true, features = ["std"] }
+# The preview tests move the clock past the confirm window with no real
+# delay. `mock-driver` supplies that clock, and `generic-queue-8` gives
+# it the timer queue the deadline waits on.
+embassy-time           = { workspace = true, features = ["mock-driver", "generic-queue-8"] }
 # A test that takes the handle runs in a process of its own.
 rusty-fork             = { workspace = true }
 # Exercises the exact wire codec `ubos-api` uses for `POST /api/config`
