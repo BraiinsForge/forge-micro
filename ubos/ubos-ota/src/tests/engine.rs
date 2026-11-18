@@ -20,20 +20,24 @@
 //! Tests for `OtaEngine`: the order of the backend calls and breadcrumbs
 //! across an upload session, and every exit path that ends one.
 //!
-//! Each engine gets its own park with no serial worker on it, so the
-//! engine takes the path where no park wait is needed, and the backend
-//! records every call it receives.
+//! Each engine gets its own park, and the backend records every call it
+//! receives. A park with no serial worker on it takes the path where no
+//! park wait is needed. The park-wait tests join a worker to the park and
+//! let the backend's poll delay play the second core, so they can assert
+//! the flash calls that a worker which is still running must prevent.
 
 extern crate std;
 
-use core::cell::RefCell;
+use core::cell::{Cell, RefCell};
 use std::boxed::Box;
 use std::vec;
 use std::vec::Vec;
 
 use ubos_api::{OtaError, OtaTarget, OtaWritePhase};
 
-use super::{OtaBackend, OtaEngine};
+use ubos_mining::{Park, TestWorker};
+
+use super::{OtaBackend, OtaEngine, PARK_POLL_MAX_ATTEMPTS};
 
 const VERSION: u32 = 42;
 const MAX_IMAGE_BYTES: u64 = 1 << 20;
@@ -48,9 +52,58 @@ enum Call {
     ClearBreadcrumb,
 }
 
+/// A serial worker on the second core, which runs only while the engine
+/// spins in a park-poll delay. It exists so that a test decides when the
+/// worker acknowledges the park, or that it never does.
+struct SecondCore {
+    worker: RefCell<TestWorker>,
+    /// The poll delay, counted from one, in which the worker enters the
+    /// park loop. `None` is a worker that never does.
+    parks_at_poll: Option<u32>,
+    /// How many poll delays the engine has spent.
+    polls: Cell<u32>,
+    /// How many of those delays found a wake sent since the one before.
+    wakes: Cell<u32>,
+}
+
+impl SecondCore {
+    /// Joins a running worker to `park`.
+    fn join(park: &'static Park, parks_at_poll: Option<u32>) -> Self {
+        Self {
+            worker: RefCell::new(TestWorker::join(park)),
+            parks_at_poll,
+            polls: Cell::new(0),
+            wakes: Cell::new(0),
+        }
+    }
+
+    /// Runs the worker for one poll delay of the engine.
+    fn poll(&self) {
+        self.polls.set(self.polls.get() + 1);
+        if self.worker.borrow_mut().take_wake().is_some() {
+            self.wakes.set(self.wakes.get() + 1);
+        }
+        if self.parks_at_poll == Some(self.polls.get()) {
+            self.park_now();
+        }
+    }
+
+    /// Counts the worker as parked.
+    fn park_now(&self) {
+        self.worker.borrow().enter();
+    }
+
+    /// Retires the worker, which was not parked.
+    fn leave(&self) {
+        self.worker.borrow().leave(false);
+    }
+}
+
 /// A backend that records its calls and fails where a test tells it to.
 #[derive(Default)]
 struct RecordingBackend {
+    /// The worker that the poll delay runs, when a test joined one.
+    second_core: Option<SecondCore>,
     calls: RefCell<Vec<Call>>,
     prepare_error: Option<OtaError>,
     activate_error: Option<OtaError>,
@@ -110,12 +163,30 @@ impl OtaBackend for RecordingBackend {
         self.record(Call::ClearBreadcrumb);
     }
 
-    fn park_poll_delay(&self) {}
+    fn park_poll_delay(&self) {
+        if let Some(second_core) = &self.second_core {
+            second_core.poll();
+        }
+    }
 }
 
 fn engine(backend: RecordingBackend) -> OtaEngine<RecordingBackend> {
     let park = Box::leak(Box::new(ubos_mining::Park::new()));
     OtaEngine::new(backend, park, VERSION, MAX_IMAGE_BYTES)
+}
+
+/// Joins a worker to the park of `engine`, for the poll delay to run.
+fn join_worker(engine: &mut OtaEngine<RecordingBackend>, parks_at_poll: Option<u32>) {
+    engine.backend.second_core = Some(SecondCore::join(engine.park, parks_at_poll));
+}
+
+/// The worker that [`join_worker`] joined.
+fn worker(engine: &OtaEngine<RecordingBackend>) -> &SecondCore {
+    engine
+        .backend
+        .second_core
+        .as_ref()
+        .expect("the test joined a worker")
 }
 
 /// Takes the calls recorded so far, so a test can check one phase at a
@@ -250,4 +321,185 @@ fn reports_the_running_image_and_the_backend_slots() {
     assert_eq!(engine.running_slot_label(), "A");
     assert!(engine.has_previous_image());
     assert_eq!(engine.previous_version(), Some(VERSION - 1));
+}
+
+/// The poll delay in which the slow worker of these tests parks.
+const PARKS_AT_POLL: u32 = 3;
+
+#[test]
+fn begin_polls_and_wakes_the_worker_again_until_it_parks() {
+    let mut engine = engine(RecordingBackend::default());
+    join_worker(&mut engine, Some(PARKS_AT_POLL));
+
+    engine.begin().expect("begin");
+
+    let worker = worker(&engine);
+    assert_eq!(worker.polls.get(), PARKS_AT_POLL);
+    assert_eq!(
+        worker.wakes.get(),
+        PARKS_AT_POLL,
+        "the request wakes the worker once and each later poll finds a new wake"
+    );
+    assert_eq!(
+        worker.worker.borrow_mut().take_wake(),
+        Some(1),
+        "a repeated wake carries the one request and adds none"
+    );
+    assert_eq!(
+        take_calls(&engine),
+        vec![Call::Prepare, Call::Breadcrumb(0, OtaWritePhase::None)]
+    );
+    assert!(engine.park.is_requested());
+}
+
+#[test]
+fn begin_with_a_parked_worker_spends_no_poll() {
+    let mut engine = engine(RecordingBackend::default());
+    join_worker(&mut engine, None);
+    worker(&engine).park_now();
+
+    engine.begin().expect("begin");
+
+    assert_eq!(worker(&engine).polls.get(), 0);
+    assert_eq!(engine.bytes_written(), Some(0));
+}
+
+#[test]
+fn begin_fails_closed_and_releases_the_park_when_the_worker_never_parks() {
+    let mut engine = engine(RecordingBackend::default());
+    join_worker(&mut engine, None);
+
+    assert_eq!(engine.begin(), Err(OtaError::Flash));
+
+    assert_eq!(worker(&engine).polls.get(), PARK_POLL_MAX_ATTEMPTS);
+    assert_eq!(worker(&engine).wakes.get(), PARK_POLL_MAX_ATTEMPTS);
+    assert_eq!(
+        take_calls(&engine),
+        vec![Call::Prepare],
+        "no breadcrumb is armed for a session that did not start"
+    );
+    assert_eq!(engine.bytes_written(), None);
+    assert!(
+        !engine.park.is_requested(),
+        "a failed begin must leave the worker free to run"
+    );
+    assert_eq!(engine.write_chunk(&[1]), Err(OtaError::Flash));
+    assert_eq!(take_calls(&engine), vec![], "no write without a session");
+}
+
+#[test]
+fn a_chunk_is_refused_without_a_write_while_a_worker_is_not_parked() {
+    let mut engine = engine(RecordingBackend::default());
+    engine.begin().expect("begin");
+    engine
+        .write_chunk(&[1, 2])
+        .expect("chunk before the worker");
+    take_calls(&engine);
+    join_worker(&mut engine, None);
+
+    assert_eq!(engine.write_chunk(&[3]), Err(OtaError::Flash));
+
+    assert_eq!(worker(&engine).polls.get(), PARK_POLL_MAX_ATTEMPTS);
+    assert_eq!(
+        take_calls(&engine),
+        vec![],
+        "neither the flash nor the breadcrumb is touched beside a running worker"
+    );
+    assert_eq!(engine.bytes_written(), Some(2));
+    assert!(
+        engine.park.is_requested(),
+        "the session still holds its park until it is aborted"
+    );
+}
+
+#[test]
+fn a_chunk_waits_for_a_worker_that_joined_during_the_upload() {
+    let mut engine = engine(RecordingBackend::default());
+    engine.begin().expect("begin");
+    take_calls(&engine);
+    join_worker(&mut engine, Some(PARKS_AT_POLL));
+
+    engine.write_chunk(&[1]).expect("chunk");
+
+    assert_eq!(worker(&engine).polls.get(), PARKS_AT_POLL);
+    assert_eq!(
+        take_calls(&engine),
+        vec![
+            Call::Breadcrumb(0, OtaWritePhase::InFlash),
+            Call::Write(0, vec![1]),
+            Call::Breadcrumb(1, OtaWritePhase::FlashDone),
+        ]
+    );
+}
+
+#[test]
+fn a_chunk_does_not_wait_for_a_worker_that_left() {
+    let mut engine = engine(RecordingBackend::default());
+    engine.begin().expect("begin");
+    join_worker(&mut engine, None);
+    worker(&engine).leave();
+
+    engine.write_chunk(&[1]).expect("chunk");
+
+    assert_eq!(worker(&engine).polls.get(), 0);
+}
+
+#[test]
+fn finish_does_not_activate_while_a_worker_is_not_parked() {
+    let mut engine = engine(RecordingBackend::default());
+    engine.begin().expect("begin");
+    engine.write_chunk(&[1]).expect("chunk");
+    take_calls(&engine);
+    join_worker(&mut engine, None);
+
+    assert_eq!(engine.finish(), Err(OtaError::Flash));
+
+    assert_eq!(
+        take_calls(&engine),
+        vec![Call::ClearBreadcrumb],
+        "the image must not be committed beside a running worker"
+    );
+    assert_eq!(engine.bytes_written(), None);
+    assert!(!engine.park.is_requested());
+}
+
+#[test]
+fn finish_activates_under_the_park_and_then_releases_it() {
+    let mut engine = engine(RecordingBackend::default());
+    join_worker(&mut engine, Some(PARKS_AT_POLL));
+    engine.begin().expect("begin");
+    take_calls(&engine);
+
+    engine.finish().expect("finish");
+
+    assert_eq!(
+        take_calls(&engine),
+        vec![Call::Activate, Call::ClearBreadcrumb]
+    );
+    assert!(!engine.park.is_requested());
+}
+
+#[test]
+fn abort_releases_the_park() {
+    let mut engine = engine(RecordingBackend::default());
+    engine.begin().expect("begin");
+    assert!(engine.park.is_requested());
+
+    engine.abort();
+
+    assert!(!engine.park.is_requested());
+}
+
+#[test]
+fn reboot_into_new_releases_the_park_before_the_reset() {
+    let mut engine = engine(RecordingBackend::default());
+    engine.begin().expect("begin");
+    assert!(engine.park.is_requested());
+
+    let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        engine.reboot_into_new();
+    }));
+
+    assert!(unwound.is_err(), "the reset must never return");
+    assert!(!engine.park.is_requested());
 }
