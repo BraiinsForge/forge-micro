@@ -32,6 +32,10 @@ use ubos_cooling::{FanOutput, TachReader};
 use ubos_core::units::{FanPwm, FanRpm};
 use ubos_thermal::Handle as ThermalHandle;
 
+#[cfg(test)]
+#[path = "tests/fan.rs"]
+mod tests;
+
 const PLATFORM_DEV_PATH: &str = "/sys/devices/platform";
 
 /// Device-tree binding name the `pwm-fan` driver registers under.
