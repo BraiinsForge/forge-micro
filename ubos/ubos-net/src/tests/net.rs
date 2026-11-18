@@ -307,7 +307,7 @@ rusty_fork_test! {
 
         let (result, took) = lan.connect(&ADDRESS.to_string(), CLOSED_PORT);
 
-        assert!(matches!(result, Err(StratumConnectError::AllConnectsFailed)));
+        assert!(matches!(result, Err(StratumConnectError::ConnectFailed)));
         assert!(took <= SLACK, "took {took:?}");
     }
 
@@ -319,7 +319,7 @@ rusty_fork_test! {
 
         let (result, took) = lan.connect(&ABSENT.to_string(), POOL_PORT);
 
-        assert!(matches!(result, Err(StratumConnectError::AllConnectsFailed)));
+        assert!(matches!(result, Err(StratumConnectError::ConnectFailed)));
         assert!(took >= CONNECT_TIMEOUT - SLACK, "took {took:?}");
         assert!(took <= CONNECT_TIMEOUT + SLACK, "took {took:?}");
         assert_eq!(lan.accepted.get(), 0);
@@ -333,7 +333,22 @@ rusty_fork_test! {
 
         let (result, took) = lan.connect("pool.example", POOL_PORT);
 
-        assert!(matches!(result, Err(StratumConnectError::AllConnectsFailed)));
+        assert!(matches!(result, Err(StratumConnectError::ConnectFailed)));
+        assert!(took >= CONNECT_TIMEOUT - SLACK, "took {took:?}");
+        assert!(took <= CONNECT_TIMEOUT + SLACK, "took {took:?}");
+        assert_eq!(lan.accepted.get(), 0);
+    }
+
+    // The network stack keeps the first address of an answer, so a pool
+    // that is gone at that address fails the connect in one timeout,
+    // and the stratum task moves on to its next pool.
+    #[test]
+    fn a_dns_answer_with_two_addresses_tries_the_first_alone() {
+        let mut lan = Lan::new(Resolver::Answers(&[ABSENT, ADDRESS]));
+
+        let (result, took) = lan.connect("pool.example", POOL_PORT);
+
+        assert!(matches!(result, Err(StratumConnectError::ConnectFailed)));
         assert!(took >= CONNECT_TIMEOUT - SLACK, "took {took:?}");
         assert!(took <= CONNECT_TIMEOUT + SLACK, "took {took:?}");
         assert_eq!(lan.accepted.get(), 0);

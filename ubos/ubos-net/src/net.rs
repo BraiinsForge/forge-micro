@@ -79,11 +79,6 @@ pub const fn min_stack_sockets(http_pool: usize, metrics_pool: usize) -> usize {
     http_pool + metrics_pool + FIXED_SOCKETS
 }
 
-/// Maximum number of DNS A-record results retained for connect attempts.
-/// Pool DNS responses are typically two or three addresses; four covers the
-/// largest observed Braiins record set with one slot to spare.
-const MAX_DNS_RESULTS: usize = 4;
-
 /// Cap on how long a stratum or NTP DNS query waits for the resolver. The
 /// TCP connect already has its own per-socket timeout; this prevents an
 /// unresponsive resolver from hanging a reconnect loop indefinitely.
@@ -93,26 +88,25 @@ const DNS_QUERY_TIMEOUT: Duration = Duration::from_secs(10);
 #[derive(Debug)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum StratumConnectError {
-    /// DNS query timed out or returned an error from the resolver.
+    /// DNS query timed out, returned an error from the resolver, or
+    /// returned no A record.
     DnsQueryFailed,
-    /// DNS query succeeded but returned no A records.
-    NoDnsResults,
-    /// Every resolved address was tried and all TCP connects failed.
-    AllConnectsFailed,
+    /// The TCP connect to the address of the host failed.
+    ConnectFailed,
 }
 
-/// Resolve `host` and open a TCP connection to one of the resulting
-/// addresses on `port`. If `host` is an IPv4 literal, attempts only that
-/// address. Otherwise queries DNS A records and tries each in order,
-/// returning the first that connects. Logs a warn line for each address
-/// that fails to connect before falling through to the next.
+/// Resolve `host` and open a TCP connection to its address on `port`. An
+/// IPv4 literal is that address. Any other host is resolved over DNS, and
+/// the first A record of the answer is the one address tried, because
+/// the network stack keeps one address of each answer. The caller moves
+/// on to its next pool when this connect fails.
 ///
 /// # Errors
 ///
-/// Returns [`StratumConnectError::DnsQueryFailed`] if the DNS resolver
-/// returns an error, [`StratumConnectError::NoDnsResults`] if the query
-/// returns no A records, and [`StratumConnectError::AllConnectsFailed`] if
-/// every resolved address (or the IPv4 literal) fails to connect.
+/// Returns [`StratumConnectError::DnsQueryFailed`] if the DNS query times
+/// out, fails, or returns no A record, and
+/// [`StratumConnectError::ConnectFailed`] if the address fails to
+/// connect.
 pub async fn connect_stratum<'b>(
     stack: Stack<'static>,
     host: &str,
@@ -121,17 +115,17 @@ pub async fn connect_stratum<'b>(
     rx_buffer: &'b mut [u8],
     tx_buffer: &'b mut [u8],
 ) -> Result<TcpSocket<'b>, StratumConnectError> {
-    let mut candidates: heapless::Vec<IpAddress, MAX_DNS_RESULTS> = heapless::Vec::new();
-    if let Ok(ipv4) = host.parse::<core::net::Ipv4Addr>() {
-        // `push` cannot fail on the first insertion into an empty Vec.
-        let _ = candidates.push(IpAddress::from(ipv4));
+    let address = if let Ok(ipv4) = host.parse::<core::net::Ipv4Addr>() {
+        IpAddress::from(ipv4)
     } else {
         let query = with_timeout(DNS_QUERY_TIMEOUT, stack.dns_query(host, DnsQueryType::A)).await;
         match query {
             Ok(Ok(found)) => {
-                for address in found.iter().take(candidates.capacity()) {
-                    let _ = candidates.push(*address);
-                }
+                let Some(address) = found.first() else {
+                    warn!("stratum-client: DNS answer for {} has no address", host);
+                    return Err(StratumConnectError::DnsQueryFailed);
+                };
+                *address
             }
             Ok(Err(error)) => {
                 warn!(
@@ -145,43 +139,31 @@ pub async fn connect_stratum<'b>(
                 return Err(StratumConnectError::DnsQueryFailed);
             }
         }
-    }
-    if candidates.is_empty() {
-        warn!("stratum-client: no DNS results for {}", host);
-        return Err(StratumConnectError::NoDnsResults);
-    }
+    };
 
-    // One socket reused across attempts: under embassy-net 0.9.0 a failed
-    // `connect` leaves the smoltcp state machine in `Closed`, so the next
-    // iteration can drive another SYN through it. The buffers are
-    // borrowed once.
     let mut socket = TcpSocket::new(stack, rx_buffer, tx_buffer);
     socket.set_timeout(Some(timeout));
-    for address in &candidates {
-        info!(
-            "stratum-client: connecting to {}:{} ({:?})",
-            host,
-            port,
-            Debug2Format(address)
+    info!(
+        "stratum-client: connecting to {}:{} ({:?})",
+        host,
+        port,
+        Debug2Format(&address)
+    );
+    if let Err(error) = socket.connect((address, port)).await {
+        warn!(
+            "stratum-client: connect to {:?} failed: {:?}",
+            Debug2Format(&address),
+            Debug2Format(&error)
         );
-        match socket.connect((*address, port)).await {
-            Ok(()) => {
-                info!(
-                    "stratum-client: connected to {}:{} ({:?})",
-                    host,
-                    port,
-                    Debug2Format(address)
-                );
-                return Ok(socket);
-            }
-            Err(error) => warn!(
-                "stratum-client: connect to {:?} failed: {:?}",
-                Debug2Format(address),
-                Debug2Format(&error)
-            ),
-        }
+        return Err(StratumConnectError::ConnectFailed);
     }
-    Err(StratumConnectError::AllConnectsFailed)
+    info!(
+        "stratum-client: connected to {}:{} ({:?})",
+        host,
+        port,
+        Debug2Format(&address)
+    );
+    Ok(socket)
 }
 
 type CSMutex = CriticalSectionRawMutex;
