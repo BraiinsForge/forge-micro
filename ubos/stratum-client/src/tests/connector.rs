@@ -17,10 +17,15 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! Tests for `SessionError::is_rejection`'s permanent/transient split.
+//! Tests for `SessionError::is_rejection`'s permanent/transient split,
+//! and for how one session attempt reaches each side of it.
 
 use super::*;
+use rusty_fork::rusty_fork_test;
 
+use crate::asic_session::AsicSession;
+use crate::extension::NoExtension;
+use crate::tests_doubles::{FailingClient, NullTransport};
 use mining_protocol::SessionRejection;
 
 #[test]
@@ -40,5 +45,73 @@ fn transient_failures_are_not_rejections() {
     assert!(!SessionError::<()>::Connect(()).is_rejection());
     for error in [Error::Transport, Error::Decode, Error::Adapter] {
         assert!(!SessionError::<()>::Session(error).is_rejection());
+    }
+}
+
+/// The error of a connector that cannot reach its pool.
+#[derive(Debug, PartialEq, Eq)]
+struct Unreachable;
+
+/// A connector that yields a transport or fails, as its field says.
+struct ScriptedConnector {
+    reachable: bool,
+}
+
+impl PoolConnector for ScriptedConnector {
+    type Conn<'a> = NullTransport;
+    type Error = Unreachable;
+
+    async fn connect(&mut self) -> Result<Self::Conn<'_>, Self::Error> {
+        if self.reachable {
+            Ok(NullTransport)
+        } else {
+            Err(Unreachable)
+        }
+    }
+}
+
+/// Run one session attempt of a client whose pool refuses the
+/// authorisation, over a scripted connector.
+fn attempt(reachable: bool) -> (Result<(), SessionError<Unreachable>>, u32) {
+    let asic: AsicSession = AsicSession::new();
+    let mut state = StratumState::new(0);
+    let mut client = FailingClient::new(Error::SessionRejected(SessionRejection::AuthorizeRefused));
+    let result = embassy_futures::block_on(run_stratum_session(
+        &mut ScriptedConnector { reachable },
+        &mut client,
+        asic.pool_handle(0),
+        &mut state,
+        None,
+        &mut NoExtension,
+    ));
+    (result, client.handshakes)
+}
+
+rusty_fork_test! {
+    // A connector that fails ends the attempt before any handshake, and the
+    // failure reads as transient so the caller retries at the transport cadence.
+    #[test]
+    fn a_failed_connect_starts_no_session_and_is_not_a_rejection() {
+        let (result, handshakes) = attempt(false);
+        let error = result.expect_err("the connector failed");
+        assert!(matches!(error, SessionError::Connect(Unreachable)));
+        assert!(!error.is_rejection());
+        assert_eq!(handshakes, 0);
+    }
+}
+
+rusty_fork_test! {
+    // A session the pool refuses over a connected transport surfaces as a
+    // rejection, so the caller retries it at the slower cadence.
+    #[test]
+    fn a_refused_session_over_a_connected_transport_is_a_rejection() {
+        let (result, handshakes) = attempt(true);
+        let error = result.expect_err("the pool refused the session");
+        assert!(matches!(
+            error,
+            SessionError::Session(Error::SessionRejected(SessionRejection::AuthorizeRefused))
+        ));
+        assert!(error.is_rejection());
+        assert_eq!(handshakes, 1);
     }
 }
