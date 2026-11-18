@@ -415,7 +415,7 @@ async fn submit_encodes_mining_submit_with_wire_job_id() {
 
     assert!(bytes.contains("\"method\":\"mining.submit\""), "{bytes}");
     assert!(
-        bytes.contains("\"1d2e0c4d3d\""),
+        bytes.contains(&std::format!("\"{NOTIFY_JOB_ID}\"")),
         "wire job_id must round-trip: {bytes}"
     );
     assert!(bytes.contains("\"aabbccdd\""), "extranonce_2 hex: {bytes}");
@@ -520,7 +520,7 @@ fn build_notify_line_with_coinbase_2_len(
     let prev_hash = "ef4b9a48c7986466de4adc002f7337a6e121bc43000376ea0000000000000000";
     let clean = if clean_jobs { "true" } else { "false" };
     std::format!(
-        r#"{{"id":null,"method":"mining.notify","params":["1d2e0c4d3d","{prev_hash}","{coinbase_1}","{coinbase_2}",{merkle},"20000004","1705c739","64495522",{clean}]}}"#
+        r#"{{"id":null,"method":"mining.notify","params":["{NOTIFY_JOB_ID}","{prev_hash}","{coinbase_1}","{coinbase_2}",{merkle},"20000004","1705c739","64495522",{clean}]}}"#
     )
 }
 
@@ -544,7 +544,7 @@ fn build_notify_line(clean_jobs: bool) -> std::string::String {
     let prev_hash = "ef4b9a48c7986466de4adc002f7337a6e121bc43000376ea0000000000000000";
     let clean = if clean_jobs { "true" } else { "false" };
     std::format!(
-        r#"{{"id":null,"method":"mining.notify","params":["1d2e0c4d3d","{prev_hash}","{coinbase_1}","{coinbase_2}",{merkle},"20000004","1705c739","64495522",{clean}]}}"#
+        r#"{{"id":null,"method":"mining.notify","params":["{NOTIFY_JOB_ID}","{prev_hash}","{coinbase_1}","{coinbase_2}",{merkle},"20000004","1705c739","64495522",{clean}]}}"#
     )
 }
 
@@ -889,4 +889,133 @@ fn accept_with_no_buffered_line_reports_nothing() {
         visitor.new_jobs + visitor.submit_results + visitor.session_updates,
         0
     );
+}
+
+/// The wire job id of the notify line the tests feed.
+const NOTIFY_JOB_ID: &str = "1d2e0c4d3d";
+
+/// Prime a session whose pool assigned `extranonce_2_size`, with one job
+/// under `wire_job_id`, which the adapter numbers `JobId(0)`.
+async fn client_with_job<'cfg>(
+    config: &'cfg Sv1Config,
+    extranonce_2_size: usize,
+    wire_job_id: &str,
+) -> StratumV1Client<'cfg> {
+    let mut client = StratumV1Client::new(config);
+    let reply = std::format!(
+        r#"{{"id":{{id}},"result":[[["mining.notify","abc"]],"deadbeef",{extranonce_2_size}],"error":null}}"#,
+    );
+    let subscribed = accept_reply(&mut client, PendingRequestKind::Subscribe, &reply).await;
+    assert_eq!(subscribed.session_updates, 1);
+    let notify = build_notify_line(false).replace(NOTIFY_JOB_ID, wire_job_id);
+    let job = pump_one(&mut client, notify.as_bytes()).await;
+    assert_eq!(job.new_jobs, 1);
+    client
+}
+
+/// A share with an `extranonce_2` of `bytes` for `JobId(0)`.
+fn share_with_extranonce_2(bytes: &[u8]) -> Share<'_> {
+    Share {
+        id: JobId(0),
+        nonce: 0xdead_beef,
+        ntime: 0x6044_9522,
+        version_bits: 0x1fff_e000,
+        extranonce_2: bytes,
+    }
+}
+
+// The pool checks a share against the whole `extranonce_2` it assigned,
+// so the longest one the session accepts goes out complete.
+#[tokio::test]
+async fn submit_sends_the_longest_extranonce_2_complete() {
+    let config = test_config();
+    let mut client = client_with_job(&config, MAX_EXTRANONCE_2, NOTIFY_JOB_ID).await;
+    let extranonce_2: [u8; MAX_EXTRANONCE_2] = core::array::from_fn(|index| {
+        0xa0 + u8::try_from(index).expect("test fixture: the index fits a byte")
+    });
+    assert_eq!(
+        client.submit(&share_with_extranonce_2(&extranonce_2)),
+        Ok(())
+    );
+    let line = flushed(&mut client).await;
+    assert!(
+        line.contains("\"a0a1a2a3a4a5a6a7a8a9aaabacadaeaf\""),
+        "{line}"
+    );
+}
+
+// A share the adapter cannot encode ends as an error and leaves the
+// outbound slot free, because a cut `extranonce_2` is a share the pool
+// refuses.
+#[tokio::test]
+async fn submit_refuses_an_extranonce_2_past_the_share_buffer() {
+    let config = test_config();
+    let mut client = client_with_job(&config, MAX_EXTRANONCE_2, NOTIFY_JOB_ID).await;
+    let too_long = [0xa5u8; MAX_EXTRANONCE_2 + 1];
+    assert_eq!(
+        client.submit(&share_with_extranonce_2(&too_long)),
+        Err(Error::Adapter)
+    );
+    assert_eq!(
+        client.submit(&share_with_extranonce_2(&too_long[..MAX_EXTRANONCE_2])),
+        Ok(())
+    );
+}
+
+// The submit line holds the longest user, job id and `extranonce_2` the
+// adapter accepts, so no accepted session produces a share that cannot
+// be sent.
+#[tokio::test]
+async fn submit_fits_the_longest_line_in_the_encode_buffer() {
+    let user = "u".repeat(crate::config::MAX_USER_LEN);
+    let config = Sv1Config::new(&user, "x").expect("test fixture: the user fits Sv1Config");
+    let wire_job_id = "j".repeat(MAX_JOB_ID_CHARS);
+    let mut client = client_with_job(&config, MAX_EXTRANONCE_2, &wire_job_id).await;
+    let extranonce_2 = [0xa5u8; MAX_EXTRANONCE_2];
+    assert_eq!(
+        client.submit(&share_with_extranonce_2(&extranonce_2)),
+        Ok(())
+    );
+    let line = flushed(&mut client).await;
+    // The request id of this line has one digit, and the longest id has
+    // as many as `u32::MAX`.
+    assert!(line.starts_with(r#"{"id":2,"#), "{line}");
+    let longest_id_digits = std::format!("{}", u32::MAX).len();
+    assert!(line.len() + longest_id_digits - 1 <= ENCODE_BUFFER_BYTES);
+    assert!(line.contains(&user), "{line}");
+    assert!(line.contains(&wire_job_id), "{line}");
+    assert!(line.contains(&"a5".repeat(MAX_EXTRANONCE_2)), "{line}");
+}
+
+// A size the client accepts at subscribe is accepted in the notification
+// too, and it is applied together with the prefix.
+#[tokio::test]
+async fn set_extranonce_applies_every_size_the_subscribe_accepts() {
+    for size in [crate::scratch::MAX_EXTRANONCE_1 + 1, MAX_EXTRANONCE_2] {
+        let config = test_config();
+        let mut client = client_with_job(&config, 4, NOTIFY_JOB_ID).await;
+        let line = std::format!(
+            r#"{{"id":null,"method":"mining.set_extranonce","params":["cafe",{size}]}}"#,
+        );
+        let visitor = pump_one(&mut client, line.as_bytes()).await;
+        let size = u8::try_from(size).expect("test fixture: the size fits a byte");
+        assert_eq!(visitor.session_updates, 1, "{line}");
+        assert_eq!(visitor.last_prefix.as_deref(), Some(&[0xca, 0xfe][..]));
+        assert_eq!(visitor.last_extranonce_2_size, Some(size), "{line}");
+        assert_eq!(client.session.extranonce_2_size, size, "{line}");
+
+        let job = pump_one(&mut client, build_notify_line(false).as_bytes()).await;
+        assert_eq!(job.last_extranonce_2_size, Some(size), "{line}");
+    }
+}
+
+#[tokio::test]
+async fn a_subscribe_reply_at_the_share_buffer_limit_is_applied() {
+    let config = test_config();
+    let client = client_with_job(&config, MAX_EXTRANONCE_2, NOTIFY_JOB_ID).await;
+    assert_eq!(
+        usize::from(client.session.extranonce_2_size),
+        MAX_EXTRANONCE_2
+    );
+    assert_eq!(rejection(&client), None);
 }

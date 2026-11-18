@@ -241,7 +241,9 @@ impl MiningClient for StratumV1Client<'_> {
     /// Encode a `mining.submit` request into the outbound slot.
     /// Returns `Err(Error::UnknownJobId)` if `share.id` no longer
     /// has a wire-form mapping (the `JobId` ring rotated past it),
-    /// `Err(Error::Busy)` if the outbound slot is busy.
+    /// `Err(Error::Busy)` if the outbound slot is busy,
+    /// `Err(Error::Adapter)` if `share.extranonce_2` is longer than
+    /// [`MAX_EXTRANONCE_2`].
     /// The next `drive()` flushes the encoded bytes.
     fn submit(&mut self, share: &Share<'_>) -> Result<(), Error> {
         if let V1State::Rejected(cause) = self.state {
@@ -262,6 +264,17 @@ impl MiningClient for StratumV1Client<'_> {
             .push_str(wire_borrow)
             .map_err(|_| Error::Adapter)?;
 
+        // A cut `extranonce_2` is a share the pool refuses, so a longer
+        // one ends here, before the request takes an id.
+        if share.extranonce_2.len() > MAX_EXTRANONCE_2 {
+            return Err(Error::Adapter);
+        }
+        let mut extranonce_2_hex = String::<{ MAX_EXTRANONCE_2 * 2 }>::new();
+        for byte in share.extranonce_2 {
+            // The guard above holds the hex to the capacity.
+            let _ = write!(&mut extranonce_2_hex, "{byte:02x}");
+        }
+
         let pool_difficulty =
             mining_protocol::difficulty::Target::from_le_array(self.session.target)
                 .difficulty()
@@ -271,10 +284,6 @@ impl MiningClient for StratumV1Client<'_> {
             .pending
             .register(PendingRequestKind::Submit { pool_difficulty });
 
-        let mut extranonce_2_hex = String::<{ crate::scratch::MAX_EXTRANONCE_1 * 2 }>::new();
-        for byte in share.extranonce_2 {
-            let _ = write!(&mut extranonce_2_hex, "{byte:02x}");
-        }
         let mut ntime_hex = String::<8>::new();
         let _ = write!(&mut ntime_hex, "{:08x}", share.ntime);
         let mut nonce_hex = String::<8>::new();
@@ -422,8 +431,6 @@ impl MiningClient for StratumV1Client<'_> {
                     } else if self
                         .session
                         .store_extranonce_1(set_extranonce.extra_nonce_1)
-                        && set_extranonce.extra_nonce_2_size as usize
-                            <= crate::scratch::MAX_EXTRANONCE_1
                     {
                         self.session.extranonce_2_size = set_extranonce.extra_nonce_2_size;
                         let prefix = &self.session.extranonce_1[..self.session.extranonce_1_len];
