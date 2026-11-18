@@ -26,3 +26,15 @@ serde           = { workspace = true }
 [dev-dependencies]
 heapless   = { workspace = true }
 serde_json = { workspace = true }
+# The button tests step `wait_for_hold` one sample at a time, so they need
+# a clock that moves only when a test moves it. `mock-driver` supplies
+# that clock, the same way the `run_thermal` tests of `ubos-thermal` take
+# it, and `generic-queue-8` gives the `Ticker` a timer queue to register
+# on.
+embassy-time     = { workspace = true, features = ["generic-queue-8", "mock-driver"] }
+# The mock clock keeps its time behind a critical section, which needs an
+# implementation on the host.
+critical-section = { workspace = true, features = ["std"] }
+# The mock clock is one for the process, so each button test steps it in
+# a process of its own.
+rusty-fork       = { workspace = true }

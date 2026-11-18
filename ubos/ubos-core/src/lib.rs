@@ -31,6 +31,10 @@
 //! to its platform crate.
 #![no_std]
 
+// The host test binary links std for the `rusty-fork` macro.
+#[cfg(test)]
+extern crate std;
+
 pub mod button;
 pub mod consts;
 pub mod entropy;

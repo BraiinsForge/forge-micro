@@ -4311,6 +4311,7 @@ dependencies = [
 name = "ubos-core"
 version = "0.1.0"
 dependencies = [
+ "critical-section",
  "defmt 1.2.0",
  "embassy-sync 0.8.0",
  "embassy-time",
@@ -4318,6 +4319,7 @@ dependencies = [
  "heapless 0.9.4",
  "portable-atomic",
  "postcard-schema",
+ "rusty-fork",
  "schemars",
  "serde",
  "serde_json",

@@ -35,6 +35,10 @@
 use embassy_time::{Duration, Instant, Ticker};
 use embedded_hal::digital::InputPin;
 
+#[cfg(test)]
+#[path = "tests/button.rs"]
+mod tests;
+
 /// Timing and polarity for [`wait_for_hold`].
 #[derive(Clone, Copy)]
 pub struct HoldConfig {
