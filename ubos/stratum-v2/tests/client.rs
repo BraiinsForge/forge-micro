@@ -1697,3 +1697,86 @@ async fn a_flush_notification_preserves_a_partial_inbound_frame() {
     assert_eq!(visitor.extension_frames.len(), 1);
     assert_eq!(visitor.extension_frames[0].3, FOREIGN_PAYLOAD);
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Group 4 — handshake failures
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// Run the client's `connect` against a fake pool that answers the noise
+/// handshake with `cert`, and return what `connect` reported.
+async fn connect_against(
+    config: &Sv2Config,
+    cert: &CertificateWithPrivateKey,
+) -> Result<(), Error> {
+    let (client_duplex, mut pool_duplex) = tokio::io::duplex(8192);
+    let mut client = StratumV2Client::new(config, crypto_ctx(), OsRng);
+    let mut client_transport = FromTokio::new(client_duplex);
+    let (connect_result, _pool_session) =
+        tokio::join!(client.connect(&mut client_transport), async {
+            let mut wrapped = FromTokio::new(&mut pool_duplex);
+            accept(&mut wrapped, OsRng, crypto_ctx(), cert).await
+        });
+    connect_result
+}
+
+// A pool whose certificate the configured authority signed is accepted,
+// which is the one case a production session may mine on.
+#[tokio::test]
+async fn a_certificate_signed_by_the_configured_authority_connects() {
+    let cert = make_server_cert();
+    let authority: [u8; 32] = cert.authority_public_key.into();
+    let config =
+        Sv2Config::new("test.worker", Some(authority)).expect("BUG: worker name fits in 128 bytes");
+    assert_eq!(connect_against(&config, &cert).await, Ok(()));
+}
+
+// A pool whose certificate another authority signed is refused as an
+// authentication failure, so the caller treats it as a rejection and does
+// not send its shares to an impostor.
+#[tokio::test]
+async fn a_certificate_signed_by_another_authority_fails_authentication() {
+    let cert = make_server_cert();
+    let other_authority: [u8; 32] = make_server_cert().authority_public_key.into();
+    let config = Sv2Config::new("test.worker", Some(other_authority))
+        .expect("BUG: worker name fits in 128 bytes");
+    assert_eq!(
+        connect_against(&config, &cert).await,
+        Err(Error::AuthFailed)
+    );
+}
+
+// A pool that closes the connection in the middle of the handshake is a
+// transport failure, which the caller retries at the transport cadence.
+#[tokio::test]
+async fn a_connection_closed_during_the_handshake_is_a_transport_error() {
+    let config = default_config();
+    let mut client = StratumV2Client::new(&config, crypto_ctx(), OsRng);
+    let mut transport = EofTransport::new();
+    assert_eq!(client.connect(&mut transport).await, Err(Error::Transport));
+    assert!(
+        !transport.written.is_empty(),
+        "the client must have sent its first handshake message",
+    );
+}
+
+// A peer that answers the handshake with bytes that are no handshake
+// message is a transport failure, and the client sends it nothing more.
+#[tokio::test]
+async fn a_garbage_handshake_reply_is_a_transport_error() {
+    use tokio::io::AsyncWriteExt as _;
+
+    const GARBAGE_BYTES: usize = 1024;
+    let config = default_config();
+    let (client_duplex, mut pool_duplex) = tokio::io::duplex(8192);
+    let mut client = StratumV2Client::new(&config, crypto_ctx(), OsRng);
+    let mut client_transport = FromTokio::new(client_duplex);
+    pool_duplex
+        .write_all(&[0xFF; GARBAGE_BYTES])
+        .await
+        .expect("BUG: duplex write failed");
+
+    assert_eq!(
+        client.connect(&mut client_transport).await,
+        Err(Error::Transport)
+    );
+}
