@@ -52,6 +52,10 @@ mod tests_fixture;
 mod tests_memory;
 
 #[cfg(test)]
+#[path = "tests/load.rs"]
+mod tests_load;
+
+#[cfg(test)]
 #[path = "tests/storage.rs"]
 mod tests_storage;
 
