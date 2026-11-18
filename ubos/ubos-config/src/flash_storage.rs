@@ -77,3 +77,7 @@ impl<F: NorFlash> Storage for FlashStorage<F> {
         self.map.store_item(&mut scratch, &key, &data).await
     }
 }
+
+#[cfg(test)]
+#[path = "tests/flash_storage.rs"]
+mod tests;
