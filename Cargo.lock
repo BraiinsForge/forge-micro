@@ -4279,6 +4279,7 @@ dependencies = [
  "serde-json-core",
  "serde_json",
  "sha2 0.11.2",
+ "transitions",
  "ubos-core",
  "ubos-events",
  "ubos-logging",

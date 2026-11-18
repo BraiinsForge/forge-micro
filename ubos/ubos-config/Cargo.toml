@@ -32,6 +32,7 @@ serde                  = { version = "1", default-features = false, features = [
 ubos-core              = { workspace = true }
 ubos-events            = { workspace = true, default-features = false }
 ubos-logging           = { workspace = true }
+transitions            = { workspace = true }
 postcard               = { workspace = true }
 postcard-schema        = { workspace = true }
 schemars               = { workspace = true, optional = true }

@@ -54,14 +54,15 @@ gives the framework's table of contents.
 The firmware framework is split along domain lines. `ubos-core` and
 `ubos-logging` are leaf crates with no workspace dependency.
 `ubos-events` depends only on `ubos-logging`. `ubos-config` depends only
-on those three crates, and it names no board. `ubos-metrics` depends
-on `ubos-core` and `ubos-logging` only. `ubos-asic` depends on
-`ubos-core`, `ubos-config` and `ubos-temperature`. A hashboard
-descriptor holds the values that its model hands to a new config, and
-it lists the sensors on its board. `nix/crate-layers.nix`
-lists the workspace crates that each of these base crates can depend
-on. The `crate-layers` check fails when a manifest of a base crate
-lists a workspace crate that its row does not name.
+on those three crates and on `transitions`, and it names no board.
+`ubos-metrics` depends on `ubos-core` and `ubos-logging` only.
+`ubos-asic` depends on `ubos-core`, `ubos-config` and
+`ubos-temperature`. A hashboard descriptor holds the values that its
+model hands to a new config, and it lists the sensors on its board.
+`nix/crate-layers.nix` lists the workspace crates that each of these
+base crates can depend on. The `crate-layers` check fails when a
+manifest of a base crate lists a workspace crate that its row does not
+name.
 
 The chain `(core + logging + config) ← ubos-net` runs strictly one-way
 above them. `ubos-net` and `ubos-http` depend on
