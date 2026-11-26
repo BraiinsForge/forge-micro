@@ -63,9 +63,11 @@ pub enum SessionRejection {
     SetupConnectionError,
     /// V2 `OpenMiningChannel.Error` received.
     OpenMiningChannelError,
-    /// Pool advertised an extranonce longer than
+    /// Pool assigned an extranonce the client cannot hold: an
+    /// `extranonce_2` longer than
     /// [`MAX_EXTRANONCE_2`](crate::MAX_EXTRANONCE_2), which would
-    /// truncate into the per-share buffer and waste every share.
+    /// truncate into the per-share buffer and waste every share, or a
+    /// prefix the adapter cannot store.
     ExtranonceTooLarge,
     /// Pool granted no version rolling. Without it a chain searches only
     /// the 32-bit nonce of each header, which it exhausts in

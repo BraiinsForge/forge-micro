@@ -1009,6 +1009,27 @@ async fn set_extranonce_applies_every_size_the_subscribe_accepts() {
     }
 }
 
+// A prefix the adapter cannot store ends the session, because the pool
+// already checks shares against it and the old one earns nothing.
+#[tokio::test]
+async fn set_extranonce_with_an_unusable_prefix_ends_the_session() {
+    for prefix in ["00112233445566778899", "cafe0g", "caf"] {
+        let config = test_config();
+        let mut client = client_with_job(&config, 4, NOTIFY_JOB_ID).await;
+        let line = std::format!(
+            r#"{{"id":null,"method":"mining.set_extranonce","params":["{prefix}",6]}}"#,
+        );
+        let visitor = pump_one(&mut client, line.as_bytes()).await;
+        assert_eq!(visitor.session_updates, 0, "{line}");
+        assert_eq!(client.session.extranonce_2_size, 4, "{line}");
+        assert_eq!(
+            rejection(&client),
+            Some(SessionRejection::ExtranonceTooLarge),
+            "{line}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn a_subscribe_reply_at_the_share_buffer_limit_is_applied() {
     let config = test_config();
@@ -1035,4 +1056,31 @@ async fn a_long_subscribe_reply_is_applied() {
     assert_eq!(visitor.session_updates, 1);
     assert_eq!(rejection(&client), None);
     assert_eq!(client.session.extranonce_2_size, 4);
+}
+
+// A subscribe reply that gives no usable extranonce ends the session,
+// because every job after it would hash a coinbase the pool does not
+// hold.
+#[tokio::test]
+async fn a_subscribe_reply_without_a_usable_extranonce_ends_the_session() {
+    for (reply, expected) in [
+        (
+            r#"{"id":{id},"result":true,"error":null}"#,
+            SessionRejection::SubscribeRefused,
+        ),
+        (
+            r#"{"id":{id},"result":[[["mining.notify","abc"]],"deadbeef"],"error":null}"#,
+            SessionRejection::SubscribeRefused,
+        ),
+        (
+            r#"{"id":{id},"result":[[["mining.notify","abc"]],"00112233445566778899",4],"error":null}"#,
+            SessionRejection::ExtranonceTooLarge,
+        ),
+    ] {
+        let config = test_config();
+        let mut client = StratumV1Client::new(&config);
+        let visitor = accept_reply(&mut client, PendingRequestKind::Subscribe, reply).await;
+        assert_eq!(visitor.session_updates, 0, "{reply}");
+        assert_eq!(rejection(&client), Some(expected), "{reply}");
+    }
 }

@@ -28,7 +28,7 @@
 
 use heapless::String;
 use mining_protocol::hex::decode_to_slice as decode_hex;
-use mining_protocol::{JobId, JobIdRing};
+use mining_protocol::{JobId, JobIdRing, MAX_EXTRANONCE_2, SessionRejection};
 
 use crate::scratch::MAX_EXTRANONCE_1;
 
@@ -175,7 +175,30 @@ impl SessionState {
         self.job_id_ring.allocate(wire)
     }
 
-    pub(crate) fn store_extranonce_1(&mut self, hex: &str) -> bool {
+    /// Take the extranonce a pool assigns, in the subscribe result or in
+    /// a later `mining.set_extranonce`. Both carry the same two values
+    /// under the same limits, so both go through this one check.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SessionRejection::ExtranonceTooLarge`] when
+    /// `extranonce_2_size` is past [`MAX_EXTRANONCE_2`] or the session
+    /// cannot store `extranonce_1_hex`. The size stays as it was.
+    pub(crate) fn set_extranonce(
+        &mut self,
+        extranonce_1_hex: &str,
+        extranonce_2_size: u8,
+    ) -> Result<(), SessionRejection> {
+        if usize::from(extranonce_2_size) > MAX_EXTRANONCE_2
+            || !self.store_extranonce_1(extranonce_1_hex)
+        {
+            return Err(SessionRejection::ExtranonceTooLarge);
+        }
+        self.extranonce_2_size = extranonce_2_size;
+        Ok(())
+    }
+
+    fn store_extranonce_1(&mut self, hex: &str) -> bool {
         let hex_bytes = hex.as_bytes();
         if hex_bytes.len() / 2 > self.extranonce_1.len() {
             return false;
