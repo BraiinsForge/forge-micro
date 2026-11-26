@@ -1019,3 +1019,20 @@ async fn a_subscribe_reply_at_the_share_buffer_limit_is_applied() {
     );
     assert_eq!(rejection(&client), None);
 }
+
+// A pool may list several subscriptions with long ids, and the extranonce
+// stands after them, so the whole result is read.
+#[tokio::test]
+async fn a_long_subscribe_reply_is_applied() {
+    const SUBSCRIPTION_ID_BYTES: usize = 300;
+    let config = test_config();
+    let mut client = StratumV1Client::new(&config);
+    let reply = std::format!(
+        r#"{{"id":{{id}},"result":[[["mining.notify","{}"]],"deadbeef",4],"error":null}}"#,
+        "a".repeat(SUBSCRIPTION_ID_BYTES)
+    );
+    let visitor = accept_reply(&mut client, PendingRequestKind::Subscribe, &reply).await;
+    assert_eq!(visitor.session_updates, 1);
+    assert_eq!(rejection(&client), None);
+    assert_eq!(client.session.extranonce_2_size, 4);
+}

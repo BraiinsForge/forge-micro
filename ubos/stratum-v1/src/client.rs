@@ -81,11 +81,6 @@ pub const ENCODE_BUFFER_BYTES: usize = 512;
 const CONFIGURE_MAP: &[u8] =
     br#"{"version-rolling.mask":"1fffe000","version-rolling.min-bit-count":2}"#;
 
-/// Bytes reserved for the `result` slice copied out of a handshake
-/// response. Public pools' configure and subscribe results stay well
-/// under this bound.
-const HANDSHAKE_RESULT_BYTES: usize = 256;
-
 /// Stratum V1 protocol adapter.
 ///
 /// Owns the wire buffer, decode scratch, and persistent session
@@ -731,12 +726,7 @@ fn dispatch_response<V: MiningClientVisitor>(
                     return Some(SessionRejection::SubscribeRefused);
                 }
             };
-            // Copy the result slice out so we can re-parse it
-            // without holding the wire-buffer borrow.
-            let mut buffer = [0u8; HANDSHAKE_RESULT_BYTES];
-            let len = result.len().min(buffer.len());
-            buffer[..len].copy_from_slice(&result[..len]);
-            let Ok(parsed) = parse_subscribe_result(&buffer[..len]) else {
+            let Ok(parsed) = parse_subscribe_result(result) else {
                 return None;
             };
             if usize::from(parsed.2) > MAX_EXTRANONCE_2 {
