@@ -49,6 +49,7 @@ let
         "ubos-logging"
         "ubos-metrics"
         "ubos-led"
+        "ubos-assets"
         "serial-baudrate"
         "mining-protocol"
         "ii-sv2"

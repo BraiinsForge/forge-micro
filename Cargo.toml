@@ -18,6 +18,7 @@ members = [
     "ubos/esp32s3-tsens",
     "ubos/mining-protocol",
     "ubos/ubos-asic",
+    "ubos/ubos-assets",
     "ubos/ubos-mining",
     "ubos/rp-bootloader",
     "ubos/rp235x-sha256",
@@ -113,6 +114,9 @@ profont           = { version = "0.7.0", default-features = false }
 format_no_std     = "1.2.0"
 sha2              = { version = "0.11", default-features = false }
 crc               = { version = "3", default-features = false }
+# The ZIP archive of the brand assets: a no_std reader that hands out each
+# file in place, and the writer that the image tool builds it with.
+rawzip            = { version = "0.5", default-features = false }
 bitfield-struct   = "0.13"
 zerocopy          = { version = "0.8", default-features = false, features = ["derive"] }
 schemars          = { version = "1.2", default-features = false, features = ["derive"] }

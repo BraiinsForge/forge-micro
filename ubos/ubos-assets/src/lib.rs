@@ -1,0 +1,32 @@
+// Copyright (C) 2026  Braiins Systems s.r.o.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+//
+// Braiins Systems s.r.o. reserves the right to grant any party a license
+// to this program, or any part thereof, under any terms, and such a grant
+// shall be considered distinct from the grant above.
+
+//! The brand assets of a board, read in place from a ZIP archive in a flash
+//! partition that no update writes.
+//!
+//! The archive stores each file as it is, so on a board that maps its flash
+//! into memory an asset is a slice of the partition and needs no copy.
+
+#![cfg_attr(not(test), no_std)]
+
+mod asset;
+mod assets;
+
+pub use asset::{Asset, Format};
+pub use assets::{Assets, ERASED, Error, PARTITION_LEN};

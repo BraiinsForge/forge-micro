@@ -3159,6 +3159,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69"
 
 [[package]]
+name = "rawzip"
+version = "0.5.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ebe3170012078772481d436f07d89252ed3334a1173de1ea99247459a2931313"
+
+[[package]]
 name = "redox_syscall"
 version = "0.5.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4214,6 +4220,14 @@ dependencies = [
  "ubos-config",
  "ubos-core",
  "ubos-temperature",
+]
+
+[[package]]
+name = "ubos-assets"
+version = "0.1.0"
+dependencies = [
+ "defmt 1.2.0",
+ "rawzip",
 ]
 
 [[package]]

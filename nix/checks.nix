@@ -141,6 +141,7 @@ let
     clippy-ubos-psu.crate = "ubos-psu";
     clippy-snapshot.crate = "snapshot";
     clippy-ubos-eeprom.crate = "ubos-eeprom";
+    clippy-ubos-assets.crate = "ubos-assets";
     clippy-embedded-i2c-unix.crate = "embedded-i2c-unix";
     clippy-ubos-mining.crate = "ubos-mining";
     clippy-mining-protocol.crate = "mining-protocol";
@@ -218,6 +219,7 @@ let
     test-ubos-psu.crate = "ubos-psu";
     test-snapshot.crate = "snapshot";
     test-ubos-eeprom.crate = "ubos-eeprom";
+    test-ubos-assets.crate = "ubos-assets";
     test-embedded-i2c-unix.crate = "embedded-i2c-unix";
     test-ubos-auth.crate = "ubos-auth";
     test-ubos-build.crate = "ubos-build";

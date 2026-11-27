@@ -1,0 +1,21 @@
+[package]
+publish.workspace = true
+license.workspace = true
+edition.workspace = true
+name        = "ubos-assets"
+version     = "0.1.0"
+description = "no_std brand assets of a board, read in place from a ZIP archive in their flash partition."
+
+[lints]
+workspace = true
+
+[features]
+default = []
+defmt   = ["dep:defmt"]
+
+[dependencies]
+defmt  = { workspace = true, optional = true }
+rawzip = { workspace = true }
+
+[package.metadata.cargo-machete]
+ignored = ["defmt"]
