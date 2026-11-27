@@ -17,8 +17,8 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! The boot glue: the chip id the MAC derives from, the entropy seeds and
-//! the `WIZnet` bring-up.
+//! The boot glue: the chip id the MAC derives from, the entropy seeds, the
+//! in-place view of a flash partition and the `WIZnet` bring-up.
 
 use defmt::error;
 use embassy_net_wiznet::chip::Chip;
@@ -66,6 +66,24 @@ where
         return [0u8; 8];
     }
     uid
+}
+
+/// The bytes of `range` of the flash, read in place through the XIP window,
+/// for a partition that the firmware only reads.
+///
+/// # Safety
+///
+/// `range` must lie inside the flash chip, and nothing may write it while
+/// the firmware runs. A range past the window of the flash driver meets the
+/// second, because no driver write reaches it.
+#[must_use]
+pub unsafe fn flash_partition(range: core::ops::Range<u32>) -> &'static [u8] {
+    let start = embassy_rp::flash::FLASH_BASE
+        .cast::<u8>()
+        .wrapping_add(range.start as usize);
+    // SAFETY: the caller keeps `range` inside the flash, which the XIP
+    // window maps, and unwritten for the life of the slice.
+    unsafe { core::slice::from_raw_parts(start, range.len()) }
 }
 
 /// Every seed from the ring oscillator. The RP2040 has no hardware TRNG,
