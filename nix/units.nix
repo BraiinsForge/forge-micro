@@ -45,7 +45,8 @@
   webuiHostEnv,
   webuiEnv,
   # Board targets beyond the ARM ones below, by triple, each written as
-  # the ARM entries are.
+  # the ARM entries are. One that names no stdenv builds with the cross
+  # set's own.
   extraTargets ? { },
 }:
 let
@@ -122,14 +123,16 @@ let
 
   # The cross package set's platform is the triple, so build scripts and
   # proc macros build for this machine and everything else for the
-  # board. The C of secp256k1-sys, which every board reaches through
-  # ii-sv2, compiles with the prebuilt arm-none-eabi-gcc, because the
-  # cross package set's gcc adds hardening flags Thumb-1 does not
-  # implement.
+  # board.
   rustLld = "${rustToolchain}/lib/rustlib/${pkgs.stdenv.hostPlatform.rust.rustcTarget}/bin/rust-lld";
   ccVar = triple: "CC_${builtins.replaceStrings [ "-" "." ] [ "_" "_" ] triple}";
   armTarget = triple: base: {
     inherit base;
+    # The stdenv carries no C compiler, because the set's gcc and newlib
+    # are in no binary cache. rust-lld links, and a crate whose build
+    # script compiles C names its compiler in its override, as
+    # secp256k1-sys, which every board reaches through ii-sv2, does below.
+    stdenv = cross: cross.stdenvNoCC;
     toolchain = rustToolchain;
     linker = rustLld;
     crateOverrides.secp256k1-sys = {
@@ -148,15 +151,21 @@ let
     triple: spec:
     spec
     // {
-      env = mkEnv {
-        pkgs = import nixpkgs {
-          inherit (pkgs.stdenv.hostPlatform) system;
-          crossSystem = spec.base // {
-            rust.rustcTarget = triple;
+      env =
+        let
+          cross = import nixpkgs {
+            inherit (pkgs.stdenv.hostPlatform) system;
+            crossSystem = spec.base // {
+              rust.rustcTarget = triple;
+            };
           };
+        in
+        mkEnv {
+          pkgs = cross // {
+            stdenv = (spec.stdenv or (set: set.stdenv)) cross;
+          };
+          inherit (spec) toolchain linker;
         };
-        inherit (spec) toolchain linker;
-      };
     }
   ) targetSpecs;
 
