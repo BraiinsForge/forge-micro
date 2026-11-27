@@ -12,10 +12,16 @@ workspace = true
 [features]
 default = []
 defmt   = ["dep:defmt"]
+# The image writer, for the tool that builds the partition.
+std     = ["rawzip/std"]
 
 [dependencies]
 defmt  = { workspace = true, optional = true }
 rawzip = { workspace = true }
+
+[dev-dependencies]
+# The tests build their partitions with the image writer.
+rawzip = { workspace = true, features = ["std"] }
 
 [package.metadata.cargo-machete]
 ignored = ["defmt"]

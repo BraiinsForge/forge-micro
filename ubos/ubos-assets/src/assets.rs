@@ -23,6 +23,10 @@ use rawzip::{CompressionMethod, ZipArchive, ZipSliceArchive, crc32};
 
 use crate::asset::Asset;
 
+#[cfg(test)]
+#[path = "tests/assets.rs"]
+mod tests;
+
 /// The length of the asset partition. The image fills it whole, so a write
 /// leaves no byte of an earlier image behind.
 pub const PARTITION_LEN: u32 = 2 * 1024 * 1024;

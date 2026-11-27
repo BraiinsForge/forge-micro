@@ -23,10 +23,14 @@
 //! The archive stores each file as it is, so on a board that maps its flash
 //! into memory an asset is a slice of the partition and needs no copy.
 
-#![cfg_attr(not(test), no_std)]
+#![cfg_attr(not(any(test, feature = "std")), no_std)]
 
 mod asset;
 mod assets;
+#[cfg(any(test, feature = "std"))]
+mod image;
 
 pub use asset::{Asset, Format};
 pub use assets::{Assets, ERASED, Error, PARTITION_LEN};
+#[cfg(any(test, feature = "std"))]
+pub use image::image;

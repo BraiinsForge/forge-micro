@@ -127,7 +127,7 @@ typed `TaskPool` static and so rejects generic task functions.
 | `ubos-asic`        | pure chip-protocol library: the vendor-neutral `ChainDriver` seam plus the BM13xx chip family |
 | `ubos-tuner`       | the tuner trait and the types it takes and returns. No loop and no tuner |
 | `ubos-eeprom`      | hashboard EEPROM read trait and the BOS-compatible wire format |
-| `ubos-assets`      | the brand assets of a board, read in place from a ZIP archive in a flash partition that no update writes |
+| `ubos-assets`      | the brand assets of a board, read in place from a ZIP archive in a flash partition that no update writes, and the image writer of the image tool |
 | `ubos-events`      | user-facing event log: a fixed-capacity RAM ring of encoded records, readable over HTTP |
 | `ubos-ota`         | board-agnostic OTA flash-write engine; each platform crate supplies a backend |
 | `mining-protocol`  | protocol-agnostic mining client trait and the stratum-to-chip boundary types |
