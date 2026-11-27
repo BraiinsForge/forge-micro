@@ -320,6 +320,27 @@ fn publish_name(name: &str, publish: fn(ubos_api::HwString)) {
     publish(unwrap!(ubos_api::HwString::try_from(name)));
 }
 
+/// Logs what the brand asset partition holds.
+fn log_assets() {
+    // Safety: the partition lies inside the 16 MiB flash and past the window
+    // of the flash driver.
+    let partition = unsafe { ubos_rp::boot::flash_partition(config::Flash::ASSETS_RANGE) };
+    let assets = match ubos_assets::Assets::new(partition) {
+        Ok(assets) => assets,
+        Err(error) => {
+            warn!("assets: the partition read failed: {}", error);
+            return;
+        }
+    };
+    for asset in ubos_assets::Asset::ALL {
+        match assets.get(asset) {
+            Ok(Some(bytes)) => info!("asset {}: {}, {} B", asset, asset.format(), bytes.len()),
+            Ok(None) => info!("asset {}: none in the partition", asset),
+            Err(error) => warn!("asset {}: the read failed: {}", asset, error),
+        }
+    }
+}
+
 #[embassy_executor::task]
 // `items_after_statements` fires on the `StaticCell` declarations that follow
 // `let` bindings inside the I2C and network scopes; static items must sit at
@@ -351,6 +372,10 @@ async fn boot(spawner: Spawner) {
 
     // Runs before core 1 starts: the flash op pauses the other core.
     ubos_rp::ota::mark_booted(shared_flash);
+
+    // After the mark, so a partition that is slow to read cannot roll back a
+    // good image.
+    log_assets();
 
     let ota_target = OTA_TARGET.init(ubos_ota::OtaEngine::new(
         ubos_rp::ota::RpBackend::new(shared_flash),

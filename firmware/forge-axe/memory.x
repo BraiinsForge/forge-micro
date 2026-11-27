@@ -1,6 +1,7 @@
-/* The Forge Axe carries an RP2350B with external QSPI flash. It
+/* The Forge Axe carries an RP2350B with 16 MB of external QSPI flash. It
    reuses the rp2350-bootloader, so the partition layout below follows
-   the shared 2 MB scheme; any flash beyond it is left unused. */
+   the shared 2 MB scheme. The brand assets follow it, outside every
+   region below: see `Flash::ASSETS_RANGE` in src/config.rs. */
 MEMORY {
     /* Zero-length anchor so the embassy-boot linker symbols below can
        compute offsets relative to the physical flash base (0x10000000)

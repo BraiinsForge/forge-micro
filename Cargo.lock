@@ -2009,6 +2009,7 @@ dependencies = [
  "static_cell",
  "ubos-api",
  "ubos-asic",
+ "ubos-assets",
  "ubos-auth",
  "ubos-build",
  "ubos-config",

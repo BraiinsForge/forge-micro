@@ -238,15 +238,22 @@ pub const FIRMWARE_VERSION: u32 = match option_env!("UBOS_FW_VERSION") {
     None => 1,
 };
 
-/// `SIZE` is the 2 MiB window this driver instance maps of a larger physical
+/// `SIZE` is the 2 MiB window this driver instance maps of the 16 MiB
 /// device, and `CONFIG_RANGE` claims its final two 4 KiB erase sectors. The
 /// linker script does not enforce that boundary, so an application binary
 /// grown past the start of the range silently overwrites the config region.
+/// `ASSETS_RANGE` starts where the window ends, so no write through the
+/// driver reaches the brand assets in it, an OTA update included.
 pub struct Flash;
 impl Flash {
     pub const SIZE: usize = 2 * 1024 * 1024;
     pub const CONFIG_RANGE: core::ops::Range<u32> = 0x001F_E000..0x0020_0000;
+    pub const ASSETS_RANGE: core::ops::Range<u32> =
+        Self::CONFIG_RANGE.end..Self::CONFIG_RANGE.end + ubos_assets::PARTITION_LEN;
 }
+
+// The in-place view of the assets is sound only past the window.
+const _: () = assert!(Flash::ASSETS_RANGE.start as usize >= Flash::SIZE);
 
 /// The ACTIVE slot in `memory.x`: a larger image could never swap in.
 pub struct Ota;

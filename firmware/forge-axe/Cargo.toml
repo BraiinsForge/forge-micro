@@ -30,6 +30,7 @@ smart-leds           = "0.4"
 static_cell          = { workspace = true }
 ubos-api             = { workspace = true, features = ["defmt"] }
 ubos-asic            = { workspace = true }
+ubos-assets          = { workspace = true, features = ["defmt"] }
 ubos-auth            = { workspace = true, features = ["defmt"] }
 ubos-config          = { workspace = true, features = ["defmt"] }
 ubos-cooling         = { workspace = true, features = ["defmt"] }
