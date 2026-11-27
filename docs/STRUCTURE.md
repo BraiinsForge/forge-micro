@@ -168,9 +168,10 @@ is host code that a board reaches.
 Binaries that a developer runs on a development machine. A tool is not
 part of the firmware on any target, and no crate depends on one.
 
-| Crate      | Role                                                    |
-|------------|---------------------------------------------------------|
-| `snapshot` | renders a machine-state snapshot JSON file as a Markdown or HTML report |
+| Crate          | Role                                                |
+|----------------|-----------------------------------------------------|
+| `assets-image` | builds the image of the brand asset partition from a brand directory |
+| `snapshot`     | renders a machine-state snapshot JSON file as a Markdown or HTML report |
 
 ## `firmware/` — per-target binaries
 

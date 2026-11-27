@@ -1,0 +1,13 @@
+[package]
+publish.workspace = true
+license.workspace = true
+edition.workspace = true
+name        = "assets-image"
+version     = "0.1.0"
+description = "Builds the image of the brand asset partition from a brand directory."
+
+[lints]
+workspace = true
+
+[dependencies]
+ubos-assets = { workspace = true, features = ["std"] }

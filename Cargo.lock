@@ -123,6 +123,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "assets-image"
+version = "0.1.0"
+dependencies = [
+ "ubos-assets",
+]
+
+[[package]]
 name = "async-io"
 version = "2.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

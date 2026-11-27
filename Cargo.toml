@@ -53,6 +53,7 @@ members = [
     "ubos/ubos-rp",
     "ubos/ubos-temperature",
     "ubos/ubos-webui",
+    "tools/assets-image",
     "tools/snapshot",
 ]
 
@@ -141,6 +142,7 @@ ubos-mining       = { path = "ubos/ubos-mining", default-features = false }
 ii-sv2            = { path = "micro-sv2/ii-sv2", default-features = false }
 ubos-api          = { path = "ubos/ubos-api", default-features = false }
 ubos-asic         = { path = "ubos/ubos-asic" }
+ubos-assets       = { path = "ubos/ubos-assets", default-features = false }
 ubos-auth         = { path = "ubos/ubos-auth", default-features = false }
 ubos-build        = { path = "host/ubos-build" }
 ubos-core         = { path = "ubos/ubos-core" }

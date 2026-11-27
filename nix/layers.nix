@@ -124,6 +124,7 @@ let
     {
       name = "host";
       crates = [
+        "assets-image"
         "embassy-net-afpacket"
         "embedded-i2c-unix"
         "embedded-serial-unix"

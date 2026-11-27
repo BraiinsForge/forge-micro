@@ -142,6 +142,10 @@ let
     clippy-snapshot.crate = "snapshot";
     clippy-ubos-eeprom.crate = "ubos-eeprom";
     clippy-ubos-assets.crate = "ubos-assets";
+    clippy-assets-image = {
+      crate = "assets-image";
+      tests = false;
+    };
     clippy-embedded-i2c-unix.crate = "embedded-i2c-unix";
     clippy-ubos-mining.crate = "ubos-mining";
     clippy-mining-protocol.crate = "mining-protocol";
