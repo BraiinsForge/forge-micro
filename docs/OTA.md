@@ -21,7 +21,8 @@ WebUI layers never know which board they are talking to.
 
 ## Flash layout
 
-The 2 MiB QSPI flash is partitioned as follows (XIP-mapped addresses):
+The first 2 MiB of the QSPI flash are partitioned as follows (XIP-mapped
+addresses). The Forge Axe has a larger flash and one more region after them:
 
 | Region             | Start        | Size    | Purpose |
 |--------------------|--------------|---------|---------|
@@ -30,6 +31,7 @@ The 2 MiB QSPI flash is partitioned as follows (XIP-mapped addresses):
 | `ACTIVE`           | `0x10021000` | 952 KiB | Running application image |
 | `DFU`              | `0x1010F000` | 956 KiB | Staging area for the incoming image |
 | `CONFIG`           | `0x101FE000` | 8 KiB   | ubos-config persistent store; untouched by embassy-boot |
+| `ASSETS`           | `0x10200000` | 2 MiB   | Brand assets of the Forge Axe, after the 2 MiB. See [The brand assets across an update](#the-brand-assets-across-an-update) |
 
 `DFU` is 4 KiB larger than `ACTIVE` because embassy-boot requires one extra
 sector as swap scratch space. `DFU` ends exactly where `CONFIG` begins
@@ -323,6 +325,82 @@ A target can also report that the new image is the firmware that the board
 replaced. The task then writes the record of the oldest version in the list.
 If the operator installs a ubos image after it, that image upgrades from that
 record.
+
+## The brand assets across an update
+
+On the Forge Axe, the `ASSETS` region holds the brand assets: the web logo, the
+tab icon and the display logo. The region starts at `0x10200000`, where the
+2 MiB of the layout above end. The flash driver of the firmware reaches only
+these 2 MiB. Thus an OTA update, a config write and a factory reset keep the
+assets. `cargo run` erases and writes only the sectors of the application
+image, so it keeps the assets too. `probe-rs erase` erases the whole chip, the
+assets included.
+
+The pages do not use the assets yet. At boot, the firmware reads each asset
+and logs one line for it:
+
+```text
+asset WebLogo: Svg, 4246 B
+asset DisplayLogo: none in the partition
+```
+
+### Format
+
+The region holds a ZIP archive, and erased bytes fill the rest of the region.
+The archive stores each file without compression. Thus each asset is one
+range of the flash, and the firmware reads it in place through the XIP window,
+without a copy. The firmware checks each asset against its CRC-32 before it
+uses the asset.
+
+The file name in the archive tells the firmware what the file is:
+
+| File          | Asset                   |
+|---------------|-------------------------|
+| `logo.svg`    | the logo of the web pages |
+| `icon.png`    | the icon of the browser tab |
+| `display.png` | the logo on the display |
+
+The firmware ignores every other name.
+
+### Write the assets
+
+1. Put the files into one directory, each under its name from the table above.
+   A directory under `brand/` names its wordmarks for the web build, so the
+   tool takes only `icon.png` from it.
+
+1. Make an image from that directory. The tool takes the three files above
+   and skips all other files.
+
+   ```sh
+   nix develop .#host -c bash -c \
+     'cd tools/assets-image && cargo run --release -- /tmp/assets /tmp/assets.bin'
+   ```
+
+   The tool prints one line for each file and one line for each asset without a
+   file. If the directory holds none of the three files, the tool fails and
+   writes no image. The image fills the whole region, so no part of an earlier
+   image stays in the flash.
+
+1. Write the image with the probe:
+
+   ```sh
+   probe-rs download --chip RP235x --binary-format bin --base-address 0x10200000 /tmp/assets.bin
+   ```
+
+1. Reset the board and read the boot log. Each asset has one line.
+
+### Read back the assets
+
+Read the region and compare it with the image:
+
+```sh
+probe-rs read --chip RP235x b8 0x10200000 2097152 --output /tmp/dump.bin --format binary
+cmp /tmp/dump.bin /tmp/assets.bin
+```
+
+If the region holds the image, `cmp` prints nothing. Do this read back after an
+OTA update, a factory reset and `cargo run` to make sure that each keeps the
+assets.
 
 ## Diagnostics over HTTP
 
