@@ -56,6 +56,10 @@ pub const TYPE_LABEL: &str = "type";
 /// `min`, `mean` and `max`, or `oldest` and `newest` for a set of ages.
 pub const STAT_LABEL: &str = "stat";
 
+/// The label that tells apart how the attempts of one count ended, such
+/// as `passed` and `failed`.
+pub const OUTCOME_LABEL: &str = "outcome";
+
 /// The label of the checkout an image was built from. Its value is the
 /// first 12 digits of the commit.
 pub const COMMIT_LABEL: &str = "commit";
