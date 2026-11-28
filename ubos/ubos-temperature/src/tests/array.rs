@@ -61,12 +61,33 @@ impl I2c for Bus {
     }
 }
 
+/// A bus that never answers a transfer to another address than
+/// [`ANSWERS`], and answers [`ANSWERS`] as [`Bus`] does.
+struct Silent;
+
+impl ErrorType for Silent {
+    type Error = ErrorKind;
+}
+
+impl I2c for Silent {
+    async fn transaction(
+        &mut self,
+        address: SevenBitAddress,
+        operations: &mut [Operation<'_>],
+    ) -> Result<(), ErrorKind> {
+        if address != ANSWERS {
+            core::future::pending::<()>().await;
+        }
+        Bus.transaction(address, operations).await
+    }
+}
+
 static SENSORS: [SensorDescriptor; 2] = [
     SensorDescriptor::Lm75a(Lm75a::hashboard(0, FAILS)),
     SensorDescriptor::Lm75a(Lm75a::hashboard(0, ANSWERS)),
 ];
 
-// The test takes the one handle of thermal, so it runs in a process
+// Each test takes the one handle of thermal, so each runs in a process
 // of its own.
 rusty_fork_test! {
     #[test]
@@ -80,5 +101,24 @@ rusty_fork_test! {
         };
         assert_eq!(taken.try_take_submitted(), Some(expected));
         assert_eq!(taken.try_take_submitted(), None, "the failed sensor gave none");
+    }
+
+    #[test]
+    fn a_sensor_that_never_answers_does_not_stop_the_sensor_behind_it() {
+        let driver = embassy_time::MockDriver::get();
+        driver.reset();
+        let (taken, thermal) = Handle::take();
+        let mut array = SensorArray::<2, Silent>::new(&SENSORS, thermal, || Silent);
+        let mut sample = core::pin::pin!(array.sample());
+        let mut cx = core::task::Context::from_waker(core::task::Waker::noop());
+        assert!(sample.as_mut().poll(&mut cx).is_pending(), "the first sensor holds the read");
+        assert_eq!(taken.try_take_submitted(), None);
+        driver.advance(READ_TIMEOUT);
+        assert!(sample.as_mut().poll(&mut cx).is_ready(), "the read of the first sensor ended");
+        let expected = Reading {
+            source: TempSource::hashboard(ubos_core::index::HashboardIndex(0), ANSWERS),
+            value: Temperature::from_celsius(25),
+        };
+        assert_eq!(taken.try_take_submitted(), Some(expected));
     }
 }
