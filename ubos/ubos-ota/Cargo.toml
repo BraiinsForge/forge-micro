@@ -18,3 +18,10 @@ ubos-mining = { workspace = true, default-features = false }
 embassy-sync = { workspace = true }
 embedded-storage = { workspace = true }
 defmt = { workspace = true, optional = true }
+
+[dev-dependencies]
+# The engine reaches ubos-mining's core-1 park, whose watch is
+# `CriticalSectionRawMutex`-backed, so the host test binary needs a
+# linkable critical-section implementation. The std impl is host-only and
+# never reaches firmware.
+critical-section = { workspace = true, features = ["std"] }

@@ -34,6 +34,10 @@
 
 use ubos_api::{OtaError, OtaWritePhase, StagedConfig};
 
+#[cfg(test)]
+#[path = "tests/engine.rs"]
+mod tests;
+
 /// Maximum number of park-ack polls before giving up and returning an error.
 ///
 /// 500 polls at the backend's per-poll delay (about 100 µs) gives a 50 ms
