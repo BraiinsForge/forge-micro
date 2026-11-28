@@ -55,6 +55,8 @@ pub mod tuner;
 pub use chain::ChainHandle;
 pub use control::{Handle, Message, MiningState, MiningSubscription, Runner};
 pub use miner::{Miner, MinerError, PsuErrorKind};
+#[cfg(feature = "test-support")]
+pub use park::TestWorker;
 pub use park::{Park, ParkRequest};
 
 use ubos_core::units::Frequency;

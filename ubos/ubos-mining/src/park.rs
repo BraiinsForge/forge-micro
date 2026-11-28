@@ -182,7 +182,7 @@ impl Park {
 
     /// Returns `true` while a park request is outstanding, which is when a
     /// worker enters the park loop and stays in it.
-    pub(crate) fn is_requested(&self) -> bool {
+    pub fn is_requested(&self) -> bool {
         self.requested.load(Ordering::Acquire) > 0
     }
 
@@ -218,5 +218,44 @@ pub struct ParkRequest<'a>(&'a Park);
 impl Drop for ParkRequest<'_> {
     fn drop(&mut self) {
         self.0.release();
+    }
+}
+
+/// A stand-in for a serial worker, for the tests of a crate that requests
+/// the park. It reaches the worker side of the park, which the library
+/// keeps to its own serial workers, and is built only with the
+/// `test-support` feature.
+#[cfg(feature = "test-support")]
+pub struct TestWorker {
+    park: &'static Park,
+    wake: WakeReceiver,
+}
+
+#[cfg(feature = "test-support")]
+impl TestWorker {
+    /// Joins a worker to `park`, so a requester waits for it to park.
+    #[must_use]
+    pub fn join(park: &'static Park) -> Self {
+        Self {
+            park,
+            wake: park.join(),
+        }
+    }
+
+    /// Counts the worker as parked.
+    pub fn enter(&self) {
+        self.park.enter();
+    }
+
+    /// Retires the worker, as `Park::leave` does for a real one. A test
+    /// must call it before it ends, or the park keeps counting the worker.
+    pub fn leave(&self, was_parked: bool) {
+        self.park.leave(was_parked);
+    }
+
+    /// Takes the request count of the wake sent since the last call, or
+    /// `None` when no wake came.
+    pub fn take_wake(&mut self) -> Option<u32> {
+        self.wake.try_changed()
     }
 }
