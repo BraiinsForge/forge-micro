@@ -17,10 +17,12 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! The chains' chips as the board's thermometer. The sensor reads each
-//! present chain's [`ChainPvt`] store, hands the thermal loop the
-//! hottest and the mean die across them, and every so often logs each
-//! chain's summary, so no task exists for that alone.
+//! The chains' chips as the board's thermometer. The driver hands over
+//! each die through [`Handle::submit_chip`], which keeps the last die of
+//! each chip in a table of each chain. On each sample the sensor hands
+//! the thermal loop the hottest and the mean die across the tables, and
+//! every so often logs each chain's summary, so no task exists for that
+//! alone.
 //!
 //! Only present chains are read: an absent one has no chip to run a PVT
 //! block, and counting it silent would halt the board for hardware that
@@ -32,7 +34,9 @@
 //! once per pass, minutes on a long chain, so judging each chip against
 //! a clock either halts a healthy board or needs a window too wide to
 //! mean anything. The cost is that one chip falling silent among
-//! answering neighbours leaves its last reading standing.
+//! answering neighbours leaves its last reading standing. Only a die
+//! temperature is an answer: a chain whose chips report a voltage and
+//! no temperature is silent, because it gives the loop nothing to hold.
 //!
 //! The series of a chip is the driver's to move: it hands each die to
 //! thermal when the chip answers. This sensor hands the filter of thermal
@@ -41,10 +45,10 @@
 //! turns.
 
 use crate::chain_readings::ChainReadings;
+use crate::chip_table::ChipTable;
 use crate::{Accumulator, Handle};
 use embassy_futures::poll_once;
 use embassy_time::{Duration, Instant, Ticker};
-use ubos_asic::ChainPvt;
 use ubos_core::index::HashboardIndex;
 use ubos_logging::{debug, warn};
 use ubos_temperature::ReadingSource;
@@ -79,9 +83,11 @@ pub trait PresentChains {
 /// The thermal loop's view of a board whose chips are its thermometer.
 /// Each present chain's own hottest chip is written into
 /// [`ChainReadings`].
-pub struct ChainTemperature<P: PresentChains, const CHIPS: usize, const CHAINS: usize> {
-    pvt: &'static [ChainPvt<CHIPS>; CHAINS],
+pub struct ChainTemperature<P: PresentChains, const CHAINS: usize> {
     presence: P,
+    /// What the chips of each chain last reported, which the driver
+    /// writes through [`Handle::submit_chip`].
+    chips: &'static [ChipTable],
     /// Sized to `ubos_machine::MAX_CHAINS`, not this board's `CHAINS`,
     /// so [`Self::new`] asserts it is long enough to index by chain.
     readings: ChainReadings,
@@ -105,21 +111,21 @@ pub struct ChainTemperature<P: PresentChains, const CHIPS: usize, const CHAINS: 
     silent_ticks: [u8; CHAINS],
 }
 
-impl<P: PresentChains, const CHIPS: usize, const CHAINS: usize> ChainTemperature<P, CHIPS, CHAINS> {
+impl<P: PresentChains, const CHAINS: usize> ChainTemperature<P, CHAINS> {
     /// # Panics
     ///
     /// Panics if the readings of `thermal` hold fewer than `CHAINS`
     /// slots: every chain of the board needs a slot.
     #[must_use]
-    pub fn new(pvt: &'static [ChainPvt<CHIPS>; CHAINS], presence: P, thermal: Handle) -> Self {
+    pub fn new(presence: P, thermal: Handle) -> Self {
         let readings = thermal.chains();
         assert!(
             readings.slots() >= CHAINS,
             "BUG: fewer chain reading slots than the board's chains"
         );
         Self {
-            pvt,
             presence,
+            chips: ChipTable::board(),
             readings,
             thermal,
             started: Instant::now(),
@@ -137,7 +143,7 @@ impl<P: PresentChains, const CHIPS: usize, const CHAINS: usize> ChainTemperature
     fn chain_is_silent(&self, chain: HashboardIndex, now: Instant) -> bool {
         let slot = chain.slot();
         let became_present = self.became_present[slot].unwrap_or(self.started);
-        let last = self.pvt[slot]
+        let last = self.chips[slot]
             .last_answer()
             .unwrap_or(self.started)
             .max(became_present);
@@ -179,7 +185,8 @@ impl<P: PresentChains, const CHIPS: usize, const CHAINS: usize> ChainTemperature
     /// One present chain's log line.
     fn report_chain(&mut self, chain: HashboardIndex) {
         let slot = chain.slot();
-        let answered = self.pvt[slot].last_answer();
+        let chips = &self.chips[slot];
+        let answered = chips.last_answer();
         if answered == self.reported_answer[slot] {
             warn!(
                 "chain {} pvt: nothing reported since the last report",
@@ -188,7 +195,7 @@ impl<P: PresentChains, const CHIPS: usize, const CHAINS: usize> ChainTemperature
             return;
         }
         self.reported_answer[slot] = answered;
-        if let Some(temperature) = self.pvt[slot].temperature_summary() {
+        if let Some(temperature) = chips.temperature_summary() {
             debug!(
                 "chain {} pvt: {} chips report {} to {} °C, mean {} °C",
                 chain, temperature.chips, temperature.lowest, temperature.highest, temperature.mean
@@ -197,9 +204,7 @@ impl<P: PresentChains, const CHIPS: usize, const CHAINS: usize> ChainTemperature
     }
 }
 
-impl<P: PresentChains, const CHIPS: usize, const CHAINS: usize> ReadingSource
-    for ChainTemperature<P, CHIPS, CHAINS>
-{
+impl<P: PresentChains, const CHAINS: usize> ReadingSource for ChainTemperature<P, CHAINS> {
     async fn sample(&mut self) {
         self.report();
         let now = Instant::now();
@@ -222,7 +227,7 @@ impl<P: PresentChains, const CHIPS: usize, const CHAINS: usize> ReadingSource
                 0
             };
             let summary = (!silent)
-                .then(|| self.pvt[slot].temperature_summary())
+                .then(|| self.chips[slot].temperature_summary())
                 .flatten();
             self.readings
                 .set_hottest(chain, summary.map(|summary| summary.highest));

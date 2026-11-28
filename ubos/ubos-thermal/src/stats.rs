@@ -21,10 +21,10 @@
 //! that reduces a sensor's readings to them.
 
 use core::num::NonZeroU16;
-use ubos_asic::TemperatureSummary;
 use ubos_core::units::Temperature;
 
 use crate::Statistic;
+use crate::chip_table::TemperatureSummary;
 
 #[cfg(test)]
 #[path = "tests/stats.rs"]
@@ -80,7 +80,7 @@ impl From<TemperatureSummary> for Accumulator {
                 .mean
                 .millicelsius()
                 .saturating_mul(i32::from(summary.chips.get())),
-            count: summary.chips.into(),
+            count: summary.chips,
         }
     }
 }

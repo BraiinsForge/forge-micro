@@ -28,7 +28,9 @@
 //! A source of `ubos-temperature` hands each reading over through the
 //! handle of that crate and judges none of them, and the driver of a
 //! chain hands over the die of a chip through [`Handle::submit_chip`] when
-//! the chip answers. The task writes the series of that reading in
+//! the chip answers. That stores the die in a table of the last die of
+//! each chip, which only [`ChainTemperature`] reads. The task writes the
+//! series of that reading in
 //! `metrics`, filters the readings by kind, and publishes the filtered
 //! temperatures once for each sample, when the sampling task ends it,
 //! which is the tick of this crate. The API reads them through [`Handle::filtered`] and
@@ -44,7 +46,7 @@
 //! A sensor of a board with nothing powered submits nothing, which is no
 //! fault: "Chain presence" in `docs/MINING.md`. The sources and the task
 //! that samples them are in `ubos-temperature`; `chain` is the one source
-//! that is here, because it reads the PVT blocks of `ubos-asic`.
+//! that is here, because it reads the table of chips of this crate.
 
 #![no_std]
 #![allow(clippy::missing_errors_doc)]
@@ -57,6 +59,7 @@ extern crate std;
 pub mod chain;
 pub use chain::{ChainTemperature, PresentChains};
 mod chain_readings;
+mod chip_table;
 mod danger;
 mod filter;
 mod metrics;
@@ -95,6 +98,7 @@ fn default_config() -> ubos_config::Config {
     )
 }
 
+use crate::chip_table::ChipTable;
 use crate::danger::Danger;
 use crate::metrics::publish_reading;
 use crate::temps::{Temperatures, Watches};
@@ -105,6 +109,7 @@ use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::channel::Channel;
 use embassy_sync::signal::Signal;
 use embassy_sync::watch::Receiver;
+use embassy_time::Instant;
 use ubos_config::Handle as ConfigHandle;
 use ubos_core::index::{ChipAddress, HashboardIndex};
 use ubos_core::units::Temperature;
@@ -312,11 +317,15 @@ impl Handle {
     }
 
     /// Hand the die temperature that `chip` of `chain` just reported to
-    /// thermal, which writes its series. The driver of the chain calls
-    /// this from its serial actor, so it returns at once: a reading that
-    /// finds the input channel full is dropped, and the chip submits
-    /// again on its next turn.
+    /// thermal, which keeps it as the last die of that chip for the chain
+    /// sensor and writes its series. The driver of the chain calls this
+    /// from its serial actor, so it returns at once: the die replaces the
+    /// one before it in the table, and a reading that finds the input
+    /// channel full gets no point in its series.
     pub fn submit_chip(&self, chain: HashboardIndex, chip: ChipAddress, value: Temperature) {
+        if let Some(table) = ChipTable::board().get(chain.slot()) {
+            table.record(chip, value, Instant::now());
+        }
         let source = TempSource::chip(chain, chip);
         let _ = INPUT.try_send(Submitted::Chip(Reading { source, value }));
     }

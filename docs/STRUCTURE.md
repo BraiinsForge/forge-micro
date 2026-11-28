@@ -74,7 +74,8 @@ that read it: `ubos-mining` and `ubos-thermal` each depend on
 Each crate holds the state that it produces, and a consumer reads that
 state through the handle of the crate. `ubos-mining` holds the hashrate
 estimator and the accounting of each chain. `ubos-thermal` holds the
-hottest die temperature of each chain. `ubos-api`
+hottest die temperature of each chain and the last die temperature of
+each chip. `ubos-api`
 reads both through the mining handle and the thermal handle, and
 `ubos-display` reads the accounting through the mining handle.
 `ubos-metrics` holds the metric store and no state of another
@@ -119,7 +120,7 @@ typed `TaskPool` static and so rejects generic task functions.
 | `ubos-metrics`     | metric types, metric store and ingest task, exposition render. It holds no state of another crate and calculates no value |
 | `ubos-display`     | SH1106 OLED driver and render task                 |
 | `ubos-logging`     | `defmt`/`log` macro facade                         |
-| `ubos-thermal`     | the loop that filters the readings, window filter, the series of every temperature reading, `ThermalHandle` publisher of the filtered temperatures, the hottest die of each chain, thermal guard |
+| `ubos-thermal`     | the loop that filters the readings, window filter, the series of every temperature reading, `ThermalHandle` publisher of the filtered temperatures, the hottest die of each chain, the last die of each chip, thermal guard |
 | `ubos-cooling`     | fan control task, PID or fixed duty, `FanOutput` HAL trait, EMC2302-1 fan controller driver |
 | `ubos-mining`      | BM13xx chip-serial actor, miner state machine, `MiningHandle`, the hashrate estimator, the accounting of each chain and its snapshot on the handle |
 | `ubos-asic`        | pure chip-protocol library: the vendor-neutral `ChainDriver` seam plus the BM13xx chip family |
