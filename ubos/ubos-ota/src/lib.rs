@@ -33,6 +33,10 @@ pub use engine::{OtaBackend, OtaEngine};
 
 pub mod shared_flash;
 
+#[cfg(test)]
+#[path = "tests/version.rs"]
+mod tests;
+
 /// Parses a decimal `u32` from a build-time version string at compile time.
 ///
 /// # Panics
