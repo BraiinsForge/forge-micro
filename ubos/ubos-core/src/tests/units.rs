@@ -204,6 +204,19 @@ fn shares_add_without_wrapping() {
     );
 }
 
+#[test]
+fn hashes_add_without_wrapping() {
+    assert_eq!(Hashes::default().get(), 0);
+    assert_eq!(
+        Hashes::new(3).saturating_add(Hashes::new(4)),
+        Hashes::new(7)
+    );
+    assert_eq!(
+        Hashes::new(u64::MAX).saturating_add(Hashes::new(1)),
+        Hashes::new(u64::MAX)
+    );
+}
+
 // A value past 2^32 shows that the whole `u64` crosses, not a narrower
 // integer.
 #[test]

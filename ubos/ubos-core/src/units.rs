@@ -19,13 +19,14 @@
 
 //! Typed units for the quantities that cross module boundaries in the
 //! miner: frequency, voltage, power, current, efficiency, temperature,
-//! fan PWM, fan RPM, shares, difficulty, and hashrate. Each newtype wraps
-//! the canonical scalar already used in the codebase (kHz, mV, mW, mA,
-//! mJ/TH, millicelsius, percent, RPM, difficulty-1 shares, difficulty,
-//! H/s) so the refactor is mechanical: bare integers at signatures become
-//! typed values, conversions stay inside the driver that owns the wire
-//! encoding. The newtypes are `#[repr(transparent)]` over their inner
-//! scalar, so atomic storage and FFI layouts are unaffected.
+//! fan PWM, fan RPM, shares, hashes, difficulty, and hashrate. Each
+//! newtype wraps the canonical scalar already used in the codebase (kHz,
+//! mV, mW, mA, mJ/TH, millicelsius, percent, RPM, difficulty-1 shares,
+//! hashes, difficulty, H/s) so the refactor is mechanical: bare integers
+//! at signatures become typed values, conversions stay inside the driver
+//! that owns the wire encoding. The newtypes are `#[repr(transparent)]`
+//! over their inner scalar, so atomic storage and FFI layouts are
+//! unaffected.
 
 use core::fmt;
 use core::num::NonZeroU32;
@@ -603,6 +604,29 @@ impl Shares {
     #[must_use]
     pub const fn new(shares: u64) -> Self {
         Self(shares)
+    }
+
+    #[must_use]
+    pub const fn get(self) -> u64 {
+        self.0
+    }
+
+    #[must_use]
+    pub const fn saturating_add(self, other: Self) -> Self {
+        Self(self.0.saturating_add(other.0))
+    }
+}
+
+/// Hashes a chip computed, each counted as one, whatever target it met.
+/// A count of work against a target is [`Shares`].
+#[repr(transparent)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Hashes(u64);
+
+impl Hashes {
+    #[must_use]
+    pub const fn new(hashes: u64) -> Self {
+        Self(hashes)
     }
 
     #[must_use]
