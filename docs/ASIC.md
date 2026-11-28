@@ -58,19 +58,20 @@ over a `Transport` (`write_all` / `flush` / `read` / `set_baud` /
 - `reset` — re-arm the driver to its freshly-constructed state, keeping
   the chip identity; the actor calls it on a `Reset` command.
 - `status_turn` / `pvt_sweep` — one status reading, or one pass over
-  every chip, recorded into a `ChainPvt` the board owns. The
+  every chip. The
   driver picks the chip and the quantity; the actor sets the cadence,
   one turn per 480 ms of polling, and the miner asks for the sweep right after
   `configure` so the thermal loop has a reading before the ramp. Both
   default to no-ops for a family whose chips carry no sensors.
-  A driver that reads a die temperature also hands it to
-  `ubos_thermal::Handle::submit_chip` when the chip answers, and thermal
-  writes the series of that chip from it. A driver that leaves the call
+  A driver that reads a die temperature hands it to
+  `ubos_thermal::Handle::submit_chip` when the chip answers. Thermal
+  keeps it as the last die of that chip for the chain sensor, and writes
+  the series of that chip from it. A driver that leaves the call
   out writes no temperature series. A driver pushes the core voltage of a
   chip itself, as `chip_voltage_volts`, with `ubos_metrics::metric!`.
   On a board whose chips are its only thermometer,
   `ubos_thermal::ChainTemperature` is the `ubos_temperature::ReadingSource` over those
-  stores, one per chain. It reports the hottest and the mean die
+  readings. It reports the hottest and the mean die
   temperature of all present chains. It judges a chain and not one chip: a chip
   answers a turn only once per pass, which is minutes on a long chain. A
   chain is silent only if no chip of that chain has answered for 60

@@ -111,6 +111,9 @@ map and the dependency direction.
     of each chain is a private table of atomics and no
     watch, because no task waits for it: the chain sensor writes the
     table, and the API and the tuner read it through the handle. The
+    last die of each chip is a second private table of atomics: the
+    driver of a chain writes it through the handle when the chip
+    answers, and the chain sensor reads it on each sample. The
     handle takes one command, the acknowledge of that flag, through a
     private `Signal`.
     Mining keeps a second private watch beside `STATE_WATCH`. It says
