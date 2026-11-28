@@ -69,6 +69,10 @@ mod tests_fixed;
 mod tests_rpm;
 
 #[cfg(test)]
+#[path = "tests/publish.rs"]
+mod tests_publish;
+
+#[cfg(test)]
 #[path = "tests/decide.rs"]
 mod tests_decide;
 
@@ -473,7 +477,7 @@ impl Cooling {
 /// the most recent tach readings, so a thermal wake republishes fresh
 /// PWM with the last sample instead of reading the counter over a short,
 /// uneven window.
-async fn publish_state<const N: usize>(
+fn publish_state<const N: usize>(
     runner: &Runner,
     pwm: FanPwm,
     pid: Option<PidInput>,
@@ -491,16 +495,16 @@ async fn publish_state<const N: usize>(
         pid_source: pid.map(|input| input.source),
     });
 
-    metric!("fan_speed_control", pwm).push().await;
+    metric!("fan_speed_control", pwm).try_push();
     for (label, reading) in tach_labels.iter().zip(rpms.iter()) {
         let metric = metric!("fan_rpm", *reading);
         let metric = match *label {
             None => metric,
             Some(name) => metric.label("fan", name),
         };
-        metric.push().await;
+        metric.try_push();
     }
-    publish_pid(pid).await;
+    publish_pid(pid);
 }
 
 /// Push what the PID follows: its value and its setpoint while it runs,
@@ -510,13 +514,12 @@ async fn publish_state<const N: usize>(
 /// so a pair the PID stopped following reads 0, and all four read 0
 /// while the PID does not run, as `miner_state` marks the miner's
 /// state.
-async fn publish_pid(pid: Option<PidInput>) {
+fn publish_pid(pid: Option<PidInput>) {
     if let Some(input) = pid {
         for (role, temp) in [("measured", input.temp), ("target", input.target)] {
             metric!("pid_temperature_celsius", temp)
                 .label(TYPE_LABEL, role)
-                .push()
-                .await;
+                .try_push();
         }
     }
     for source in [Source::Chip, Source::Hashboard] {
@@ -526,8 +529,7 @@ async fn publish_pid(pid: Option<PidInput>) {
             metric!("pid_source", Flag(followed))
                 .label("source", source.as_str())
                 .label(STAT_LABEL, statistic.as_str())
-                .push()
-                .await;
+                .try_push();
         }
     }
 }
@@ -560,7 +562,7 @@ where
     fan.set_pwm(cooling.pwm).await;
 
     let mut last_rpms = tach.read_rpms().await;
-    publish_state(runner, cooling.pwm, None, &last_rpms, &tach_labels).await;
+    publish_state(runner, cooling.pwm, None, &last_rpms, &tach_labels);
     log_cooling("cooling: started", &cooling.config);
 
     let mut subscription = thermal_handle.subscribe_pid_temperature();
@@ -600,8 +602,7 @@ where
             cooling.pid_input(),
             &last_rpms,
             &tach_labels,
-        )
-        .await;
+        );
     }
 }
 
