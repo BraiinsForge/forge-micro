@@ -20,8 +20,7 @@
 //! The chains' chips as the board's thermometer. The sensor reads each
 //! present chain's [`ChainPvt`] store, hands the thermal loop the
 //! hottest and the mean die across them, and every so often logs each
-//! chain's summary and publishes its voltage, so no task exists for
-//! that alone.
+//! chain's summary, so no task exists for that alone.
 //!
 //! Only present chains are read: an absent one has no chip to run a PVT
 //! block, and counting it silent would halt the board for hardware that
@@ -47,10 +46,7 @@ use embassy_futures::poll_once;
 use embassy_time::{Duration, Instant, Ticker};
 use ubos_asic::ChainPvt;
 use ubos_core::index::HashboardIndex;
-use ubos_core::units::Voltage;
 use ubos_logging::{debug, warn};
-use ubos_metrics::catalog::HASHBOARD_LABEL;
-use ubos_metrics::metric;
 use ubos_temperature::ReadingSource;
 
 #[cfg(test)]
@@ -81,8 +77,8 @@ pub trait PresentChains {
 }
 
 /// The thermal loop's view of a board whose chips are its thermometer.
-/// Each present chain's own hottest chip and voltage sum are written
-/// into [`ChainReadings`].
+/// Each present chain's own hottest chip is written into
+/// [`ChainReadings`].
 pub struct ChainTemperature<P: PresentChains, const CHIPS: usize, const CHAINS: usize> {
     pvt: &'static [ChainPvt<CHIPS>; CHAINS],
     presence: P,
@@ -163,9 +159,7 @@ impl<P: PresentChains, const CHIPS: usize, const CHAINS: usize> ChainTemperature
         self.was_present[slot] = present;
     }
 
-    /// Every [`REPORT_INTERVAL`], each present chain's voltage gauge and one
-    /// summary line. The summary carries the spread, not an average: the chips
-    /// sit in series, so the string can hold its total while sharing it badly.
+    /// Every [`REPORT_INTERVAL`], one summary line of each present chain.
     fn report(&mut self) {
         // Polled rather than awaited: `sample` must not block, and the
         // tick is not lost when the future is dropped.
@@ -182,20 +176,7 @@ impl<P: PresentChains, const CHIPS: usize, const CHAINS: usize> ChainTemperature
         }
     }
 
-    /// The sum of the core voltages of `chain`, or `None` when the chain
-    /// is absent, silent, or has not reported every chip.
-    fn voltage_of(&self, chain: HashboardIndex, now: Instant) -> Option<Voltage> {
-        if !self.presence.is_present(chain) || self.chain_is_silent(chain, now) {
-            return None;
-        }
-        let voltage = self.pvt[chain.slot()].voltage_summary()?;
-        if usize::from(voltage.chips) != CHIPS {
-            return None;
-        }
-        Some(voltage.total)
-    }
-
-    /// One present chain's voltage gauge and log lines.
+    /// One present chain's log line.
     fn report_chain(&mut self, chain: HashboardIndex) {
         let slot = chain.slot();
         let answered = self.pvt[slot].last_answer();
@@ -213,19 +194,6 @@ impl<P: PresentChains, const CHIPS: usize, const CHAINS: usize> ChainTemperature
                 chain, temperature.chips, temperature.lowest, temperature.highest, temperature.mean
             );
         }
-        let Some(voltage) = self.pvt[slot].voltage_summary() else {
-            warn!("chain {} pvt: no chip has reported a voltage", chain);
-            return;
-        };
-        // The sum of the chip voltages of the hashboard, as its chips
-        // report them.
-        metric!("chip_voltage_sum_volts", voltage.total)
-            .label(HASHBOARD_LABEL, chain)
-            .try_push();
-        debug!(
-            "chain {} pvt: string {} V, chips {} to {} V",
-            chain, voltage.total, voltage.lowest, voltage.highest
-        );
     }
 }
 
@@ -243,7 +211,6 @@ impl<P: PresentChains, const CHIPS: usize, const CHAINS: usize> ReadingSource
             self.track_presence(chain, now, present);
             if !present {
                 self.readings.set_hottest(chain, None);
-                self.readings.set_voltage(chain, None);
                 self.silent_ticks[slot] = 0;
                 continue;
             }
@@ -259,8 +226,6 @@ impl<P: PresentChains, const CHIPS: usize, const CHAINS: usize> ReadingSource
                 .flatten();
             self.readings
                 .set_hottest(chain, summary.map(|summary| summary.highest));
-            self.readings
-                .set_voltage(chain, self.voltage_of(chain, now));
             if let Some(summary) = summary {
                 chips = chips
                     .map(|acc| acc.include(summary))

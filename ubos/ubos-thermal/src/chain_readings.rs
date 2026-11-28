@@ -17,36 +17,29 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! The hottest die and the voltage sum of each chain, as the chain
-//! sensor last read them.
+//! The hottest die of each chain, as the chain sensor last read it.
 //!
 //! [`crate::ChainTemperature`] is the one writer. The API and the tuner
 //! read them through [`crate::Handle::chains`].
 
-use portable_atomic::{AtomicI32, AtomicU32, Ordering};
+use portable_atomic::{AtomicI32, Ordering};
 use ubos_core::index::HashboardIndex;
-use ubos_core::units::{Temperature, Voltage};
+use ubos_core::units::Temperature;
 use ubos_machine::MAX_CHAINS;
 
 /// Sentinel in `hottest_mc` before any reading lands; no sensor reports
 /// it.
 const NO_TEMPERATURE: i32 = i32::MIN;
 
-/// Sentinel stored in `voltage_mv` when the chain has no complete
-/// voltage sum. It is far above any rail voltage in millivolts.
-const NO_VOLTAGE: u32 = u32::MAX;
-
 /// The readings of one chain.
 pub(crate) struct ChainReading {
     hottest_mc: AtomicI32,
-    voltage_mv: AtomicU32,
 }
 
 impl ChainReading {
     pub(crate) const fn new() -> Self {
         Self {
             hottest_mc: AtomicI32::new(NO_TEMPERATURE),
-            voltage_mv: AtomicU32::new(NO_VOLTAGE),
         }
     }
 }
@@ -92,41 +85,11 @@ impl ChainReadings {
         (stored != NO_TEMPERATURE).then(|| Temperature::from_millicelsius(stored))
     }
 
-    /// The sum of the core voltages that the chips of `chain` report, or
-    /// `None` if the chain has no complete sum.
-    #[must_use]
-    pub fn voltage(&self, chain: HashboardIndex) -> Option<Voltage> {
-        let stored = self
-            .table
-            .get(chain.slot())?
-            .voltage_mv
-            .load(Ordering::Relaxed);
-        (stored != NO_VOLTAGE).then(|| Voltage::from_mv(stored))
-    }
-
-    /// The lowest voltage sum that a chain reports, or `None` when no
-    /// chain has a complete sum. The chains of one board share a rail,
-    /// so the lowest sum is the reading that shows the droop of the board,
-    /// and a higher sum of another chain would hide it.
-    #[must_use]
-    pub fn lowest_voltage(&self) -> Option<Voltage> {
-        HashboardIndex::range(self.slots())
-            .filter_map(|chain| self.voltage(chain))
-            .min()
-    }
-
     /// `None` clears the reading.
     pub(crate) fn set_hottest(&self, chain: HashboardIndex, value: Option<Temperature>) {
         self.table[chain.slot()].hottest_mc.store(
             value.map_or(NO_TEMPERATURE, Temperature::millicelsius),
             Ordering::Relaxed,
         );
-    }
-
-    /// `None` clears the reading.
-    pub(crate) fn set_voltage(&self, chain: HashboardIndex, value: Option<Voltage>) {
-        self.table[chain.slot()]
-            .voltage_mv
-            .store(value.map_or(NO_VOLTAGE, Voltage::mv), Ordering::Relaxed);
     }
 }

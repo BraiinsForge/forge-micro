@@ -78,9 +78,8 @@ over a `Transport` (`write_all` / `flush` / `read` / `set_baud` /
   because an absent connector has no chip to run a PVT block and must not
   halt the board. The sensor stores the hottest die of each present chain
   behind the thermal handle. The API and the dashboard show that
-  temperature for each chain. The sensor publishes each chain's core voltage and
-  writes a summary to the log from inside `sample`, so no task exists for
-  reporting alone.
+  temperature for each chain. The sensor writes a summary of each chain
+  to the log from inside `sample`, so no task exists for reporting alone.
 
 A poll family can fold its dispatch into the poll cycle. `send_work` then
 stores the job and programs what keeps each chip apart from the others,

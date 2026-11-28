@@ -36,8 +36,8 @@
 //! its PID follows, through [`Handle::subscribe_pid_temperature`].
 //!
 //! [`ChainTemperature`] is the sensor of a board whose chips are its
-//! thermometer. It also keeps the hottest die and the voltage sum of
-//! each chain, which the API and the tuner read through
+//! thermometer. It also keeps the hottest die of each chain, which the
+//! API and the tuner read through
 //! [`Handle::chains`], and it asks the miner which chains are present
 //! through [`PresentChains`].
 //!
@@ -251,8 +251,7 @@ impl Handle {
         WATCHES.filtered.try_get() == Some(None)
     }
 
-    /// The hottest die and the voltage sum of each chain, as the chain
-    /// sensor last read them.
+    /// The hottest die of each chain, as the chain sensor last read it.
     #[must_use]
     pub fn chains(&self) -> ChainReadings {
         ChainReadings::board()

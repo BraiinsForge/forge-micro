@@ -107,9 +107,9 @@ map and the dependency direction.
     takes this shape. The handle
     of thermal submits the dies of a chip to a private input channel. Its
     state is one private watch for each filtered
-    temperature and one for the dangerous flag. The hottest die and
-    the voltage sum of each chain are a private table of atomics and no
-    watch, because no task waits for them: the chain sensor writes the
+    temperature and one for the dangerous flag. The hottest die
+    of each chain is a private table of atomics and no
+    watch, because no task waits for it: the chain sensor writes the
     table, and the API and the tuner read it through the handle. The
     handle takes one command, the acknowledge of that flag, through a
     private `Signal`.

@@ -22,7 +22,7 @@ use crate::chain_readings::ChainReading;
 use crate::{TempStats, clock};
 use portable_atomic::{AtomicBool, Ordering};
 use ubos_core::index::ChipAddress;
-use ubos_core::units::{Temperature, Voltage};
+use ubos_core::units::Temperature;
 
 const TEST_CHIPS: usize = 4;
 const TEST_CHAINS: usize = 2;
@@ -317,30 +317,6 @@ fn a_chain_present_again_after_a_halt_is_not_silent_on_the_pre_halt_answer() {
 }
 
 #[test]
-fn the_voltage_of_a_chain_requires_every_chip_and_sums_them() {
-    let (_clock, pvt, stats) = present_board();
-    let sensor = sensor(pvt, stats);
-    let voltage = || sensor.voltage_of(HashboardIndex(0), Instant::now());
-    assert_eq!(voltage(), None);
-    for chip in ChipAddress::range(3) {
-        pvt[0].record(
-            chip,
-            Some(Temperature::from_celsius_f64(50.0)),
-            Some(Voltage::from_mv(303)),
-        );
-    }
-    // A chain short of one chip reads as severe rail droop, so it is
-    // skipped rather than summed.
-    assert_eq!(voltage(), None);
-    pvt[0].record(
-        ChipAddress::One(3),
-        Some(Temperature::from_celsius_f64(50.0)),
-        Some(Voltage::from_mv(306)),
-    );
-    assert_eq!(voltage(), Some(Voltage::from_mv(1215)));
-}
-
-#[test]
 fn a_chain_silent_for_a_second_sample_stops_the_sensor_answering() {
     let (_clock, pvt, stats) = present_board();
     pvt[0].record(
@@ -420,49 +396,4 @@ fn a_stalled_chain_stops_every_chain_submitting() {
     assert!(sampled(&mut sensor).is_some());
     // The second one stalls the sensor, and chain 0 submits nothing.
     assert_eq!(sampled(&mut sensor), None);
-}
-
-#[test]
-fn a_sample_records_the_voltage_of_each_complete_chain() {
-    let (_clock, pvt, stats) = present_board();
-    let die = Some(Temperature::from_celsius(50));
-    for chip in ChipAddress::range(TEST_CHIPS) {
-        pvt[0].record(chip, die, Some(Voltage::from_mv(300)));
-    }
-    pvt[1].record(ChipAddress::One(0), die, Some(Voltage::from_mv(310)));
-    let mut sensor = sensor(pvt, stats);
-
-    let _ = sampled(&mut sensor);
-    assert_eq!(
-        stats.readings.voltage(HashboardIndex(0)),
-        Some(Voltage::from_mv(1200))
-    );
-    assert_eq!(
-        stats.readings.voltage(HashboardIndex(1)),
-        None,
-        "one chip is missing"
-    );
-}
-
-#[test]
-fn the_lowest_voltage_is_the_lowest_sum_of_a_chain_that_has_one() {
-    let board = Board::new();
-    assert_eq!(board.readings.lowest_voltage(), None);
-
-    board
-        .readings
-        .set_voltage(HashboardIndex(0), Some(Voltage::from_mv(1215)));
-    // Chain 1 has no complete sum, so it does not count as the lowest.
-    assert_eq!(
-        board.readings.lowest_voltage(),
-        Some(Voltage::from_mv(1215))
-    );
-
-    board
-        .readings
-        .set_voltage(HashboardIndex(1), Some(Voltage::from_mv(1200)));
-    assert_eq!(
-        board.readings.lowest_voltage(),
-        Some(Voltage::from_mv(1200))
-    );
 }

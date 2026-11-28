@@ -259,9 +259,10 @@ A push site builds its metric with the `metric!` macro and adds each
 label with `Metric::label`:
 
 ```rust
-metric!("chip_voltage_sum_volts", voltage)
+metric!("frequency_hertz", stats.frequency)
     .label(HASHBOARD_LABEL, chain)
-    .try_push();
+    .push()
+    .await;
 ```
 
 A count and a flag have no unit type in `ubos_core::units`. A push site
@@ -313,9 +314,6 @@ for each. A zero value on a board without a voltage sensor means
 unavailable.
 `chip_voltage_volts` is the on-die core voltage of one chip. The chip
 driver pushes it when the chip answers.
-`chip_voltage_sum_volts` is different:
-it sums the on-die core voltages reported by the chips. It remains a
-separate metric because it is not a PSU rail measurement.
 There is no unlabelled miner voltage series: the confirmed setpoint is
 `psu_set_voltage_volts` and it has no duplicate.
 
@@ -557,25 +555,15 @@ over the `hashboard` label, as for the per-pool series above.
 `hashrate_hps` and `hashboard_shares` describe chip output, not
 pool credit.
 
-## Per-hashboard PVT series
-
-Code: `ubos/ubos-thermal/src/chain.rs`.
-
-On a board whose chips are its only thermometer, `ChainTemperature`
-publishes one more gauge every ten seconds, from inside its sample in
-the task of `ubos-temperature`. It is labelled `hashboard="i"`, and only a present chain reports:
-
-- `chip_voltage_sum_volts` — the sum of the core
-  voltages the chain's chips report about themselves. The chips sit in
-  series across one rail, so this is the string voltage.
+## Per-chip PVT series
 
 The reading of each die is under `chip_temperature_celsius`. A
 driver that reads the core voltage of a chip pushes it as
 `chip_voltage_volts` when the chip answers. Both series carry the labels
 `hashboard` and `chip_addr`, and both keep the default TTL. A chip that
-stops is absent after that time. Thermal exports no aggregate of the
-dies, so a dashboard computes the lowest, the mean and the highest die
-of a hashboard from those series.
+stops is absent after that time. No crate exports an aggregate of the
+dies or of the voltages, so a dashboard computes the lowest, the mean,
+the highest and the sum of a hashboard from those series.
 
 ## Machine facts
 
