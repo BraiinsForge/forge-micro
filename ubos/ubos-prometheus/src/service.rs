@@ -29,24 +29,28 @@ use ubos_http::{RequestParts, Service, Status, format_content_length, start_resp
 use ubos_metrics::metrics::MetricsStatics;
 
 /// Prometheus `/metrics` exposition handler.
-pub struct PrometheusMetricsService<const MAX: usize, const BODY: usize> {
-    statics: &'static MetricsStatics<MAX, BODY>,
+pub struct PrometheusMetricsService<const MAX: usize, const BODY: usize, const DEPTH: usize> {
+    statics: &'static MetricsStatics<MAX, BODY, DEPTH>,
     net: ubos_net::net::Handle,
 }
 
-impl<const MAX: usize, const BODY: usize> PrometheusMetricsService<MAX, BODY> {
+impl<const MAX: usize, const BODY: usize, const DEPTH: usize>
+    PrometheusMetricsService<MAX, BODY, DEPTH>
+{
     /// Serve the exposition out of `statics`, with the clock offset that
     /// `net` holds.
     #[must_use]
     pub const fn new(
-        statics: &'static MetricsStatics<MAX, BODY>,
+        statics: &'static MetricsStatics<MAX, BODY, DEPTH>,
         net: ubos_net::net::Handle,
     ) -> Self {
         Self { statics, net }
     }
 }
 
-impl<const MAX: usize, const BODY: usize> Service for PrometheusMetricsService<MAX, BODY> {
+impl<const MAX: usize, const BODY: usize, const DEPTH: usize> Service
+    for PrometheusMetricsService<MAX, BODY, DEPTH>
+{
     async fn handle<TcpSocket, const N: usize>(
         &self,
         _peer_ip: IpAddr,
@@ -67,8 +71,8 @@ impl<const MAX: usize, const BODY: usize> Service for PrometheusMetricsService<M
     }
 }
 
-async fn serve_metrics<T, const N: usize, const MAX: usize, const BODY: usize>(
-    statics: &'static MetricsStatics<MAX, BODY>,
+async fn serve_metrics<T, const N: usize, const MAX: usize, const BODY: usize, const DEPTH: usize>(
+    statics: &'static MetricsStatics<MAX, BODY, DEPTH>,
     net: ubos_net::net::Handle,
     connection: &mut Connection<'_, T, N>,
 ) -> Result<(), HttpError<T::Error>>

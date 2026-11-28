@@ -191,6 +191,7 @@ ubos_firmware::serve_all!(
     &config::BOUNDS,
     config::MAX_METRICS,
     config::METRICS_RESPONSE_BYTES,
+    config::METRICS_CHANNEL_DEPTH,
 );
 
 /// The operator's slots plus the fee slot the build ships: this board

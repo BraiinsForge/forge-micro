@@ -13,7 +13,7 @@ Code: `ubos/ubos-metrics/src/metrics.rs`, `ubos/ubos-metrics/src/store.rs`,
 `ubos/ubos-metrics/src/render.rs`, `ubos/ubos-metrics/src/value.rs`,
 `ubos/ubos-prometheus/src/lib.rs`.
 
-Any async context pushes a `Metric` value into a static `Channel` with
+Any async context pushes a `Metric` value into the channel of the board with
 `Metric::push`, which waits while the channel is full, or
 `Metric::try_push`, which drops the sample instead and adds one to the
 count that `ubos_metrics::metrics::dropped` reads. The count is 0 in a
@@ -37,10 +37,14 @@ The kind of the metric selects the call:
   channel holds up to two chains of each publisher at once.
 
 Each board declares
-one `MetricsStatics` with `metrics_statics!`, which holds the series
-map and the response buffer. `serve_all!` sizes it from the
-`MAX_METRICS` and `METRICS_RESPONSE_BYTES` constants in the board's
-`config.rs`. The `run_ingest` task is the only writer of the map. It
+one `MetricsStatics` with `metrics_statics!`, which holds the channel,
+the series map and the response buffer. `serve_all!` sizes it from the
+`MAX_METRICS`, `METRICS_RESPONSE_BYTES` and `METRICS_CHANNEL_DEPTH`
+constants in the board's `config.rs`. `spawn_metrics_ingest!` installs
+the channel, and every push goes to the installed channel. A push
+before the install is dropped and counted, so a board installs before
+it starts a task that pushes. The `run_ingest` task is the only reader
+of the channel and the only writer of the map. It
 drains the channel and upserts by name and label set. On each TCP
 connection, the scrape service of `ubos-prometheus` asks the store to render.
 The store renders every series that has not expired in Prometheus
@@ -105,11 +109,13 @@ listener, and the requests of the metrics port are counted too. A request
 count is at most one interval old at a scrape.
 
 `metrics_dropped` is the number of pushes that `Metric::try_push` lost
-to a full channel since boot. A push through the channel cannot carry it,
+to a full channel since boot, and of pushes before the install. A push through the channel cannot carry it,
 because the channel is full when the count changes. The ingest task
 writes it as 0 before its first receive, so the series has a slot before
-the map can fill. A value above 0 shows that `Metrics::CHANNEL_DEPTH` is
-too small for the longest stall of the ingest task.
+the map can fill. A value above 0 shows that the
+`METRICS_CHANNEL_DEPTH` of the board is too small for the longest stall
+of the ingest task. Each push that the channel holds costs one `Metric`
+of RAM.
 
 ### Expiry
 
@@ -183,7 +189,8 @@ has no `cfg`. `serve_all!` declares the store and its listener through
 `serve_metrics_items!` and `serve_metrics_start!`, which a board never
 calls. A board spawns the ingest task with
 `spawn_metrics_ingest!` and builds its mDNS list with `mdns_services!`.
-The board budget in `MAX_METRICS`, `METRICS_RESPONSE_BYTES` and
+The board budget in `MAX_METRICS`, `METRICS_RESPONSE_BYTES`,
+`METRICS_CHANNEL_DEPTH` and
 `metrics_http_pool` stays in both builds and has no effect without the
 feature.
 

@@ -52,7 +52,7 @@ impl<const BODY: usize> Exposition<'_, BODY> {
     }
 }
 
-impl<const MAX: usize, const BODY: usize> MetricsStatics<MAX, BODY> {
+impl<const MAX: usize, const BODY: usize, const DEPTH: usize> MetricsStatics<MAX, BODY, DEPTH> {
     /// Render every series that has not expired. `epoch_offset_secs` is
     /// the seconds from boot to the Unix epoch, or 0 while the clock is
     /// not set, and turns the time of a measurement into a Unix

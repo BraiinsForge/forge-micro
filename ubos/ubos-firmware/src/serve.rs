@@ -39,6 +39,7 @@
 ///     &config::BOUNDS,
 ///     config::MAX_METRICS,
 ///     config::METRICS_RESPONSE_BYTES,
+///     config::METRICS_CHANNEL_DEPTH,
 /// );
 ///
 /// // From the boot path, before the stack is up:
@@ -81,9 +82,15 @@ macro_rules! serve_all {
         $mining_info:expr,
         $bounds:expr,
         $max_metrics:expr,
-        $metrics_response_bytes:expr $(,)?
+        $metrics_response_bytes:expr,
+        $metrics_channel_depth:expr $(,)?
     ) => {
-        $crate::serve_metrics_items!($http_pool_sizes, $max_metrics, $metrics_response_bytes);
+        $crate::serve_metrics_items!(
+            $http_pool_sizes,
+            $max_metrics,
+            $metrics_response_bytes,
+            $metrics_channel_depth
+        );
 
         /// Bind the HTTP and metrics listeners, and spawn a worker pool
         /// for each. Call once, after the stack has an address.
@@ -167,8 +174,18 @@ macro_rules! serve_all {
 #[cfg(feature = "metrics")]
 #[macro_export]
 macro_rules! serve_metrics_items {
-    ($http_pool_sizes:expr, $max_metrics:expr, $metrics_response_bytes:expr) => {
-        ubos_metrics::metrics_statics!(METRICS_STATICS, $max_metrics, $metrics_response_bytes);
+    (
+        $http_pool_sizes:expr,
+        $max_metrics:expr,
+        $metrics_response_bytes:expr,
+        $metrics_channel_depth:expr
+    ) => {
+        ubos_metrics::metrics_statics!(
+            METRICS_STATICS,
+            $max_metrics,
+            $metrics_response_bytes,
+            $metrics_channel_depth
+        );
 
         /// Fold pushed metrics into the exposition map. Spawn once, from
         /// the boot path, before the stack is up.
@@ -193,6 +210,7 @@ macro_rules! serve_metrics_items {
             type MetricsService = $crate::ubos_prometheus::PrometheusMetricsService<
                 { $max_metrics },
                 { $metrics_response_bytes },
+                { $metrics_channel_depth },
             >;
 
             $crate::http_worker_task!(metrics_worker_task, MetricsService, METRICS_POOL);
@@ -220,10 +238,19 @@ macro_rules! serve_metrics_items {
 #[cfg(not(feature = "metrics"))]
 #[macro_export]
 macro_rules! serve_metrics_items {
-    ($http_pool_sizes:expr, $max_metrics:expr, $metrics_response_bytes:expr) => {
+    (
+        $http_pool_sizes:expr,
+        $max_metrics:expr,
+        $metrics_response_bytes:expr,
+        $metrics_channel_depth:expr
+    ) => {
         // The sizes are still evaluated, so the budget constants of the
         // board are read in this build too and its source needs no `cfg`.
-        const _: (usize, usize) = ($max_metrics, $metrics_response_bytes);
+        const _: (usize, usize, usize) = (
+            $max_metrics,
+            $metrics_response_bytes,
+            $metrics_channel_depth,
+        );
     };
 }
 
@@ -247,14 +274,16 @@ macro_rules! serve_metrics_start {
     ($spawner:expr, $stack:expr, $net:expr) => {};
 }
 
-/// Spawn the ingestion task that [`serve_all!`](crate::serve_all)
-/// declares. A board calls this from its boot path, before every task
-/// that pushes, because a pusher that waits for room blocks once the
-/// channel fills with no reader.
+/// Install the channel that [`serve_all!`](crate::serve_all) declares
+/// and spawn its ingestion task. A board calls this from its boot path,
+/// before every task that pushes, because a push before the install is
+/// dropped, and a pusher that waits for room blocks once the channel
+/// fills with no reader.
 #[cfg(feature = "metrics")]
 #[macro_export]
 macro_rules! spawn_metrics_ingest {
     ($spawner:expr) => {
+        METRICS_STATICS.install();
         $spawner.spawn(::defmt::unwrap!(metrics_ingest_task()));
     };
 }

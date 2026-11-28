@@ -398,6 +398,7 @@ the reason that the Forge brand accepts this cost.
 | `HttpPoolSizes::metrics`          | 1 to 5     | `ubos-machine/src/control_board.rs`   |
 | `MAX_METRICS`                     | per board  | each board's `src/config.rs`          |
 | `METRICS_RESPONSE_BYTES`          | per board  | each board's `src/config.rs`          |
+| `METRICS_CHANNEL_DEPTH`           | per board  | each board's `src/config.rs`          |
 
 Each listener is served by a fixed pool of accept-loop workers. Port 80
 keeps a connection alive, so an open dashboard holds one slot for as

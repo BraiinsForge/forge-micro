@@ -32,14 +32,13 @@ use ubos_core::index::HashboardIndex;
 use ubos_core::units::{Temperature, Voltage};
 
 use super::{
-    KEY_CAPACITY, LONGEST_KEY_LABELS, LONGEST_KEY_NAME, LONGEST_RENDERED_KEY_BYTES, METRICS,
-    MetricKey, StoredValue, report_dropped, upsert_metric,
+    KEY_CAPACITY, LONGEST_KEY_LABELS, LONGEST_KEY_NAME, LONGEST_RENDERED_KEY_BYTES, MetricKey,
+    MetricsStatics, StoredValue, report_dropped, upsert_metric,
 };
 use crate::catalog::{
     APPLICATION_VERSION_DETAILS, BUILT_LABEL, CHIP_ADDR_LABEL, CHIP_TEMPERATURE, COMMIT_LABEL,
     HASHBOARD_LABEL,
 };
-use crate::consts::Metrics;
 use crate::metric;
 use crate::metrics::{Metric, dropped};
 use crate::name::Name;
@@ -175,11 +174,19 @@ fn a_second_reading_of_a_chip_replaces_the_first() {
     assert!(stored.expiry.expect("a reading expires").stamp_ms() > first.stamp_ms());
 }
 
+/// Pushes the channel of the tests holds.
+const DEPTH: usize = 32;
+
+/// The statics whose channel the tests below push into. No test reads
+/// their map or their buffer, so both are as small as the types allow.
+static STATICS: MetricsStatics<2, 0, DEPTH> = MetricsStatics::new();
+
 /// Serialises the tests that fill the shared channel.
 static CHANNEL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn empty_channel() {
-    while METRICS.try_receive().is_ok() {}
+    STATICS.install();
+    while STATICS.channel.try_receive().is_ok() {}
 }
 
 // Pushes past the depth of the channel with no reader are counted.
@@ -189,7 +196,7 @@ fn a_push_to_a_full_channel_is_counted() {
     empty_channel();
     let before = dropped();
     let excess = 5_u32;
-    for _ in 0..Metrics::CHANNEL_DEPTH + excess as usize {
+    for _ in 0..DEPTH + excess as usize {
         metric!(CHIP_TEMPERATURE, ANY_TEMPERATURE).try_push();
     }
     assert_eq!(dropped() - before, excess);
@@ -213,7 +220,7 @@ fn the_longest_chain_fits_a_map_of_512_series() {
             .label(HASHBOARD_LABEL, HashboardIndex(0))
             .label(CHIP_ADDR_LABEL, chip)
             .try_push();
-        while let Ok(metric) = METRICS.try_receive() {
+        while let Ok(metric) = STATICS.channel.try_receive() {
             upsert_metric(&mut map, &metric);
         }
     }

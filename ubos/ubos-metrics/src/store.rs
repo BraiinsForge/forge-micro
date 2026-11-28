@@ -21,8 +21,11 @@
 //! map of current series that the ingest task fills from it. The scrape
 //! service that renders the map is in `scrape`.
 
+use core::cell::Cell;
+
+use embassy_sync::blocking_mutex::Mutex as BlockingMutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
-use embassy_sync::channel::Channel;
+use embassy_sync::channel::{Channel, SendDynamicSender};
 use embassy_sync::mutex::Mutex;
 use embassy_time::Instant;
 use portable_atomic::AtomicU32;
@@ -128,30 +131,48 @@ fn push_escaped_label_value(key: &mut heapless::String<KEY_CAPACITY>, value: &st
     Some(())
 }
 
-/// Shared channel through which any task can push metrics.
-pub(crate) static METRICS: Channel<CriticalSectionRawMutex, Metric, { Metrics::CHANNEL_DEPTH }> =
-    Channel::new();
+/// The sender of the channel a board declares, from
+/// [`MetricsStatics::install`]. It is behind a blocking mutex and not in
+/// a `OnceLock`, because a board starts its second core before the
+/// install, and the lock orders a read on that core after the write.
+static SENDER: BlockingMutex<CriticalSectionRawMutex, Cell<Option<Sender>>> =
+    BlockingMutex::new(Cell::new(None));
 
-/// Pushes that [`Metric::try_push`] dropped because the channel was full.
+/// A sender with the depth of the channel out of its type, because a
+/// push site does not know the depth a board chose.
+pub(crate) type Sender = SendDynamicSender<'static, Metric>;
+
+/// Where a push goes, or `None` before the install.
+pub(crate) fn sender() -> Option<Sender> {
+    SENDER.lock(Cell::get)
+}
+
+/// Pushes that found the channel full, or found none installed.
 pub(crate) static DROPPED: AtomicU32 = AtomicU32::new(0);
 
-/// The exposition map and its render buffer, sized by the board.
+/// The push channel, the exposition map and its render buffer, sized by
+/// the board.
 ///
 /// `MAX` is the number of distinct metric series the map holds and must
 /// be a power of two, the heapless `FnvIndexMap` invariant. The map is
 /// keyed by the fully label-expanded series, so per-CPU and per-LM75A
 /// label combinations each consume one slot; a board with three chains
 /// and three pools pushes about 90. `BODY` is the exposition body
-/// buffer, which has to hold every rendered series at once.
+/// buffer, which has to hold every rendered series at once. `DEPTH` is
+/// the number of pushes the channel holds until the ingest task runs,
+/// and each one costs a `Metric` of RAM.
 ///
-/// Both are a board's RAM budget rather than a property of this crate,
-/// so a board states them in its own `config.rs` and
+/// All three are a board's RAM budget rather than a property of this
+/// crate, so a board states them in its own `config.rs` and
 /// `ubos_firmware::serve_all!` declares the static from there. See the
 /// Footprint section of `docs/STRUCTURE.md` for the per-board snapshot.
 ///
-/// The two live in one static so a board places them together, hoisted
+/// The three live in one static so a board places them together, hoisted
 /// out of the task futures that would otherwise carry them.
-pub struct MetricsStatics<const MAX: usize, const BODY: usize> {
+pub struct MetricsStatics<const MAX: usize, const BODY: usize, const DEPTH: usize> {
+    /// The pushes that wait for [`run_ingest`], its one reader. A push
+    /// site reaches it through [`MetricsStatics::install`].
+    pub(crate) channel: Channel<CriticalSectionRawMutex, Metric, DEPTH>,
     /// Current metric values, shared between [`run_ingest`] (the sole
     /// writer) and the exposition workers (readers).
     pub(crate) map: Mutex<
@@ -168,18 +189,30 @@ pub struct MetricsStatics<const MAX: usize, const BODY: usize> {
     pub(crate) body: Mutex<CriticalSectionRawMutex, [u8; BODY]>,
 }
 
-impl<const MAX: usize, const BODY: usize> MetricsStatics<MAX, BODY> {
-    /// An empty map and a zeroed render buffer.
+impl<const MAX: usize, const BODY: usize, const DEPTH: usize> MetricsStatics<MAX, BODY, DEPTH> {
+    /// An empty channel, an empty map and a zeroed render buffer.
     #[must_use]
     pub const fn new() -> Self {
         Self {
+            channel: Channel::new(),
             map: Mutex::new(heapless::index_map::FnvIndexMap::new()),
             body: Mutex::new([0; BODY]),
         }
     }
 }
 
-impl<const MAX: usize, const BODY: usize> Default for MetricsStatics<MAX, BODY> {
+impl<const MAX: usize, const BODY: usize, const DEPTH: usize> MetricsStatics<MAX, BODY, DEPTH> {
+    /// Make the channel of these statics the one every push goes to. A
+    /// board calls this once, before it starts a task that pushes,
+    /// because a push before it is dropped and counted.
+    pub fn install(&'static self) {
+        SENDER.lock(|sender| sender.set(Some(self.channel.sender().into())));
+    }
+}
+
+impl<const MAX: usize, const BODY: usize, const DEPTH: usize> Default
+    for MetricsStatics<MAX, BODY, DEPTH>
+{
     fn default() -> Self {
         Self::new()
     }
@@ -188,8 +221,8 @@ impl<const MAX: usize, const BODY: usize> Default for MetricsStatics<MAX, BODY> 
 /// Declare one [`MetricsStatics`] static.
 #[macro_export]
 macro_rules! metrics_statics {
-    ($name:ident, $max:expr, $body:expr) => {
-        static $name: $crate::metrics::MetricsStatics<{ $max }, { $body }> =
+    ($name:ident, $max:expr, $body:expr, $depth:expr) => {
+        static $name: $crate::metrics::MetricsStatics<{ $max }, { $body }, { $depth }> =
             $crate::metrics::MetricsStatics::new();
     };
 }
@@ -205,12 +238,12 @@ macro_rules! metrics_statics {
 /// It is also the only reader of the metrics channel, so a board spawns
 /// it before every task that pushes: a pusher that waits for room and
 /// starts first blocks once the channel fills.
-pub async fn run_ingest<const MAX: usize, const BODY: usize>(
-    statics: &'static MetricsStatics<MAX, BODY>,
+pub async fn run_ingest<const MAX: usize, const BODY: usize, const DEPTH: usize>(
+    statics: &'static MetricsStatics<MAX, BODY, DEPTH>,
 ) -> ! {
     let mut reported = report_dropped(&mut *statics.map.lock().await, dropped(), None);
     loop {
-        let metric = METRICS.receive().await;
+        let metric = statics.channel.receive().await;
         let mut map = statics.map.lock().await;
         upsert_metric(&mut map, &metric);
         reported = report_dropped(&mut map, dropped(), reported);

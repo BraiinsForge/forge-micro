@@ -168,8 +168,8 @@ principles 4, 10 and 11 describe.
 - **The metrics push channel is the one sanctioned shared static.**
   Any layer can push into it through `Metric::push` or
   `Metric::try_push`, and there is
-  exactly one consumer. The static is private to the store of
-  `ubos-metrics`. The count of pushes that a full channel drops belongs
+  exactly one consumer. The board declares the static, because the board
+  states its depth, and only the store of `ubos-metrics` reaches it. The count of pushes that a full channel drops belongs
   to the channel. Only `ubos_metrics::metrics::dropped` reads it. A
   build without the `metrics` feature has no channel, and a push returns
   at once.

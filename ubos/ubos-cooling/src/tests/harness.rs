@@ -85,6 +85,7 @@ impl Rig {
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |duration| duration.as_nanos()),
         ));
+        METRICS_STATICS.install();
         let (fan_runner, fan) = Handle::take();
         let (thermal_runner, thermal) = ThermalHandle::take();
         let (sampling_runner, receiver, readings) = Readings::take();
@@ -155,10 +156,14 @@ const MAX_METRICS: usize = 64;
 /// Bytes of the exposition buffer, which no test renders into.
 const METRICS_RESPONSE_BYTES: usize = 4096;
 
+/// Pushes the channel holds between two polls of the ingest task.
+const METRICS_CHANNEL_DEPTH: usize = 32;
+
 /// Each test has a process of its own, so it has a store of its own.
 pub(crate) static METRICS_STATICS: ubos_metrics::metrics::MetricsStatics<
     MAX_METRICS,
     METRICS_RESPONSE_BYTES,
+    METRICS_CHANNEL_DEPTH,
 > = ubos_metrics::metrics::MetricsStatics::new();
 
 /// Polls per phase. Wider than `run`'s, because a phase here

@@ -151,6 +151,10 @@ pub const MAX_METRICS: usize = 128;
 
 pub const METRICS_RESPONSE_BYTES: usize = MAX_METRICS * ubos_metrics::metrics::METRIC_LINE_BYTES;
 
+/// Pushes the metrics channel holds until the ingest task runs; see
+/// [`ubos_metrics::metrics::MetricsStatics`] for what a push costs.
+pub const METRICS_CHANNEL_DEPTH: usize = 32;
+
 impl Board {
     /// See `ubos_mdns::compose_hostname` for the per-unit suffix and the
     /// RFC 6762 §9 conflict-resolution semantics.

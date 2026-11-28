@@ -102,15 +102,25 @@ const METRICS_HTTP_POOL: usize = 5;
 /// the firmware would have kept.
 const MAX_METRICS: usize = 128;
 const METRICS_RESPONSE_BYTES: usize = MAX_METRICS * ubos_metrics::metrics::METRIC_LINE_BYTES;
+/// Pushes the metrics channel holds until the ingest task runs.
+const METRICS_CHANNEL_DEPTH: usize = 32;
 
 /// The web UI and the REST API behind one prefix.
 type HttpService = ubos_http::PrefixRouter<ubos_api::RestApiService, ubos_webui::DashboardService>;
 
 /// The exposition handler, sized to the statics it serves.
-type MetricsService =
-    ubos_prometheus::PrometheusMetricsService<MAX_METRICS, METRICS_RESPONSE_BYTES>;
+type MetricsService = ubos_prometheus::PrometheusMetricsService<
+    MAX_METRICS,
+    METRICS_RESPONSE_BYTES,
+    METRICS_CHANNEL_DEPTH,
+>;
 
-ubos_metrics::metrics_statics!(METRICS_STATICS, MAX_METRICS, METRICS_RESPONSE_BYTES);
+ubos_metrics::metrics_statics!(
+    METRICS_STATICS,
+    MAX_METRICS,
+    METRICS_RESPONSE_BYTES,
+    METRICS_CHANNEL_DEPTH
+);
 
 /// The request counters of the two listeners, one for each pool.
 static HTTP_REQUESTS: ubos_http::RequestCounter =
@@ -493,6 +503,9 @@ fn main() {
 
     let executor = EXECUTOR.init(Executor::new());
     executor.run(|spawner: Spawner| {
+        // Before every task that pushes, because a push before the install
+        // is dropped.
+        METRICS_STATICS.install();
         // SpawnError only fires on reuse of a task token; each constructor
         // invocation mints a fresh one, so a first-time spawn cannot fail.
         spawner.spawn(net_task(runner).expect("BUG: net_task token"));

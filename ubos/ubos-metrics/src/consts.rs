@@ -17,14 +17,13 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! Tuning for the metrics store: the channel, the labels and the TTL.
+//! Tuning for the metrics store: the labels and the TTL.
 
 use embassy_time::Duration;
 
 /// Metrics store settings.
 pub struct Metrics;
 impl Metrics {
-    pub const CHANNEL_DEPTH: usize = 32;
     pub const MAX_LABELS: usize = 4;
     /// Pushes a series may miss in a row before it expires. Two lost
     /// samples in a row do not remove a series. A publisher with its own

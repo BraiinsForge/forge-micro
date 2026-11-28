@@ -33,7 +33,7 @@ use crate::consts::Metrics;
 use crate::freshness::Expiry;
 use crate::name::{Name, Unit};
 #[cfg(feature = "metrics")]
-use crate::store::{DROPPED, METRICS};
+use crate::store::{DROPPED, sender};
 use crate::value::Value;
 
 #[cfg(feature = "metrics")]
@@ -209,7 +209,12 @@ impl Metric {
     #[allow(clippy::unused_async)]
     pub async fn push(self) {
         #[cfg(feature = "metrics")]
-        METRICS.send(self).await;
+        match sender() {
+            Some(sender) => sender.send(self).await,
+            None => {
+                DROPPED.fetch_add(1, Ordering::Relaxed);
+            }
+        }
     }
 
     /// Drops the metric when the channel is full and counts the drop in
@@ -221,7 +226,7 @@ impl Metric {
     /// count.
     pub fn try_push(self) {
         #[cfg(feature = "metrics")]
-        if METRICS.try_send(self).is_err() {
+        if sender().is_none_or(|sender| sender.try_send(self).is_err()) {
             DROPPED.fetch_add(1, Ordering::Relaxed);
         }
     }
