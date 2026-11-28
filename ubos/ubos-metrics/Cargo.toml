@@ -15,9 +15,10 @@ defmt   = ["dep:defmt", "ubos-core/defmt", "ubos-logging/defmt"]
 # A firmware without it frees the RAM they hold, and every push then
 # returns at once. Only a firmware asks for it, through `ubos-firmware`,
 # because a library crate only pushes.
-metrics = []
+metrics = ["dep:embassy-futures"]
 
 [dependencies]
+embassy-futures   = { workspace = true, optional = true }
 embassy-sync      = { workspace = true }
 embassy-time      = { workspace = true }
 heapless          = { workspace = true }
