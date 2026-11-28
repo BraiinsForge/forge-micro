@@ -36,7 +36,6 @@ mod test_support;
 pub mod bm13xx;
 pub mod board;
 pub mod chain;
-pub mod pvt;
 pub mod transport;
 
 pub use bm13xx::{chip::Chip, driver::Bm13xxDriver};
@@ -47,5 +46,4 @@ pub use chain::{
     ShareDifficulty, ShareTarget, SolutionBatch, VersionPartition, WorkJob, block_header,
     partition_version_mask, rolled_version, solution_hash,
 };
-pub use pvt::{ChainPvt, TemperatureSummary, VoltageSummary};
 pub use transport::{BaudRateError, Transport};

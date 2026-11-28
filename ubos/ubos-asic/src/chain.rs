@@ -624,7 +624,7 @@ pub trait ChainDriver {
     async fn poll_results(&mut self, io: &mut impl Transport) -> PollBatch;
     /// One status reading over `io`: the driver picks the chip and the
     /// quantity, rotating so that a run of turns covers every chip, and
-    /// records into the chain's [`ChainPvt`](crate::ChainPvt).
+    /// hands the reading to thermal.
     /// The consumer sets the cadence, calling this between polls, because
     /// the readings share the wire with work and how much of it they may
     /// take is the consumer's to decide. A no-op for a family whose
