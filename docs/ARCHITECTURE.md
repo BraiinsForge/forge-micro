@@ -166,7 +166,8 @@ principles 4, 10 and 11 describe.
 - **The API talks only to handles.** No handler reads another crate's
   atomics or statics.
 - **The metrics push channel is the one sanctioned shared static.**
-  Any layer can push into it through `Metric::push`, and there is
+  Any layer can push into it through `Metric::push` or
+  `Metric::try_push`, and there is
   exactly one consumer. The static is private to the store of
   `ubos-metrics`. The count of pushes that a full channel drops belongs
   to the channel. Only `ubos_metrics::metrics::dropped` reads it. A

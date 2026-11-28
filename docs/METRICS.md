@@ -23,6 +23,19 @@ build without the `metrics` feature. The value of a
 push site builds the `Metric` with the `metric!` macro. See "Names"
 below.
 
+The kind of the metric selects the call:
+
+- A sample uses `Metric::try_push`. A task that pushes a sample never
+  waits for the ingest task. The next push replaces a dropped sample.
+- A constant uses `Metric::push`, which waits. A constant never
+  expires and no ticker pushes it again, so a dropped constant stays
+  lost.
+- `Metric::try_push` does not yield, so the ingest task cannot run
+  during a burst. A loop that pushes more than one series for each
+  chain calls `ubos_metrics::metrics::yield_to_ingest` after each chain. A
+  publisher that yields can run again before the ingest task, so the
+  channel holds up to two chains of each publisher at once.
+
 Each board declares
 one `MetricsStatics` with `metrics_statics!`, which holds the series
 map and the response buffer. `serve_all!` sizes it from the
