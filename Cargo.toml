@@ -15,7 +15,6 @@ members = [
     "host/host-runner",
     "host/ubos-build",
     "host/ubos-main-host",
-    "ubos-snapshot",
     "ubos/esp32s3-tsens",
     "ubos/mining-protocol",
     "ubos/ubos-asic",
@@ -53,6 +52,7 @@ members = [
     "ubos/ubos-rp",
     "ubos/ubos-temperature",
     "ubos/ubos-webui",
+    "tools/snapshot",
 ]
 
 # micro-sv2 is its own nested workspace, vendored for deployment convenience

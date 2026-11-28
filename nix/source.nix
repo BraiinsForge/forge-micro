@@ -81,7 +81,7 @@ let
   # ubos-webui's build.rs reads and gzips into OUT_DIR, the icon set the
   # frontend imports, the build.rs sibling at the ubos-webui crate root,
   # the stratum-v2 golden transcript fixtures that the replay tests pull
-  # in via include_bytes!, and the ubos-snapshot JSON fixture its report
+  # in via include_bytes!, and the snapshot JSON fixture its report
   # tests pull in via include_str!.
   #
   # The brand directories are deliberately absent. Nothing in a nix build

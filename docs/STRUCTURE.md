@@ -26,7 +26,8 @@ and which authoritative references it is based on.
 ├── CLAUDE.md               agent instructions, build conventions
 ├── docs/                   architecture, plans, this file
 ├── ubos/                   no_std library crates (firmware framework + drivers)
-├── host/                   std library crates and host-side binaries
+├── host/                   std library crates and binaries for Linux targets
+├── tools/                  std binaries that a developer runs
 ├── firmware/               per-target firmware binaries
 ├── patches/                upstream patch files applied at build time
 └── micro-sv2/              nested workspace: vendored SV2 library
@@ -144,10 +145,10 @@ typed `TaskPool` static and so rejects generic task functions.
 | `ubos-esp32`       | per-platform support for the ESP32-S3 control board: reset diagnostic, idle-accounting executor callbacks, the persistent event ring, `BoardWatchdog`, `MinerUart`, fan PWM and tachometer, the shared I2C bus aliases, the expander-driven reset pin, the idle counter of each core, the esp-idf OTA backend, the `cpu_load_task!` macro, and the `spawn_miner_core1!` macro |
 | `ubos-firmware`    | top-of-graph assembly: `events::install`, the `Handles` of a board taken once in `main`, `net::bring_up`, shared stratum session, task-shell macros, the `serve_all!` listener macro; consumed only by the `firmware/<board>` binaries |
 
-## `host/` — std crates
+## `host/` — std crates for Linux targets
 
-Crates that pull in the standard library and only build for the
-developer host. No firmware image contains one. `ubos-build` is the only
+Crates that use the standard library. They run the firmware on a Linux
+target, or they run in a build script. No firmware image contains one. `ubos-build` is the only
 entry that a firmware crate names, and it names it as a build
 dependency. Cargo compiles a build script for the host, so `ubos-build`
 is host code that a board reaches.
@@ -160,6 +161,15 @@ is host code that a board reaches.
 | `embassy-net-afpacket` | Linux AF_PACKET driver for `embassy-net`      |
 | `embedded-i2c-unix`    | `/dev/i2c-N` adapter for `embedded-hal-async` |
 | `embedded-serial-unix` | Linux char-device serial for `embedded-io-async` |
+
+## `tools/` — developer tools
+
+Binaries that a developer runs on a development machine. A tool is not
+part of the firmware on any target, and no crate depends on one.
+
+| Crate      | Role                                                    |
+|------------|---------------------------------------------------------|
+| `snapshot` | renders a machine-state snapshot JSON file as a Markdown or HTML report |
 
 ## `firmware/` — per-target binaries
 
@@ -238,11 +248,11 @@ for humans and agents respectively.
   pins the target triple and the probe-rs runner; the workspace-wide
   `.cargo/config.toml` carries shared env vars only.
 
-- **`ubos/` crates are `no_std`. `host/` crates use `std`.** The
-  grouping enforces the boundary; a crate's location signals which
-  target environment it builds for. A `host/` crate must never appear
-  in a firmware crate's dep graph, and a `ubos/` crate must never
-  pull in `std`.
+- **`ubos/` crates are `no_std`. `host/` and `tools/` crates use
+  `std`.** The grouping enforces the boundary; a crate's location
+  signals which target environment it builds for. A `host/` or `tools/`
+  crate must never appear in a firmware crate's dep graph, and a `ubos/`
+  crate must never pull in `std`.
 
 - **The dependency direction is a gate.** `nix/layers.nix` puts each
   crate in one layer: foundation, drivers, services, platform,
@@ -304,7 +314,7 @@ is decisive: one `ls` shows everything, new crates have one obvious
 home, and the on-disk layout mirrors Cargo's flat namespace.
 
 This project diverges from that recommendation for a specific
-reason: every crate falls into exactly one of three categorically
+reason: every crate falls into exactly one of four categorically
 distinct build environments, and the build commands differ between
 them.
 
@@ -312,6 +322,7 @@ them.
 |-------------|-----------|-------------------------------------|---------------------------------|
 | `ubos/`     | yes       | host (clippy/test) or via firmware  | `cargo check -p <crate>`        |
 | `host/`     | no        | host or `aarch64-linux` cross       | `cargo build -p <crate>`        |
+| `tools/`    | no        | host                                | `cargo build -p <crate>`        |
 | `firmware/` | yes       | per-crate target triple             | `cd firmware/<board> && cargo build` |
 
 Mixing `host/` and `ubos/` crates as siblings would mean every new

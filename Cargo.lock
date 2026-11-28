@@ -3795,6 +3795,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "snapshot"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "socket2"
 version = "0.6.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4619,14 +4627,6 @@ dependencies = [
  "ubos-metrics",
  "ubos-mining",
  "ubos-ota",
-]
-
-[[package]]
-name = "ubos-snapshot"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
 ]
 
 [[package]]

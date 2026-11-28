@@ -30,9 +30,9 @@
 //! # Usage
 //!
 //! ```text
-//! ubos-snapshot <snapshot.json>            # Markdown to stdout
-//! ubos-snapshot <snapshot.json> report.md   # Markdown to a file
-//! ubos-snapshot <snapshot.json> report.html # self-contained HTML to a file
+//! snapshot <snapshot.json>            # Markdown to stdout
+//! snapshot <snapshot.json> report.md   # Markdown to a file
+//! snapshot <snapshot.json> report.html # self-contained HTML to a file
 //! ```
 
 mod events;
@@ -115,7 +115,7 @@ impl fmt::Display for UsageError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "usage: ubos-snapshot <snapshot.json> [output.md|output.html]\n\
+            "usage: snapshot <snapshot.json> [output.md|output.html]\n\
              \n\
              Renders a machine-state snapshot as a Markdown report (stdout, or\n\
              an output.md file) or a self-contained HTML report (output.html).\n\

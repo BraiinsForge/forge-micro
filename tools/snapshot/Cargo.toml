@@ -2,7 +2,7 @@
 publish.workspace = true
 license.workspace = true
 edition.workspace = true
-name        = "ubos-snapshot"
+name        = "snapshot"
 version     = "0.1.0"
 description = "Renders a mining-device machine-state snapshot JSON file as a Markdown or HTML report."
 

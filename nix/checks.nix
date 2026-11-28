@@ -139,7 +139,7 @@ let
     clippy-ubos-net.crate = "ubos-net";
     clippy-ubos-prometheus.crate = "ubos-prometheus";
     clippy-ubos-psu.crate = "ubos-psu";
-    clippy-ubos-snapshot.crate = "ubos-snapshot";
+    clippy-snapshot.crate = "snapshot";
     clippy-ubos-eeprom.crate = "ubos-eeprom";
     clippy-embedded-i2c-unix.crate = "embedded-i2c-unix";
     clippy-ubos-mining.crate = "ubos-mining";
@@ -216,7 +216,7 @@ let
     test-ubos-mdns.crate = "ubos-mdns";
     test-ubos-net.crate = "ubos-net";
     test-ubos-psu.crate = "ubos-psu";
-    test-ubos-snapshot.crate = "ubos-snapshot";
+    test-snapshot.crate = "snapshot";
     test-ubos-eeprom.crate = "ubos-eeprom";
     test-embedded-i2c-unix.crate = "embedded-i2c-unix";
     test-ubos-auth.crate = "ubos-auth";

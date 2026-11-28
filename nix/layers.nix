@@ -129,7 +129,7 @@ let
         "host-runner"
         "ubos-build"
         "ubos-main-host"
-        "ubos-snapshot"
+        "snapshot"
       ];
     }
   ];

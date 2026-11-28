@@ -46,6 +46,7 @@ in
     ubos-thermal = targets.board;
 
     mining-protocol = targets.logic;
+    snapshot = targets.logic;
     stratum-client = 75;
     stratum-v1 = 79;
     stratum-v2 = 77;
@@ -59,7 +60,6 @@ in
     ubos-core = 79;
     ubos-events = targets.logic;
     ubos-manager = 38;
-    ubos-snapshot = targets.logic;
 
     embedded-i2c-unix = glue;
     host-runner = glue;
