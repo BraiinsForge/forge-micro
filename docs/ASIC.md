@@ -68,23 +68,23 @@ over a `Transport` (`write_all` / `flush` / `read` / `set_baud` /
   `configure` so the thermal loop has a reading before the ramp. Both
   default to no-ops for a family whose chips carry no sensors.
   A driver that reads a die temperature hands it to
-  `ubos_thermal::Handle::submit_chip` when the chip answers. Thermal
-  keeps it as the last die of that chip for the chain sensor, and writes
+  `ubos_thermal::Handle::submit` as a reading of that chip when the chip
+  answers. Thermal keeps it as the last die of that chip, and writes
   the series of that chip from it. A driver that leaves the call
   out writes no temperature series. A driver pushes the core voltage of a
   chip itself, as `chip_voltage_volts`, with `ubos_metrics::metric!`.
-  On a board whose chips are its only thermometer,
-  `ubos_thermal::ChainTemperature` is the `ubos_temperature::ReadingSource` over those
-  readings. It reports the hottest and the mean die
-  temperature of all present chains. It judges a chain and not one chip: a chip
+  The thermal task takes the hottest and the mean die temperature of
+  the chains from those dies on each of its ticks, for the chip
+  filter. A sensor that reads the die of a chip submits a reading of
+  that chip too, and thermal treats it the same way. It judges a chain and not one chip: a chip
   answers a turn only once per pass, which is minutes on a long chain. A
   chain is silent only if no chip of that chain has answered for 60
-  seconds. It reads only the chains that the miner reports as present,
-  because an absent connector has no chip to run a PVT block and must not
-  halt the board. The sensor stores the hottest die of each present chain
+  seconds. It knows a chain from its dies alone: a chain starts with
+  its first die, so an empty connector reports no die and cannot halt
+  the board. The task stores the hottest die of each chain
   behind the thermal handle. The API and the dashboard show that
-  temperature for each chain. The sensor writes a summary of each chain
-  to the log from inside `sample`, so no task exists for reporting alone.
+  temperature for each chain. The task writes a summary of each chain
+  to the log on a tick, so no task exists for reporting alone.
 
 A poll family can fold its dispatch into the poll cycle. `send_work` then
 stores the job and programs what keeps each chip apart from the others,

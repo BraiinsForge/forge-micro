@@ -37,13 +37,7 @@ map and the dependency direction.
      The module owns its state in private statics. The handle holds no
      data, so it is a `Copy` token, and its methods are the API of the
      module. Consumers take the concrete handle, not a trait. Nothing
-     outside the module reads or writes a static. There is one
-     exception. A crate cannot name the handle of a crate that depends
-     on it, so it declares a trait for the fact that it reads, the handle
-     implements the trait, and the firmware passes the handle in.
-     `ubos_thermal::PresentChains` is that trait: `ubos-mining` depends
-     on `ubos-thermal`, and the chain sensor of thermal reads which
-     chains the miner found present.
+     outside the module reads or writes a static.
    - **Runner.** `Handle::take` returns the handle and a `Runner`. The
      runner is the right to run the task of the subsystem. It is not
      `Copy`, and the task function borrows it or takes it by value, so a
@@ -52,10 +46,9 @@ map and the dependency direction.
      several writers, so it returns a `Copy` `Publisher` for the writes,
      and the readers keep the `Handle`. The pool counters have no
      runner: the session tasks of the crate count in them directly, and
-     the handle serves the readers. The readings of `ubos-temperature`
-     have their consumer in another crate, so `take` also returns a
-     `Receiver`. It is the right to drain the readings and is not
-     `Copy`, and the firmware gives it to the thermal task.
+     the handle serves the readers. The sampling task of
+     `ubos-temperature` has no state to read, so `take` of that crate
+     returns a `Runner` alone.
    - **Where a handle is made.** A firmware takes each handle once at
      the start of `main`, through `Handles::take` of `ubos-firmware`. It
      passes copies of the handles to the tasks that use them and gives
@@ -95,25 +88,22 @@ map and the dependency direction.
     one `run` task. The handle is the API. The statics are not. The
     commands of the PSU are the methods of its handle over a private
     `Command` enum. Thermal takes readings where another module takes
-    commands. The sources of `ubos-temperature` submit each reading to the
-    channel of that crate, and the task of that crate ends each sample
-    with a marker in the same channel. Thermal drains the channel through
-    the `Receiver` of that crate and publishes at each marker.
+    commands. Every producer submits each reading through the handle of
+    thermal when it measures it: a source of `ubos-temperature`, and the
+    driver of a chain for the die of a chip. All of them go to one
+    private input channel, and no producer waits on it. Thermal takes a
+    reading when it arrives and publishes on a timer of its own.
     `ubos-temperature` is no subsystem of this template: it has no state
-    and takes no command, and its task is the sampling half of thermal.
-    The task and the channel are in that crate because `ubos-thermal`
-    depends on it, so a source there cannot hold the handle of thermal.
-    This is the one channel that crosses a crate, and no other module
-    takes this shape. The handle
-    of thermal submits the dies of a chip to a private input channel. Its
-    state is one private watch for each filtered
+    and takes no command, and its task samples the sensors of the board.
+    It depends on `ubos-thermal`, and `ubos-thermal` reads no sensor. Its state is one private watch for each filtered
     temperature and one for the dangerous flag. The hottest die
     of each chain is a private table of atomics and no
-    watch, because no task waits for it: the chain sensor writes the
+    watch, because no task waits for it: the thermal task writes the
     table, and the API and the tuner read it through the handle. The
     last die of each chip is a second private table of atomics: the
-    driver of a chain writes it through the handle when the chip
-    answers, and the chain sensor reads it on each sample. The
+    thermal task writes it when it takes the reading of a chip, and
+    takes the hottest and the mean of it on each tick. No other crate
+    reads it. The
     handle takes one command, the acknowledge of that flag, through a
     private `Signal`.
     Mining keeps a second private watch beside `STATE_WATCH`. It says
@@ -128,9 +118,7 @@ map and the dependency direction.
 11. **One consumer per channel.** Exactly one task, `run`, drains each
     module's `COMMAND_CHANNEL` and owns that module's policy. Slow
     work delegates inside the module via a sibling `Signal` or worker
-    future, never via a second public channel. The channel of readings
-    in `ubos-temperature` is the one that a task of another crate
-    drains: the thermal task, which holds the one `Receiver`.
+    future, never via a second public channel.
 12. **Domain messages, not bit-manipulation.** Senders construct facts
     or intent, for example `BrokenFan` or `Stop`. The
     receiving module interprets. No public `Assert(Reason)` or
@@ -153,12 +141,9 @@ map and the dependency direction.
 All traffic between the tasks of different modules flows through
 `…Handle` methods. The set of edges is the sum of the handle surfaces,
 so the crate docs are the contract: a module that a handle does not
-connect does not talk. Two other edges exist. A shared type that the
-firmware owns under principle 4 is one, and its crate docs name every
-task that holds it. The channel of readings of `ubos-temperature` is
-the other: a source submits through the handle of that crate, and the
-thermal task takes the readings through the one `Receiver`, which
-principles 4, 10 and 11 describe.
+connect does not talk. One other edge exists: a shared type that the
+firmware owns under principle 4. Its crate docs name every task that
+holds it.
 
 - **One writer per `STATE_WATCH`** — the module's own `run` task.
 - **Only the manager writes `halt`/`resume`.** Every other producer

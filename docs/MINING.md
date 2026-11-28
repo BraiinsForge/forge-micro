@@ -107,31 +107,17 @@ the grace is only a dispatch gap.
 
 ### The overheat halt
 
-`ubos-thermal` checks every reading against the limit of its kind,
-which `ThermalConfig::dangerous` holds. A chip or a hashboard reading
-at or above its limit sets the dangerous temperature flag at once. A
-kind with no limit never sets the flag. `Handle::is_dangerous()` reads
-the flag, and `Handle::subscribe_dangerous()` returns a receiver of it.
-`ubos-mining` halts while the flag is set. Thermal is the only owner
-of the overheat state.
+`ubos-thermal` is the only owner of the overheat state, which is its
+dangerous temperature flag. What sets the flag and what clears it is
+the module doc of `ubos/ubos-thermal/src/danger.rs`.
+`Handle::is_dangerous()` reads the flag, and
+`Handle::subscribe_dangerous()` returns a receiver of it. `ubos-mining`
+halts while the flag is set.
 
-The flag clears in two ways:
-
-- **A fresh reading that cooled.** On each tick, thermal reads the
-  kinds that set the flag. If each of them has a fresh value, and
-  every fresh value of a kind with a limit is at or below
-  `cooldown_temp`, the flag clears.
-- **An acknowledge.** The chips give no reading after the rail is cut.
-  A flag that a chip set therefore does not clear by the rule above,
-  even on a board that also has a cool hashboard sensor. The flag
-  stays until the operator acknowledges it with
-  `POST /api/system/thermal/clear`. The API calls
-  `Handle::acknowledge()` and then sends `Start` to the manager, so a
-  pause that the operator holds ends with the halt. A tick of thermal
-  is the end of a sample of the sources. Thermal takes the acknowledge
-  on its next tick, and drops it when a reading reached its limit since
-  the tick before. A reading that reaches its limit afterwards sets the
-  flag again.
+The operator acknowledges the flag with
+`POST /api/system/thermal/clear`. The API calls `Handle::acknowledge()`
+and then sends `Start` to the manager, so a pause that the operator
+holds ends with the halt.
 
 A bare `POST /api/system/resume` while the flag is set is refused with
 409, because `Start` alone clears only the pause of the operator and
@@ -319,18 +305,18 @@ answered nothing can answer the attempt that follows a settle. Only a
 bring-up where no chain comes up present cuts the rail and starts
 another cycle; one absent or faulted chain does not stop the others.
 
-The temperature read is part of the budget because presence is what
-`ChainTemperature` measures the silence of a chain from. It starts that
-clock again when a chain becomes present, and the per-chip readings
-are never cleared. A chain that reaches `Present` with nothing read
-therefore reports the reading from before the last rail cut for the
-whole ramp. A failed bring-up step keeps the rule that a chain the
-tuner sees has one reading of its own behind it.
+The temperature read is part of the budget because the first die of a
+chain is what starts that chain in the thermal task, which reads no
+presence and knows a chain from its dies alone. A failed bring-up step
+keeps the rule that a chain the tuner sees has one reading of its own
+behind it. How the task measures the silence of a chain and when it
+forgets a chain is the module doc of
+`ubos/ubos-thermal/src/chain.rs`.
 
-A stop depends on that rule too. A rail cut marks every chain unknown,
-so a board whose chips are its thermometer becomes silent when it
-stops. That silence is no fault, because a board with no present chain
-has nothing powered. `ubos-mining` therefore watches for the missing
+A stop depends on the dies too. A rail cut ends the dies of every
+chain, so a board whose chips are its thermometer becomes silent when
+it stops. That silence is no fault, because a stopped board has
+nothing powered. `ubos-mining` therefore watches for the missing
 readings only in `Pause`, when it mines. A halt that waits for a
 reading can never end, because the halt is what stops the readings.
 
@@ -342,13 +328,12 @@ bring-up loop and by the rail cut, so once the machine is mining there
 is no path that moves a chain out of the ramp. Two runtime faults
 therefore take the whole machine down:
 
-- **A present chain that goes silent.** `ChainTemperature` submits no
-  dies while a present chain is silent for its budget. The chip filter
-  then becomes empty. If no hashboard sensor has a reading either,
-  `ubos-mining` cuts the rail and goes to `Recover`. The other chains
-  hash and stop with it. The sensor cannot do otherwise today: it reads
-  presence and does not write it, and an unread die is the greater
-  risk.
+- **A chain that reported a die and goes silent.** The thermal task
+  takes no dies while such a chain is silent for its budget. The chip
+  filter then becomes empty. If no hashboard sensor has a reading
+  either, `ubos-mining` cuts the rail and goes to `Recover`. The other
+  chains hash and stop with it, because an unread die is the greater
+  risk. A chain that never reported a die is not watched.
 
   The miner starts bring-up again by itself. See "The unreadable
   temperature" above. A chain that enumerates clean and becomes silent

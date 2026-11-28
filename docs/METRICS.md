@@ -353,20 +353,17 @@ writes every series. If the channel is full, a write drops that sample.
 A board gives `ubos_temperature::run` one `ReadingSource`, which is a pair
 of sources when the board has two. The task of `ubos-temperature` samples
 the source at its start, on each sample interval and after each change
-of the interval, and ends each sample with a marker. Thermal publishes
-when it takes the marker, so a publish holds the readings of its own
-sample. A source that is slow delays the publish and not the dangerous
-flag, which a reading sets when it arrives. The source of the chains
-submits through the handle of thermal, and every other source through
-`ubos_temperature::Handle`. Thermal takes the readings and the markers
-through the one `ubos_temperature::Receiver`. A filtered value holds
-the readings of the last three samples.
+of the interval. Every producer submits through
+`ubos_thermal::Handle::submit`, and thermal writes the series of a
+reading when it takes it. How thermal filters the readings and reduces
+the dies of the chains is the crate doc of
+`ubos/ubos-thermal/src/lib.rs`.
 
 - `ubos_temperature::SensorArray` submits the readings of its
   sensors on every sample.
 - The driver of a chain submits the reading of a chip at the moment
-  the chip answers, through `ubos_thermal::Handle::submit_chip`. The
-  driver never waits for thermal. If the input channel of thermal is
+  the chip answers, through the same `submit`. No producer waits for
+  thermal. If the input channel of thermal is
   full, that reading is dropped, and the chip submits again on its next
   turn.
 - A board that measures the air around it names a source for that
