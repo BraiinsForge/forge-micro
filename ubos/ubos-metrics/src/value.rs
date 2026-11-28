@@ -30,7 +30,8 @@ use core::fmt;
 use core::num::NonZeroU64;
 
 use ubos_core::units::{
-    Current, Difficulty, FanPwm, FanRpm, Frequency, Hashrate, Power, Shares, Temperature, Voltage,
+    Current, Difficulty, FanPwm, FanRpm, Frequency, Hashes, Hashrate, Power, Shares, Temperature,
+    Voltage,
 };
 
 #[cfg(test)]
@@ -108,6 +109,8 @@ pub enum Value {
     Ratio(Ratio),
     /// Mining work, shown in difficulty-1 shares.
     Shares(Shares),
+    /// Hashes a chip computed, shown as their number.
+    Hashes(Hashes),
     /// The difficulty of a share target.
     Difficulty(Difficulty),
     /// A hashrate, shown in hashes per second.
@@ -135,6 +138,7 @@ impl fmt::Display for Value {
             Self::FanRpm(rpm) => rpm.rpm().fmt(f),
             Self::Ratio(ratio) => ratio.fmt(f),
             Self::Shares(shares) => shares.get().fmt(f),
+            Self::Hashes(hashes) => hashes.get().fmt(f),
             Self::Difficulty(difficulty) => difficulty.get().fmt(f),
             Self::Hashrate(hashrate) => hashrate.hps().fmt(f),
             Self::Flag(flag) => u8::from(*flag).fmt(f),
@@ -167,6 +171,7 @@ value_from_unit!(
     FanRpm,
     Ratio,
     Shares,
+    Hashes,
     Difficulty,
     Hashrate,
 );

@@ -22,7 +22,8 @@
 //! run time, where a refused name is a panic that a test can expect.
 
 use ubos_core::units::{
-    Current, Difficulty, FanPwm, FanRpm, Frequency, Hashrate, Power, Shares, Temperature, Voltage,
+    Current, Difficulty, FanPwm, FanRpm, Frequency, Hashes, Hashrate, Power, Shares, Temperature,
+    Voltage,
 };
 
 use super::Name;
@@ -43,6 +44,7 @@ fn a_name_of_each_unit_is_accepted() {
     let _ = Name::<Frequency>::new("frequency_hertz");
     let _ = Name::<Ratio>::new("cpu_busy_ratio");
     let _ = Name::<Shares>::new("pool_shares");
+    let _ = Name::<Hashes>::new("speed_log_hashes");
     let _ = Name::<Difficulty>::new("pool_difficulty");
     let _ = Name::<Hashrate>::new("hashrate_hps");
     let _ = Name::<FanPwm>::new("fan_speed_control");

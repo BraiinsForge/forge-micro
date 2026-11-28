@@ -28,7 +28,8 @@
 use core::marker::PhantomData;
 
 use ubos_core::units::{
-    Current, Difficulty, FanPwm, FanRpm, Frequency, Hashrate, Power, Shares, Temperature, Voltage,
+    Current, Difficulty, FanPwm, FanRpm, Frequency, Hashes, Hashrate, Power, Shares, Temperature,
+    Voltage,
 };
 
 use crate::value::{Count, Flag, Ratio, Value};
@@ -51,6 +52,8 @@ const HERTZ: &str = "_hertz";
 const RATIO: &str = "_ratio";
 /// The suffix of a series of mining work.
 const SHARES: &str = "_shares";
+/// The suffix of a series of computed hashes.
+const HASHES: &str = "_hashes";
 /// The suffix of a series of a target difficulty.
 const DIFFICULTY: &str = "_difficulty";
 /// The suffix of a hashrate series.
@@ -58,8 +61,8 @@ const HPS: &str = "_hps";
 
 /// Every suffix that states the unit of a typed value. A name whose unit
 /// has no suffix must end in none of them.
-const UNIT_SUFFIXES: [&str; 9] = [
-    CELSIUS, VOLTS, WATTS, AMPERES, HERTZ, RATIO, SHARES, DIFFICULTY, HPS,
+const UNIT_SUFFIXES: [&str; 10] = [
+    CELSIUS, VOLTS, WATTS, AMPERES, HERTZ, RATIO, SHARES, HASHES, DIFFICULTY, HPS,
 ];
 
 /// The endings that state a scaled unit or a percentage. A series is in
@@ -119,6 +122,10 @@ impl Unit for Ratio {
 
 impl Unit for Shares {
     const SUFFIX: &'static str = SHARES;
+}
+
+impl Unit for Hashes {
+    const SUFFIX: &'static str = HASHES;
 }
 
 impl Unit for Difficulty {
