@@ -32,7 +32,6 @@ embassy-time       = { workspace = true }
 embedded-hal-async = { workspace = true }
 defmt              = { workspace = true, optional = true }
 portable-atomic    = { workspace = true }
-ubos-asic          = { workspace = true }
 ubos-config        = { workspace = true, default-features = false }
 ubos-core          = { workspace = true }
 ubos-events        = { workspace = true, default-features = false }
@@ -42,7 +41,7 @@ ubos-temperature   = { workspace = true, default-features = false }
 ubos-logging       = { workspace = true }
 
 [dev-dependencies]
-# The chain sensor's silence clocks and the PVT store's atomics need a
+# The chain sensor's silence clocks and the input channel of thermal need a
 # critical-section backend on the host, and `generic-queue-8` gives the
 # `Ticker` these tests await a timer queue to register on. `mock-driver`
 # gives the `run_thermal` test a virtual clock, the same way
@@ -51,6 +50,7 @@ ubos-logging       = { workspace = true }
 # joining it; a build cannot link two time drivers.
 embassy-time     = { workspace = true, features = ["generic-queue-8", "mock-driver"] }
 critical-section = { workspace = true, features = ["std"] }
+ubos-asic        = { workspace = true }
 # The loop tests run the real config task over a `FileStorage`.
 ubos-config      = { workspace = true, default-features = false, features = ["std"] }
 # The `run_thermal` tests take the thermal handle, which a process gives
