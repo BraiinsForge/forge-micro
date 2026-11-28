@@ -126,12 +126,6 @@
             "description": "The build id the board stamped: the tip of the checkout it was\nbuilt from and the build time, the same id the package file is\nnamed by.",
             "type": "string"
           },
-          "chain_voltage_mv": {
-            "description": "Chain voltage, or zero where the board measures none. The body\ncarries it as integer millivolts under `chain_voltage_mv`.",
-            "format": "uint32",
-            "minimum": 0,
-            "type": "integer"
-          },
           "chains": {
             "description": "One entry per chain the board wired up, in chain order.",
             "items": {
@@ -293,7 +287,6 @@
           "power_out_mw",
           "psu_voltage_set_mv",
           "psu_voltage_measured_mv",
-          "chain_voltage_mv",
           "psu_fault",
           "pools",
           "net_confirm_seconds",

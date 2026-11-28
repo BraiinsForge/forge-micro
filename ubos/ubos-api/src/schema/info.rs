@@ -70,10 +70,6 @@ pub struct ApiInfo {
     /// integer millivolts under `psu_voltage_measured_mv`.
     #[serde(rename = "psu_voltage_measured_mv")]
     pub psu_voltage_measured: Voltage,
-    /// Chain voltage, or zero where the board measures none. The body
-    /// carries it as integer millivolts under `chain_voltage_mv`.
-    #[serde(rename = "chain_voltage_mv")]
-    pub chain_voltage: Voltage,
     /// `true` when the supply reports a sensor fault.
     pub psu_fault: bool,
     /// Bitmask of live pool slots: bit N is set when pool N is alive.

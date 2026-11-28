@@ -42,8 +42,6 @@ export interface Info {
   power_out_mw?: number;
   psu_voltage_set_mv?: number;
   psu_voltage_measured_mv?: number;
-  /** Sum of chip core voltages; not a PSU output-rail measurement. */
-  chain_voltage_mv?: number;
   psu_fault?: boolean;
   /** Bitmask of live pool slots: bit N set means slot N is alive. */
   pools?: number;

@@ -42,7 +42,7 @@ use ubos_mining::stats::ChainPresence;
 
 /// Pinned exactly, so a field addition that still fits the buffer is
 /// noticed here.
-const WORST_CASE_INFO_BODY_LEN: usize = 1727;
+const WORST_CASE_INFO_BODY_LEN: usize = 1697;
 
 /// A `&'static str` of `len` copies of `text`. [`ApiInfo`] takes
 /// `&'static str`, and a leak in a test costs nothing.
@@ -76,7 +76,6 @@ fn api_info_body_fits_in_buffer() {
         power_out: Power::from_mw(u32::MAX),
         psu_voltage_set: Voltage::from_mv(u32::MAX),
         psu_voltage_measured: Voltage::from_mv(u32::MAX),
-        chain_voltage: Voltage::from_mv(u32::MAX),
         psu_fault: true,
         pools: u8::MAX,
         net_confirm_seconds: u64::MAX,
@@ -131,7 +130,6 @@ fn api_info_body_fits_in_buffer() {
          \"power_out_mw\":{max_u32},\
          \"psu_voltage_set_mv\":{max_u32},\
          \"psu_voltage_measured_mv\":{max_u32},\
-         \"chain_voltage_mv\":{max_u32},\
          \"psu_fault\":true,\
          \"pools\":{max_u8},\
          \"net_confirm_seconds\":{max_u64},\
@@ -211,7 +209,6 @@ fn api_info_without_ota_leaves_the_key_out() {
         power_out: Power::default(),
         psu_voltage_set: Voltage::default(),
         psu_voltage_measured: Voltage::default(),
-        chain_voltage: Voltage::default(),
         psu_fault: false,
         pools: 0,
         net_confirm_seconds: 0,

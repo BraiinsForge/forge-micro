@@ -203,7 +203,6 @@ impl RestApiService {
             psu_voltage_set: psu_reading.map_or_else(Voltage::default, |r| r.output_voltage_set),
             psu_voltage_measured: psu_reading
                 .map_or_else(Voltage::default, |r| r.output_voltage_measured),
-            chain_voltage: chain_readings.lowest_voltage().unwrap_or_default(),
             psu_fault: psu_reading.is_some_and(|r| r.sensor_fault),
             pools: self.stratum.pool_alive_bitmap(),
             net_confirm_seconds: self.config.pending_seconds_remaining(),

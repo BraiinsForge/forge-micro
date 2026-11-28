@@ -117,7 +117,7 @@ export default function Dashboard({ shown }: DashboardProps) {
   const info = dash.info;
   const temperature = dash.temperature;
   const status = statusOf(info);
-  const measuredVoltage = info?.psu_voltage_measured_mv || info?.chain_voltage_mv;
+  const measuredVoltage = info?.psu_voltage_measured_mv;
 
   const [poolCfg, setPoolCfg] = useState<(PoolMeta | null | undefined)[]>([undefined, undefined, undefined]);
   const [tempThresh, setTempThresh] = useState<TempThresholds | null>(null);
