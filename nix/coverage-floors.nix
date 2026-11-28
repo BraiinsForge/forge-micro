@@ -55,9 +55,9 @@ in
     ubos-assets = targets.logic;
     ubos-auth = targets.logic;
     ubos-build = 14;
-    ubos-config = 61;
-    ubos-config-off = 60;
-    ubos-config-std = 73;
+    ubos-config = targets.logic;
+    ubos-config-off = targets.logic;
+    ubos-config-std = targets.logic;
     ubos-core = 79;
     ubos-events = targets.logic;
     ubos-manager = 38;
