@@ -107,6 +107,18 @@ pub fn dropped() -> u32 {
     0
 }
 
+/// Let the ingest task take what the channel holds. [`Metric::try_push`]
+/// does not yield, so a loop that pushes one burst of series after
+/// another calls this between the bursts, or the channel has to hold
+/// them all.
+// The function stays `async` in a build without the feature, where it
+// awaits nothing, so that no push site depends on the feature.
+#[allow(clippy::unused_async)]
+pub async fn yield_to_ingest() {
+    #[cfg(feature = "metrics")]
+    embassy_futures::yield_now().await;
+}
+
 impl Metric {
     /// Build a metric with no labels under a checked name, stamped with
     /// the current monotonic time.
