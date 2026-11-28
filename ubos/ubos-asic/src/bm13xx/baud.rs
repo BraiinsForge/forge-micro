@@ -28,6 +28,10 @@
 //! `MINING_BAUDRATE` overrides the default at build time. Non-digit input
 //! fails the build rather than silently mis-clocking the chips.
 
+#[cfg(test)]
+#[path = "tests/baud.rs"]
+mod tests;
+
 /// UART reference clock on the BM1370, in Hz.
 const UART_CLK_HZ: u32 = 25_000_000;
 
