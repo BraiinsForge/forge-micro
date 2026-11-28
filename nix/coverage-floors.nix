@@ -41,6 +41,7 @@ in
     ubos-cooling = 84;
     ubos-eeprom = 80;
     ubos-mining = 79;
+    ubos-ota = 76;
     ubos-psu = 83;
     ubos-temperature = 26;
     ubos-thermal = targets.board;
