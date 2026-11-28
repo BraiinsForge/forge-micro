@@ -39,8 +39,7 @@ pub async fn run_cpu_load<const N_CPUS: usize>() -> ! {
         for (cpu, busy) in sample.busy_ticks.into_iter().enumerate() {
             metric!("cpu_busy_ratio", Ratio::new(busy, sample.elapsed_ticks))
                 .label("cpu", cpu)
-                .push()
-                .await;
+                .try_push();
         }
     }
 }
