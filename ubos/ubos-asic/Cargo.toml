@@ -14,7 +14,6 @@ defmt   = ["dep:defmt", "ubos-config/defmt", "ubos-core/defmt"]
 
 [dependencies]
 bitfield-struct = { workspace = true }
-embassy-sync    = { workspace = true }
 embassy-time    = { workspace = true }
 defmt           = { workspace = true, optional = true }
 heapless        = { workspace = true }
@@ -26,9 +25,4 @@ ubos-core       = { workspace = true }
 ubos-temperature = { workspace = true }
 
 [dev-dependencies]
-# The store keeps a chip's silence on `Instant`, so the host tests need
-# the standard time driver, and its mutex needs a critical-section
-# backend on the host.
-embassy-time     = { workspace = true, features = ["std"] }
-critical-section = { workspace = true, features = ["std"] }
 mining-protocol  = { workspace = true }
