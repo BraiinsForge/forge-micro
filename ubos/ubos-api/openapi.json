@@ -71,6 +71,22 @@
             "const": "efficiency",
             "description": "An efficiency as an unsigned 32-bit integer in mJ/TH.",
             "type": "string"
+          },
+          {
+            "additionalProperties": false,
+            "description": "A cause as an unsigned 8-bit integer that numbers one of these words.\nThe entry serves it as `{\"cause\":[...]}`.",
+            "properties": {
+              "cause": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "cause"
+            ],
+            "type": "object"
           }
         ]
       },

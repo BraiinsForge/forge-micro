@@ -56,6 +56,9 @@ macro_rules! __arg_width {
     (Efficiency) => {
         $crate::ArgWidth::Efficiency
     };
+    ($cause:tt) => {
+        $crate::ArgWidth::Cause(<$cause as $crate::Cause>::WORDS)
+    };
 }
 
 /// Wraps a value expression in the corresponding [`Arg`] variant.
@@ -94,6 +97,51 @@ macro_rules! __arg_value {
     };
     (Efficiency, $val:expr) => {
         $crate::Arg::U32($val.mj_per_th())
+    };
+    ($cause:tt, $val:expr) => {
+        $crate::Arg::U8($crate::Cause::code($val))
+    };
+}
+
+/// Passes a value to the log line of an event. A cause logs as its word.
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __log_arg {
+    (u8, $val:expr) => {
+        $val
+    };
+    (u16, $val:expr) => {
+        $val
+    };
+    (u32, $val:expr) => {
+        $val
+    };
+    (i8, $val:expr) => {
+        $val
+    };
+    (i16, $val:expr) => {
+        $val
+    };
+    (i32, $val:expr) => {
+        $val
+    };
+    (Temperature, $val:expr) => {
+        $val
+    };
+    (Frequency, $val:expr) => {
+        $val
+    };
+    (Voltage, $val:expr) => {
+        $val
+    };
+    (Power, $val:expr) => {
+        $val
+    };
+    (Efficiency, $val:expr) => {
+        $val
+    };
+    ($cause:tt, $val:expr) => {
+        $crate::Cause::word($val)
     };
 }
 
@@ -137,6 +185,8 @@ macro_rules! __log_sev {
 /// `Temperature`, `Frequency`, `Voltage`, `Power` and `Efficiency`, which
 /// must be in scope where the macro is called. A unit renders in degrees,
 /// MHz, volts, watts or J/TH, in the log line and in the browser alike.
+/// A type declared by [`cause!`](crate::cause) is a cause: it records as one
+/// byte and renders as its word, in the log line and in the browser alike.
 ///
 /// # Output
 ///
@@ -180,6 +230,15 @@ macro_rules! events {
                 );
             )*
 
+            // See `MAX_CAUSE_JSON`.
+            $(
+                const _: () = assert!(
+                    $crate::cause_json_len(&[ $( $crate::__arg_width!($arg_type) ),* ])
+                        <= $crate::MAX_CAUSE_JSON,
+                    "event cause words exceed MAX_CAUSE_JSON catalog JSON budget"
+                );
+            )*
+
             $(
                 #[doc = concat!("Records a `", stringify!($fn_name), "` event into the global ring and emits a paired log line.")]
                 pub fn $fn_name( $($arg_name: $arg_type),* ) {
@@ -188,7 +247,7 @@ macro_rules! events {
                         $crate::__severity!($sev),
                         &[ $( $crate::__arg_value!($arg_type, $arg_name) ),* ],
                     );
-                    $crate::__log_sev!($sev, $fmt $(, $arg_name)*);
+                    $crate::__log_sev!($sev, $fmt $(, $crate::__log_arg!($arg_type, $arg_name))*);
                 }
             )*
         }

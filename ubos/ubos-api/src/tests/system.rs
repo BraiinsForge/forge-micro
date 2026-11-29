@@ -1124,6 +1124,59 @@ fn event_def_serializes_the_documented_bytes() {
     );
 }
 
+#[test]
+fn event_def_serializes_the_words_of_a_cause() {
+    let def = ubos_events::EventDef {
+        code: 6,
+        severity: ubos_events::Severity::Warn,
+        fmt: "failed: {}",
+        args: &[ubos_events::ArgWidth::Cause(&["verify", "image"])],
+    };
+    let json = crate::schema::events::EventDefJson::from(&def);
+    let mut buffer = [0u8; super::DEF_JSON_MAX];
+    let len = serde_json_core::to_slice(&json, &mut buffer).expect("def fits");
+    assert_eq!(
+        std::str::from_utf8(&buffer[..len]).expect("valid UTF-8"),
+        "{\"code\":6,\"sev\":\"warn\",\"fmt\":\"failed: {}\",\
+         \"args\":[{\"cause\":[\"verify\",\"image\"]}]}"
+    );
+}
+
+// The longest format string and the most words an event may carry
+// still fit the buffer.
+#[test]
+fn the_longest_event_def_with_a_cause_fits_its_buffer() {
+    let fmt: &'static str =
+        std::boxed::Box::leak("x".repeat(ubos_events::MAX_FMT_LEN).into_boxed_str());
+    // One word of `a`s that fills the cause budget: the frame and the
+    // quotes and comma of the word take 15 bytes.
+    let word: &'static str = std::boxed::Box::leak(
+        "a".repeat(ubos_events::MAX_CAUSE_JSON - 15)
+            .into_boxed_str(),
+    );
+    let words: &'static [&'static str] = std::boxed::Box::leak(std::boxed::Box::new([word]));
+    let args: &'static [ubos_events::ArgWidth] =
+        std::boxed::Box::leak(std::boxed::Box::new([ubos_events::ArgWidth::Cause(words)]));
+    assert_eq!(
+        ubos_events::cause_json_len(args),
+        ubos_events::MAX_CAUSE_JSON
+    );
+    let def = ubos_events::EventDef {
+        code: u32::MAX,
+        severity: ubos_events::Severity::Warn,
+        fmt,
+        args,
+    };
+    let mut buffer = [0u8; super::DEF_JSON_MAX];
+    assert!(
+        serde_json_core::to_slice(
+            &crate::schema::events::EventDefJson::from(&def),
+            &mut buffer
+        )
+        .is_ok()
+    );
+}
+
 // A catalog entry wider than its buffer fails to serialize, which is
 // the path that skips it and keeps the streamed array valid.
 #[test]

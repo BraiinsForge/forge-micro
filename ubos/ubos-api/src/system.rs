@@ -1252,8 +1252,9 @@ const EVENT_BATCH: usize = 16;
 const EVENT_JSON_MAX: usize = 128;
 
 /// Longest serialised event definition: a full-width code, a severity, a
-/// format string of about 169 bytes and six quoted arg widths.
-const DEF_JSON_MAX: usize = 256;
+/// format string of about 169 bytes, six quoted arg widths, and the words
+/// of the causes an event may carry.
+const DEF_JSON_MAX: usize = 256 + ubos_events::MAX_CAUSE_JSON;
 
 /// A known route on the `/api/system/*` surface.
 #[derive(PartialEq, Eq, Clone, Copy, Debug)]

@@ -58,13 +58,18 @@
 //! device rodata. The scheme is first-party rather than a defmt capture
 //! because reusing defmt would mean owning a version-pinned browser port
 //! of `defmt-decoder` covering defmt's whole format language; the
-//! first-party format is instead positional `{}` over six integer widths
-//! and five units.
+//! first-party format is instead positional `{}` over six integer widths,
+//! five units and the cause of [`cause!`].
 //!
 //! Every record carries one `ts: u32` from the injected wall clock:
 //! seconds since boot before NTP sync, Unix-epoch seconds after. The
 //! magnitude discriminates the two, so there is no synced flag and no
 //! backfill. `seq` carries the total order; `ts` is display-only.
+//!
+//! A cause records why an event fired, as one `u8` that numbers a word.
+//! The catalog serves the words, so the browser shows the word and a
+//! record keeps its 24 bytes. The words of a cause only grow at the end,
+//! because a record written by older firmware stores the number.
 //!
 //! A board adds the catalogs of its own crates to the open list through
 //! `ubos-firmware`, which stops the build when a code occurs in both lists.
@@ -82,6 +87,18 @@
 //! events::sensor_fault();
 //! ```
 //!
+//! An argument that is a cause names a type that [`cause!`] declared:
+//!
+//! ```rust,ignore
+//! ubos_events::cause! {
+//!     pub enum OtaCause { Verify = "verify", Image = "image", Hardware = "hardware" }
+//! }
+//! ubos_events::events! {
+//!     ota_failed(cause: OtaCause) error = "Update failed: {}",
+//! }
+//! events::ota_failed(OtaCause::Verify);
+//! ```
+//!
 //! Firmware owns the backing [`RetainedRing`] and initialises the ring once at
 //! boot. Retained RAM, a `.uninit` section on cortex-m or RTC fast RAM on
 //! esp32s3, lets the ring survive a warm reset:
@@ -95,13 +112,16 @@
 #![cfg_attr(not(feature = "std"), no_std)]
 
 mod catalog;
+mod cause;
 mod macros;
 mod record;
 mod ring;
 
 pub use catalog::{
-    ArgWidth, EventDef, MAX_FMT_LEN, catalogs, codes_unique, codes_unique_with, set_catalogs,
+    ArgWidth, EventDef, MAX_CAUSE_JSON, MAX_FMT_LEN, catalogs, cause_json_len, codes_unique,
+    codes_unique_with, set_catalogs,
 };
+pub use cause::{Cause, words_valid};
 pub use record::{Arg, EventRecord, Severity, const_fnv1a};
 pub use ring::{RetainedHeader, RetainedRing, init, latest_seq, record, snapshot_after};
 pub use ubos_logging;

@@ -158,6 +158,9 @@ pub enum ApiArgWidth {
     Power,
     /// An efficiency as an unsigned 32-bit integer in mJ/TH.
     Efficiency,
+    /// A cause as an unsigned 8-bit integer that numbers one of these words.
+    /// The entry serves it as `{"cause":[...]}`.
+    Cause(&'static [&'static str]),
 }
 
 impl From<ArgWidth> for ApiArgWidth {
@@ -174,6 +177,7 @@ impl From<ArgWidth> for ApiArgWidth {
             ArgWidth::Voltage => Self::Voltage,
             ArgWidth::Power => Self::Power,
             ArgWidth::Efficiency => Self::Efficiency,
+            ArgWidth::Cause(words) => Self::Cause(words),
         }
     }
 }

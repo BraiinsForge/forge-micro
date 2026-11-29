@@ -48,6 +48,40 @@ pub enum ArgWidth {
     /// An efficiency, stored as its unsigned 32-bit mJ/TH. The browser shows
     /// it in J/TH.
     Efficiency,
+    /// A cause, stored as one byte that numbers a word. The catalog serves the
+    /// words, and the browser shows the word of the number.
+    Cause(&'static [&'static str]),
+}
+
+/// Bytes of catalog JSON that the words of the cause arguments of one
+/// event may add.
+///
+/// The catalog route budgets this beside [`MAX_FMT_LEN`], and the
+/// [`events!`](crate::events) macro enforces it at compile time.
+pub const MAX_CAUSE_JSON: usize = 96;
+
+/// Bytes of JSON a cause argument adds around its words: the object that
+/// names it and the brackets of its list.
+const CAUSE_JSON_FRAME: usize = 12;
+
+/// The catalog JSON bytes that the cause arguments in `args` add.
+#[must_use]
+pub const fn cause_json_len(args: &[ArgWidth]) -> usize {
+    let mut total = 0;
+    let mut arg = 0;
+    while arg < args.len() {
+        if let ArgWidth::Cause(words) = args[arg] {
+            total += CAUSE_JSON_FRAME;
+            let mut word = 0;
+            while word < words.len() {
+                // Two quotes and a comma around the word.
+                total += words[word].len() + 3;
+                word += 1;
+            }
+        }
+        arg += 1;
+    }
+    total
 }
 
 /// Maximum byte length of an event format string.
