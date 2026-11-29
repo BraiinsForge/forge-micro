@@ -33,6 +33,8 @@ use std::fmt;
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::events::{UnknownWidthError, Width};
+
 /// Snapshot envelope version this tool understands.
 pub const SUPPORTED_VERSION: u32 = 1;
 
@@ -159,9 +161,38 @@ pub struct CatalogEntry {
     pub sev: String,
     /// Positional `{}` format string.
     pub fmt: String,
-    /// Argument width strings, in declaration order.
+    /// Argument widths, in declaration order.
     #[serde(default)]
-    pub args: Vec<String>,
+    pub args: Vec<CatalogArg>,
+}
+
+/// One argument width of a catalog entry: its name, or for a cause the
+/// object that lists its words.
+#[derive(Deserialize)]
+#[serde(untagged)]
+pub enum CatalogArg {
+    /// A width name such as `"u8"` or `"temperature"`.
+    Width(String),
+    /// The `{"cause":[...]}` form, with the words in number order.
+    Cause {
+        /// The word of each value, indexed by its number.
+        cause: Vec<String>,
+    },
+}
+
+impl CatalogArg {
+    /// The decoder width of this argument.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a width name is not one that
+    /// [`Width::parse`] accepts.
+    pub fn width(&self) -> Result<Width, UnknownWidthError> {
+        match self {
+            CatalogArg::Width(name) => Width::parse(name),
+            CatalogArg::Cause { cause } => Ok(Width::Cause(cause.clone())),
+        }
+    }
 }
 
 /// One metric entry as parsed by the browser from a Prometheus

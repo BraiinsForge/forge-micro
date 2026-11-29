@@ -36,7 +36,7 @@ mod tests_events;
 ///
 /// Mirrors `ubos_events::ArgWidth`, as serialised into the event catalog
 /// by `ubos-api`.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Width {
     U8,
     U16,
@@ -54,6 +54,9 @@ pub enum Width {
     Power,
     /// An efficiency, as its unsigned 32-bit mJ/TH. It shows in J/TH.
     Efficiency,
+    /// A cause, as one byte that numbers a word. It shows as the word, or
+    /// as the number when the catalog has no word for it.
+    Cause(Vec<String>),
 }
 
 impl Width {
@@ -83,9 +86,9 @@ impl Width {
 
     /// Number of bytes this width occupies in the packed payload.
     #[must_use]
-    fn byte_count(self) -> usize {
+    fn byte_count(&self) -> usize {
         match self {
-            Width::U8 | Width::I8 => 1,
+            Width::U8 | Width::I8 | Width::Cause(_) => 1,
             Width::U16 | Width::I16 => 2,
             Width::U32
             | Width::I32
@@ -99,7 +102,7 @@ impl Width {
 
     /// Whether this width sign-extends its decoded value.
     #[must_use]
-    fn is_signed(self) -> bool {
+    fn is_signed(&self) -> bool {
         matches!(
             self,
             Width::I8 | Width::I16 | Width::I32 | Width::Temperature
@@ -110,7 +113,7 @@ impl Width {
     /// thousandths of the unit it shows, so it prints with three decimals,
     /// as the browser prints it.
     #[must_use]
-    pub fn render(self, value: i64) -> String {
+    pub fn render(&self, value: i64) -> String {
         match self {
             Width::U8 | Width::U16 | Width::U32 | Width::I8 | Width::I16 | Width::I32 => {
                 value.to_string()
@@ -124,6 +127,10 @@ impl Width {
                 let magnitude = value.unsigned_abs();
                 format!("{sign}{}.{:03}", magnitude / 1000, magnitude % 1000)
             }
+            Width::Cause(words) => usize::try_from(value)
+                .ok()
+                .and_then(|index| words.get(index))
+                .map_or_else(|| value.to_string(), Clone::clone),
         }
     }
 }
@@ -184,7 +191,7 @@ impl EventCodec {
             for (index, byte) in slice.iter().enumerate() {
                 accumulated |= u64::from(*byte) << (index * 8);
             }
-            values.push(Self::sign_extend(accumulated, *width));
+            values.push(Self::sign_extend(accumulated, width));
             offset = end;
         }
         Ok(values)
@@ -196,7 +203,7 @@ impl EventCodec {
         clippy::cast_possible_wrap,
         reason = "accumulated is at most 32 bits wide, well within i64 range"
     )]
-    fn sign_extend(accumulated: u64, width: Width) -> i64 {
+    fn sign_extend(accumulated: u64, width: &Width) -> i64 {
         if width.is_signed() {
             let bits = width.byte_count() * 8;
             let sign_bit = 1u64 << (bits - 1);

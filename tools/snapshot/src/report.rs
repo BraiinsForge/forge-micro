@@ -26,7 +26,7 @@ use std::fmt::Write as _;
 use serde_json::Value;
 
 use crate::events::{EventCodec, Width};
-use crate::snapshot::{CatalogEntry, EventsSection, Meta, MetricEntry, Snapshot};
+use crate::snapshot::{CatalogArg, CatalogEntry, EventsSection, Meta, MetricEntry, Snapshot};
 
 #[cfg(test)]
 #[path = "tests/report.rs"]
@@ -435,7 +435,7 @@ impl Section {
         let Some(entry) = catalog.get(&code) else {
             return EventRenderOutcome::UnknownCode;
         };
-        let widths: Result<Vec<Width>, _> = entry.args.iter().map(|w| Width::parse(w)).collect();
+        let widths: Result<Vec<Width>, _> = entry.args.iter().map(CatalogArg::width).collect();
         let Ok(widths) = widths else {
             return EventRenderOutcome::Undecodable;
         };

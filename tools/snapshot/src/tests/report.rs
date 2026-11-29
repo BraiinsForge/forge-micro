@@ -163,3 +163,25 @@ fn event_log_renders_unit_widths_scaled() {
     assert!(markdown.contains("now -5.000 C at 487.500 MHz"));
     assert!(!markdown.contains("undecodable"));
 }
+
+#[test]
+fn event_log_renders_a_cause_as_its_word() {
+    // A cause of 1 is the second word, and 9 has no word.
+    let text = r#"{
+        "version": 1,
+        "meta": {},
+        "events": { "events": [
+            { "seq": 1, "ts": 123456789, "sev": "error", "code": 8, "args": "01000000000000000000" },
+            { "seq": 2, "ts": 123456790, "sev": "error", "code": 8, "args": "09000000000000000000" }
+        ]},
+        "events_catalog": [
+            { "code": 8, "sev": "error", "fmt": "update failed: {}", "args": [{"cause": ["verify", "image"]}] }
+        ]
+    }"#;
+    let snapshot = Snapshot::parse(text).expect("minimal snapshot with a cause parses");
+    let markdown = Report::from_snapshot(&snapshot).to_markdown();
+
+    assert!(markdown.contains("update failed: image"));
+    assert!(markdown.contains("update failed: 9"));
+    assert!(!markdown.contains("undecodable"));
+}
