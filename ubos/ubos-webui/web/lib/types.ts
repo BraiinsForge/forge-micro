@@ -286,10 +286,13 @@ export interface CoolingBounds {
 
 export type EventSeverity = 'info' | 'warn' | 'error';
 
+// A width name, or for a cause the words that its byte numbers.
+export type EventCatalogArg = string | { cause: string[] };
+
 export interface EventCatalogEntry {
   code: number;
   fmt: string;
-  args: string[];
+  args: EventCatalogArg[];
 }
 
 export interface EventEntry {

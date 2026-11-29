@@ -162,6 +162,7 @@ const EVENTS_CATALOG = [
   { code: 1, fmt: 'Pool {} connected', args: ['u8'] },
   { code: 2, fmt: 'Temperature {}°C exceeds warn threshold', args: ['i16'] },
   { code: 3, fmt: 'Fan {} rpm below floor', args: ['u16'] },
+  { code: 4, fmt: 'Update failed: {}', args: [{ cause: ['verify', 'image', 'hardware'] }] },
 ];
 
 // args are 22-char little-endian hex over an 11-byte payload.
@@ -170,6 +171,7 @@ const EVENTS = {
     { seq: 1, code: 1, args: '0100000000000000000000', sev: 'info', ts: 1700000000 },
     { seq: 2, code: 2, args: '5a00000000000000000000', sev: 'warn', ts: 1700000600 },
     { seq: 3, code: 3, args: 'e803000000000000000000', sev: 'error', ts: 1700001200 },
+    { seq: 4, code: 4, args: '0100000000000000000000', sev: 'error', ts: 1700001800 },
   ],
 };
 

@@ -2,13 +2,13 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { getJSON } from '../lib/api';
 import { toast, errMsg } from '../lib/toast';
 import { collectSnapshot } from '../lib/snapshot';
-import type { EventCatalogEntry, EventEntry, EventSeverity, EventsResponse } from '../lib/types';
+import type { EventCatalogArg, EventCatalogEntry, EventEntry, EventSeverity, EventsResponse } from '../lib/types';
 
 // A catalog entry's format string plus the widths of the `{}` values
 // packed into an event's hex-encoded `args`.
 interface EventDef {
   fmt: string;
-  args: string[];
+  args: EventCatalogArg[];
 }
 
 // A raw EventEntry decorated with its rendered message, computed once at
@@ -26,10 +26,13 @@ const SEVERITIES: EventSeverity[] = ['info', 'warn', 'error'];
 // kHz as MHz, mV as volts, mW as watts, mJ/TH as J/TH.
 const UNIT_WIDTHS = ['frequency', 'voltage', 'power', 'efficiency'];
 
-function decodeArgs(hex: string, widths: string[]): (number | string)[] {
+function decodeArgs(hex: string, args: EventCatalogArg[]): (number | string)[] {
   let offset = 0;
   const values: (number | string)[] = [];
-  for (const width of widths) {
+  for (const arg of args) {
+    // A cause is one unsigned byte that numbers a word.
+    const words = typeof arg === 'string' ? null : arg.cause;
+    const width = typeof arg === 'string' ? arg : 'u8';
     const byteCount = width.endsWith('8') ? 1 : width.endsWith('16') ? 2 : 4;
     let value = 0;
     for (let i = 0; i < byteCount; i++) {
@@ -43,7 +46,9 @@ function decodeArgs(hex: string, widths: string[]): (number | string)[] {
     }
     // A unit travels in thousandths of the unit the message shows, which
     // the log line prints with three decimals.
-    values.push(temperature || UNIT_WIDTHS.includes(width) ? (value / 1000).toFixed(3) : value);
+    values.push(
+      words ? words[value] ?? value : temperature || UNIT_WIDTHS.includes(width) ? (value / 1000).toFixed(3) : value,
+    );
     offset += byteCount;
   }
   return values;
