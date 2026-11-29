@@ -26,7 +26,7 @@
 //!
 //! Metrics: `../../../docs/METRICS.md`.
 
-use crate::{Reading, TempSource};
+use crate::{Reading, TempSource, TempStats};
 use embedded_hal_async::i2c::SevenBitAddress;
 use ubos_config::thermal::BOUNDS;
 use ubos_core::index::{ChipAddress, HashboardIndex};
@@ -63,6 +63,18 @@ pub(crate) fn publish_reading(reading: Reading) {
         }
         TempSource::Psu => metric!("psu_temperature_celsius", reading.value).try_push(),
     }
+}
+
+/// Push the hottest and the mean die of `chain` as the tick filtered
+/// them. The loop pushes them once a tick, so the series are the values
+/// that the consumers of thermal act on.
+pub(crate) fn publish_chain(chain: HashboardIndex, dies: TempStats) {
+    metric!("chain_hottest_chip_temperature_celsius", dies.max)
+        .label(HASHBOARD_LABEL, chain)
+        .try_push();
+    metric!("chain_mean_chip_temperature_celsius", dies.mean)
+        .label(HASHBOARD_LABEL, chain)
+        .try_push();
 }
 
 /// Push one reading of the circuit board of the hashboard `chain` under

@@ -357,7 +357,10 @@ of the interval. Every producer submits through
 `ubos_thermal::Handle::submit`, and thermal writes the series of a
 reading when it takes it. How thermal filters the readings and reduces
 the dies of the chains is the crate doc of
-`ubos/ubos-thermal/src/lib.rs`.
+`ubos/ubos-thermal/src/lib.rs`. On each tick thermal writes the
+hottest and the mean die of each chain as
+`chain_hottest_chip_temperature_celsius{hashboard="0"}` and
+`chain_mean_chip_temperature_celsius{hashboard="0"}`.
 
 - `ubos_temperature::SensorArray` submits the readings of its
   sensors on every sample.
@@ -546,9 +549,11 @@ The reading of each die is under `chip_temperature_celsius`. A
 driver that reads the core voltage of a chip pushes it as
 `chip_voltage_volts` when the chip answers. Both series carry the labels
 `hashboard` and `chip_addr`, and both keep the default TTL. A chip that
-stops is absent after that time. No crate exports an aggregate of the
-dies or of the voltages, so a dashboard computes the lowest, the mean,
-the highest and the sum of a hashboard from those series.
+stops is absent after that time. The thermal task exports the hottest
+and the mean die of each chain, see "Board temperature". No crate
+exports an aggregate of the voltages, so a dashboard computes the
+lowest, the mean, the highest and the sum of a hashboard from that
+series.
 
 ## Machine facts
 

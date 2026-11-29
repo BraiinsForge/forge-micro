@@ -42,6 +42,7 @@
 //! window between two turns.
 
 use crate::chain_readings::ChainReadings;
+use crate::metrics::publish_chain;
 use crate::peak::Peak;
 use crate::stats::{Accumulator, TempStats};
 use embassy_time::{Duration, Instant};
@@ -228,6 +229,7 @@ impl ChainTemperature {
             self.readings
                 .set_hottest(chain, summary.map(|summary| summary.max));
             if let Some(summary) = summary {
+                publish_chain(chain, summary);
                 chips = chips
                     .map(|acc| acc.include(summary))
                     .or_else(|| Some(summary.into()));
