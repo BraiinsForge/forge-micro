@@ -69,7 +69,7 @@ over a `Transport` (`write_all` / `flush` / `read` / `set_baud` /
   default to no-ops for a family whose chips carry no sensors.
   A driver that reads a die temperature hands it to
   `ubos_thermal::Handle::submit` as a reading of that chip when the chip
-  answers. Thermal keeps it as the last die of that chip, and writes
+  answers. Thermal folds it into the peak of that chain, and writes
   the series of that chip from it. A driver that leaves the call
   out writes no temperature series. A driver pushes the core voltage of a
   chip itself, as `chip_voltage_volts`, with `ubos_metrics::metric!`.

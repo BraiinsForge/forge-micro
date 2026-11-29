@@ -37,10 +37,9 @@
 //!
 //! The die of a chip goes into no filter when it arrives, whichever
 //! source read it, because a chain reads each chip once in a pass. The
-//! task keeps it as the last die of its chip, and on each tick it takes
-//! the hottest and the mean of those dies, in `chain`, for the chains
-//! that have reported a die. It keeps the
-//! hottest die of each chain in
+//! task folds it into the peak of its chain, in `peak`, and on each
+//! tick it takes the hottest and the mean die, in `chain`, for the chains
+//! that have reported a die. It keeps the hottest die of each chain in
 //! [`ChainReadings`], which the API and the tuner read through
 //! [`Handle::chains`].
 //!
@@ -57,10 +56,10 @@ extern crate std;
 
 mod chain;
 mod chain_readings;
-mod chip_table;
 mod danger;
 mod filter;
 mod metrics;
+mod peak;
 mod reading;
 mod stats;
 mod temps;
@@ -316,14 +315,14 @@ impl Handle {
 }
 
 /// Give `reading` its series, check it against the limit of its kind,
-/// and keep it for the next tick: the die of a chip in the table of its
+/// and keep it for the next tick: the die of a chip in the peak of its
 /// chain, and any other reading in the filter of its kind. The check is
 /// here so that a hot reading sets the flag when it arrives and not on
 /// the next tick.
 fn take_reading(
     reading: Reading,
     temperatures: &mut Temperatures,
-    chains: &ChainTemperature,
+    chains: &mut ChainTemperature,
     danger: &mut Danger,
 ) {
     publish_reading(reading);
@@ -395,7 +394,7 @@ pub async fn run(_runner: &mut Runner, config_handle: ConfigHandle) -> ! {
                 temperatures.end_sample();
             }
             Either3::Second(reading) => {
-                take_reading(reading, &mut temperatures, &chains, &mut danger);
+                take_reading(reading, &mut temperatures, &mut chains, &mut danger);
             }
             // A new limit judges the next reading, so a lowered limit does
             // not wait for a tick.

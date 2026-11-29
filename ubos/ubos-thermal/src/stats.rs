@@ -24,7 +24,6 @@ use core::num::NonZeroU16;
 use ubos_core::units::Temperature;
 
 use crate::Statistic;
-use crate::chip_table::TemperatureSummary;
 
 #[cfg(test)]
 #[path = "tests/stats.rs"]
@@ -51,8 +50,9 @@ impl TempStats {
 /// The running hottest, sum and count of one kind of reading, which
 /// [`stats`](Self::stats) reduces to [`TempStats`]. It starts from its
 /// first reading, so a kind that took none has no accumulator and the
-/// mean never divides by zero. The sum saturates as the chain's own
-/// summary does, which no real count of readings comes near.
+/// mean never divides by zero. The sum saturates, which no real count of
+/// readings comes near.
+#[derive(Clone, Copy)]
 pub(crate) struct Accumulator {
     max: Temperature,
     total_millicelsius: i32,
@@ -69,18 +69,14 @@ impl From<Temperature> for Accumulator {
     }
 }
 
-/// A chain counts once per die it read, so the board mean weighs each chain
-/// by its dies. Its sum is rebuilt from its mean, whose rounding moves the
-/// board mean by less than one millicelsius.
-impl From<TemperatureSummary> for Accumulator {
-    fn from(summary: TemperatureSummary) -> Self {
+/// A chain counts once, whatever its count of dies, because it keeps its
+/// hottest and its mean die alone.
+impl From<TempStats> for Accumulator {
+    fn from(chain: TempStats) -> Self {
         Self {
-            max: summary.highest,
-            total_millicelsius: summary
-                .mean
-                .millicelsius()
-                .saturating_mul(i32::from(summary.chips.get())),
-            count: summary.chips,
+            max: chain.max,
+            total_millicelsius: chain.mean.millicelsius(),
+            count: const { NonZeroU16::new(1).unwrap() },
         }
     }
 }

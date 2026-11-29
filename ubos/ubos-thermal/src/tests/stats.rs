@@ -19,29 +19,24 @@
 
 //! Unit tests for [`super::Accumulator`].
 
-use core::num::NonZeroU16;
-
 use ubos_core::units::Temperature;
 
 use super::{Accumulator, TempStats};
-use crate::chip_table::TemperatureSummary;
 
 #[test]
 fn an_accumulator_answers_the_hottest_and_the_mean_reading() {
     let sensors = Accumulator::from(Temperature::from_millicelsius(50_000))
         .include(Temperature::from_millicelsius(56_000));
-    let chain = TemperatureSummary {
-        chips: NonZeroU16::new(2).expect("two chips"),
+    let chain = TempStats {
+        max: Temperature::from_millicelsius(53_000),
         mean: Temperature::from_millicelsius(52_000),
-        lowest: Temperature::from_millicelsius(51_000),
-        highest: Temperature::from_millicelsius(53_000),
     };
 
     assert_eq!(
         sensors.include(chain).stats(),
         TempStats {
             max: Temperature::from_millicelsius(56_000),
-            mean: Temperature::from_millicelsius(52_500),
+            mean: Temperature::from_millicelsius(52_666),
         }
     );
 }

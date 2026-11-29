@@ -100,9 +100,9 @@ map and the dependency direction.
     of each chain is a private table of atomics and no
     watch, because no task waits for it: the thermal task writes the
     table, and the API and the tuner read it through the handle. The
-    last die of each chip is a second private table of atomics: the
-    thermal task writes it when it takes the reading of a chip, and
-    takes the hottest and the mean of it on each tick. No other crate
+    dies of each chain are a peak that the thermal task owns: it
+    folds the reading of a chip into the peak of its chain, and takes
+    the hottest and the mean of each chain on each tick. No other task
     reads it. The
     handle takes one command, the acknowledge of that flag, through a
     private `Signal`.

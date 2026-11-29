@@ -21,57 +21,37 @@ use super::*;
 use crate::TempStats;
 use crate::chain_readings::ChainReading;
 use crate::test_support::clock;
-use ubos_core::index::ChipAddress;
 use ubos_core::units::Temperature;
 
-/// The tables of chips of a board and the readings its sensor writes,
-/// leaked so each test owns one rather than sharing the board's own.
-#[derive(Clone, Copy)]
-struct Board {
-    readings: ChainReadings,
-    chips: &'static [ChipTable; MAX_CHAINS],
-}
-
-impl Board {
-    fn new() -> Self {
-        let table: &'static [ChainReading; MAX_CHAINS] = std::boxed::Box::leak(
-            std::boxed::Box::new([const { ChainReading::new() }; MAX_CHAINS]),
-        );
-        Self {
-            readings: ChainReadings::new(table),
-            chips: std::boxed::Box::leak(std::boxed::Box::new(
-                [const { ChipTable::new() }; MAX_CHAINS],
-            )),
-        }
-    }
-
-    /// A die temperature that `chip` of `chain` reports now.
-    fn die(&self, chain: u8, chip: u8, celsius: f64) {
-        self.chips[usize::from(chain)].record(
-            ChipAddress::One(chip),
-            Temperature::from_celsius_f64(celsius),
-            Instant::now(),
-        );
-    }
-}
-
-/// The sensor of `board`, reading the tables of chips of that board and
-/// writing into its readings.
-fn sensor(board: Board) -> ChainTemperature {
-    let mut sensor = ChainTemperature::new();
-    sensor.readings = board.readings;
-    sensor.chips = board.chips;
-    sensor
-}
-
-/// A board with no die yet.
+/// The sensor of a board and the readings it writes, leaked so each test
+/// owns a table rather than sharing the board's own.
 ///
 /// Holds the mock clock still for the test, because every sensor here
 /// measures silence against `Instant::now` and the loop tests reset
-/// that clock. The guard rides along so a test cannot take the board
+/// that clock. The guard rides along so a test cannot take the sensor
 /// without the clock.
-fn board() -> (std::sync::MutexGuard<'static, ()>, Board) {
-    (clock(), Board::new())
+fn sensor() -> (
+    std::sync::MutexGuard<'static, ()>,
+    ChainTemperature,
+    ChainReadings,
+) {
+    let clock = clock();
+    let table: &'static [ChainReading; MAX_CHAINS] = std::boxed::Box::leak(std::boxed::Box::new(
+        [const { ChainReading::new() }; MAX_CHAINS],
+    ));
+    let readings = ChainReadings::new(table);
+    let mut sensor = ChainTemperature::new();
+    sensor.readings = readings;
+    (clock, sensor, readings)
+}
+
+const FIRST: HashboardIndex = HashboardIndex(0);
+const SECOND: HashboardIndex = HashboardIndex(1);
+const CHIP: ChipAddress = ChipAddress::One(0);
+const NEXT_CHIP: ChipAddress = ChipAddress::One(1);
+
+const fn celsius(celsius: i32) -> Temperature {
+    Temperature::from_celsius(celsius)
 }
 
 fn advance(time: Duration) {
@@ -84,8 +64,7 @@ fn hottest(sensor: &mut ChainTemperature) -> Option<i32> {
 
 #[test]
 fn a_board_whose_chains_report_no_die_gives_no_sample() {
-    let (_clock, stats) = board();
-    let mut sensor = sensor(stats);
+    let (_clock, mut sensor, _readings) = sensor();
     // This is a board before its first bring-up, and a board whose chips
     // report no die. Nothing owes a reading, however long it lasts.
     assert_eq!(sensor.sample(), None);
@@ -96,193 +75,177 @@ fn a_board_whose_chains_report_no_die_gives_no_sample() {
 
 #[test]
 fn the_first_die_of_a_chain_starts_it() {
-    let (_clock, stats) = board();
-    stats.die(1, 2, 55.5);
-    let mut sensor = sensor(stats);
+    let (_clock, mut sensor, _readings) = sensor();
+    sensor.record(SECOND, CHIP, Temperature::from_millicelsius(55_500));
     // No other chip has answered, and the reading stands on the one that
     // did.
     assert_eq!(hottest(&mut sensor), Some(55_500));
 }
 
 #[test]
-fn a_recorded_die_is_the_last_die_of_its_chip() {
-    let (_clock, _stats) = board();
-    let chains = ChainTemperature::new();
-    let die = Temperature::from_celsius(61);
-    chains.record(HashboardIndex(1), ChipAddress::One(2), die);
-    // A chain beyond the slots of a machine has no table, and its die is
-    // ignored.
+fn a_die_of_a_chain_beyond_the_slots_of_a_machine_is_ignored() {
+    let (_clock, mut sensor, _readings) = sensor();
     let beyond = HashboardIndex::range(MAX_CHAINS + 1)
         .last()
         .expect("the range is not empty");
-    chains.record(beyond, ChipAddress::One(0), die);
-
-    // The tables of the board are shared by every test, and no other
-    // test records a chip of chain 1.
-    let chips = &ChipTable::board()[1];
-    assert_eq!(chips.last_answer(), Some(Instant::now()));
-    assert_eq!(
-        chips.temperature_summary().map(|dies| dies.highest),
-        Some(die)
-    );
+    sensor.record(beyond, CHIP, celsius(61));
+    assert_eq!(sensor.sample(), None);
 }
 
 #[test]
 fn a_reading_is_stamped_when_the_chip_answers_and_not_when_it_is_sampled() {
-    let (_clock, stats) = board();
-    let mut sensor = sensor(stats);
+    let (_clock, mut sensor, _readings) = sensor();
     let answered = Instant::now();
-    stats.die(0, 0, 50.0);
+    sensor.record(FIRST, CHIP, celsius(50));
     advance(Duration::from_secs(5));
     let _ = sensor.sample();
-    assert_eq!(stats.chips[0].last_answer(), Some(answered));
-}
-
-#[test]
-fn the_last_reading_of_each_chip_stands_after_many() {
-    let (_clock, stats) = board();
-    let mut sensor = sensor(stats);
-    // More readings than any queue between two samples would hold: each
-    // replaces the one before it, so the last of each chip stands.
-    for _ in 0..1000 {
-        for chip in 0..4 {
-            stats.die(0, chip, 80.0);
-        }
-    }
-    for chip in 0..4 {
-        stats.die(0, chip, 45.0);
-    }
-    assert_eq!(hottest(&mut sensor), Some(45_000));
+    assert_eq!(sensor.last_answer[0], Some(answered));
 }
 
 #[test]
 fn the_sample_is_the_hottest_and_the_mean_die_of_every_started_chain() {
-    let (_clock, stats) = board();
-    stats.die(0, 0, 60.0);
-    stats.die(0, 1, 63.0);
-    stats.die(1, 3, 72.0);
-    let mut sensor = sensor(stats);
+    let (_clock, mut sensor, readings) = sensor();
+    sensor.record(FIRST, CHIP, celsius(60));
+    sensor.record(FIRST, NEXT_CHIP, celsius(63));
+    sensor.record(SECOND, CHIP, celsius(72));
 
+    // Each chain counts once in the mean of the board.
     assert_eq!(
         sensor.sample(),
         Some(TempStats {
             max: Temperature::from_millicelsius(72_000),
-            mean: Temperature::from_millicelsius(65_000),
+            mean: Temperature::from_millicelsius(66_750),
         })
     );
     // Each chain's own hottest die feeds its dashboard column.
     assert_eq!(
-        stats.readings.hottest(HashboardIndex(0)),
+        readings.hottest(HashboardIndex(0)),
         Some(Temperature::from_celsius(63))
     );
     assert_eq!(
-        stats.readings.hottest(HashboardIndex(1)),
+        readings.hottest(HashboardIndex(1)),
         Some(Temperature::from_celsius(72))
     );
 }
 
 #[test]
 fn a_chain_that_never_reported_does_not_hold_the_others_back() {
-    let (_clock, stats) = board();
-    let mut sensor = sensor(stats);
-    stats.die(0, 0, 60.0);
+    let (_clock, mut sensor, readings) = sensor();
+    sensor.record(FIRST, CHIP, celsius(60));
     advance(MAX_SILENCE);
-    stats.die(0, 0, 61.0);
+    sensor.record(FIRST, CHIP, celsius(61));
 
     // Chain 1 has no die at all, so it was never started, and its
     // silence is no outage.
     assert_eq!(hottest(&mut sensor), Some(61_000));
     assert_eq!(hottest(&mut sensor), Some(61_000));
-    assert_eq!(stats.readings.hottest(HashboardIndex(1)), None);
+    assert_eq!(readings.hottest(HashboardIndex(1)), None);
 }
 
 #[test]
 fn a_started_chain_that_falls_silent_stops_every_chain() {
-    let (_clock, stats) = board();
-    let mut sensor = sensor(stats);
-    stats.die(0, 0, 40.0);
-    stats.die(1, 0, 45.0);
+    let (_clock, mut sensor, readings) = sensor();
+    sensor.record(FIRST, CHIP, celsius(40));
+    sensor.record(SECOND, CHIP, celsius(45));
     let _ = sensor.sample();
     advance(MAX_SILENCE);
-    stats.die(0, 0, 40.0);
+    sensor.record(FIRST, CHIP, celsius(40));
 
     // The first silent sample of chain 1 still gives the dies of
     // chain 0.
     assert_eq!(hottest(&mut sensor), Some(40_000));
-    assert_eq!(stats.readings.hottest(HashboardIndex(1)), None);
+    assert_eq!(readings.hottest(HashboardIndex(1)), None);
     // The second one stalls the sensor, and chain 0 gives nothing.
     assert_eq!(sensor.sample(), None);
 }
 
 #[test]
 fn a_chain_that_stays_silent_is_forgotten_and_starts_again_with_a_die() {
-    let (_clock, stats) = board();
-    let mut sensor = sensor(stats);
-    stats.die(0, 0, 40.0);
-    stats.die(1, 0, 45.0);
+    let (_clock, mut sensor, _readings) = sensor();
+    sensor.record(FIRST, CHIP, celsius(40));
+    sensor.record(SECOND, CHIP, celsius(45));
     let _ = sensor.sample();
     advance(MAX_SILENCE);
     let _ = sensor.sample();
-    stats.die(0, 0, 40.0);
+    sensor.record(FIRST, CHIP, celsius(40));
     assert_eq!(sensor.sample(), None, "the outage of chain 1");
 
     // Chain 1 left the board. Past the time to forget it, and the
     // samples it is kept for, the dies of chain 0 count again.
     advance(MAX_SILENCE);
     for _ in 0..SILENT_TICKS_KEPT - SILENT_TICKS_BEFORE_FAULT {
-        stats.die(0, 0, 40.0);
+        sensor.record(FIRST, CHIP, celsius(40));
         assert_eq!(sensor.sample(), None, "chain 1 is kept");
     }
-    stats.die(0, 0, 41.0);
+    sensor.record(FIRST, CHIP, celsius(41));
     assert_eq!(hottest(&mut sensor), Some(41_000));
     assert!(!sensor.stalled());
 
-    stats.die(1, 0, 50.0);
+    sensor.record(SECOND, CHIP, celsius(50));
     assert_eq!(hottest(&mut sensor), Some(50_000));
 }
 
 #[test]
 fn a_long_sample_interval_does_not_forget_a_silent_chain_before_the_miner_acts() {
-    let (_clock, stats) = board();
-    let mut sensor = sensor(stats);
-    stats.die(0, 0, 40.0);
-    stats.die(1, 0, 45.0);
+    let (_clock, mut sensor, _readings) = sensor();
+    sensor.record(FIRST, CHIP, celsius(40));
+    sensor.record(SECOND, CHIP, celsius(45));
     let _ = sensor.sample();
     // Every sample here is past the time to forget chain 1.
     for _ in 0..SILENT_TICKS_KEPT {
         advance(FORGET_AFTER);
-        stats.die(0, 0, 40.0);
+        sensor.record(FIRST, CHIP, celsius(40));
         let _ = sensor.sample();
-        assert!(
-            sensor.last_answer(HashboardIndex(1)).is_some(),
-            "chain 1 is kept"
-        );
+        assert!(sensor.last_answer[1].is_some(), "chain 1 is kept");
     }
     assert!(sensor.stalled());
     advance(FORGET_AFTER);
-    stats.die(0, 0, 40.0);
+    sensor.record(FIRST, CHIP, celsius(40));
     assert_eq!(hottest(&mut sensor), Some(40_000));
 }
 
 #[test]
-fn a_board_that_stops_gives_no_sample() {
-    let (_clock, stats) = board();
-    let mut sensor = sensor(stats);
-    stats.die(0, 0, 90.0);
+fn a_board_that_stops_gives_no_sample_and_starts_clean() {
+    let (_clock, mut sensor, readings) = sensor();
+    sensor.record(FIRST, CHIP, celsius(90));
     assert_eq!(hottest(&mut sensor), Some(90_000));
 
     // A rail cut ends the dies of every chain.
     advance(FORGET_AFTER);
     assert_eq!(sensor.sample(), None);
-    assert_eq!(stats.readings.hottest(HashboardIndex(0)), None);
+    assert_eq!(readings.hottest(HashboardIndex(0)), None);
     assert!(!sensor.stalled());
+
+    sensor.record(FIRST, CHIP, celsius(30));
+    assert_eq!(hottest(&mut sensor), Some(30_000));
+}
+
+#[test]
+fn a_die_after_a_pause_starts_the_peak_anew() {
+    let (_clock, mut sensor, _readings) = sensor();
+    sensor.record(FIRST, CHIP, celsius(90));
+    let _ = sensor.sample();
+
+    // The chain was powered off and on inside the time to forget it.
+    advance(RESTART_PAUSE);
+    sensor.record(FIRST, CHIP, celsius(40));
+    assert_eq!(hottest(&mut sensor), Some(40_000));
+}
+
+#[test]
+fn a_cooler_die_inside_a_pass_does_not_lower_the_peak() {
+    let (_clock, mut sensor, _readings) = sensor();
+    sensor.record(FIRST, CHIP, celsius(90));
+    let _ = sensor.sample();
+    advance(Duration::from_secs(1));
+    sensor.record(FIRST, NEXT_CHIP, celsius(40));
+    assert_eq!(hottest(&mut sensor), Some(90_000));
 }
 
 #[test]
 fn a_chain_silent_for_a_second_sample_stops_the_sensor_answering() {
-    let (_clock, stats) = board();
-    stats.die(0, 0, 60.0);
-    let mut sensor = sensor(stats);
+    let (_clock, mut sensor, _readings) = sensor();
+    sensor.record(FIRST, CHIP, celsius(60));
 
     // The first silent sample of chain 1 still delivers chain 0's reading.
     sensor.silent_ticks[1] = SILENT_TICKS_BEFORE_FAULT - 1;
@@ -293,19 +256,12 @@ fn a_chain_silent_for_a_second_sample_stops_the_sensor_answering() {
 }
 
 #[test]
-fn each_sample_gives_the_dies_as_the_chips_last_reported_them() {
-    let (_clock, stats) = board();
-    stats.die(0, 0, 40.0);
-    stats.die(0, 2, 55.0);
-    let mut sensor = sensor(stats);
-
-    let dies = |max, mean| {
-        Some(TempStats {
-            max: Temperature::from_millicelsius(max),
-            mean: Temperature::from_millicelsius(mean),
-        })
-    };
-    assert_eq!(sensor.sample(), dies(55_000, 47_500));
-    stats.die(0, 2, 57.0);
-    assert_eq!(sensor.sample(), dies(57_000, 48_500));
+fn a_hotter_die_raises_the_sample_at_once() {
+    let (_clock, mut sensor, _readings) = sensor();
+    sensor.record(FIRST, CHIP, celsius(40));
+    sensor.record(FIRST, CHIP, celsius(55));
+    assert_eq!(hottest(&mut sensor), Some(55_000));
+    advance(Duration::from_secs(1));
+    sensor.record(FIRST, CHIP, celsius(57));
+    assert_eq!(hottest(&mut sensor), Some(57_000));
 }
