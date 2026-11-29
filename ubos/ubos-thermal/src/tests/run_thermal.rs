@@ -45,7 +45,8 @@ use ubos_temperature::{
     Handle as Readings, Reading, ReadingSource, Runner as SamplingRunner, TempSource,
 };
 
-use super::{clock, run};
+use super::run;
+use super::test_support::{clock, default_config};
 
 /// The directory of the config store of one test, removed when the test
 /// ends.
@@ -74,7 +75,7 @@ static BOUNDS: MiningBounds =
     ubos_machine::BMM101_HASHBOARD.bounds(&[TunerInfo::Fixed { name: "Fixed" }], None);
 
 /// The mining metadata the config task runs on. The defaults it publishes
-/// are those of [`crate::default_config`].
+/// are those of [`default_config`].
 static INFO: MiningInfo = ubos_machine::BMM101_HASHBOARD.mining_info(&BOUNDS, DefaultTuning::Fixed);
 
 /// The real config task over an empty store, which publishes the defaults
@@ -138,11 +139,9 @@ fn tick<F: Future>(sampling: &mut SamplingRunner, thermal: &mut Pin<&mut F>) {
     settle(thermal);
 }
 
-/// The sample interval of [`crate::default_config`].
+/// The sample interval of [`default_config`].
 fn interval() -> Duration {
-    Duration::from_millis(u64::from(
-        crate::default_config().thermal.sample_interval_ms,
-    ))
+    Duration::from_millis(u64::from(default_config().thermal.sample_interval_ms))
 }
 
 /// Hand `reading` to thermal as a source does. The channel has room in
@@ -312,7 +311,7 @@ rusty_fork_test! {
         prime(&mut thermal);
         // The default config judges no chip, so the test gives it a limit.
         let limit = Temperature::from_celsius(90);
-        let mut judged = crate::default_config();
+        let mut judged = default_config();
         judged.thermal.dangerous.chip = Some(limit);
         assert!(config.try_send(ubos_config::Message::Update(judged)));
         settle(&mut config_task);
@@ -459,7 +458,7 @@ rusty_fork_test! {
         submit(readings, hashboard_reading(WARM));
         settle(&mut thermal);
         assert!(!thermal_handle.is_dangerous(), "the default limit is higher");
-        let mut lowered = crate::default_config();
+        let mut lowered = default_config();
         lowered.thermal.dangerous.hashboard = Some(Temperature::from_celsius(LOWERED));
         assert!(config.try_send(ubos_config::Message::Update(lowered)));
         settle(&mut config_task);
@@ -519,7 +518,7 @@ rusty_fork_test! {
         let chip = || thermal_handle.filtered().and_then(|sample| sample.chip).map(|chip| chip.max);
         assert_eq!((samples(), chip()), (2, seventy));
 
-        let mut doubled = crate::default_config();
+        let mut doubled = default_config();
         doubled.thermal.sample_interval_ms *= 2;
         let interval = u64::from(doubled.thermal.sample_interval_ms);
         assert!(config.try_send(ubos_config::Message::Update(doubled)));

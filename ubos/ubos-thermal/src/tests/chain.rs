@@ -18,8 +18,9 @@
 // shall be considered distinct from the grant above.
 
 use super::*;
+use crate::TempStats;
 use crate::chain_readings::ChainReading;
-use crate::{TempStats, clock};
+use crate::test_support::clock;
 use portable_atomic::{AtomicBool, Ordering};
 use ubos_core::index::ChipAddress;
 use ubos_core::units::Temperature;

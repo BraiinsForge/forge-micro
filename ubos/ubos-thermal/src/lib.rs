@@ -72,31 +72,12 @@ pub use temps::PidTemperature;
 use ubos_temperature::{Reading, Sampled, TempSource};
 
 #[cfg(test)]
+#[path = "tests/support.rs"]
+mod test_support;
+
+#[cfg(test)]
 #[path = "tests/run_thermal.rs"]
 mod tests_run_thermal;
-
-/// Serialises every test that reads the mock clock: they share the
-/// clock, the config watch and the global gauge channel.
-#[cfg(test)]
-static LOOP_MUTEX: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-/// A poisoned lock only means an earlier test panicked.
-#[cfg(test)]
-fn clock() -> std::sync::MutexGuard<'static, ()> {
-    LOOP_MUTEX
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
-/// The config that a first boot builds for the hashboard the tests run
-/// on.
-#[cfg(test)]
-fn default_config() -> ubos_config::Config {
-    ubos_config::Config::for_board(
-        &ubos_machine::BMM101_HASHBOARD.defaults,
-        ubos_config::DefaultTuning::Fixed,
-    )
-}
 
 use crate::chip_table::ChipTable;
 use crate::danger::Danger;
