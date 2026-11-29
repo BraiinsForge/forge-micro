@@ -20,7 +20,8 @@
 //! Tests for `Ring` push/snapshot behaviour and the global-ring pre-init
 //! safety guarantees.
 
-use crate::{EventRecord, RetainedHeader, RetainedRing, Ring, Severity, record, snapshot_after};
+use crate::ring::Ring;
+use crate::{EventRecord, RetainedHeader, RetainedRing, Severity, record, snapshot_after};
 
 fn make_clock() -> fn() -> u64 {
     fn clock() -> u64 {

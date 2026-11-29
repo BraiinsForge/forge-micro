@@ -20,7 +20,8 @@
 //! Tests for `const_fnv1a` hash stability and `encode_args` round-trip
 //! correctness across all six argument types.
 
-use crate::{Arg, encode_args};
+use crate::Arg;
+use crate::record::encode_args;
 
 #[test]
 fn fnv1a_deterministic() {
