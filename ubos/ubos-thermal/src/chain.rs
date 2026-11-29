@@ -17,9 +17,9 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! The chips of the chains as the thermometer of the board. The driver
-//! hands over each die through [`Handle::submit_chip`](crate::Handle::submit_chip),
-//! which keeps the last die of each chip in a table of each chain. On
+//! The chips of the chains as the thermometer of the board. The thermal
+//! loop keeps the last die of each chip in a table of each chain, as the
+//! reading of the chip arrives. On
 //! each tick the thermal loop takes the hottest and the mean die
 //! across the tables for the chip filter, and every so often logs each
 //! chain's summary, so no task exists for that alone.
@@ -37,8 +37,9 @@
 //! mean anything. The cost is that one chip falling silent among
 //! answering neighbours leaves its last reading standing.
 //!
-//! The series of a chip is the driver's to move: it hands each die to
-//! thermal when the chip answers. The filter takes the hottest and the
+//! The producer of a die hands it to thermal when it measures it, and
+//! the thermal task writes its series and its cell of the table. The
+//! filter takes the hottest and the
 //! mean die of the chains on every sample, because a chip that answers
 //! once in a pass would leave its window between two turns.
 
@@ -46,7 +47,8 @@ use crate::chain_readings::ChainReadings;
 use crate::chip_table::ChipTable;
 use crate::stats::{Accumulator, TempStats};
 use embassy_time::{Duration, Instant};
-use ubos_core::index::{HashboardIndex, MAX_CHAINS};
+use ubos_core::index::{ChipAddress, HashboardIndex, MAX_CHAINS};
+use ubos_core::units::Temperature;
 use ubos_logging::{debug, warn};
 
 #[cfg(test)]
@@ -92,8 +94,7 @@ const REPORT_INTERVAL: Duration = Duration::from_secs(10);
 /// Each started chain's own hottest chip is written into
 /// [`ChainReadings`].
 pub(crate) struct ChainTemperature {
-    /// What the chips of each chain last reported, which the driver
-    /// writes through [`Handle::submit_chip`](crate::Handle::submit_chip).
+    /// What the chips of each chain last reported.
     chips: &'static [ChipTable],
     readings: ChainReadings,
     /// When the next summary of the chains is due.
@@ -117,6 +118,15 @@ impl ChainTemperature {
             reported_answer: [None; MAX_CHAINS],
             forgotten: [None; MAX_CHAINS],
             silent_ticks: [0; MAX_CHAINS],
+        }
+    }
+
+    /// Keep `die` as the last die of `chip` of `chain`, which starts the
+    /// chain if this is its first die. A chain past the tables of the
+    /// board has no place for it.
+    pub(crate) fn record(&self, chain: HashboardIndex, chip: ChipAddress, die: Temperature) {
+        if let Some(table) = self.chips.get(chain.slot()) {
+            table.record(chip, die, Instant::now());
         }
     }
 

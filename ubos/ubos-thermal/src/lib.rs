@@ -35,10 +35,12 @@
 //! subscribes to the one temperature that its PID follows, through
 //! [`Handle::subscribe_pid_temperature`].
 //!
-//! [`Handle::submit_chip`] also keeps the die as the last die of its
-//! chip. On each tick the task takes the hottest and the mean of those
-//! dies, in `chain`, for the chains that have reported a die. It keeps
-//! the hottest die of each chain in
+//! The die of a chip goes into no filter when it arrives, whichever
+//! source read it, because a chain reads each chip once in a pass. The
+//! task keeps it as the last die of its chip, and on each tick it takes
+//! the hottest and the mean of those dies, in `chain`, for the chains
+//! that have reported a die. It keeps the
+//! hottest die of each chain in
 //! [`ChainReadings`], which the API and the tuner read through
 //! [`Handle::chains`].
 //!
@@ -76,7 +78,6 @@ mod test_support;
 mod tests_run_thermal;
 
 use crate::chain::ChainTemperature;
-use crate::chip_table::ChipTable;
 use crate::danger::Danger;
 use crate::metrics::publish_reading;
 use crate::temps::{Temperatures, Watches};
@@ -87,7 +88,7 @@ use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::channel::Channel;
 use embassy_sync::signal::Signal;
 use embassy_sync::watch::Receiver;
-use embassy_time::{Duration, Instant, Ticker};
+use embassy_time::{Duration, Ticker};
 use ubos_config::Handle as ConfigHandle;
 use ubos_core::index::{ChipAddress, HashboardIndex};
 use ubos_core::units::Temperature;
@@ -282,35 +283,32 @@ impl Handle {
     }
 
     /// Hand the die temperature that `chip` of `chain` just reported to
-    /// thermal, which keeps it as the last die of that chip for the chain
-    /// sensor and writes its series. The driver of the chain calls this
-    /// from its serial actor, so it returns at once: the die replaces the
-    /// one before it in the table, and a reading that finds the input
-    /// channel full gets no point in its series.
+    /// thermal. The driver of the chain calls this from its serial actor,
+    /// so it returns at once, and a die that finds the input channel full
+    /// is dropped: the chip reports again on the next pass of its chain.
     pub fn submit_chip(&self, chain: HashboardIndex, chip: ChipAddress, value: Temperature) {
-        if let Some(table) = ChipTable::board().get(chain.slot()) {
-            table.record(chip, value, Instant::now());
-        }
         let source = TempSource::chip(chain, chip);
         let _ = INPUT.try_send(Reading { source, value });
     }
 }
 
-/// Give the die of a chip its series and check it against the limit of
-/// the chips. The check is here so that a hot die sets the flag when it
-/// arrives and not on the next tick. The filter takes the dies of the
-/// chains on each tick, from `chain`.
-fn take_chip(reading: Reading, danger: &mut Danger) {
+/// Give `reading` its series, check it against the limit of its kind,
+/// and keep it for the next tick: the die of a chip in the table of its
+/// chain, and any other reading in the filter of its kind. The check is
+/// here so that a hot reading sets the flag when it arrives and not on
+/// the next tick.
+fn take_reading(
+    reading: Reading,
+    temperatures: &mut Temperatures,
+    chains: &ChainTemperature,
+    danger: &mut Danger,
+) {
     publish_reading(reading);
     danger.on_reading(reading);
-}
-
-/// Give `reading`, which a source submitted, its series and its place in
-/// the filter of its kind, and check it against the limit of its kind.
-fn take_reading(reading: Reading, temperatures: &mut Temperatures, danger: &mut Danger) {
-    publish_reading(reading);
-    temperatures.update(reading);
-    danger.on_reading(reading);
+    match reading.source {
+        TempSource::Chip { chain, chip } => chains.record(chain, chip, reading.value),
+        _ => temperatures.update(reading),
+    }
 }
 
 /// The time between two ticks of the loop of [`run`].
@@ -371,8 +369,9 @@ pub async fn run(
                 danger.on_tick(&temperatures, config.thermal.cooldown_temp);
                 temperatures.end_sample();
             }
-            Either4::Second(reading) => take_reading(reading, &mut temperatures, &mut danger),
-            Either4::Third(chip) => take_chip(chip, &mut danger),
+            Either4::Second(reading) | Either4::Third(reading) => {
+                take_reading(reading, &mut temperatures, &chains, &mut danger);
+            }
             // A new limit judges the next reading, so a lowered limit does
             // not wait for a tick.
             Either4::Fourth(config) => {

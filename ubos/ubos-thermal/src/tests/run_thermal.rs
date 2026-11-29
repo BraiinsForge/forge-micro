@@ -246,17 +246,20 @@ rusty_fork_test! {
         settle(&mut config_task);
         let mut thermal = pin!(run(&mut receiver, &mut thermal_runner, config));
         prime(&mut thermal);
-        let chip = || thermal_handle.filtered().and_then(|sample| sample.chip).map(|chip| chip.max);
-        submit(readings, chip_reading(70));
+        let hashboard = || {
+            let sample = thermal_handle.filtered()?;
+            Some(sample.hashboard?.max)
+        };
+        submit(readings, hashboard_reading(70));
         tick(&mut thermal);
         let seventy = Some(Temperature::from_celsius(70));
-        assert_eq!(chip(), seventy, "the tick that took the reading");
+        assert_eq!(hashboard(), seventy, "the tick that took the reading");
         for _ in 0..2 {
                 tick(&mut thermal);
-            assert_eq!(chip(), seventy, "a tick that missed it");
+            assert_eq!(hashboard(), seventy, "a tick that missed it");
         }
         tick(&mut thermal);
-        assert_eq!(chip(), None, "the third tick that missed it");
+        assert_eq!(hashboard(), None, "the third tick that missed it");
     }
 
     #[test]

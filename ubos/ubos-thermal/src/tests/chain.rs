@@ -105,21 +105,20 @@ fn the_first_die_of_a_chain_starts_it() {
 }
 
 #[test]
-fn a_submitted_die_is_the_last_die_of_its_chip() {
+fn a_recorded_die_is_the_last_die_of_its_chip() {
     let (_clock, _stats) = board();
-    let thermal = crate::Handle(());
+    let chains = ChainTemperature::new();
     let die = Temperature::from_celsius(61);
-    thermal.submit_chip(HashboardIndex(1), ChipAddress::One(2), die);
+    chains.record(HashboardIndex(1), ChipAddress::One(2), die);
     // A chain beyond the slots of a machine has no table, and its die is
     // ignored.
     let beyond = HashboardIndex::range(MAX_CHAINS + 1)
         .last()
         .expect("the range is not empty");
-    thermal.submit_chip(beyond, ChipAddress::One(0), die);
-    while crate::INPUT.try_receive().is_ok() {}
+    chains.record(beyond, ChipAddress::One(0), die);
 
-    // The handle writes the tables of the board, which every test
-    // shares, and no other test submits a chip of chain 1.
+    // The tables of the board are shared by every test, and no other
+    // test records a chip of chain 1.
     let chips = &ChipTable::board()[1];
     assert_eq!(chips.last_answer(), Some(Instant::now()));
     assert_eq!(
