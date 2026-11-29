@@ -20,9 +20,9 @@
 //! The dangerous temperature flag.
 //!
 //! [`Danger`] sets the flag when a reading reaches the limit of its kind,
-//! and clears it when the kinds that set it have cooled or when the
-//! operator acknowledges it. The flag is `true` while mining must stay
-//! halted.
+//! and clears it when the operator acknowledges it and at no other time:
+//! a board that overheated does not start again on its own. The flag is
+//! `true` while mining must stay halted.
 
 use crate::{Reading, TempSource};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
@@ -34,7 +34,6 @@ use ubos_logging::{error, info};
 
 use crate::Source;
 use crate::WATCH_CAPACITY;
-use crate::temps::Temperatures;
 
 /// The watch that the flag is published into.
 pub(crate) type FlagWatch = Watch<CriticalSectionRawMutex, bool, WATCH_CAPACITY>;
@@ -43,9 +42,6 @@ pub(crate) type FlagWatch = Watch<CriticalSectionRawMutex, bool, WATCH_CAPACITY>
 #[path = "tests/danger.rs"]
 mod tests;
 
-/// The kinds that the flag judges.
-const KINDS: [Source; 2] = [Source::Chip, Source::Hashboard];
-
 /// The kind that a reading of `source` is judged as, or `None` for a
 /// source that the flag does not judge.
 const fn kind_of(source: TempSource) -> Option<Source> {
@@ -53,45 +49,6 @@ const fn kind_of(source: TempSource) -> Option<Source> {
         TempSource::Chip { .. } => Some(Source::Chip),
         TempSource::Hashboard { .. } => Some(Source::Hashboard),
         TempSource::Ambient | TempSource::Mcu | TempSource::ControlBoard | TempSource::Psu => None,
-    }
-}
-
-/// The kinds whose readings have set the flag since it was last clear.
-/// The flag waits for a reading of each of them, because a cool kind says
-/// nothing about a hot kind that is no longer read.
-struct Tripped {
-    chip: bool,
-    hashboard: bool,
-}
-
-impl Tripped {
-    const NONE: Self = Self {
-        chip: false,
-        hashboard: false,
-    };
-
-    /// Record that a reading of `kind` reached its limit.
-    const fn mark(&mut self, kind: Source) {
-        match kind {
-            Source::Chip => self.chip = true,
-            Source::Hashboard => self.hashboard = true,
-        }
-    }
-
-    /// Whether a reading of `kind` set the flag.
-    const fn holds(&self, kind: Source) -> bool {
-        match kind {
-            Source::Chip => self.chip,
-            Source::Hashboard => self.hashboard,
-        }
-    }
-
-    /// Whether every kind that set the flag has a reading inside its
-    /// window.
-    fn is_read(&self, temperatures: &Temperatures) -> bool {
-        KINDS
-            .into_iter()
-            .all(|kind| !self.holds(kind) || temperatures.stats(kind).is_some())
     }
 }
 
@@ -145,10 +102,8 @@ pub(crate) struct Danger {
     watch: &'static FlagWatch,
     /// The limit of each kind, from `ThermalConfig::dangerous`.
     limits: TemperatureDescriptor,
-    tripped: Tripped,
-    /// Whether a reading reached its limit since the last tick. The die
-    /// of one chip goes into no filter, so the filters of that tick can
-    /// read cool while the machine is hot.
+    /// Whether a reading reached its limit since the last tick, which
+    /// drops an acknowledge of that tick.
     exceeded: bool,
 }
 
@@ -161,7 +116,6 @@ impl Danger {
             is_set: false,
             watch,
             limits,
-            tripped: Tripped::NONE,
             exceeded: false,
         }
     }
@@ -173,7 +127,7 @@ impl Danger {
     }
 
     /// Judge against `limits` from now on. A flag that is set stays set
-    /// until a tick or the operator clears it.
+    /// until the operator clears it.
     pub(crate) const fn set_limits(&mut self, limits: TemperatureDescriptor) {
         self.limits = limits;
     }
@@ -203,12 +157,9 @@ impl Danger {
     }
 
     /// Set the flag if `value` reaches the limit of `kind`. A kind with no
-    /// limit never sets it. The chains hand their dies over as one summary
-    /// of each sample, and its maximum comes here as a chip value like any
-    /// other.
-    pub(crate) fn on_value(&mut self, kind: Source, value: Temperature) {
+    /// limit never sets it.
+    fn on_value(&mut self, kind: Source, value: Temperature) {
         if self.limits.temp(kind).is_some_and(|limit| value >= limit) {
-            self.tripped.mark(kind);
             self.trip(value);
         }
     }
@@ -225,37 +176,10 @@ impl Danger {
         self.set(true);
     }
 
-    /// The hottest fresh value of the kinds that have a limit,
-    /// or `None` when no such kind has a value. A kind with no limit
-    /// cannot hold the flag up.
-    fn hottest_judged(&self, temperatures: &Temperatures) -> Option<Temperature> {
-        KINDS
-            .into_iter()
-            .filter(|kind| self.limits.temp(*kind).is_some())
-            .filter_map(|kind| temperatures.stats(kind))
-            .map(|fresh| fresh.max)
-            .max()
-    }
-
-    /// Clear the flag if every kind that set it is fresh and every fresh
-    /// value of a kind with a limit is at or below `cooldown`. The chips
-    /// give no reading after the rail is cut, so a flag that a chip set
-    /// stays for the operator. A tick that took a reading at its limit
-    /// clears nothing.
-    pub(crate) fn on_tick(&mut self, temperatures: &Temperatures, cooldown: Temperature) {
-        let exceeded = core::mem::take(&mut self.exceeded);
-        if exceeded || !self.is_set || !self.tripped.is_read(temperatures) {
-            return;
-        }
-        if let Some(hottest) = self
-            .hottest_judged(temperatures)
-            .filter(|hottest| *hottest <= cooldown)
-        {
-            info!("thermal: cooled to {} °C", hottest);
-            crate::events::temperature_cooled(hottest);
-            self.tripped = Tripped::NONE;
-            self.set(false);
-        }
+    /// End the tick, so the next one starts with no reading at its
+    /// limit.
+    pub(crate) const fn end_tick(&mut self) {
+        self.exceeded = false;
     }
 
     /// Clear the flag on the operator's word. Nothing holds it against
@@ -266,7 +190,6 @@ impl Danger {
             return;
         }
         info!("thermal: the operator cleared the dangerous temperature");
-        self.tripped = Tripped::NONE;
         self.set(false);
     }
 }

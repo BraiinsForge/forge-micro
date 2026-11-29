@@ -340,16 +340,16 @@ fn hashboard_reading(celsius: i32) -> Reading {
     }
 }
 
-/// Cool ticks that the wake test runs, which is more than the hot pane
+/// Cool ticks that the flag tests run, which is more than the hot pane
 /// takes to leave the window of the filter.
 const COOL_TICKS: usize = 6;
 
 rusty_fork_test! {
     #[test]
     fn a_hot_reading_sets_the_flag_and_an_acknowledge_clears_it() {
-        // Below the limit and above the cooldown, so only an acknowledge
-        // clears the flag.
-        const WARM: i32 = 60;
+        // Far below the limit, and still only an acknowledge clears the
+        // flag.
+        const WARM: i32 = 30;
         let _clock = clock();
         MockDriver::get().reset();
         let (mut thermal_runner, thermal_handle) = crate::Handle::take();
@@ -370,7 +370,7 @@ rusty_fork_test! {
             thermal_handle.submit(hashboard_reading(WARM));
             tick(&mut thermal);
         }
-        assert!(thermal_handle.is_dangerous(), "the readings did not cool");
+        assert!(thermal_handle.is_dangerous(), "a cool board stays halted");
         thermal_handle.acknowledge();
         thermal_handle.submit(hashboard_reading(WARM));
         tick(&mut thermal);
@@ -402,7 +402,37 @@ rusty_fork_test! {
     }
 
     #[test]
-    fn a_subscriber_wakes_once_when_a_reading_crosses_and_once_when_it_cools() {
+    fn an_acknowledge_clears_the_flag_while_a_chain_still_holds_a_hot_peak() {
+        let _clock = clock();
+        MockDriver::get().reset();
+        let (mut thermal_runner, thermal_handle) = crate::Handle::take();
+        let (mut config_runner, config) = ubos_config::Handle::take();
+        let store = StoreDir::new();
+        let mut config_task = pin!(run_config(&store, &mut config_runner));
+        settle(&mut config_task);
+        let mut thermal = pin!(run(&mut thermal_runner, config));
+        prime(&mut thermal);
+        let limit = Temperature::from_celsius(90);
+        let mut judged = default_config();
+        judged.thermal.dangerous.chip = Some(limit);
+        assert!(config.try_send(ubos_config::Message::Update(judged)));
+        settle(&mut config_task);
+        tick(&mut thermal);
+        thermal_handle.submit(chip_reading(95));
+        tick(&mut thermal);
+        assert!(thermal_handle.is_dangerous());
+        // The rail is cut, so no die arrives, and the peak of the chain
+        // is still above the limit.
+        thermal_handle.acknowledge();
+        tick(&mut thermal);
+        assert!(
+            !thermal_handle.is_dangerous(),
+            "a held peak is no reading at its limit"
+        );
+    }
+
+    #[test]
+    fn a_subscriber_wakes_once_when_a_reading_crosses_and_not_when_it_cools() {
         let _clock = clock();
         MockDriver::get().reset();
         let (mut thermal_runner, thermal_handle) = crate::Handle::take();
@@ -427,7 +457,7 @@ rusty_fork_test! {
                 flag.try_changed()
             })
             .collect();
-        assert_eq!(wakes, [false], "the readings cooled");
+        assert!(wakes.is_empty(), "cool readings are no edge: {wakes:?}");
     }
 
     #[test]

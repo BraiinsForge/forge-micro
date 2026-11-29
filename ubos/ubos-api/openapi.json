@@ -2122,7 +2122,7 @@
         "description": "Tunable parameters for the thermal monitor loop. Temperatures are\nin millidegrees Celsius.",
         "properties": {
           "cooldown_temp": {
-            "description": "Temperature below which a halted miner may resume.",
+            "description": "A stored value that nothing reads. The dangerous temperature flag\nclears on an acknowledge alone, however far the board cools.",
             "format": "int32",
             "type": "integer"
           },

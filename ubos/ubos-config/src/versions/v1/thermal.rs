@@ -64,7 +64,8 @@ pub struct ThermalConfig {
     /// hashboard defaults, and [`validate`](Self::validate) holds the
     /// hashboard one at or below the chip one.
     pub dangerous: TemperatureDescriptor,
-    /// Temperature below which a halted miner may resume.
+    /// A stored value that nothing reads. The dangerous temperature flag
+    /// clears on an acknowledge alone, however far the board cools.
     pub cooldown_temp: Temperature,
 }
 
@@ -86,7 +87,8 @@ pub struct ThermalConfigJson {
     /// is the junction ceiling of the chip family, which the board
     /// descriptor sets.
     dangerous_chip_temp: Option<Temperature>,
-    /// Temperature below which a halted miner may resume.
+    /// A stored value that nothing reads. The dangerous temperature flag
+    /// clears on an acknowledge alone, however far the board cools.
     cooldown_temp: Temperature,
 }
 

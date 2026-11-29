@@ -139,12 +139,6 @@ impl Temperatures {
         (chip.is_some() || hashboard.is_some()).then_some(TempSample { chip, hashboard })
     }
 
-    /// The stats of `source`, or `None` when it has no reading
-    /// inside its window.
-    pub(crate) fn stats(&self, source: Source) -> Option<TempStats> {
-        self.filtered()?.temp_stats(source)
-    }
-
     /// Publish the chip and hashboard values and the ambient value into
     /// `watches`.
     pub(crate) fn publish(&self, watches: &Watches) {

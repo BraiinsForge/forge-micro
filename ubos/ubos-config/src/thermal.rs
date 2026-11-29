@@ -98,9 +98,8 @@ impl ThermalConfig {
         if !BOUNDS.cooldown_temp.contains(&self.cooldown_temp) {
             return Err("thermal.cooldown_temp must be between 20000 and 90000");
         }
-        // TODO: Rework the cooldown the same way as the dangerous
-        // temperatures, one for each kind. Held below the highest one only, a
-        // halt judged on a lower one can resume on its next sample.
+        // TODO: UBOS-380. Nothing reads the cooldown: the flag clears only
+        // on an acknowledge. The setting and this check go away with it.
         if let Some(highest) = self.dangerous.max()
             && self.cooldown_temp >= highest
         {

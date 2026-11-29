@@ -96,7 +96,6 @@ use ubos_logging::{info, warn};
 
 ubos_events::events! {
     dangerous_temperature(temp: Temperature)  error = "Critical temperature {} °C, mining halted",
-    temperature_cooled(temp: Temperature)     info  = "Temperature recovered to {} °C, resuming",
 }
 
 type CSMutex = CriticalSectionRawMutex;
@@ -380,9 +379,11 @@ pub async fn run(_runner: &mut Runner, config_handle: ConfigHandle) -> ! {
                 ticker.reset();
                 report_dropped();
                 danger.on_dropped(&DROPPED_HOTTEST);
+                // The flag judged each die when it arrived. The peak that
+                // a chain holds is no reading, so it does not hold the flag
+                // against an acknowledge.
                 if let Some(dies) = chains.sample() {
                     temperatures.update_dies(dies);
-                    danger.on_value(Source::Chip, dies.max);
                 }
                 let config = config_handle.current().await;
                 temperatures.publish(&WATCHES);
@@ -390,7 +391,7 @@ pub async fn run(_runner: &mut Runner, config_handle: ConfigHandle) -> ! {
                 if ACKNOWLEDGE.try_take().is_some() {
                     danger.acknowledge();
                 }
-                danger.on_tick(&temperatures, config.thermal.cooldown_temp);
+                danger.end_tick();
                 temperatures.end_sample();
             }
             Either3::Second(reading) => {
