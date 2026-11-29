@@ -18,7 +18,7 @@
 // shall be considered distinct from the grant above.
 
 //! Per-chain accounting, one instance per chain slot. The table is
-//! sized to [`MAX_CHAINS`], the ceiling of `ubos-machine`.
+//! sized to [`MAX_CHAINS`], the ceiling of the chains of a machine.
 //!
 //! Each `ChainStats` is owned by the board. That chain's serial actor
 //! and the miner write it, and the API, the display and the metrics

@@ -29,6 +29,12 @@ use core::fmt;
 #[path = "tests/index.rs"]
 mod tests;
 
+/// The most chains one machine drives. The library crates cannot see a
+/// board's descriptor, so their per-chain tables are sized to this, and
+/// every machine descriptor asserts its `chains` fits under it at compile
+/// time.
+pub const MAX_CHAINS: usize = 3;
+
 /// Which hashboard of the machine, counted from zero. It is the index
 /// that the metrics series and the temperature sources name a board by.
 /// The number in `.0` is what goes into labels and events; [`Self::slot`]

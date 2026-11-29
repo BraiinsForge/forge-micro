@@ -32,12 +32,7 @@ use crate::control_board::{
     CONTROL_BOARD_RP2350, ControlBoardDescriptor,
 };
 
-/// The most chains one machine drives, and the size of every per-chain
-/// table in the library crates, which cannot see the descriptor of a
-/// board. Every descriptor here asserts at compile time that its
-/// `chains` fits, so a machine with more chains raises this value and
-/// nothing else.
-pub const MAX_CHAINS: usize = 3;
+pub use ubos_core::index::MAX_CHAINS;
 
 /// How the cooling PID of a machine answers a temperature.
 ///
