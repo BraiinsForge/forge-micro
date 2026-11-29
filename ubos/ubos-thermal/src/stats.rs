@@ -53,7 +53,7 @@ impl TempStats {
 /// first reading, so a kind that took none has no accumulator and the
 /// mean never divides by zero. The sum saturates as the chain's own
 /// summary does, which no real count of readings comes near.
-pub struct Accumulator {
+pub(crate) struct Accumulator {
     max: Temperature,
     total_millicelsius: i32,
     count: NonZeroU16,
@@ -87,8 +87,7 @@ impl From<TemperatureSummary> for Accumulator {
 
 impl Accumulator {
     /// These readings together with `readings`.
-    #[must_use]
-    pub fn include(self, readings: impl Into<Self>) -> Self {
+    pub(crate) fn include(self, readings: impl Into<Self>) -> Self {
         let readings = readings.into();
         Self {
             max: self.max.max(readings.max),
@@ -100,8 +99,7 @@ impl Accumulator {
     }
 
     /// The hottest and the mean of the readings taken.
-    #[must_use]
-    pub fn stats(self) -> TempStats {
+    pub(crate) fn stats(self) -> TempStats {
         let mean = self.total_millicelsius / i32::from(self.count.get());
         TempStats {
             max: self.max,

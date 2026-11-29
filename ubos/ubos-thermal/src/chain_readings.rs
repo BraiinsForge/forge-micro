@@ -17,9 +17,9 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! The hottest die of each chain, as the chain sensor last read it.
+//! The hottest die of each chain, as the thermal task last took it.
 //!
-//! [`crate::ChainTemperature`] is the one writer. The API and the tuner
+//! The chain reduction of `chain` is the one writer. The API and the tuner
 //! read them through [`crate::Handle::chains`].
 
 use portable_atomic::{AtomicI32, Ordering};

@@ -17,137 +17,117 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! The chains' chips as the board's thermometer. The driver hands over
-//! each die through [`Handle::submit_chip`], which keeps the last die of
-//! each chip in a table of each chain. On each sample the sensor hands
-//! the thermal loop the hottest and the mean die across the tables, and
-//! every so often logs each chain's summary, so no task exists for that
-//! alone.
+//! The chips of the chains as the thermometer of the board. The driver
+//! hands over each die through [`Handle::submit_chip`](crate::Handle::submit_chip),
+//! which keeps the last die of each chip in a table of each chain. On
+//! each tick the thermal loop takes the hottest and the mean die
+//! across the tables for the chip filter, and every so often logs each
+//! chain's summary, so no task exists for that alone.
 //!
-//! Only present chains are read: an absent one has no chip to run a PVT
-//! block, and counting it silent would halt the board for hardware that
-//! is not there. With none present the sensor submits nothing; see "Chain
-//! presence" in `docs/MINING.md`. A chain that has just gone quiet is
-//! handled by [`SILENT_TICKS_BEFORE_FAULT`].
+//! A chain is known from its dies alone. It starts with its first die,
+//! and from then on it owes a reading: a started chain that is silent for
+//! [`MAX_SILENCE`] is an outage, handled by
+//! [`SILENT_TICKS_BEFORE_FAULT`]. A chain that never reports a die is
+//! never started, so nothing watches it. A board with nothing powered
+//! has no dies, which is no fault: "Chain presence" in `docs/MINING.md`.
 //!
 //! Freshness is the chain's, not the chip's. A chip's turn comes round
 //! once per pass, minutes on a long chain, so judging each chip against
 //! a clock either halts a healthy board or needs a window too wide to
 //! mean anything. The cost is that one chip falling silent among
-//! answering neighbours leaves its last reading standing. Only a die
-//! temperature is an answer: a chain whose chips report a voltage and
-//! no temperature is silent, because it gives the loop nothing to hold.
+//! answering neighbours leaves its last reading standing.
 //!
 //! The series of a chip is the driver's to move: it hands each die to
-//! thermal when the chip answers. This sensor hands the filter of thermal
-//! the hottest and the mean die of the chains on every sample, because a
-//! chip that answers once in a pass would leave its window between two
-//! turns.
+//! thermal when the chip answers. The filter takes the hottest and the
+//! mean die of the chains on every sample, because a chip that answers
+//! once in a pass would leave its window between two turns.
 
 use crate::chain_readings::ChainReadings;
 use crate::chip_table::ChipTable;
-use crate::{Accumulator, Handle};
-use embassy_futures::poll_once;
-use embassy_time::{Duration, Instant, Ticker};
-use ubos_core::index::HashboardIndex;
+use crate::stats::{Accumulator, TempStats};
+use embassy_time::{Duration, Instant};
+use ubos_core::index::{HashboardIndex, MAX_CHAINS};
 use ubos_logging::{debug, warn};
-use ubos_temperature::ReadingSource;
 
 #[cfg(test)]
 #[path = "tests/chain.rs"]
 mod tests;
 
-/// Longest a chain may go without a reading before it is silent. It
-/// must outlast the walk from a bring-up reading to the end of the
+/// Longest a started chain may go without a reading before it is silent.
+/// It must outlast the walk from a bring-up reading to the end of the
 /// tuner's ramp, measured at 36 s, which is the longest stretch in which
 /// nothing drives the chain.
-pub const MAX_SILENCE: Duration = Duration::from_secs(60);
+pub(crate) const MAX_SILENCE: Duration = Duration::from_secs(60);
 
-/// How many samples in a row a present chain may be silent before no
-/// chain submits its dies, so the chip filter runs out and mining cuts
+/// How long a chain may be silent before it is forgotten, and starts
+/// again with its next die. A chain that left the board must not hold
+/// the dies of the others back for ever, and by this time the miner has
+/// acted on the outage.
+const FORGET_AFTER: Duration = Duration::from_secs(2 * MAX_SILENCE.as_secs());
+
+/// How many samples the miner needs after the chip filter runs out to
+/// act on the outage: its grace is one sample interval and a margin.
+const MINER_GRACE_TICKS: u8 = 2;
+
+/// How many samples in a row a silent chain is kept for, whatever
+/// [`FORGET_AFTER`] says. With a long sample interval the time alone
+/// would forget the chain before the filter runs out and the miner acts,
+/// and the outage would clear itself.
+// The window of the filter is a few samples.
+#[allow(clippy::cast_possible_truncation)]
+const SILENT_TICKS_KEPT: u8 =
+    SILENT_TICKS_BEFORE_FAULT + (crate::filter::SAMPLES - 1) as u8 + MINER_GRACE_TICKS;
+
+/// How many samples in a row a started chain may be silent before no
+/// chain gives its dies, so the chip filter runs out and mining cuts
 /// the rail. The first
 /// silent sample still delivers a sibling's hot reading, so a trip
 /// already in hand is not delayed; from the second on, the quiet chain's
 /// unread dies count for more.
-pub const SILENT_TICKS_BEFORE_FAULT: u8 = 2;
+pub(crate) const SILENT_TICKS_BEFORE_FAULT: u8 = 2;
 
 const REPORT_INTERVAL: Duration = Duration::from_secs(10);
 
-/// Which chains the miner found present. The miner owns that fact and
-/// depends on this crate, so the board hands its answer in through this
-/// trait.
-pub trait PresentChains {
-    fn is_present(&self, chain: HashboardIndex) -> bool;
-}
-
 /// The thermal loop's view of a board whose chips are its thermometer.
-/// Each present chain's own hottest chip is written into
+/// Each started chain's own hottest chip is written into
 /// [`ChainReadings`].
-pub struct ChainTemperature<P: PresentChains, const CHAINS: usize> {
-    presence: P,
+pub(crate) struct ChainTemperature {
     /// What the chips of each chain last reported, which the driver
-    /// writes through [`Handle::submit_chip`].
+    /// writes through [`Handle::submit_chip`](crate::Handle::submit_chip).
     chips: &'static [ChipTable],
-    /// Sized to `ubos_machine::MAX_CHAINS`, not this board's `CHAINS`,
-    /// so [`Self::new`] asserts it is long enough to index by chain.
     readings: ChainReadings,
-    /// Where the dies of every sample are submitted, so thermal filters
-    /// them.
-    thermal: Handle,
-    /// Silence is measured from here until something answers, so a slow
-    /// enumeration does not arrive already expired.
-    started: Instant,
-    report_ticker: Ticker,
+    /// When the next summary of the chains is due.
+    report_due: Instant,
     /// The previous report's answer, so a report with nothing new is
     /// recognised without a second clock.
-    reported_answer: [Option<Instant>; CHAINS],
-    /// So silence is measured from here, not from a pre-halt timestamp
-    /// a stale `last_answer` holds on to.
-    became_present: [Option<Instant>; CHAINS],
-    /// The previous sample's presence, so the edge into `Present` is
-    /// caught.
-    was_present: [bool; CHAINS],
+    reported_answer: [Option<Instant>; MAX_CHAINS],
+    /// The answer that each forgotten chain stopped at. The table keeps
+    /// it, and the chain starts again with an answer after it.
+    forgotten: [Option<Instant>; MAX_CHAINS],
     /// See [`SILENT_TICKS_BEFORE_FAULT`].
-    silent_ticks: [u8; CHAINS],
+    silent_ticks: [u8; MAX_CHAINS],
 }
 
-impl<P: PresentChains, const CHAINS: usize> ChainTemperature<P, CHAINS> {
-    /// # Panics
-    ///
-    /// Panics if the readings of `thermal` hold fewer than `CHAINS`
-    /// slots: every chain of the board needs a slot.
-    #[must_use]
-    pub fn new(presence: P, thermal: Handle) -> Self {
-        let readings = thermal.chains();
-        assert!(
-            readings.slots() >= CHAINS,
-            "BUG: fewer chain reading slots than the board's chains"
-        );
+impl ChainTemperature {
+    pub(crate) fn new() -> Self {
         Self {
-            presence,
             chips: ChipTable::board(),
-            readings,
-            thermal,
-            started: Instant::now(),
-            report_ticker: Ticker::every(REPORT_INTERVAL),
-            reported_answer: [None; CHAINS],
-            became_present: [None; CHAINS],
-            was_present: [false; CHAINS],
-            silent_ticks: [0; CHAINS],
+            readings: ChainReadings::board(),
+            report_due: Instant::now() + REPORT_INTERVAL,
+            reported_answer: [None; MAX_CHAINS],
+            forgotten: [None; MAX_CHAINS],
+            silent_ticks: [0; MAX_CHAINS],
         }
     }
 
-    /// Measured from whichever is later: the chain's last answer, or
-    /// the moment it was last seen turning present, so a chain that
-    /// halted and came back carries nothing from before against it.
-    fn chain_is_silent(&self, chain: HashboardIndex, now: Instant) -> bool {
+    /// When a chip of `chain` last answered, or `None` for a chain that
+    /// is not started: one with no die yet, or one that was forgotten and
+    /// has no die since.
+    fn last_answer(&self, chain: HashboardIndex) -> Option<Instant> {
         let slot = chain.slot();
-        let became_present = self.became_present[slot].unwrap_or(self.started);
-        let last = self.chips[slot]
+        self.chips[slot]
             .last_answer()
-            .unwrap_or(self.started)
-            .max(became_present);
-        now.saturating_duration_since(last) >= MAX_SILENCE
+            .filter(|&answer| Some(answer) != self.forgotten[slot])
     }
 
     fn stalled(&self) -> bool {
@@ -156,37 +136,27 @@ impl<P: PresentChains, const CHAINS: usize> ChainTemperature<P, CHAINS> {
             .any(|&ticks| ticks >= SILENT_TICKS_BEFORE_FAULT)
     }
 
-    /// See [`Self::chain_is_silent`].
-    fn track_presence(&mut self, chain: HashboardIndex, now: Instant, present: bool) {
-        let slot = chain.slot();
-        if present && !self.was_present[slot] {
-            self.became_present[slot] = Some(now);
-        }
-        self.was_present[slot] = present;
-    }
-
-    /// Every [`REPORT_INTERVAL`], one summary line of each present chain.
-    fn report(&mut self) {
-        // Polled rather than awaited: `sample` must not block, and the
-        // tick is not lost when the future is dropped.
-        if poll_once(self.report_ticker.next()).is_pending() {
+    /// Every [`REPORT_INTERVAL`], one summary line of each started chain.
+    fn report(&mut self, now: Instant) {
+        if now < self.report_due {
             return;
         }
         // The next deadline is a full interval from now, so a stalled
         // loop cannot make this fire repeatedly to catch up.
-        self.report_ticker.reset();
-        for chain in HashboardIndex::range(CHAINS) {
-            if self.presence.is_present(chain) {
-                self.report_chain(chain);
-            }
+        self.report_due = now + REPORT_INTERVAL;
+        for chain in HashboardIndex::range(MAX_CHAINS) {
+            self.report_chain(chain);
         }
     }
 
-    /// One present chain's log line.
+    /// One started chain's log line.
     fn report_chain(&mut self, chain: HashboardIndex) {
         let slot = chain.slot();
         let chips = &self.chips[slot];
-        let answered = chips.last_answer();
+        let answered = self.last_answer(chain);
+        if answered.is_none() {
+            return;
+        }
         if answered == self.reported_answer[slot] {
             warn!(
                 "chain {} pvt: nothing reported since the last report",
@@ -202,30 +172,33 @@ impl<P: PresentChains, const CHAINS: usize> ChainTemperature<P, CHAINS> {
             );
         }
     }
-}
 
-impl<P: PresentChains, const CHAINS: usize> ReadingSource for ChainTemperature<P, CHAINS> {
-    async fn sample(&mut self) {
-        self.report();
+    /// The hottest and the mean die of the started chains now, and
+    /// `None` when no chain is started or one of them is stalled.
+    pub(crate) fn sample(&mut self) -> Option<TempStats> {
         let now = Instant::now();
+        self.report(now);
         let mut chips: Option<Accumulator> = None;
-        let mut any_present = false;
-        for chain in HashboardIndex::range(CHAINS) {
+        let mut any_started = false;
+        for chain in HashboardIndex::range(MAX_CHAINS) {
             let slot = chain.slot();
-            let present = self.presence.is_present(chain);
-            self.track_presence(chain, now, present);
-            if !present {
-                self.readings.set_hottest(chain, None);
-                self.silent_ticks[slot] = 0;
-                continue;
-            }
-            any_present = true;
-            let silent = self.chain_is_silent(chain, now);
+            let silence = self
+                .last_answer(chain)
+                .map(|last| now.saturating_duration_since(last));
+            let silent = silence.is_some_and(|silence| silence >= MAX_SILENCE);
             self.silent_ticks[slot] = if silent {
                 self.silent_ticks[slot].saturating_add(1)
             } else {
                 0
             };
+            let kept = self.silent_ticks[slot] <= SILENT_TICKS_KEPT;
+            if silence.is_none_or(|silence| silence >= FORGET_AFTER && !kept) {
+                self.forgotten[slot] = self.chips[slot].last_answer();
+                self.readings.set_hottest(chain, None);
+                self.silent_ticks[slot] = 0;
+                continue;
+            }
+            any_started = true;
             let summary = (!silent)
                 .then(|| self.chips[slot].temperature_summary())
                 .flatten();
@@ -237,21 +210,17 @@ impl<P: PresentChains, const CHAINS: usize> ReadingSource for ChainTemperature<P
                     .or_else(|| Some(summary.into()));
             }
         }
-        // Nothing is powered, so nothing owes a reading; see the module
-        // doc.
-        if !any_present {
-            return;
+        // Nothing reports a die, so nothing owes a reading; see the
+        // module doc.
+        if !any_started {
+            return None;
         }
-        // See `SILENT_TICKS_BEFORE_FAULT`.
-        if self.stalled() {
-            return;
-        }
-        let Some(dies) = chips.map(Accumulator::stats) else {
-            return;
-        };
-        // A stalled chain stops the dies of every chain, so the filter of
-        // thermal empties and the readings of a sibling cannot stand in
+        // A stalled chain stops the dies of every chain, so the chip
+        // filter empties and the readings of a sibling cannot stand in
         // for the dies that nothing reads.
-        self.thermal.submit_dies(dies).await;
+        if self.stalled() {
+            return None;
+        }
+        chips.map(Accumulator::stats)
     }
 }

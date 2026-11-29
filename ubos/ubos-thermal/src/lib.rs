@@ -28,25 +28,22 @@
 //! A source of `ubos-temperature` hands each reading over through the
 //! handle of that crate and judges none of them, and the driver of a
 //! chain hands over the die of a chip through [`Handle::submit_chip`] when
-//! the chip answers. That stores the die in a table of the last die of
-//! each chip, which only [`ChainTemperature`] reads. The task writes the
-//! series of that reading in
+//! the chip answers. The task writes the series of each reading in
 //! `metrics`, filters the readings by kind, and publishes the filtered
 //! temperatures on each tick of a timer of its own. The API reads them
-//! through [`Handle::filtered`] and
-//! [`Handle::ambient`]. Cooling subscribes to the one temperature that
-//! its PID follows, through [`Handle::subscribe_pid_temperature`].
+//! through [`Handle::filtered`] and [`Handle::ambient`]. Cooling
+//! subscribes to the one temperature that its PID follows, through
+//! [`Handle::subscribe_pid_temperature`].
 //!
-//! [`ChainTemperature`] is the sensor of a board whose chips are its
-//! thermometer. It also keeps the hottest die of each chain, which the
-//! API and the tuner read through
-//! [`Handle::chains`], and it asks the miner which chains are present
-//! through [`PresentChains`].
+//! [`Handle::submit_chip`] also keeps the die as the last die of its
+//! chip. On each tick the task takes the hottest and the mean of those
+//! dies, in `chain`, for the chains that have reported a die. It keeps
+//! the hottest die of each chain in
+//! [`ChainReadings`], which the API and the tuner read through
+//! [`Handle::chains`].
 //!
-//! A sensor of a board with nothing powered submits nothing, which is no
-//! fault: "Chain presence" in `docs/MINING.md`. The sources and the task
-//! that samples them are in `ubos-temperature`; `chain` is the one source
-//! that is here, because it reads the table of chips of this crate.
+//! A board with nothing powered has no reading, which is no fault:
+//! "Chain presence" in `docs/MINING.md`.
 
 #![no_std]
 #![allow(clippy::missing_errors_doc)]
@@ -56,8 +53,7 @@
 #[cfg(test)]
 extern crate std;
 
-pub mod chain;
-pub use chain::{ChainTemperature, PresentChains};
+mod chain;
 mod chain_readings;
 mod chip_table;
 mod danger;
@@ -67,7 +63,7 @@ mod stats;
 mod temps;
 
 pub use chain_readings::ChainReadings;
-pub use stats::{Accumulator, TempStats};
+pub use stats::TempStats;
 pub use temps::PidTemperature;
 use ubos_temperature::{Reading, TempSource};
 
@@ -79,6 +75,7 @@ mod test_support;
 #[path = "tests/run_thermal.rs"]
 mod tests_run_thermal;
 
+use crate::chain::ChainTemperature;
 use crate::chip_table::ChipTable;
 use crate::danger::Danger;
 use crate::metrics::publish_reading;
@@ -143,22 +140,9 @@ static TAKEN: ubos_core::take_once::TakeOnce = ubos_core::take_once::TakeOnce::n
 /// [`Handle::submit_chip`].
 const INPUT_DEPTH: usize = 64;
 
-/// What a chain driver and the chain source hand to thermal.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Submitted {
-    /// The die of one chip of a chain, handed in by the driver when the
-    /// chip answers. It gets a series of its own, and the filter takes
-    /// the dies of the chain from [`Submitted::Dies`].
-    Chip(Reading),
-    /// The hottest and the mean die of the chains of one tick. It goes
-    /// into the chip filter, because a chip answers once in a pass and
-    /// the filter needs the dies of every tick.
-    Dies(TempStats),
-}
-
-/// What the chain hands to thermal, through the submit methods of
-/// [`Handle`]. The loop of [`run`] is the only reader.
-static INPUT: Channel<CSMutex, Submitted, INPUT_DEPTH> = Channel::new();
+/// The dies that the drivers of the chains hand to thermal, through
+/// [`Handle::submit_chip`]. The loop of [`run`] is the only reader.
+static INPUT: Channel<CSMutex, Reading, INPUT_DEPTH> = Channel::new();
 
 /// The filtered temperatures the firmware's one thermal task publishes.
 static WATCHES: Watches = Watches::new();
@@ -237,7 +221,7 @@ impl Handle {
         WATCHES.filtered.try_get() == Some(None)
     }
 
-    /// The hottest die of each chain, as the chain sensor last read it.
+    /// The hottest die of each chain, as the thermal task last took it.
     #[must_use]
     pub fn chains(&self) -> ChainReadings {
         ChainReadings::board()
@@ -308,32 +292,17 @@ impl Handle {
             table.record(chip, value, Instant::now());
         }
         let source = TempSource::chip(chain, chip);
-        let _ = INPUT.try_send(Submitted::Chip(Reading { source, value }));
-    }
-
-    /// Hand the hottest and the mean die of the chains of this tick to
-    /// thermal, for the chip filter. Waits while the input channel is
-    /// full.
-    pub(crate) async fn submit_dies(&self, dies: TempStats) {
-        INPUT.send(Submitted::Dies(dies)).await;
+        let _ = INPUT.try_send(Reading { source, value });
     }
 }
 
-/// Give `submitted` its series, its place in a filter, or both, as its
-/// variant says, and check it against the limit of its kind. The check is
-/// here so that a hot reading sets the flag when it arrives and not on
-/// the next tick.
-fn take_submitted(submitted: Submitted, temperatures: &mut Temperatures, danger: &mut Danger) {
-    match submitted {
-        Submitted::Chip(reading) => {
-            publish_reading(reading);
-            danger.on_reading(reading);
-        }
-        Submitted::Dies(dies) => {
-            temperatures.update_dies(dies);
-            danger.on_value(Source::Chip, dies.max);
-        }
-    }
+/// Give the die of a chip its series and check it against the limit of
+/// the chips. The check is here so that a hot die sets the flag when it
+/// arrives and not on the next tick. The filter takes the dies of the
+/// chains on each tick, from `chain`.
+fn take_chip(reading: Reading, danger: &mut Danger) {
+    publish_reading(reading);
+    danger.on_reading(reading);
 }
 
 /// Give `reading`, which a source submitted, its series and its place in
@@ -350,8 +319,9 @@ fn tick_interval(config: &ubos_config::Config) -> Duration {
 }
 
 /// Run the thermal task: take what the sources submit through `readings`
-/// and what the chain submits when it arrives, and on each tick publish
-/// the filtered temperatures and check the dangerous temperature flag. It
+/// and the dies that the drivers submit when they arrive, and on each
+/// tick take the dies of the chains, publish the filtered temperatures
+/// and check the dangerous temperature flag. It
 /// never returns. The tick is a timer of this task at the sample interval
 /// of the config, so a board whose sources all fall silent still
 /// publishes that it has no reading. `readings` and `_runner` are
@@ -364,6 +334,7 @@ pub async fn run(
     let mut subscription = config_handle.subscribe();
     let current = config_handle.current().await;
     let mut temperatures = Temperatures::new();
+    let mut chains = ChainTemperature::new();
     let mut danger = Danger::new(&WATCHES.danger, current.thermal.dangerous);
     danger.publish();
     let mut interval = tick_interval(&current);
@@ -387,6 +358,10 @@ pub async fn run(
                 // a row and empty the filters before the waiting readings
                 // count.
                 ticker.reset();
+                if let Some(dies) = chains.sample() {
+                    temperatures.update_dies(dies);
+                    danger.on_value(Source::Chip, dies.max);
+                }
                 let config = config_handle.current().await;
                 temperatures.publish(&WATCHES);
                 temperatures.publish_pid(config.cooling.target, &WATCHES);
@@ -397,7 +372,7 @@ pub async fn run(
                 temperatures.end_sample();
             }
             Either4::Second(reading) => take_reading(reading, &mut temperatures, &mut danger),
-            Either4::Third(submitted) => take_submitted(submitted, &mut temperatures, &mut danger),
+            Either4::Third(chip) => take_chip(chip, &mut danger),
             // A new limit judges the next reading, so a lowered limit does
             // not wait for a tick.
             Either4::Fourth(config) => {

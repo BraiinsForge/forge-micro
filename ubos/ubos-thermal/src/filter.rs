@@ -36,7 +36,7 @@ mod tests;
 /// that took it and the two after it. The sampling task runs on a timer
 /// of its own, so a sensor that misses two reads in a row keeps its value
 /// only while its next reading lands before the tick it is due before.
-const SAMPLES: usize = 3;
+pub(crate) const SAMPLES: usize = 3;
 
 /// The temperatures of one sample, folded into the values that merge by
 /// one operation each.

@@ -154,8 +154,9 @@ pub struct ApiInfoChain {
 impl ApiInfoChain {
     #[must_use]
     pub fn new(chain: usize, stats: &ChainSnapshot, hottest: Option<Temperature>) -> Self {
-        // The chain sensor clears a reading on its next sample, so the
-        // reading of a chain that was just reset is still in the table.
+        // The thermal task clears a reading at the end of its next sample,
+        // so the reading of a chain that was just reset is still in the
+        // table.
         let hottest = hottest.filter(|_| stats.presence.is_present());
         Self {
             chain: index_u8(chain),

@@ -18,7 +18,7 @@
 // shall be considered distinct from the grant above.
 
 //! What the chips of each chain last reported about themselves, and the
-//! summaries that the chain sensor judges them by.
+//! summaries that the thermal task judges them by.
 //!
 //! The driver of a chain writes a die when the chip answers and the
 //! sensor reads the table on each sample, from another task and on some
