@@ -24,7 +24,7 @@ use ubos_core::units::Temperature;
 
 use super::*;
 use crate::lm75a::Lm75a;
-use crate::{Reading, Sampled, TempSource};
+use crate::{Reading, TempSource};
 
 /// The address of the sensor that answers.
 const ANSWERS: SevenBitAddress = 0x48;
@@ -71,15 +71,15 @@ static SENSORS: [SensorDescriptor; 2] = [
 rusty_fork_test! {
     #[test]
     fn a_sample_submits_each_reading_and_passes_over_a_sensor_that_fails() {
-        let (mut runner, mut receiver, readings) = Handle::take();
+        let (_runner, mut receiver, readings) = Handle::take();
         let mut array = SensorArray::<2, Bus>::new(&SENSORS, readings, || Bus);
         block_on(array.sample());
-        block_on(runner.end_sample());
         let expected = Reading {
             source: TempSource::hashboard(ubos_core::index::HashboardIndex(0), ANSWERS),
             value: Temperature::from_celsius(25),
         };
-        assert_eq!(block_on(receiver.receive()), Sampled::Reading(expected));
-        assert_eq!(block_on(receiver.receive()), Sampled::End, "the failed sensor gave none");
+        assert_eq!(block_on(receiver.receive()), expected);
+        let next = embassy_futures::poll_once(receiver.receive());
+        assert!(next.is_pending(), "the failed sensor gave none");
     }
 }

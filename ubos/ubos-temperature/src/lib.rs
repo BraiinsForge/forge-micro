@@ -40,7 +40,7 @@ pub mod tmp461;
 pub mod tmp464;
 
 pub use array::SensorArray;
-pub use source::{Handle, ReadingSource, Receiver, Runner, Sampled, run};
+pub use source::{Handle, ReadingSource, Receiver, Runner, run};
 
 use embedded_hal_async::i2c::{I2c, SevenBitAddress};
 use heapless::Vec;

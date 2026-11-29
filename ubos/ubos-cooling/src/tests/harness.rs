@@ -45,7 +45,7 @@ use ubos_config::{
 };
 use ubos_core::index::HashboardIndex;
 use ubos_core::units::{FanPwm, FanRpm, Temperature};
-use ubos_temperature::{Handle as Readings, Receiver, Runner as SamplingRunner};
+use ubos_temperature::{Handle as Readings, Receiver};
 use ubos_temperature::{Reading as TempReading, TempSource};
 use ubos_thermal::{Handle as ThermalHandle, Runner as ThermalRunner, run};
 
@@ -65,8 +65,6 @@ pub(crate) struct Rig {
 pub(crate) struct Thermal {
     runner: ThermalRunner,
     readings: Receiver,
-    /// Ends the sample of each reading that a test hands in itself.
-    sampling: SamplingRunner,
 }
 
 /// Apart from [`Rig`], because each task borrows its runner mutably.
@@ -88,7 +86,7 @@ impl Rig {
         METRICS_STATICS.install();
         let (fan_runner, fan) = Handle::take();
         let (thermal_runner, thermal) = ThermalHandle::take();
-        let (sampling_runner, receiver, readings) = Readings::take();
+        let (_sampling_runner, receiver, readings) = Readings::take();
         let (config_runner, config) = ConfigHandle::take();
         let rig = Self {
             fan,
@@ -102,7 +100,6 @@ impl Rig {
             thermal: Thermal {
                 runner: thermal_runner,
                 readings: receiver,
-                sampling: sampling_runner,
             },
             config: config_runner,
         };
@@ -203,10 +200,6 @@ pub(crate) fn publish_reading(
             "the channel of readings is full"
         );
     }
-    assert!(
-        pin!(thermal.sampling.end_sample()).poll(&mut cx).is_ready(),
-        "the channel of readings is full"
-    );
     let mut thermal = pin!(run(&mut thermal.readings, &mut thermal.runner, rig.config));
     settle(&mut thermal);
     driver.advance(Duration::from_millis(interval));

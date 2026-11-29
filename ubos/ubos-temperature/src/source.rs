@@ -22,10 +22,10 @@
 //! A source implements [`ReadingSource`]: one [`sample`](ReadingSource::sample)
 //! reads once and submits every reading it took through a [`Handle`], and a
 //! read that fails submits nothing. The task of [`run`] samples the source
-//! at its start and on each sample interval of the config, and ends each
-//! sample with [`Sampled::End`]. `ubos-thermal` takes both from the one
-//! [`Receiver`]. This crate decides nothing about a reading, so a board
-//! with nothing to measure submits nothing.
+//! at its start and on each sample interval of the config. `ubos-thermal`
+//! takes the readings from the one [`Receiver`]. This crate decides
+//! nothing about a reading, so a board with nothing to measure submits
+//! nothing.
 
 use embassy_futures::select::{Either, select};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
@@ -64,17 +64,7 @@ static TAKEN: TakeOnce = TakeOnce::new("temperature");
 /// between two turns of the consumer.
 const READINGS_DEPTH: usize = 64;
 
-/// What the consumer takes from the channel.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Sampled {
-    /// One reading that a source submitted.
-    Reading(Reading),
-    /// The sources were sampled once. The readings of that sample came
-    /// before it, because the task that samples sends both in order.
-    End,
-}
-
-static READINGS: Channel<CriticalSectionRawMutex, Sampled, READINGS_DEPTH> = Channel::new();
+static READINGS: Channel<CriticalSectionRawMutex, Reading, READINGS_DEPTH> = Channel::new();
 
 /// The way for a source to submit its readings. A firmware takes it once
 /// and gives a copy to each source.
@@ -87,9 +77,8 @@ pub struct Handle(());
 pub struct Receiver(());
 
 impl Receiver {
-    /// The next reading, or the end of the sample that took the readings
-    /// before it.
-    pub async fn receive(&mut self) -> Sampled {
+    /// The next reading that a source submitted.
+    pub async fn receive(&mut self) -> Reading {
         READINGS.receive().await
     }
 }
@@ -99,14 +88,6 @@ impl Receiver {
 /// It is not `Copy`, so a firmware that gives it to one task cannot give
 /// it to a second.
 pub struct Runner(());
-
-impl Runner {
-    /// Tell the consumer that the sources were sampled once. Waits while
-    /// the channel is full.
-    pub async fn end_sample(&mut self) {
-        READINGS.send(Sampled::End).await;
-    }
-}
 
 impl Handle {
     /// The firmware's one handle, the runner of the sampling task and the
@@ -120,7 +101,7 @@ impl Handle {
 
     /// Hand one reading to the consumer. Waits while the channel is full.
     pub async fn submit(&self, reading: Reading) {
-        READINGS.send(Sampled::Reading(reading)).await;
+        READINGS.send(reading).await;
     }
 }
 
@@ -129,12 +110,11 @@ fn sample_interval(config: &Config) -> Duration {
 }
 
 /// Sample `source` at the start, on each sample interval of the config
-/// and after each change of the interval, end each sample for the
-/// consumer, and never return. `runner` is borrowed mutably, so one runner
-/// runs one task at a time.
+/// and after each change of the interval, and never return. `_runner` is
+/// borrowed mutably, so one runner runs one task at a time.
 pub async fn run<S: ReadingSource>(
     mut source: S,
-    runner: &mut Runner,
+    _runner: &mut Runner,
     config_handle: ConfigHandle,
 ) -> ! {
     let mut subscription = config_handle.subscribe();
@@ -142,10 +122,9 @@ pub async fn run<S: ReadingSource>(
     let mut deadline = Instant::now() + interval;
     loop {
         source.sample().await;
-        runner.end_sample().await;
-        // A slow sample or a late wake leaves the deadline behind. Samples
-        // with no wait between would rotate the window of the consumer,
-        // which counts samples, in less time than the samples stand for.
+        // A slow sample or a late wake leaves the deadline behind, and the
+        // next sample waits a whole interval and does not run at once to
+        // catch up.
         let now = Instant::now();
         if deadline <= now {
             warn!(

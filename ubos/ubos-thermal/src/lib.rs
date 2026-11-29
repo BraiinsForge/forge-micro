@@ -32,8 +32,8 @@
 //! each chip, which only [`ChainTemperature`] reads. The task writes the
 //! series of that reading in
 //! `metrics`, filters the readings by kind, and publishes the filtered
-//! temperatures once for each sample, when the sampling task ends it,
-//! which is the tick of this crate. The API reads them through [`Handle::filtered`] and
+//! temperatures on each tick of a timer of its own. The API reads them
+//! through [`Handle::filtered`] and
 //! [`Handle::ambient`]. Cooling subscribes to the one temperature that
 //! its PID follows, through [`Handle::subscribe_pid_temperature`].
 //!
@@ -69,7 +69,7 @@ mod temps;
 pub use chain_readings::ChainReadings;
 pub use stats::{Accumulator, TempStats};
 pub use temps::PidTemperature;
-use ubos_temperature::{Reading, Sampled, TempSource};
+use ubos_temperature::{Reading, TempSource};
 
 #[cfg(test)]
 #[path = "tests/support.rs"]
@@ -84,13 +84,13 @@ use crate::danger::Danger;
 use crate::metrics::publish_reading;
 use crate::temps::{Temperatures, Watches};
 
-use embassy_futures::select::{Either3, select3};
+use embassy_futures::select::{Either4, select4};
 use embassy_futures::yield_now;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::channel::Channel;
 use embassy_sync::signal::Signal;
 use embassy_sync::watch::Receiver;
-use embassy_time::Instant;
+use embassy_time::{Duration, Instant, Ticker};
 use ubos_config::Handle as ConfigHandle;
 use ubos_core::index::{ChipAddress, HashboardIndex};
 use ubos_core::units::Temperature;
@@ -164,9 +164,9 @@ static INPUT: Channel<CSMutex, Submitted, INPUT_DEPTH> = Channel::new();
 static WATCHES: Watches = Watches::new();
 
 /// The operator's acknowledge of the dangerous temperature flag, from
-/// [`Handle::acknowledge`]. The loop takes it at the end of a sample,
-/// after the readings of that sample, so a board that is still hot keeps
-/// the flag.
+/// [`Handle::acknowledge`]. The loop takes it on a tick. A reading at its
+/// limit that the loop took since the tick before keeps the flag, and one
+/// that still waits in the input channel sets it again.
 static ACKNOWLEDGE: Signal<CSMutex, ()> = Signal::new();
 
 /// Per-task subscription returned by
@@ -321,8 +321,8 @@ impl Handle {
 
 /// Give `submitted` its series, its place in a filter, or both, as its
 /// variant says, and check it against the limit of its kind. The check is
-/// here so that a hot reading sets the flag when it arrives and not at
-/// the end of the sample.
+/// here so that a hot reading sets the flag when it arrives and not on
+/// the next tick.
 fn take_submitted(submitted: Submitted, temperatures: &mut Temperatures, danger: &mut Danger) {
     match submitted {
         Submitted::Chip(reading) => {
@@ -344,13 +344,18 @@ fn take_reading(reading: Reading, temperatures: &mut Temperatures, danger: &mut 
     danger.on_reading(reading);
 }
 
+/// The time between two ticks of the loop of [`run`].
+fn tick_interval(config: &ubos_config::Config) -> Duration {
+    Duration::from_millis(u64::from(config.thermal.sample_interval_ms))
+}
+
 /// Run the thermal task: take what the sources submit through `readings`
-/// and what the chain submits, and publish the filtered temperatures and
-/// check the dangerous temperature flag at the end of each sample. It
-/// never returns. The sampling task of `ubos-temperature` is the one
-/// clock, so each publish holds the readings of the sample that it ends.
-/// `readings` and `_runner` are borrowed mutably, so one task at a time
-/// takes the readings and runs.
+/// and what the chain submits when it arrives, and on each tick publish
+/// the filtered temperatures and check the dangerous temperature flag. It
+/// never returns. The tick is a timer of this task at the sample interval
+/// of the config, so a board whose sources all fall silent still
+/// publishes that it has no reading. `readings` and `_runner` are
+/// borrowed mutably, so one task at a time takes the readings and runs.
 pub async fn run(
     readings: &mut ubos_temperature::Receiver,
     _runner: &mut Runner,
@@ -361,28 +366,27 @@ pub async fn run(
     let mut temperatures = Temperatures::new();
     let mut danger = Danger::new(&WATCHES.danger, current.thermal.dangerous);
     danger.publish();
+    let mut interval = tick_interval(&current);
+    let mut ticker = Ticker::every(interval);
 
     info!("thermal: started");
 
     loop {
-        // The readings come before the input, so a stream of chips
-        // cannot starve the end of a sample.
-        match select3(readings.receive(), INPUT.receive(), subscription.changed()).await {
-            Either3::First(Sampled::Reading(reading)) => {
-                take_reading(reading, &mut temperatures, &mut danger);
-                yield_now().await;
-            }
-            Either3::First(Sampled::End) => {
-                // The chain submits its dies before its sample returns,
-                // so they count for this sample. The ingest task drains
-                // the metrics channel at each yield.
-                for _ in 0..INPUT_DEPTH {
-                    let Ok(submitted) = INPUT.try_receive() else {
-                        break;
-                    };
-                    take_submitted(submitted, &mut temperatures, &mut danger);
-                    yield_now().await;
-                }
+        // The tick comes first, so a stream of readings cannot hold it
+        // back.
+        let input = select4(
+            ticker.next(),
+            readings.receive(),
+            INPUT.receive(),
+            subscription.changed(),
+        );
+        match input.await {
+            Either4::First(()) => {
+                // A loop that was held past its tick waits a whole
+                // interval from now, so the ticks it missed do not fire in
+                // a row and empty the filters before the waiting readings
+                // count.
+                ticker.reset();
                 let config = config_handle.current().await;
                 temperatures.publish(&WATCHES);
                 temperatures.publish_pid(config.cooling.target, &WATCHES);
@@ -392,16 +396,23 @@ pub async fn run(
                 danger.on_tick(&temperatures, config.thermal.cooldown_temp);
                 temperatures.end_sample();
             }
-            Either3::Second(submitted) => {
-                take_submitted(submitted, &mut temperatures, &mut danger);
-                // The ingest task drains the metrics channel while a
-                // backlog of chips is written.
-                yield_now().await;
-            }
+            Either4::Second(reading) => take_reading(reading, &mut temperatures, &mut danger),
+            Either4::Third(submitted) => take_submitted(submitted, &mut temperatures, &mut danger),
             // A new limit judges the next reading, so a lowered limit does
-            // not wait for the end of a sample.
-            Either3::Third(config) => danger.set_limits(config.thermal.dangerous),
+            // not wait for a tick.
+            Either4::Fourth(config) => {
+                danger.set_limits(config.thermal.dangerous);
+                let changed = tick_interval(&config);
+                if changed != interval {
+                    interval = changed;
+                    ticker = Ticker::every(interval);
+                }
+                continue;
+            }
         }
+        // The ingest task drains the metrics channel at each yield, and
+        // while a backlog of inputs is written.
+        yield_now().await;
     }
 }
 

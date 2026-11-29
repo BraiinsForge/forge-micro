@@ -22,8 +22,8 @@
 //! tests drive that loop.
 //!
 //! `run` never returns, so it is polled manually rather than run
-//! under an executor: each phase ends a sample as the sampling task does,
-//! then polls the task until it parks, so the chain of awaits one tick
+//! under an executor: each phase moves the mock clock by one tick, then
+//! polls the task until it parks, so the chain of awaits one tick
 //! triggers has settled before the published values are asserted.
 
 // The crate is `#![no_std]`; the host test binary links std for the
@@ -41,9 +41,7 @@ use ubos_config::{
 };
 use ubos_core::units::Temperature;
 
-use ubos_temperature::{
-    Handle as Readings, Reading, ReadingSource, Runner as SamplingRunner, TempSource,
-};
+use ubos_temperature::{Handle as Readings, Reading, ReadingSource, TempSource};
 
 use super::run;
 use super::test_support::{clock, default_config};
@@ -128,14 +126,12 @@ fn prime<F: Future>(task: &mut Pin<&mut F>) {
     settle(task);
 }
 
-/// End a sample as the sampling task does and poll `thermal` until the
-/// awaits one tick triggers have settled.
-fn tick<F: Future>(sampling: &mut SamplingRunner, thermal: &mut Pin<&mut F>) {
-    let mut cx = Context::from_waker(Waker::noop());
-    assert!(
-        pin!(sampling.end_sample()).poll(&mut cx).is_ready(),
-        "the channel of readings is full"
-    );
+/// Let one tick of `thermal` pass on the mock clock and poll it until
+/// the awaits that the tick triggers have settled.
+fn tick<F: Future>(thermal: &mut Pin<&mut F>) {
+    // The loop takes what was submitted before the tick is due.
+    settle(thermal);
+    MockDriver::get().advance(interval());
     settle(thermal);
 }
 
@@ -174,7 +170,7 @@ rusty_fork_test! {
     fn a_backlog_of_readings_is_taken_between_two_ticks() {
         let _clock = clock();
         MockDriver::get().reset();
-        let (mut sampling, mut receiver, readings) = Readings::take();
+        let (_sampling, mut receiver, readings) = Readings::take();
         let (mut thermal_runner, thermal_handle) = crate::Handle::take();
         let (mut config_runner, config) = ubos_config::Handle::take();
         let store = StoreDir::new();
@@ -188,7 +184,7 @@ rusty_fork_test! {
         settle_backlog(&mut thermal);
         // One settle is shorter than the backlog, so the end of the
         // sample is reached only when nothing is left queued before it.
-        tick(&mut sampling, &mut thermal);
+        tick(&mut thermal);
         assert_eq!(thermal_handle.ambient(), Some(Temperature::from_celsius(25)));
     }
 
@@ -196,7 +192,7 @@ rusty_fork_test! {
     fn a_submitted_reading_reaches_the_watches_on_the_tick() {
         let _clock = clock();
         MockDriver::get().reset();
-        let (mut sampling, mut receiver, readings) = Readings::take();
+        let (_sampling, mut receiver, readings) = Readings::take();
         let (mut thermal_runner, _thermal_handle) = crate::Handle::take();
         let (mut config_runner, config) = ubos_config::Handle::take();
         let store = StoreDir::new();
@@ -205,7 +201,7 @@ rusty_fork_test! {
         let mut thermal = pin!(run(&mut receiver, &mut thermal_runner, config));
         prime(&mut thermal);
         submit(readings, chip_reading(70));
-        tick(&mut sampling, &mut thermal);
+        tick(&mut thermal);
         let watches = &super::WATCHES;
         let seventy = Temperature::from_celsius(70);
         let sample = watches.filtered.try_get().flatten();
@@ -222,7 +218,7 @@ rusty_fork_test! {
     fn the_ambient_reading_reaches_its_watch_on_the_tick() {
         let _clock = clock();
         MockDriver::get().reset();
-        let (mut sampling, mut receiver, readings) = Readings::take();
+        let (_sampling, mut receiver, readings) = Readings::take();
         let (mut thermal_runner, thermal_handle) = crate::Handle::take();
         let (mut config_runner, config) = ubos_config::Handle::take();
         let store = StoreDir::new();
@@ -232,16 +228,15 @@ rusty_fork_test! {
         prime(&mut thermal);
         assert_eq!(thermal_handle.ambient(), None);
         submit(readings, ambient_reading(25));
-        tick(&mut sampling, &mut thermal);
+        tick(&mut thermal);
         assert_eq!(thermal_handle.ambient(), Some(Temperature::from_celsius(25)));
     }
 
     #[test]
-    fn a_slow_sample_keeps_its_readings_and_those_of_the_two_before() {
+    fn a_reading_stays_for_its_tick_and_the_two_after() {
         let _clock = clock();
-        let driver = MockDriver::get();
-        driver.reset();
-        let (mut sampling, mut receiver, readings) = Readings::take();
+        MockDriver::get().reset();
+        let (_sampling, mut receiver, readings) = Readings::take();
         let (mut thermal_runner, thermal_handle) = crate::Handle::take();
         let (mut config_runner, config) = ubos_config::Handle::take();
         let store = StoreDir::new();
@@ -250,22 +245,42 @@ rusty_fork_test! {
         let mut thermal = pin!(run(&mut receiver, &mut thermal_runner, config));
         prime(&mut thermal);
         let chip = || thermal_handle.filtered().and_then(|sample| sample.chip).map(|chip| chip.max);
-        // Each sample takes ten intervals, which is longer than any
-        // window that reads the clock.
-        let slow = interval() * 10;
         submit(readings, chip_reading(70));
-        driver.advance(slow);
-        tick(&mut sampling, &mut thermal);
+        tick(&mut thermal);
         let seventy = Some(Temperature::from_celsius(70));
-        assert_eq!(chip(), seventy, "the sample that took the reading");
+        assert_eq!(chip(), seventy, "the tick that took the reading");
         for _ in 0..2 {
-            driver.advance(slow);
-            tick(&mut sampling, &mut thermal);
-            assert_eq!(chip(), seventy, "a sample that missed it");
+                tick(&mut thermal);
+            assert_eq!(chip(), seventy, "a tick that missed it");
         }
-        driver.advance(slow);
-        tick(&mut sampling, &mut thermal);
-        assert_eq!(chip(), None, "the third sample that missed it");
+        tick(&mut thermal);
+        assert_eq!(chip(), None, "the third tick that missed it");
+    }
+
+    #[test]
+    fn a_held_loop_ticks_once_for_the_ticks_it_missed() {
+        let _clock = clock();
+        MockDriver::get().reset();
+        let (_sampling, mut receiver, readings) = Readings::take();
+        let (mut thermal_runner, thermal_handle) = crate::Handle::take();
+        let (mut config_runner, config) = ubos_config::Handle::take();
+        let store = StoreDir::new();
+        let mut config_task = pin!(run_config(&store, &mut config_runner));
+        settle(&mut config_task);
+        let mut thermal = pin!(run(&mut receiver, &mut thermal_runner, config));
+        prime(&mut thermal);
+        submit(readings, hashboard_reading(70));
+        tick(&mut thermal);
+        // Nothing polls the loop while four of its ticks pass, which is
+        // more than the window of the filter holds.
+        MockDriver::get().advance(interval() * 4);
+        settle(&mut thermal);
+        let hashboard = thermal_handle.filtered().and_then(|sample| sample.hashboard);
+        assert_eq!(
+            hashboard.map(|stats| stats.max),
+            Some(Temperature::from_celsius(70)),
+            "the missed ticks emptied the window"
+        );
     }
 
     #[test]
@@ -300,7 +315,7 @@ rusty_fork_test! {
     fn a_chip_at_its_limit_sets_the_flag_and_the_tick_still_publishes() {
         let _clock = clock();
         MockDriver::get().reset();
-        let (mut sampling, mut receiver, _readings) = Readings::take();
+        let (_sampling, mut receiver, _readings) = Readings::take();
         let (mut thermal_runner, thermal_handle) = crate::Handle::take();
         let (mut config_runner, config) = ubos_config::Handle::take();
         let store = StoreDir::new();
@@ -315,7 +330,7 @@ rusty_fork_test! {
         judged.thermal.dangerous.chip = Some(limit);
         assert!(config.try_send(ubos_config::Message::Update(judged)));
         settle(&mut config_task);
-        tick(&mut sampling, &mut thermal);
+        tick(&mut thermal);
         thermal_handle.submit_chip(
             ubos_core::index::HashboardIndex(0),
             ubos_core::index::ChipAddress::One(0),
@@ -325,7 +340,7 @@ rusty_fork_test! {
         assert!(thermal_handle.is_dangerous());
         let _ = pid.try_changed();
         for _ in 0..2 {
-            tick(&mut sampling, &mut thermal);
+            tick(&mut thermal);
             assert!(pid.try_changed().is_some(), "a tick sends the PID watch");
         }
     }
@@ -354,7 +369,7 @@ rusty_fork_test! {
         const WARM: i32 = 60;
         let _clock = clock();
         MockDriver::get().reset();
-        let (mut sampling, mut receiver, readings) = Readings::take();
+        let (_sampling, mut receiver, readings) = Readings::take();
         let (mut thermal_runner, thermal_handle) = crate::Handle::take();
         let (mut config_runner, config) = ubos_config::Handle::take();
         let store = StoreDir::new();
@@ -364,19 +379,19 @@ rusty_fork_test! {
         prime(&mut thermal);
         assert!(!thermal_handle.is_dangerous(), "the flag starts clear");
         submit(readings, hashboard_reading(200));
-        tick(&mut sampling, &mut thermal);
+        tick(&mut thermal);
         assert!(
             thermal_handle.is_dangerous(),
             "a reading above its limit sets the flag"
         );
         for _ in 0..COOL_TICKS {
             submit(readings, hashboard_reading(WARM));
-            tick(&mut sampling, &mut thermal);
+            tick(&mut thermal);
         }
         assert!(thermal_handle.is_dangerous(), "the readings did not cool");
         thermal_handle.acknowledge();
         submit(readings, hashboard_reading(WARM));
-        tick(&mut sampling, &mut thermal);
+        tick(&mut thermal);
         assert!(
             !thermal_handle.is_dangerous(),
             "the acknowledge clears the flag"
@@ -386,9 +401,8 @@ rusty_fork_test! {
     #[test]
     fn an_acknowledge_of_a_board_that_is_still_hot_keeps_the_flag() {
         let _clock = clock();
-        let driver = MockDriver::get();
-        driver.reset();
-        let (mut sampling, mut receiver, readings) = Readings::take();
+        MockDriver::get().reset();
+        let (_sampling, mut receiver, readings) = Readings::take();
         let (mut thermal_runner, thermal_handle) = crate::Handle::take();
         let (mut config_runner, config) = ubos_config::Handle::take();
         let store = StoreDir::new();
@@ -397,15 +411,12 @@ rusty_fork_test! {
         let mut thermal = pin!(run(&mut receiver, &mut thermal_runner, config));
         prime(&mut thermal);
         submit(readings, hashboard_reading(200));
-        tick(&mut sampling, &mut thermal);
+        tick(&mut thermal);
         assert!(thermal_handle.is_dangerous());
         // The acknowledge arrives between a tick and the next hot reading.
         thermal_handle.acknowledge();
-        driver.advance(interval() * 2);
-        settle(&mut thermal);
-        assert!(thermal_handle.is_dangerous(), "the clock ends no sample");
         submit(readings, hashboard_reading(200));
-        tick(&mut sampling, &mut thermal);
+        tick(&mut thermal);
         assert!(thermal_handle.is_dangerous(), "the hot reading drops it");
     }
 
@@ -413,7 +424,7 @@ rusty_fork_test! {
     fn a_subscriber_wakes_once_when_a_reading_crosses_and_once_when_it_cools() {
         let _clock = clock();
         MockDriver::get().reset();
-        let (mut sampling, mut receiver, readings) = Readings::take();
+        let (_sampling, mut receiver, readings) = Readings::take();
         let (mut thermal_runner, thermal_handle) = crate::Handle::take();
         let (mut config_runner, config) = ubos_config::Handle::take();
         let store = StoreDir::new();
@@ -424,15 +435,15 @@ rusty_fork_test! {
         let mut flag = thermal_handle.subscribe_dangerous();
         assert_eq!(flag.try_changed(), Some(false), "the first publish");
         submit(readings, hashboard_reading(200));
-        tick(&mut sampling, &mut thermal);
+        tick(&mut thermal);
         assert_eq!(flag.try_changed(), Some(true), "the reading crossed");
         submit(readings, hashboard_reading(200));
-        tick(&mut sampling, &mut thermal);
+        tick(&mut thermal);
         assert_eq!(flag.try_changed(), None, "a second hot tick is no edge");
         let wakes: std::vec::Vec<bool> = (0..COOL_TICKS)
             .filter_map(|_| {
                 submit(readings, hashboard_reading(30));
-                tick(&mut sampling, &mut thermal);
+                tick(&mut thermal);
                 flag.try_changed()
             })
             .collect();

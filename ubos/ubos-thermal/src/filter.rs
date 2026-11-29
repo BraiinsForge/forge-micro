@@ -32,9 +32,10 @@ use crate::TempStats;
 #[path = "tests/filter.rs"]
 mod tests;
 
-/// The number of samples in the window. A reading stands for the sample
-/// that took it and the two after it, so a sensor that misses two reads
-/// in a row keeps its value.
+/// The number of samples in the window. A reading stands for the tick
+/// that took it and the two after it. The sampling task runs on a timer
+/// of its own, so a sensor that misses two reads in a row keeps its value
+/// only while its next reading lands before the tick it is due before.
 const SAMPLES: usize = 3;
 
 /// The temperatures of one sample, folded into the values that merge by
@@ -64,9 +65,8 @@ impl Pane {
 
 /// A window over the temperatures of one kind of source. It keeps a ring
 /// of one pane for each sample, so one ring gives the maximum and the
-/// mean without a history. The window counts samples and reads no clock,
-/// so a sample that takes long costs no reading its place. A kind that is
-/// silent for [`SAMPLES`] samples yields `None`.
+/// mean without a history. The thermal loop ends a sample on each of its
+/// ticks, so a kind that is silent for [`SAMPLES`] ticks yields `None`.
 pub(crate) struct TempFilter {
     panes: [Option<Pane>; SAMPLES],
     /// The index of the pane of the sample that is being taken.

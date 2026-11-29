@@ -42,18 +42,13 @@ impl ReadingSource for One {
 // of its own.
 rusty_fork_test! {
     #[test]
-    fn a_pair_submits_the_first_source_then_the_second_before_the_end() {
-        let (mut runner, mut receiver, readings) = Handle::take();
+    fn a_pair_submits_the_first_source_then_the_second() {
+        let (_runner, mut receiver, readings) = Handle::take();
         let first = One { readings, source: TempSource::Mcu };
         let second = One { readings, source: TempSource::Ambient };
         let mut pair = (first, second);
         block_on(pair.sample());
-        block_on(runner.end_sample());
-        let sources = [(); 2].map(|()| match block_on(receiver.receive()) {
-            Sampled::Reading(reading) => reading.source,
-            Sampled::End => panic!("the sample ended before its readings"),
-        });
+        let sources = [(); 2].map(|()| block_on(receiver.receive()).source);
         assert_eq!(sources, [TempSource::Mcu, TempSource::Ambient]);
-        assert_eq!(block_on(receiver.receive()), Sampled::End);
     }
 }
