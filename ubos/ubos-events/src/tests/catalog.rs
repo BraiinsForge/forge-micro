@@ -32,6 +32,13 @@ mod inner {
     }
 }
 
+#[allow(dead_code)]
+mod other {
+    crate::events! {
+        board_ready() info = "Board ready",
+    }
+}
+
 // A temperature takes the width of its own kind, so the browser knows to
 // show it in degrees, and its payload is the millicelsius.
 #[test]
@@ -126,9 +133,19 @@ fn registry_codes_are_globally_unique() {
 }
 
 #[test]
+fn board_list_is_checked_against_the_open_list() {
+    let board: &[&[crate::EventDef]] = &[inner::events::CATALOG];
+    assert!(!crate::codes_unique_with(REGISTRY, board));
+    assert!(crate::codes_unique_with(REGISTRY, &[]));
+    assert!(crate::codes_unique_with(&[], board));
+}
+
+#[test]
 fn set_and_get_catalogs() {
-    crate::set_catalogs(REGISTRY);
-    let catalogs = crate::catalogs();
-    assert_eq!(catalogs.len(), 1);
+    assert_eq!(crate::catalogs().count(), 0);
+    crate::set_catalogs(REGISTRY, &[other::events::CATALOG]);
+    let catalogs: Vec<_> = crate::catalogs().collect();
+    assert_eq!(catalogs.len(), 2);
     assert_eq!(catalogs[0].len(), inner::events::CATALOG.len());
+    assert_eq!(catalogs[1].len(), other::events::CATALOG.len());
 }

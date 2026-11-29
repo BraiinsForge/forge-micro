@@ -21,10 +21,10 @@
 
 use ubos_events::EventDef;
 
-/// Per-crate event catalogs assembled into the registry the events
-/// `/catalog` endpoint serves, so the browser can decode records into
-/// text. One list for every board, because a board that missed a catalog
-/// would serve an incomplete decode table.
+/// Per-crate event catalogs of the open crates, which the events
+/// `/catalog` endpoint serves so the browser can decode records into
+/// text. One list for every board; a board adds its own through
+/// [`Catalogs`].
 const EVENT_REGISTRY: &[&[EventDef]] = &[
     ubos_config::events::CATALOG,
     ubos_thermal::events::CATALOG,
@@ -43,6 +43,29 @@ const _: () = assert!(
     "duplicate event code across catalogs"
 );
 
+/// The event catalogs of one board, which its crates declare and the open
+/// list does not hold.
+///
+/// `new` is the one constructor, so no board skips its code check.
+pub struct Catalogs(&'static [&'static [EventDef]]);
+
+impl Catalogs {
+    /// Wraps the catalogs of a board.
+    ///
+    /// # Panics
+    ///
+    /// Panics when a code occurs twice in the open list and the board list
+    /// together. In a `static` that stops the build.
+    #[must_use]
+    pub const fn new(board: &'static [&'static [EventDef]]) -> Self {
+        assert!(
+            ubos_events::codes_unique_with(EVENT_REGISTRY, board),
+            "duplicate event code across catalogs"
+        );
+        Self(board)
+    }
+}
+
 /// Install the event ring over `backing`, and the decode table beside it.
 ///
 /// Call this once at boot, before any task that records an event runs. The
@@ -54,6 +77,15 @@ const _: () = assert!(
 /// NTP sync and Unix time after; the ring stores whichever it gets, without
 /// recording which it was.
 pub fn install<const N: usize>(backing: &'static mut ubos_events::RetainedRing<N>) {
-    ubos_events::set_catalogs(EVENT_REGISTRY);
+    ubos_events::set_catalogs(EVENT_REGISTRY, &[]);
+    ubos_events::init(backing, ubos_net::wall_clock_secs);
+}
+
+/// [`install`] with the catalogs of the board added to the decode table.
+pub fn install_with<const N: usize>(
+    backing: &'static mut ubos_events::RetainedRing<N>,
+    board: &'static Catalogs,
+) {
+    ubos_events::set_catalogs(EVENT_REGISTRY, board.0);
     ubos_events::init(backing, ubos_net::wall_clock_secs);
 }

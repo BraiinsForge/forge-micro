@@ -66,6 +66,9 @@
 //! magnitude discriminates the two, so there is no synced flag and no
 //! backfill. `seq` carries the total order; `ts` is display-only.
 //!
+//! A board adds the catalogs of its own crates to the open list through
+//! `ubos-firmware`, which stops the build when a code occurs in both lists.
+//!
 //! # Usage
 //!
 //! Declare events in a subsystem crate with the [`events!`] macro:
@@ -96,7 +99,9 @@ mod macros;
 mod record;
 mod ring;
 
-pub use catalog::{ArgWidth, EventDef, MAX_FMT_LEN, catalogs, codes_unique, set_catalogs};
+pub use catalog::{
+    ArgWidth, EventDef, MAX_FMT_LEN, catalogs, codes_unique, codes_unique_with, set_catalogs,
+};
 pub use record::{Arg, EventRecord, Severity, const_fnv1a};
 pub use ring::{RetainedHeader, RetainedRing, init, latest_seq, record, snapshot_after};
 pub use ubos_logging;

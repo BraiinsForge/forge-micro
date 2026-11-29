@@ -1216,7 +1216,7 @@ where
 
     let mut first_def = true;
     for catalog in ubos_events::catalogs() {
-        for def in *catalog {
+        for def in catalog {
             let mut buffer = [0u8; DEF_JSON_MAX];
             let Ok(written) = serde_json_core::to_slice(&EventDefJson::from(def), &mut buffer)
             else {

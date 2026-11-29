@@ -142,6 +142,13 @@ of its own names them at the call site in `nix/checks.nix`. Keep this
 list and that call site level with each other. A comment line never
 counts as naming a call.
 
+A board that declares events of its own passes them to
+`ubos_firmware::events::install_with` as a `Catalogs` static, and the
+decode table then holds the open list and the list of the board. The
+`Catalogs::new` call stops the build when a code occurs twice across the
+two lists. A board that declares none keeps `install`. The check on the
+call names accepts both, because `install_with` starts with `install`.
+
 ## Layering
 
 ```mermaid

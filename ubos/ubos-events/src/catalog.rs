@@ -78,12 +78,21 @@ pub struct EventDef {
     pub args: &'static [ArgWidth],
 }
 
+/// The event catalogs the firmware installed: the list of the open crates
+/// and the list of the board.
+#[derive(Clone, Copy)]
+struct Installed {
+    open: &'static [&'static [EventDef]],
+    board: &'static [&'static [EventDef]],
+}
+
 /// The per-crate event catalogs, injected by firmware at boot.
 ///
 /// Each subsystem crate's `events!` macro emits a `CATALOG`; firmware
-/// assembles those into one `&[&[EventDef]]` and installs it here so the
-/// `/catalog` HTTP endpoint can serve the decode table. See [`catalogs`]
-/// for its behaviour before `set_catalogs` runs.
+/// assembles those into two `&[&[EventDef]]` lists, one of the open crates
+/// and one of the board, and installs them here so the `/catalog` HTTP
+/// endpoint can serve the decode table. See [`catalogs`] for its behaviour
+/// before `set_catalogs` runs.
 ///
 /// A `OnceLock` rather than a `Mutex`, because the slot is written once and
 /// read many times, and `catalogs()` should not pay a critical section for
@@ -93,26 +102,30 @@ pub struct EventDef {
 /// itself publish the value to another core. That is safe here only because
 /// every board starts its second core after `set_catalogs` runs, and a core
 /// start orders memory between the two cores.
-static CATALOGS: OnceLock<&'static [&'static [EventDef]]> = OnceLock::new();
+static CATALOGS: OnceLock<Installed> = OnceLock::new();
 
-/// Installs the assembled per-crate catalogs. Called once at boot.
+/// Installs the open list and the board list. Called once at boot.
 ///
 /// Installs once: a stray second call keeps the first catalogs rather than
 /// replacing them, mirroring [`crate::init`]'s install-once discipline. `init`
 /// returns `Err` on a second call; that error is deliberately discarded.
-pub fn set_catalogs(catalogs: &'static [&'static [EventDef]]) {
-    let _ = CATALOGS.init(catalogs);
+pub fn set_catalogs(open: &'static [&'static [EventDef]], board: &'static [&'static [EventDef]]) {
+    let _ = CATALOGS.init(Installed { open, board });
 }
 
-/// Returns the installed catalogs, or an empty slice before `set_catalogs`.
+/// Returns the installed catalogs, the open list first, or none before
+/// `set_catalogs`.
 ///
 /// Uses `try_get`, not `get`: `get` returns a future that busy-polls the
 /// executor until the slot is filled, which is only useful for a value
 /// installed after other tasks start awaiting it. `try_get` is a single
 /// relaxed load and returns immediately either way.
-#[must_use]
-pub fn catalogs() -> &'static [&'static [EventDef]] {
-    CATALOGS.try_get().copied().unwrap_or(&[])
+pub fn catalogs() -> impl Iterator<Item = &'static [EventDef]> {
+    let installed = CATALOGS.try_get().copied().unwrap_or(Installed {
+        open: &[],
+        board: &[],
+    });
+    installed.open.iter().chain(installed.board).copied()
 }
 
 /// Returns `true` if every event `code` across all catalogs in `registry` is
@@ -122,12 +135,31 @@ pub fn catalogs() -> &'static [&'static [EventDef]] {
 /// `assert!` over the assembled registry.
 #[must_use]
 pub const fn codes_unique(registry: &[&[EventDef]]) -> bool {
+    codes_unique_with(registry, &[])
+}
+
+/// Returns `true` if every event `code` across the catalogs of `open` and
+/// of `board` is unique. A board list is checked against the open list, so
+/// a board event cannot take the code of an open event.
+#[must_use]
+pub const fn codes_unique_with(open: &[&[EventDef]], board: &[&[EventDef]]) -> bool {
+    each_code_once(open, open, board) && each_code_once(board, open, board)
+}
+
+/// Returns `true` if every code in `registry` occurs once across `open` and
+/// `board` together.
+const fn each_code_once(
+    registry: &[&[EventDef]],
+    open: &[&[EventDef]],
+    board: &[&[EventDef]],
+) -> bool {
     let mut catalog = 0;
     while catalog < registry.len() {
         let events = registry[catalog];
         let mut index = 0;
         while index < events.len() {
-            if count_code(registry, events[index].code) > 1 {
+            let code = events[index].code;
+            if count_code(open, code) + count_code(board, code) > 1 {
                 return false;
             }
             index += 1;
