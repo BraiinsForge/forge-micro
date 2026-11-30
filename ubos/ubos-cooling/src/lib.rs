@@ -84,7 +84,7 @@ use ubos_config::Handle as ConfigHandle;
 use ubos_config::{Config, CoolingConfig, FanMode};
 use ubos_config::{PidTarget, Source, Statistic};
 use ubos_core::units::{FanPwm, FanRpm, Temperature};
-use ubos_logging::{error, info};
+use ubos_logging::{Debug2Format, error, info};
 use ubos_metrics::catalog::{STAT_LABEL, TYPE_LABEL};
 use ubos_metrics::metric;
 use ubos_metrics::value::Flag;
@@ -92,6 +92,10 @@ use ubos_thermal::Handle as ThermalHandle;
 use ubos_thermal::PidTemperature;
 
 use crate::pid::TempControl;
+
+// `cooling_task!` names the tuning through this crate, so a board that
+// spawns the task needs no dependency for the type alone.
+pub use ubos_machine::PidTuning;
 
 type CSMutex = CriticalSectionRawMutex;
 
@@ -202,7 +206,7 @@ fn fixed_pwm(config: &CoolingConfig) -> FanPwm {
     FanPwm::from_percent(config.fixed_fan_pwm)
 }
 
-/// Fold a published cooling config into the controller. A mode or gains
+/// Fold a published cooling config into the controller. A mode or floor
 /// change rebuilds it, since the accumulated integral describes a loop
 /// that no longer exists; anything else only moves the setpoint, which
 /// is idempotent. An unchanged cooling section returns before logging,
@@ -211,7 +215,7 @@ fn refresh_control(control: &mut TempControl, old: &CoolingConfig, new: &Cooling
     if new == old {
         return;
     }
-    let rebuild = new.mode != old.mode || new.pid != old.pid;
+    let rebuild = new.mode != old.mode || new.pid.min_fan_pwm != old.pid.min_fan_pwm;
     if rebuild {
         control.reconfigure(new);
     } else {
@@ -324,14 +328,14 @@ impl Cooling {
     /// Start at the configured floor, or at the fixed duty. Either
     /// percent flows straight through, so a configured 0 holds the fan
     /// stopped until the first reading.
-    fn new(config: &Config, now: Instant) -> Self {
+    fn new(config: &Config, tuning: PidTuning, now: Instant) -> Self {
         let cooling = config.cooling.clone();
         let pwm = match cooling.mode {
             FanMode::Auto => FanPwm::from_percent(cooling.pid.min_fan_pwm),
             FanMode::Fixed => fixed_pwm(&cooling),
         };
         Self {
-            control: TempControl::from_config(&cooling),
+            control: TempControl::from_config(&cooling, tuning),
             config: cooling,
             stale: stale_timeout(config.thermal.sample_interval_ms),
             hold: Hold::None,
@@ -548,13 +552,14 @@ pub async fn run_cooling<F, T, const N: usize>(
     runner: &mut Runner,
     thermal_handle: ThermalHandle,
     config_handle: ConfigHandle,
+    tuning: PidTuning,
 ) -> !
 where
     F: FanOutput,
     T: TachReader<N>,
 {
     let mut config_subscription = config_handle.subscribe();
-    let mut cooling = Cooling::new(&config_handle.current().await, Instant::now());
+    let mut cooling = Cooling::new(&config_handle.current().await, tuning, Instant::now());
 
     let tach_labels = T::LABELS;
 
@@ -564,6 +569,9 @@ where
     let mut last_rpms = tach.read_rpms().await;
     publish_state(runner, cooling.pwm, None, &last_rpms, &tach_labels);
     log_cooling("cooling: started", &cooling.config);
+    // The stored config holds no gain, so this line is the only place
+    // an operator reads the tuning the loop runs on.
+    info!("cooling: tuning {:?}", Debug2Format(&tuning));
 
     let mut subscription = thermal_handle.subscribe_pid_temperature();
     let mut ticker = Ticker::every(CONTROL_INTERVAL);
@@ -617,8 +625,17 @@ macro_rules! cooling_task {
             mut runner: ubos_cooling::Runner,
             thermal_handle: ubos_thermal::Handle,
             config_handle: ubos_config::Handle,
+            tuning: ubos_cooling::PidTuning,
         ) -> ! {
-            ubos_cooling::run_cooling(fan, tach, &mut runner, thermal_handle, config_handle).await
+            ubos_cooling::run_cooling(
+                fan,
+                tach,
+                &mut runner,
+                thermal_handle,
+                config_handle,
+                tuning,
+            )
+            .await
         }
     };
 }

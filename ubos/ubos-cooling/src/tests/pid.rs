@@ -95,6 +95,7 @@ fn pid_freeze_dampens_integral() {
 
 use super::pid::{TempControl, exponential_smoother, half_time_decay};
 use ubos_core::units::{FanPwm, Temperature};
+use ubos_machine::PidTuning;
 
 #[test]
 fn smoother_half_decay_matches_bos() {
@@ -123,6 +124,18 @@ fn smoother_iterative_matches_one_shot() {
     assert!((iterative - one_shot).abs() < EPS);
 }
 
+/// A proportional-only tuning of `gain` percent of duty for each degree,
+/// with a smoother of `input_half_decay_secs` on the temperature.
+fn proportional(gain: i32, input_half_decay_secs: u32) -> PidTuning {
+    PidTuning {
+        proportional: gain * 1000,
+        integral: 0,
+        derivative: 0,
+        input_half_decay_secs,
+        ..PidTuning::FACTORY
+    }
+}
+
 fn degrees(celsius: i32) -> Temperature {
     Temperature::from_millicelsius(celsius * 1000)
 }
@@ -131,7 +144,7 @@ fn degrees(celsius: i32) -> Temperature {
 fn temp_control_clamps_min_pwm() {
     // Cold sample (temp below target) drives the PID negative, clamped
     // to the lower bound.
-    let mut control = TempControl::new(-50.0, 0.0, 0.0, 10, 0, FanPwm::from_percent(20));
+    let mut control = TempControl::new(proportional(-50, 0), FanPwm::from_percent(20));
     control.set_target(degrees(67));
     let pwm = control.update(degrees(50));
     assert_eq!(pwm, FanPwm::from_percent(20));
@@ -141,7 +154,7 @@ fn temp_control_clamps_min_pwm() {
 fn temp_control_clamps_max_pwm() {
     // Hot sample (temp above target) drives the PID positive, clamped
     // to the upper bound.
-    let mut control = TempControl::new(-50.0, 0.0, 0.0, 10, 0, FanPwm::from_percent(20));
+    let mut control = TempControl::new(proportional(-50, 0), FanPwm::from_percent(20));
     control.set_target(degrees(67));
     let pwm = control.update(degrees(72));
     assert_eq!(pwm, FanPwm::from_percent(100));
@@ -150,15 +163,8 @@ fn temp_control_clamps_max_pwm() {
 /// A proportional-only controller whose duty reads back the temperature
 /// the PID saw: with a gain of -1 against a target of 0 the duty is that
 /// temperature in degrees, and a floor of 0 leaves it unclamped.
-fn reads_back_input(input_smoother_half_decay_secs: u32) -> TempControl {
-    let mut control = TempControl::new(
-        -1.0,
-        0.0,
-        0.0,
-        10,
-        input_smoother_half_decay_secs,
-        FanPwm::ZERO,
-    );
+fn reads_back_input(input_half_decay_secs: u32) -> TempControl {
+    let mut control = TempControl::new(proportional(-1, input_half_decay_secs), FanPwm::ZERO);
     control.set_target(degrees(0));
     control
 }

@@ -177,6 +177,7 @@ pub async fn pid_fan_task(
         &mut cooling_runner,
         thermal_handle,
         config_handle,
+        ubos_cooling::PidTuning::FACTORY,
     )
     .await
 }

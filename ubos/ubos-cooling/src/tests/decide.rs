@@ -26,6 +26,7 @@ use embassy_time::{Duration, Instant};
 use ubos_config::{Config, FanMode};
 use ubos_config::{PidTarget, Source, Statistic};
 use ubos_core::units::{FanPwm, Temperature};
+use ubos_machine::PidTuning;
 
 use super::tests_harness::default_config;
 use super::{Cooling, Hold, Note, PidInput, Step, stale_timeout};
@@ -34,6 +35,16 @@ use ubos_thermal::PidTemperature;
 /// Well below the default target, so the PID drives the duty toward its
 /// floor rather than toward full.
 const COOL: Temperature = Temperature::from_millicelsius(50_000);
+
+/// A proportional-only tuning whose duty reads back the temperature the
+/// PID saw, behind a smoother that blends a jump of the reading.
+const READS_BACK: PidTuning = PidTuning {
+    proportional: -1000,
+    integral: 0,
+    derivative: 0,
+    input_half_decay_secs: 10,
+    ..PidTuning::FACTORY
+};
 
 /// The moment the tests start their clock at.
 const START: Instant = Instant::from_millis(1_000);
@@ -67,7 +78,7 @@ fn fixed(duty: u8) -> Config {
 #[test]
 fn auto_starts_at_the_floor_and_a_measurement_hands_the_fan_to_the_pid() {
     let config = default_config();
-    let mut cooling = Cooling::new(&config, START);
+    let mut cooling = Cooling::new(&config, PidTuning::FACTORY, START);
     assert_eq!(cooling.pwm, floor(&config));
     assert_eq!(cooling.hold, Hold::None);
 
@@ -84,7 +95,7 @@ fn auto_starts_at_the_floor_and_a_measurement_hands_the_fan_to_the_pid() {
 #[test]
 fn a_reading_with_no_measurement_parks_the_fan_until_one_arrives() {
     let config = default_config();
-    let mut cooling = Cooling::new(&config, START);
+    let mut cooling = Cooling::new(&config, PidTuning::FACTORY, START);
 
     assert_eq!(
         cooling.on_reading(followed(&cooling, None), START),
@@ -110,12 +121,8 @@ fn a_measurement_after_a_hold_reaches_the_pid_unsmoothed() {
     // saw, behind a smoother that would otherwise blend 80 into 40.
     let mut config = default_config();
     config.cooling.target.temp = Temperature::from_millicelsius(0);
-    config.cooling.pid.p_gain = -1.0;
-    config.cooling.pid.i_gain = 0.0;
-    config.cooling.pid.d_gain = 0.0;
     config.cooling.pid.min_fan_pwm = 0;
-    config.cooling.pid.input_smoother_half_decay_secs = 10;
-    let mut cooling = Cooling::new(&config, START);
+    let mut cooling = Cooling::new(&config, READS_BACK, START);
 
     let celsius = |c: i32| Some(Temperature::from_millicelsius(c * 1000));
     assert_eq!(
@@ -136,7 +143,7 @@ fn a_measurement_after_a_hold_reaches_the_pid_unsmoothed() {
 fn a_stall_forces_full_once_and_a_reading_recovers_it_once() {
     let config = default_config();
     let stale = stale_timeout(config.thermal.sample_interval_ms);
-    let mut cooling = Cooling::new(&config, START);
+    let mut cooling = Cooling::new(&config, PidTuning::FACTORY, START);
 
     // Inside the window nothing happens.
     let inside = START + stale - Duration::from_millis(1);
@@ -180,7 +187,7 @@ fn fixed_mode_holds_the_duty_and_the_failsafes_still_apply() {
     let config = fixed(30);
     let duty = FanPwm::from_percent(30);
     let stale = stale_timeout(config.thermal.sample_interval_ms);
-    let mut cooling = Cooling::new(&config, START);
+    let mut cooling = Cooling::new(&config, PidTuning::FACTORY, START);
     assert_eq!(cooling.pwm, duty);
 
     // A measurement does not move the duty and the tick carries it.
@@ -210,7 +217,7 @@ fn fixed_mode_holds_the_duty_and_the_failsafes_still_apply() {
 
 #[test]
 fn a_fixed_duty_change_lands_on_the_next_tick() {
-    let mut cooling = Cooling::new(&fixed(30), START);
+    let mut cooling = Cooling::new(&fixed(30), PidTuning::FACTORY, START);
     cooling.reconfigure(&fixed(60));
     assert_eq!(cooling.on_tick(START), quiet(FanPwm::from_percent(60)));
 }
@@ -219,7 +226,7 @@ fn a_fixed_duty_change_lands_on_the_next_tick() {
 fn leaving_fixed_mode_raises_the_fan_to_the_floor_on_the_next_tick() {
     let auto = default_config();
     // A fixed duty below the floor, which the PID would not command.
-    let mut cooling = Cooling::new(&fixed(0), START);
+    let mut cooling = Cooling::new(&fixed(0), PidTuning::FACTORY, START);
     assert_eq!(cooling.on_tick(START), quiet(FanPwm::from_percent(0)));
 
     cooling.reconfigure(&auto);
@@ -236,7 +243,7 @@ fn the_pid_input_names_the_target_beside_the_temperature_it_followed() {
         statistic: Statistic::Mean,
         temp: config.cooling.target.temp,
     };
-    let mut cooling = Cooling::new(&config, START);
+    let mut cooling = Cooling::new(&config, PidTuning::FACTORY, START);
 
     cooling.on_reading(followed(&cooling, Some(COOL)), START);
     assert_eq!(
@@ -264,13 +271,13 @@ fn the_pid_input_names_the_target_beside_the_temperature_it_followed() {
 
 #[test]
 fn the_pid_follows_nothing_under_a_hold_or_a_fixed_duty() {
-    let mut cooling = Cooling::new(&default_config(), START);
+    let mut cooling = Cooling::new(&default_config(), PidTuning::FACTORY, START);
     cooling.on_reading(followed(&cooling, Some(COOL)), START);
     assert!(cooling.pid_input().is_some());
     cooling.on_reading(followed(&cooling, None), START);
     assert_eq!(cooling.pid_input(), None);
 
-    let mut cooling = Cooling::new(&fixed(30), START);
+    let mut cooling = Cooling::new(&fixed(30), PidTuning::FACTORY, START);
     cooling.on_reading(followed(&cooling, Some(COOL)), START);
     assert_eq!(cooling.pid_input(), None);
 }
@@ -281,12 +288,8 @@ fn a_new_target_kind_reaches_the_pid_unsmoothed() {
     // reads back the temperature it saw.
     let mut config = default_config();
     config.cooling.target.temp = Temperature::from_millicelsius(0);
-    config.cooling.pid.p_gain = -1.0;
-    config.cooling.pid.i_gain = 0.0;
-    config.cooling.pid.d_gain = 0.0;
     config.cooling.pid.min_fan_pwm = 0;
-    config.cooling.pid.input_smoother_half_decay_secs = 10;
-    let mut cooling = Cooling::new(&config, START);
+    let mut cooling = Cooling::new(&config, READS_BACK, START);
     let celsius = |c: i32| Some(Temperature::from_millicelsius(c * 1000));
     assert_eq!(
         cooling.on_reading(followed(&cooling, celsius(40)), START),
@@ -309,12 +312,8 @@ fn a_temperature_selected_for_a_replaced_target_steers_nothing() {
     // the temperature it saw.
     let mut config = default_config();
     config.cooling.target.temp = Temperature::from_millicelsius(0);
-    config.cooling.pid.p_gain = -1.0;
-    config.cooling.pid.i_gain = 0.0;
-    config.cooling.pid.d_gain = 0.0;
     config.cooling.pid.min_fan_pwm = 0;
-    config.cooling.pid.input_smoother_half_decay_secs = 10;
-    let mut cooling = Cooling::new(&config, START);
+    let mut cooling = Cooling::new(&config, READS_BACK, START);
     let celsius = |c: i32| Some(Temperature::from_millicelsius(c * 1000));
     let hashboard = followed(&cooling, celsius(40));
     assert_eq!(
@@ -339,7 +338,7 @@ fn a_temperature_selected_for_a_replaced_target_steers_nothing() {
 #[test]
 fn a_reading_for_a_replaced_target_ends_a_stall_once() {
     let mut config = default_config();
-    let mut cooling = Cooling::new(&config, START);
+    let mut cooling = Cooling::new(&config, PidTuning::FACTORY, START);
     let stale = cooling.stale;
     let stalled = START + stale;
     assert_eq!(cooling.on_tick(stalled).note, Some(Note::Stalled(stale)));
@@ -362,7 +361,7 @@ fn a_reading_for_a_replaced_target_ends_a_stall_once() {
 
 #[test]
 fn a_fixed_duty_ignores_the_temperature_and_runs_full_without_one() {
-    let mut cooling = Cooling::new(&fixed(30), START);
+    let mut cooling = Cooling::new(&fixed(30), PidTuning::FACTORY, START);
     let hot = Temperature::from_celsius(90);
     assert_eq!(
         cooling.on_reading(followed(&cooling, Some(hot)), START),

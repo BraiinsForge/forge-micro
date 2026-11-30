@@ -492,7 +492,8 @@ async fn boot(spawner: Spawner) {
         board_tach,
         runners.cooling,
         handles.thermal,
-        handles.config
+        handles.config,
+        machine.cooling_pid,
     )));
 
     // The 16-LED ARGB ring breathes a fixed color. The WS2812 program

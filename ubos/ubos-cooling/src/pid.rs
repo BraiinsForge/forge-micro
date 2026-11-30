@@ -23,6 +23,7 @@
 
 use ubos_config::CoolingConfig;
 use ubos_core::units::{FanPwm, Temperature};
+use ubos_machine::PidTuning;
 
 /// The last `CAP` samples and their spread, so the PID can freeze its
 /// derivative once the system settles and stop oscillating on
@@ -172,6 +173,9 @@ pub struct TempControl {
     history: RingBuffer<{ Self::HISTORY_SIZE }>,
     target: Temperature,
     min_fan_pwm: FanPwm,
+    /// The tuning of the machine, kept so a reconfiguration builds the
+    /// same controller again.
+    tuning: PidTuning,
     /// Per-tick decay factor of the input smoother, from
     /// [`half_time_decay`]. Zero passes the reading through.
     input_decay_lambda: f64,
@@ -186,18 +190,17 @@ impl TempControl {
     const STABLE_MAX_TEMP_DIFF_C: f64 = 1.6;
     /// The derivative freezes only this close to the target.
     const CLOSE_TO_TARGET_C: f64 = 3.1;
+    /// What a gain of [`PidTuning`] counts in one percent of duty.
+    const GAIN_SCALE: f64 = 1000.0;
 
     #[must_use]
-    pub fn new(
-        p_gain: f64,
-        i_gain: f64,
-        d_gain: f64,
-        smoother_half_decay_secs: u32,
-        input_smoother_half_decay_secs: u32,
-        min_fan_pwm: FanPwm,
-    ) -> Self {
-        let mut pid =
-            PidController::new(p_gain, i_gain, d_gain, f64::from(smoother_half_decay_secs));
+    pub fn new(tuning: PidTuning, min_fan_pwm: FanPwm) -> Self {
+        let mut pid = PidController::new(
+            f64::from(tuning.proportional) / Self::GAIN_SCALE,
+            f64::from(tuning.integral) / Self::GAIN_SCALE,
+            f64::from(tuning.derivative) / Self::GAIN_SCALE,
+            f64::from(tuning.derivative_half_decay_secs),
+        );
         pid.set_limits(
             f64::from(min_fan_pwm.percent()),
             f64::from(FanPwm::FULL.percent()),
@@ -207,13 +210,14 @@ impl TempControl {
             history: RingBuffer::new(),
             target: Temperature::from_millicelsius(0),
             min_fan_pwm,
-            input_decay_lambda: half_time_decay(f64::from(input_smoother_half_decay_secs)),
+            tuning,
+            input_decay_lambda: half_time_decay(f64::from(tuning.input_half_decay_secs)),
             smoothed_temp_c: None,
         }
     }
 
     #[must_use]
-    pub fn from_config(config: &CoolingConfig) -> Self {
+    pub fn from_config(config: &CoolingConfig, tuning: PidTuning) -> Self {
         // `FanPwm` clamps to 100, so a floor above it is caught here, where
         // the persisted percent arrives. The debug_assert traps a bad value
         // in tests; in release the warn surfaces the corrupt config.
@@ -222,14 +226,7 @@ impl TempControl {
         if min_fan_pwm > 100 {
             ubos_logging::warn!("min_fan_pwm {} exceeds 100, clamping to 100", min_fan_pwm);
         }
-        let mut control = Self::new(
-            config.pid.p_gain,
-            config.pid.i_gain,
-            config.pid.d_gain,
-            config.pid.smoother_half_decay_secs,
-            config.pid.input_smoother_half_decay_secs,
-            FanPwm::from_percent(min_fan_pwm),
-        );
+        let mut control = Self::new(tuning, FanPwm::from_percent(min_fan_pwm));
         control.set_target(config.target.temp);
         control
     }
@@ -239,7 +236,7 @@ impl TempControl {
     /// configuration was driving. The whole value is replaced, so no
     /// field survives by omission.
     pub fn reconfigure(&mut self, config: &CoolingConfig) {
-        *self = Self::from_config(config);
+        *self = Self::from_config(config, self.tuning);
     }
 
     pub fn set_target(&mut self, target: Temperature) {

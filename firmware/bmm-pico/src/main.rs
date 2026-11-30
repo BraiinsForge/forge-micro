@@ -336,7 +336,8 @@ async fn main(spawner: Spawner) {
             board_tach,
             runners.cooling,
             handles.thermal,
-            handles.config
+            handles.config,
+            config::MACHINE.cooling_pid,
         )));
     };
 
