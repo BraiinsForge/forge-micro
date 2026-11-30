@@ -23,11 +23,11 @@
 //! publishes their values into a [`Watches`]. A consumer subscribes to the
 //! watch of the value it needs and decides what a `None` means.
 
+use crate::{Reading, TempSource};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::watch::Watch;
 use ubos_config::{PidTarget, Source, Statistic};
 use ubos_core::units::Temperature;
-use ubos_temperature::{Reading, TempSource};
 
 use crate::danger::FlagWatch;
 use crate::filter::TempFilter;

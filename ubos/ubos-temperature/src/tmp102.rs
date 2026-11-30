@@ -26,7 +26,8 @@ use embedded_hal_async::i2c::{I2c, SevenBitAddress};
 use ubos_core::index::HashboardIndex;
 use ubos_core::units::Temperature;
 
-use crate::{Readings, TempSource, add_source};
+use crate::{Readings, add_source};
+use ubos_thermal::TempSource;
 
 #[cfg(test)]
 #[path = "tests/tmp102.rs"]

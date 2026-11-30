@@ -21,9 +21,9 @@
 //! uses to declare its sensor topology. [`Sensor::read_temperatures`]
 //! takes the [`Readings`] of whichever driver a descriptor names.
 //! [`SensorArray`] reads a board's table of them, and [`run`] samples a
-//! [`ReadingSource`] on each sample interval and hands the readings to
-//! `ubos-thermal`, which folds them and writes every metric. Nothing here
-//! decides or publishes anything.
+//! [`ReadingSource`] on each sample interval. A source submits each
+//! reading through the handle of `ubos-thermal`, which owns the reading
+//! types, filters the readings and writes every metric.
 
 #![no_std]
 #![allow(clippy::missing_errors_doc)]
@@ -44,12 +44,12 @@ pub mod tmp461;
 pub mod tmp464;
 
 pub use array::SensorArray;
-pub use source::{Handle, ReadingSource, Receiver, Runner, run};
+pub use source::{ReadingSource, Runner, run};
 
 use embedded_hal_async::i2c::{I2c, SevenBitAddress};
 use heapless::Vec;
-use ubos_core::index::{ChipAddress, HashboardIndex};
 use ubos_core::units::Temperature;
+use ubos_thermal::{Reading, TempSource};
 
 use crate::lm75a::Lm75a;
 use crate::tmp102::Tmp102;
@@ -111,50 +111,6 @@ impl<Bus: I2c> Sensor<Bus> {
 #[cfg(test)]
 #[path = "tests/lib.rs"]
 mod tests;
-
-/// What a [`Reading`] measures, and which one of its kind. A source that
-/// can occur more than once carries its identity.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TempSource {
-    /// The hashboard on `chain`, as the I2C sensor at `address`
-    /// reads it.
-    Hashboard {
-        chain: HashboardIndex,
-        address: SevenBitAddress,
-    },
-    /// The die of the chip `chip` on `chain`.
-    Chip {
-        chain: HashboardIndex,
-        chip: ChipAddress,
-    },
-    /// The air around the board. The reading is for the operator and the
-    /// metrics. Nothing in `ubos-thermal` decides on it: it gates no halt
-    /// and drives no fan.
-    Ambient,
-    /// The thermometer on the die of the MCU.
-    Mcu,
-    ControlBoard,
-    Psu,
-}
-
-impl TempSource {
-    #[must_use]
-    pub const fn hashboard(chain: HashboardIndex, address: SevenBitAddress) -> Self {
-        Self::Hashboard { chain, address }
-    }
-
-    #[must_use]
-    pub const fn chip(chain: HashboardIndex, chip: ChipAddress) -> Self {
-        Self::Chip { chain, chip }
-    }
-}
-
-/// The same shape from every driver and channel.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Reading {
-    pub source: TempSource,
-    pub value: Temperature,
-}
 
 pub(crate) fn add_source<E, F: Into<SensorFault<E>>>(
     source: TempSource,

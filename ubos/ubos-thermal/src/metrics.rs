@@ -26,6 +26,7 @@
 //!
 //! Metrics: `../../../docs/METRICS.md`.
 
+use crate::{Reading, TempSource};
 use embedded_hal_async::i2c::SevenBitAddress;
 use ubos_config::thermal::BOUNDS;
 use ubos_core::index::{ChipAddress, HashboardIndex};
@@ -36,7 +37,6 @@ use ubos_metrics::catalog::{
 };
 use ubos_metrics::consts::Metrics;
 use ubos_metrics::metric;
-use ubos_temperature::{Reading, TempSource};
 
 /// The default TTL of a metric is a multiple of the slowest push
 /// interval. A sample interval above it would let a series expire between

@@ -22,11 +22,11 @@ use rusty_fork::rusty_fork_test;
 use ubos_core::units::Temperature;
 
 use super::*;
-use crate::TempSource;
+use ubos_thermal::{Handle, Reading, TempSource};
 
 /// A source that submits one reading of `source` on each sample.
 struct One {
-    readings: Handle,
+    thermal: Handle,
     source: TempSource,
 }
 
@@ -34,21 +34,21 @@ impl ReadingSource for One {
     async fn sample(&mut self) {
         let value = Temperature::from_celsius(40);
         let source = self.source;
-        self.readings.submit(Reading { source, value }).await;
+        self.thermal.submit(Reading { source, value });
     }
 }
 
-// The test takes the one handle of the readings, so it runs in a process
+// The test takes the one handle of thermal, so it runs in a process
 // of its own.
 rusty_fork_test! {
     #[test]
     fn a_pair_submits_the_first_source_then_the_second() {
-        let (_runner, mut receiver, readings) = Handle::take();
-        let first = One { readings, source: TempSource::Mcu };
-        let second = One { readings, source: TempSource::Ambient };
+        let (taken, thermal) = Handle::take();
+        let first = One { thermal, source: TempSource::Mcu };
+        let second = One { thermal, source: TempSource::Ambient };
         let mut pair = (first, second);
         block_on(pair.sample());
-        let sources = [(); 2].map(|()| block_on(receiver.receive()).source);
-        assert_eq!(sources, [TempSource::Mcu, TempSource::Ambient]);
+        let sources = [(); 2].map(|()| taken.try_take_submitted().map(|reading| reading.source));
+        assert_eq!(sources, [Some(TempSource::Mcu), Some(TempSource::Ambient)]);
     }
 }

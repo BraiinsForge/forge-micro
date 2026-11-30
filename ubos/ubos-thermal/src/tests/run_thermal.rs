@@ -41,10 +41,8 @@ use ubos_config::{
 };
 use ubos_core::units::{Frequency, Temperature, Voltage};
 
-use ubos_temperature::{Handle as Readings, Reading, TempSource};
-
-use super::run;
 use super::test_support::{DEFAULTS, clock, default_config};
+use super::{Reading, TempSource, run};
 
 /// The directory of the config store of one test, removed when the test
 /// ends.
@@ -142,16 +140,6 @@ fn interval() -> Duration {
     Duration::from_millis(u64::from(default_config().thermal.sample_interval_ms))
 }
 
-/// Hand `reading` to thermal as a source does. The channel has room in
-/// every test, so the submit is ready on its first poll.
-fn submit(readings: Readings, reading: Reading) {
-    let mut cx = Context::from_waker(Waker::noop());
-    assert!(
-        pin!(readings.submit(reading)).poll(&mut cx).is_ready(),
-        "the channel of readings is full"
-    );
-}
-
 fn chip_reading(celsius: i32) -> Reading {
     let chain = ubos_core::index::HashboardIndex(0);
     Reading {
@@ -172,16 +160,15 @@ rusty_fork_test! {
     fn a_backlog_of_readings_is_taken_between_two_ticks() {
         let _clock = clock();
         MockDriver::get().reset();
-        let (_sampling, mut receiver, readings) = Readings::take();
         let (mut thermal_runner, thermal_handle) = crate::Handle::take();
         let (mut config_runner, config) = ubos_config::Handle::take();
         let store = StoreDir::new();
         let mut config_task = pin!(run_config(&store, &mut config_runner));
         settle(&mut config_task);
-        let mut thermal = pin!(run(&mut receiver, &mut thermal_runner, config));
+        let mut thermal = pin!(run(&mut thermal_runner, config));
         prime(&mut thermal);
         for _ in 0..32 {
-            submit(readings, ambient_reading(25));
+            thermal_handle.submit(ambient_reading(25));
         }
         settle_backlog(&mut thermal);
         // One settle is shorter than the backlog, so the end of the
@@ -194,15 +181,14 @@ rusty_fork_test! {
     fn a_submitted_reading_reaches_the_watches_on_the_tick() {
         let _clock = clock();
         MockDriver::get().reset();
-        let (_sampling, mut receiver, readings) = Readings::take();
-        let (mut thermal_runner, _thermal_handle) = crate::Handle::take();
+        let (mut thermal_runner, thermal_handle) = crate::Handle::take();
         let (mut config_runner, config) = ubos_config::Handle::take();
         let store = StoreDir::new();
         let mut config_task = pin!(run_config(&store, &mut config_runner));
         settle(&mut config_task);
-        let mut thermal = pin!(run(&mut receiver, &mut thermal_runner, config));
+        let mut thermal = pin!(run(&mut thermal_runner, config));
         prime(&mut thermal);
-        submit(readings, chip_reading(70));
+        thermal_handle.submit(chip_reading(70));
         tick(&mut thermal);
         let watches = &super::WATCHES;
         let seventy = Temperature::from_celsius(70);
@@ -220,16 +206,15 @@ rusty_fork_test! {
     fn the_ambient_reading_reaches_its_watch_on_the_tick() {
         let _clock = clock();
         MockDriver::get().reset();
-        let (_sampling, mut receiver, readings) = Readings::take();
         let (mut thermal_runner, thermal_handle) = crate::Handle::take();
         let (mut config_runner, config) = ubos_config::Handle::take();
         let store = StoreDir::new();
         let mut config_task = pin!(run_config(&store, &mut config_runner));
         settle(&mut config_task);
-        let mut thermal = pin!(run(&mut receiver, &mut thermal_runner, config));
+        let mut thermal = pin!(run(&mut thermal_runner, config));
         prime(&mut thermal);
         assert_eq!(thermal_handle.ambient(), None);
-        submit(readings, ambient_reading(25));
+        thermal_handle.submit(ambient_reading(25));
         tick(&mut thermal);
         assert_eq!(thermal_handle.ambient(), Some(Temperature::from_celsius(25)));
     }
@@ -238,19 +223,18 @@ rusty_fork_test! {
     fn a_reading_stays_for_its_tick_and_the_two_after() {
         let _clock = clock();
         MockDriver::get().reset();
-        let (_sampling, mut receiver, readings) = Readings::take();
         let (mut thermal_runner, thermal_handle) = crate::Handle::take();
         let (mut config_runner, config) = ubos_config::Handle::take();
         let store = StoreDir::new();
         let mut config_task = pin!(run_config(&store, &mut config_runner));
         settle(&mut config_task);
-        let mut thermal = pin!(run(&mut receiver, &mut thermal_runner, config));
+        let mut thermal = pin!(run(&mut thermal_runner, config));
         prime(&mut thermal);
         let hashboard = || {
             let sample = thermal_handle.filtered()?;
             Some(sample.hashboard?.max)
         };
-        submit(readings, hashboard_reading(70));
+        thermal_handle.submit(hashboard_reading(70));
         tick(&mut thermal);
         let seventy = Some(Temperature::from_celsius(70));
         assert_eq!(hashboard(), seventy, "the tick that took the reading");
@@ -266,15 +250,14 @@ rusty_fork_test! {
     fn a_held_loop_ticks_once_for_the_ticks_it_missed() {
         let _clock = clock();
         MockDriver::get().reset();
-        let (_sampling, mut receiver, readings) = Readings::take();
         let (mut thermal_runner, thermal_handle) = crate::Handle::take();
         let (mut config_runner, config) = ubos_config::Handle::take();
         let store = StoreDir::new();
         let mut config_task = pin!(run_config(&store, &mut config_runner));
         settle(&mut config_task);
-        let mut thermal = pin!(run(&mut receiver, &mut thermal_runner, config));
+        let mut thermal = pin!(run(&mut thermal_runner, config));
         prime(&mut thermal);
-        submit(readings, hashboard_reading(70));
+        thermal_handle.submit(hashboard_reading(70));
         tick(&mut thermal);
         // Nothing polls the loop while four of its ticks pass, which is
         // more than the window of the filter holds.
@@ -289,30 +272,27 @@ rusty_fork_test! {
     }
 
     #[test]
-    fn a_chip_that_a_driver_submits_is_taken_while_the_loop_waits() {
+    fn a_burst_of_readings_is_dropped_past_the_depth_and_taken_between_two_ticks() {
         let _clock = clock();
         let driver = MockDriver::get();
         driver.reset();
-        let (_sampling, mut receiver, _readings) = Readings::take();
         let (mut thermal_runner, thermal_handle) = crate::Handle::take();
         let (mut config_runner, config) = ubos_config::Handle::take();
         let store = StoreDir::new();
         let mut config_task = pin!(run_config(&store, &mut config_runner));
         settle(&mut config_task);
-        let mut thermal = pin!(run(&mut receiver, &mut thermal_runner, config));
+        let mut thermal = pin!(run(&mut thermal_runner, config));
         prime(&mut thermal);
-        // A driver submits more chips than the channel holds and never
-        // waits: the ones past the depth are dropped.
-        let chain = ubos_core::index::HashboardIndex(0);
-        let chip = ubos_core::index::ChipAddress::One(0);
+        // A producer submits more readings than the channel holds and
+        // never waits: the ones past the depth are dropped.
         for _ in 0..2 * super::INPUT_DEPTH {
-            thermal_handle.submit_chip(chain, chip, Temperature::from_celsius(70));
+            thermal_handle.submit(chip_reading(70));
         }
         assert!(super::INPUT.is_full());
         settle_backlog(&mut thermal);
         assert!(
             super::INPUT.try_receive().is_err(),
-            "the loop takes the chips between two ticks"
+            "the loop takes the readings between two ticks"
         );
     }
 
@@ -320,13 +300,12 @@ rusty_fork_test! {
     fn a_chip_at_its_limit_sets_the_flag_and_the_tick_still_publishes() {
         let _clock = clock();
         MockDriver::get().reset();
-        let (_sampling, mut receiver, _readings) = Readings::take();
         let (mut thermal_runner, thermal_handle) = crate::Handle::take();
         let (mut config_runner, config) = ubos_config::Handle::take();
         let store = StoreDir::new();
         let mut config_task = pin!(run_config(&store, &mut config_runner));
         settle(&mut config_task);
-        let mut thermal = pin!(run(&mut receiver, &mut thermal_runner, config));
+        let mut thermal = pin!(run(&mut thermal_runner, config));
         let mut pid = thermal_handle.subscribe_pid_temperature();
         prime(&mut thermal);
         // The default config judges no chip, so the test gives it a limit.
@@ -336,11 +315,10 @@ rusty_fork_test! {
         assert!(config.try_send(ubos_config::Message::Update(judged)));
         settle(&mut config_task);
         tick(&mut thermal);
-        thermal_handle.submit_chip(
-            ubos_core::index::HashboardIndex(0),
-            ubos_core::index::ChipAddress::One(0),
-            limit,
-        );
+        thermal_handle.submit(Reading {
+            source: TempSource::chip(ubos_core::index::HashboardIndex(0), ubos_core::index::ChipAddress::One(0)),
+            value: limit,
+        });
         settle(&mut thermal);
         assert!(thermal_handle.is_dangerous());
         let _ = pid.try_changed();
@@ -374,28 +352,27 @@ rusty_fork_test! {
         const WARM: i32 = 60;
         let _clock = clock();
         MockDriver::get().reset();
-        let (_sampling, mut receiver, readings) = Readings::take();
         let (mut thermal_runner, thermal_handle) = crate::Handle::take();
         let (mut config_runner, config) = ubos_config::Handle::take();
         let store = StoreDir::new();
         let mut config_task = pin!(run_config(&store, &mut config_runner));
         settle(&mut config_task);
-        let mut thermal = pin!(run(&mut receiver, &mut thermal_runner, config));
+        let mut thermal = pin!(run(&mut thermal_runner, config));
         prime(&mut thermal);
         assert!(!thermal_handle.is_dangerous(), "the flag starts clear");
-        submit(readings, hashboard_reading(200));
+        thermal_handle.submit(hashboard_reading(200));
         tick(&mut thermal);
         assert!(
             thermal_handle.is_dangerous(),
             "a reading above its limit sets the flag"
         );
         for _ in 0..COOL_TICKS {
-            submit(readings, hashboard_reading(WARM));
+            thermal_handle.submit(hashboard_reading(WARM));
             tick(&mut thermal);
         }
         assert!(thermal_handle.is_dangerous(), "the readings did not cool");
         thermal_handle.acknowledge();
-        submit(readings, hashboard_reading(WARM));
+        thermal_handle.submit(hashboard_reading(WARM));
         tick(&mut thermal);
         assert!(
             !thermal_handle.is_dangerous(),
@@ -407,20 +384,19 @@ rusty_fork_test! {
     fn an_acknowledge_of_a_board_that_is_still_hot_keeps_the_flag() {
         let _clock = clock();
         MockDriver::get().reset();
-        let (_sampling, mut receiver, readings) = Readings::take();
         let (mut thermal_runner, thermal_handle) = crate::Handle::take();
         let (mut config_runner, config) = ubos_config::Handle::take();
         let store = StoreDir::new();
         let mut config_task = pin!(run_config(&store, &mut config_runner));
         settle(&mut config_task);
-        let mut thermal = pin!(run(&mut receiver, &mut thermal_runner, config));
+        let mut thermal = pin!(run(&mut thermal_runner, config));
         prime(&mut thermal);
-        submit(readings, hashboard_reading(200));
+        thermal_handle.submit(hashboard_reading(200));
         tick(&mut thermal);
         assert!(thermal_handle.is_dangerous());
         // The acknowledge arrives between a tick and the next hot reading.
         thermal_handle.acknowledge();
-        submit(readings, hashboard_reading(200));
+        thermal_handle.submit(hashboard_reading(200));
         tick(&mut thermal);
         assert!(thermal_handle.is_dangerous(), "the hot reading drops it");
     }
@@ -429,25 +405,24 @@ rusty_fork_test! {
     fn a_subscriber_wakes_once_when_a_reading_crosses_and_once_when_it_cools() {
         let _clock = clock();
         MockDriver::get().reset();
-        let (_sampling, mut receiver, readings) = Readings::take();
         let (mut thermal_runner, thermal_handle) = crate::Handle::take();
         let (mut config_runner, config) = ubos_config::Handle::take();
         let store = StoreDir::new();
         let mut config_task = pin!(run_config(&store, &mut config_runner));
         settle(&mut config_task);
-        let mut thermal = pin!(run(&mut receiver, &mut thermal_runner, config));
+        let mut thermal = pin!(run(&mut thermal_runner, config));
         prime(&mut thermal);
         let mut flag = thermal_handle.subscribe_dangerous();
         assert_eq!(flag.try_changed(), Some(false), "the first publish");
-        submit(readings, hashboard_reading(200));
+        thermal_handle.submit(hashboard_reading(200));
         tick(&mut thermal);
         assert_eq!(flag.try_changed(), Some(true), "the reading crossed");
-        submit(readings, hashboard_reading(200));
+        thermal_handle.submit(hashboard_reading(200));
         tick(&mut thermal);
         assert_eq!(flag.try_changed(), None, "a second hot tick is no edge");
         let wakes: std::vec::Vec<bool> = (0..COOL_TICKS)
             .filter_map(|_| {
-                submit(readings, hashboard_reading(30));
+                thermal_handle.submit(hashboard_reading(30));
                 tick(&mut thermal);
                 flag.try_changed()
             })
@@ -463,15 +438,14 @@ rusty_fork_test! {
         const LOWERED: i32 = 50;
         let _clock = clock();
         MockDriver::get().reset();
-        let (_sampling, mut receiver, readings) = Readings::take();
         let (mut thermal_runner, thermal_handle) = crate::Handle::take();
         let (mut config_runner, config) = ubos_config::Handle::take();
         let store = StoreDir::new();
         let mut config_task = pin!(run_config(&store, &mut config_runner));
         settle(&mut config_task);
-        let mut thermal = pin!(run(&mut receiver, &mut thermal_runner, config));
+        let mut thermal = pin!(run(&mut thermal_runner, config));
         prime(&mut thermal);
-        submit(readings, hashboard_reading(WARM));
+        thermal_handle.submit(hashboard_reading(WARM));
         settle(&mut thermal);
         assert!(!thermal_handle.is_dangerous(), "the default limit is higher");
         let mut lowered = default_config();
@@ -479,7 +453,7 @@ rusty_fork_test! {
         assert!(config.try_send(ubos_config::Message::Update(lowered)));
         settle(&mut config_task);
         settle(&mut thermal);
-        submit(readings, hashboard_reading(WARM));
+        thermal_handle.submit(hashboard_reading(WARM));
         settle(&mut thermal);
         assert!(
             thermal_handle.is_dangerous(),

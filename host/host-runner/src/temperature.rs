@@ -28,7 +28,8 @@
 use embedded_i2c_unix::I2c as HostI2c;
 use log::{error, info};
 use ubos_machine::BMM101_HASHBOARD;
-use ubos_temperature::{Handle, SensorArray};
+use ubos_temperature::SensorArray;
+use ubos_thermal::Handle;
 
 use crate::psu::I2C_BUS_ENV;
 
@@ -38,8 +39,8 @@ pub type HashboardTemperature = SensorArray<{ BMM101_HASHBOARD.temp.len() }, Hos
 
 /// Opens a handle per sensor to the bus the PSU uses. Returns `None`
 /// if `UBOS_I2C_BUS` is set but empty, or the bus cannot be opened. Each
-/// reading goes to `readings`.
-pub fn open(readings: Handle) -> Option<HashboardTemperature> {
+/// reading goes to `thermal`.
+pub fn open(thermal: Handle) -> Option<HashboardTemperature> {
     let env_path = std::env::var(I2C_BUS_ENV);
     let path = env_path.as_deref().unwrap_or("/dev/i2c-0");
     if path.is_empty() {
@@ -61,7 +62,7 @@ pub fn open(readings: Handle) -> Option<HashboardTemperature> {
         "temperature: opened {path} for {} LM75A sensor(s)",
         BMM101_HASHBOARD.temp.len()
     );
-    Some(SensorArray::new(BMM101_HASHBOARD.temp, readings, || {
+    Some(SensorArray::new(BMM101_HASHBOARD.temp, thermal, || {
         buses
             .next()
             .expect("BUG: one bus was opened for each sensor")

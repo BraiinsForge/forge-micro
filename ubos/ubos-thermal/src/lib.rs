@@ -25,15 +25,15 @@
 //! `ubos-mining` halts the machine while the flag is set, see "The
 //! overheat halt" in `docs/MINING.md`.
 //!
-//! A source of `ubos-temperature` hands each reading over through the
-//! handle of that crate and judges none of them, and the driver of a
-//! chain hands over the die of a chip through [`Handle::submit_chip`] when
-//! the chip answers. The task writes the series of each reading in
-//! `metrics`, filters the readings by kind, and publishes the filtered
-//! temperatures on each tick of a timer of its own. The API reads them
-//! through [`Handle::filtered`] and [`Handle::ambient`]. Cooling
-//! subscribes to the one temperature that its PID follows, through
-//! [`Handle::subscribe_pid_temperature`].
+//! A producer hands each reading over through [`Handle::submit`] when it
+//! measures it and judges none of them: a source of `ubos-temperature`
+//! for a sensor, and the driver of a chain for the die of a chip. All of
+//! them go through the one input channel. The task writes the series of
+//! each reading in `metrics`, filters the readings by kind, and publishes
+//! the filtered temperatures on each tick of a timer of its own. The API
+//! reads them through [`Handle::filtered`] and [`Handle::ambient`].
+//! Cooling subscribes to the one temperature that its PID follows,
+//! through [`Handle::subscribe_pid_temperature`].
 //!
 //! The die of a chip goes into no filter when it arrives, whichever
 //! source read it, because a chain reads each chip once in a pass. The
@@ -61,13 +61,14 @@ mod chip_table;
 mod danger;
 mod filter;
 mod metrics;
+mod reading;
 mod stats;
 mod temps;
 
 pub use chain_readings::ChainReadings;
+pub use reading::{Reading, TempSource};
 pub use stats::TempStats;
 pub use temps::PidTemperature;
-use ubos_temperature::{Reading, TempSource};
 
 #[cfg(test)]
 #[path = "tests/support.rs"]
@@ -78,21 +79,21 @@ mod test_support;
 mod tests_run_thermal;
 
 use crate::chain::ChainTemperature;
-use crate::danger::Danger;
+use crate::danger::{Danger, Dropped};
 use crate::metrics::publish_reading;
 use crate::temps::{Temperatures, Watches};
 
-use embassy_futures::select::{Either4, select4};
+use embassy_futures::select::{Either3, select3};
 use embassy_futures::yield_now;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::channel::Channel;
 use embassy_sync::signal::Signal;
 use embassy_sync::watch::Receiver;
 use embassy_time::{Duration, Ticker};
+use portable_atomic::{AtomicU32, Ordering};
 use ubos_config::Handle as ConfigHandle;
-use ubos_core::index::{ChipAddress, HashboardIndex};
 use ubos_core::units::Temperature;
-use ubos_logging::info;
+use ubos_logging::{info, warn};
 
 ubos_events::events! {
     dangerous_temperature(temp: Temperature)  error = "Critical temperature {} °C, mining halted",
@@ -135,14 +136,25 @@ const WATCH_CAPACITY: usize = 4;
 
 static TAKEN: ubos_core::take_once::TakeOnce = ubos_core::take_once::TakeOnce::new("thermal");
 
-/// Depth of the input channel. The loop takes one input at a time and
-/// yields after each, so the depth holds what the drivers submit while it
-/// yields. A chip that finds it full is dropped, see
-/// [`Handle::submit_chip`].
-const INPUT_DEPTH: usize = 64;
+/// Depth of the input channel. The loop takes one reading at a time and
+/// yields after each, so the depth holds the readings of the sensors and
+/// the dies of the chains that arrive while it yields. A reading that
+/// finds it full is dropped, see [`Handle::submit`].
+const INPUT_DEPTH: usize = 256;
 
-/// The dies that the drivers of the chains hand to thermal, through
-/// [`Handle::submit_chip`]. The loop of [`run`] is the only reader.
+/// The readings that found the input channel full since the last tick.
+/// [`Handle::submit`] counts them from the task of any producer and the
+/// loop logs the count, so a channel that is too shallow shows in the log.
+static DROPPED: AtomicU32 = AtomicU32::new(0);
+
+/// The hottest reading of each kind that found the input channel full
+/// since the last tick, which the loop judges against the limits so that
+/// a dropped die cannot hide an overheat.
+static DROPPED_HOTTEST: Dropped = Dropped::new();
+
+/// The readings that every producer hands to thermal, through
+/// [`Handle::submit`], in the order they arrive. The loop of [`run`] is
+/// the only reader.
 static INPUT: Channel<CSMutex, Reading, INPUT_DEPTH> = Channel::new();
 
 /// The filtered temperatures the firmware's one thermal task publishes.
@@ -196,11 +208,17 @@ impl Runner {
     pub fn take_acknowledge(&self) -> bool {
         ACKNOWLEDGE.try_take().is_some()
     }
+
+    /// The next reading that a producer submitted, as the loop would take
+    /// it, or `None` when none waits.
+    pub fn try_take_submitted(&self) -> Option<Reading> {
+        INPUT.try_receive().ok()
+    }
 }
 
 impl Handle {
     /// The firmware's one thermal handle, and the runner of the task that
-    /// reads the sensors. A second call panics.
+    /// filters the readings. A second call panics.
     #[must_use]
     #[track_caller]
     pub fn take() -> (Runner, Self) {
@@ -282,13 +300,18 @@ impl Handle {
         ACKNOWLEDGE.signal(());
     }
 
-    /// Hand the die temperature that `chip` of `chain` just reported to
-    /// thermal. The driver of the chain calls this from its serial actor,
-    /// so it returns at once, and a die that finds the input channel full
-    /// is dropped: the chip reports again on the next pass of its chain.
-    pub fn submit_chip(&self, chain: HashboardIndex, chip: ChipAddress, value: Temperature) {
-        let source = TempSource::chip(chain, chip);
-        let _ = INPUT.try_send(Reading { source, value });
+    /// Hand `reading` to thermal when it is measured. Every producer
+    /// calls this: a sensor source for each sensor it read, and the
+    /// driver of a chain for the die of a chip. It returns at once, so a
+    /// producer never waits for thermal, and a reading that finds the
+    /// input channel full is dropped and counted for the log: its
+    /// producer measures again. The hottest dropped reading of each kind
+    /// still reaches the limit check on the next tick.
+    pub fn submit(&self, reading: Reading) {
+        if INPUT.try_send(reading).is_err() {
+            DROPPED.fetch_add(1, Ordering::Relaxed);
+            DROPPED_HOTTEST.record(reading);
+        }
     }
 }
 
@@ -316,19 +339,25 @@ fn tick_interval(config: &ubos_config::Config) -> Duration {
     Duration::from_millis(u64::from(config.thermal.sample_interval_ms))
 }
 
-/// Run the thermal task: take what the sources submit through `readings`
-/// and the dies that the drivers submit when they arrive, and on each
-/// tick take the dies of the chains, publish the filtered temperatures
-/// and check the dangerous temperature flag. It
-/// never returns. The tick is a timer of this task at the sample interval
-/// of the config, so a board whose sources all fall silent still
-/// publishes that it has no reading. `readings` and `_runner` are
-/// borrowed mutably, so one task at a time takes the readings and runs.
-pub async fn run(
-    readings: &mut ubos_temperature::Receiver,
-    _runner: &mut Runner,
-    config_handle: ConfigHandle,
-) -> ! {
+/// Log how many readings [`Handle::submit`] dropped since the last tick.
+fn report_dropped() {
+    let dropped = DROPPED.swap(0, Ordering::Relaxed);
+    if dropped > 0 {
+        warn!(
+            "thermal: the input channel was full, {} readings dropped",
+            dropped
+        );
+    }
+}
+
+/// Run the thermal task: take each reading that a producer submits when
+/// it arrives, and on each tick take the dies of the chains, publish the
+/// filtered temperatures and check the dangerous temperature flag. It
+/// never returns. The tick is a timer of this task at the sample
+/// interval of the config, so a board whose sources all fall silent
+/// still publishes that it has no reading.
+/// `_runner` is borrowed mutably, so one task at a time runs.
+pub async fn run(_runner: &mut Runner, config_handle: ConfigHandle) -> ! {
     let mut subscription = config_handle.subscribe();
     let current = config_handle.current().await;
     let mut temperatures = Temperatures::new();
@@ -343,19 +372,15 @@ pub async fn run(
     loop {
         // The tick comes first, so a stream of readings cannot hold it
         // back.
-        let input = select4(
-            ticker.next(),
-            readings.receive(),
-            INPUT.receive(),
-            subscription.changed(),
-        );
-        match input.await {
-            Either4::First(()) => {
+        match select3(ticker.next(), INPUT.receive(), subscription.changed()).await {
+            Either3::First(()) => {
                 // A loop that was held past its tick waits a whole
                 // interval from now, so the ticks it missed do not fire in
                 // a row and empty the filters before the waiting readings
                 // count.
                 ticker.reset();
+                report_dropped();
+                danger.on_dropped(&DROPPED_HOTTEST);
                 if let Some(dies) = chains.sample() {
                     temperatures.update_dies(dies);
                     danger.on_value(Source::Chip, dies.max);
@@ -369,12 +394,12 @@ pub async fn run(
                 danger.on_tick(&temperatures, config.thermal.cooldown_temp);
                 temperatures.end_sample();
             }
-            Either4::Second(reading) | Either4::Third(reading) => {
+            Either3::Second(reading) => {
                 take_reading(reading, &mut temperatures, &chains, &mut danger);
             }
             // A new limit judges the next reading, so a lowered limit does
             // not wait for a tick.
-            Either4::Fourth(config) => {
+            Either3::Third(config) => {
                 danger.set_limits(config.thermal.dangerous);
                 let changed = tick_interval(&config);
                 if changed != interval {
@@ -396,11 +421,10 @@ macro_rules! thermal_task {
     () => {
         #[embassy_executor::task]
         async fn thermal_task(
-            mut readings: ubos_temperature::Receiver,
             mut runner: ubos_thermal::Runner,
             config_handle: ubos_config::Handle,
         ) -> ! {
-            ubos_thermal::run(&mut readings, &mut runner, config_handle).await
+            ubos_thermal::run(&mut runner, config_handle).await
         }
     };
 }

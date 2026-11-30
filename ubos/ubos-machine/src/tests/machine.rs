@@ -21,7 +21,8 @@
 //! sensor table takes, so the thermal loop judges each reading against a
 //! threshold of its own kind.
 
-use ubos_temperature::{SensorDescriptor, TempSource};
+use ubos_temperature::SensorDescriptor;
+use ubos_thermal::TempSource;
 
 use super::*;
 use crate::control_board::CONTROL_BOARD_FORGE_AXE;

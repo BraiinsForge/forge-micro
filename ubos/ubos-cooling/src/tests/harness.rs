@@ -45,9 +45,8 @@ use ubos_config::{
 };
 use ubos_core::index::HashboardIndex;
 use ubos_core::units::{FanPwm, FanRpm, Temperature};
-use ubos_temperature::{Handle as Readings, Receiver};
-use ubos_temperature::{Reading as TempReading, TempSource};
 use ubos_thermal::{Handle as ThermalHandle, Runner as ThermalRunner, run};
+use ubos_thermal::{Reading as TempReading, TempSource};
 
 use crate::{FanOutput, Handle, Runner, TachReader};
 
@@ -56,7 +55,6 @@ use crate::{FanOutput, Handle, Runner, TachReader};
 pub(crate) struct Rig {
     pub(crate) fan: Handle,
     pub(crate) thermal: ThermalHandle,
-    pub(crate) readings: Readings,
     pub(crate) config: ConfigHandle,
     dir: std::path::PathBuf,
 }
@@ -64,7 +62,6 @@ pub(crate) struct Rig {
 /// What [`publish_reading`] runs the thermal task with.
 pub(crate) struct Thermal {
     runner: ThermalRunner,
-    readings: Receiver,
 }
 
 /// Apart from [`Rig`], because each task borrows its runner mutably.
@@ -86,12 +83,10 @@ impl Rig {
         METRICS_STATICS.install();
         let (fan_runner, fan) = Handle::take();
         let (thermal_runner, thermal) = ThermalHandle::take();
-        let (_sampling_runner, receiver, readings) = Readings::take();
         let (config_runner, config) = ConfigHandle::take();
         let rig = Self {
             fan,
             thermal,
-            readings,
             config,
             dir,
         };
@@ -99,7 +94,6 @@ impl Rig {
             fan: fan_runner,
             thermal: Thermal {
                 runner: thermal_runner,
-                readings: receiver,
             },
             config: config_runner,
         };
@@ -193,14 +187,10 @@ pub(crate) fn publish_reading(
             .thermal
             .sample_interval_ms,
     );
-    let mut cx = Context::from_waker(Waker::noop());
     if let Some(reading) = reading {
-        assert!(
-            pin!(rig.readings.submit(reading)).poll(&mut cx).is_ready(),
-            "the channel of readings is full"
-        );
+        rig.thermal.submit(reading);
     }
-    let mut thermal = pin!(run(&mut thermal.readings, &mut thermal.runner, rig.config));
+    let mut thermal = pin!(run(&mut thermal.runner, rig.config));
     settle(&mut thermal);
     driver.advance(Duration::from_millis(interval));
     let mut cx = Context::from_waker(Waker::noop());

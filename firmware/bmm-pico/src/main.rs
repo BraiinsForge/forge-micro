@@ -308,11 +308,10 @@ async fn main(spawner: Spawner) {
             handles.config
         )));
 
-        let hashboard_temp = ubos_temperature::SensorArray::new(
-            config::MACHINE.sensors(),
-            handles.temperature,
-            || embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice::new(bus),
-        );
+        let hashboard_temp =
+            ubos_temperature::SensorArray::new(config::MACHINE.sensors(), handles.thermal, || {
+                embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice::new(bus)
+            });
         let board_fan =
             ubos_rp::fan::BoardFan::new(hw.fan_pwm_slice, hw.fan_pwm_pin, config::Fan::PWM_TOP);
         let board_tach = ubos_rp::fan::BoardTach::new(
@@ -320,11 +319,7 @@ async fn main(spawner: Spawner) {
             hw.fan_tach_pin,
             config::Fan::TACH_PULSES_PER_REV,
         );
-        spawner.spawn(unwrap!(thermal_task(
-            runners.readings,
-            runners.thermal,
-            handles.config
-        )));
+        spawner.spawn(unwrap!(thermal_task(runners.thermal, handles.config)));
         spawner.spawn(unwrap!(temperature_task(
             hashboard_temp,
             runners.temperature,

@@ -245,3 +245,16 @@ fn a_subscriber_wakes_once_for_each_edge() {
     danger.acknowledge();
     assert_eq!(receiver.try_changed(), None);
 }
+
+#[test]
+fn a_dropped_reading_at_its_limit_sets_the_flag_on_the_tick() {
+    static WATCH: FlagWatch = FlagWatch::new();
+    let dropped = Dropped::new();
+    let mut danger = Danger::new(&WATCH, dangerous());
+    dropped.record(chip(85));
+    dropped.record(chip(91));
+    dropped.record(chip(70));
+    danger.on_dropped(&dropped);
+    assert!(flag(&WATCH));
+    assert_eq!(dropped.take(Source::Chip), None);
+}

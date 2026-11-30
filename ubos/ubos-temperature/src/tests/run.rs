@@ -34,6 +34,7 @@ use ubos_config::{
 };
 use ubos_core::index::{ChipAddress, HashboardIndex};
 use ubos_core::units::{Efficiency, FanPwm, Frequency, Temperature, Voltage};
+use ubos_thermal::{Reading, TempSource};
 
 use super::*;
 
@@ -142,19 +143,19 @@ fn chip_reading(celsius: i32) -> Reading {
 /// A source that counts its samples and submits one chip reading of 70 °C
 /// on each.
 struct CountedChip {
-    readings: Handle,
+    thermal: ubos_thermal::Handle,
     samples: &'static portable_atomic::AtomicU8,
 }
 
 impl ReadingSource for CountedChip {
     async fn sample(&mut self) {
         self.samples.fetch_add(1, portable_atomic::Ordering::SeqCst);
-        self.readings.submit(chip_reading(70)).await;
+        self.thermal.submit(chip_reading(70));
     }
 }
 
-// Each test takes the one handle of the readings of the process, so each
-// runs in a process of its own.
+// Each test takes the one thermal handle of the process, so each runs in
+// a process of its own.
 rusty_fork_test! {
     #[test]
     fn a_new_interval_restarts_the_sampling() {
@@ -162,12 +163,13 @@ rusty_fork_test! {
         let samples = || SAMPLES.load(portable_atomic::Ordering::SeqCst);
         let driver = MockDriver::get();
         driver.reset();
-        let (mut temperature_runner, _receiver, readings) = Handle::take();
+        let mut temperature_runner = Runner::take();
+        let (_thermal_runner, thermal_handle) = ubos_thermal::Handle::take();
         let (mut config_runner, config) = ubos_config::Handle::take();
         let store = StoreDir::new();
         let mut config_task = pin!(run_config(&store, &mut config_runner));
         settle(&mut config_task);
-        let source = CountedChip { readings, samples: &SAMPLES };
+        let source = CountedChip { thermal: thermal_handle, samples: &SAMPLES };
         let mut sampling = pin!(run(source, &mut temperature_runner, config));
         prime(&mut sampling);
         assert_eq!(samples(), 1, "the start takes a sample");
@@ -214,7 +216,7 @@ rusty_fork_test! {
         let samples = || SAMPLES.load(portable_atomic::Ordering::SeqCst);
         let driver = MockDriver::get();
         driver.reset();
-        let (mut temperature_runner, _receiver, _readings) = Handle::take();
+        let mut temperature_runner = Runner::take();
         let (mut config_runner, config) = ubos_config::Handle::take();
         let store = StoreDir::new();
         let mut config_task = pin!(run_config(&store, &mut config_runner));
@@ -237,12 +239,13 @@ rusty_fork_test! {
         let samples = || SAMPLES.load(portable_atomic::Ordering::SeqCst);
         let driver = MockDriver::get();
         driver.reset();
-        let (mut temperature_runner, _receiver, readings) = Handle::take();
+        let mut temperature_runner = Runner::take();
+        let (_thermal_runner, thermal_handle) = ubos_thermal::Handle::take();
         let (mut config_runner, config) = ubos_config::Handle::take();
         let store = StoreDir::new();
         let mut config_task = pin!(run_config(&store, &mut config_runner));
         settle(&mut config_task);
-        let source = CountedChip { readings, samples: &SAMPLES };
+        let source = CountedChip { thermal: thermal_handle, samples: &SAMPLES };
         let mut sampling = pin!(run(source, &mut temperature_runner, config));
         prime(&mut sampling);
         // Nothing polls the task while three of its deadlines pass.

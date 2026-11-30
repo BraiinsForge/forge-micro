@@ -470,17 +470,13 @@ async fn boot(spawner: Spawner) {
     )));
 
     let hashboard_temp =
-        ubos_temperature::SensorArray::new(machine.sensors(), handles.temperature, || {
+        ubos_temperature::SensorArray::new(machine.sensors(), handles.thermal, || {
             I2cDevice::new(bus)
         });
     // Both fan connectors hang off the EMC2302-1 on the same bus.
     let (board_fan, board_tach) =
         emc2302_1::new_with_range(emc2302_1::Range::RpmMin500, || I2cDevice::new(bus)).await;
-    spawner.spawn(unwrap!(thermal_task(
-        runners.readings,
-        runners.thermal,
-        handles.config
-    )));
+    spawner.spawn(unwrap!(thermal_task(runners.thermal, handles.config)));
     spawner.spawn(unwrap!(temperature_task(
         hashboard_temp,
         runners.temperature,

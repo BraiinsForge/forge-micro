@@ -108,16 +108,14 @@ ubos_mining::miner_metrics_task!(POOL_SLOTS);
 
 struct McuTempSensor {
     tsens: esp32s3_tsens::Tsens<'static>,
-    readings: ubos_temperature::Handle,
+    thermal: ubos_thermal::Handle,
 }
 
 impl ubos_temperature::ReadingSource for McuTempSensor {
     async fn sample(&mut self) {
         if let Some(value) = self.tsens.read_temperature().await {
-            let source = ubos_temperature::TempSource::Mcu;
-            self.readings
-                .submit(ubos_temperature::Reading { source, value })
-                .await;
+            let source = ubos_thermal::TempSource::Mcu;
+            self.thermal.submit(ubos_thermal::Reading { source, value });
         }
     }
 }
@@ -481,22 +479,17 @@ async fn boot(spawner: Spawner) {
             handles.config
         )));
 
-        let hashboard_temp = ubos_temperature::SensorArray::new(
-            config::MACHINE.sensors(),
-            handles.temperature,
-            || embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice::new(bus),
-        );
+        let hashboard_temp =
+            ubos_temperature::SensorArray::new(config::MACHINE.sensors(), handles.thermal, || {
+                embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice::new(bus)
+            });
         let board_fan = ubos_esp32::fan::BoardFan::new(hw.ledc, hw.fan_pwm_pin);
         let board_tach =
             ubos_esp32::fan::BoardTach::new(hw.pcnt, hw.fan_tach_pin, TACH_PULSES_PER_REV);
-        spawner.spawn(unwrap!(thermal_task(
-            runners.readings,
-            runners.thermal,
-            handles.config
-        )));
+        spawner.spawn(unwrap!(thermal_task(runners.thermal, handles.config)));
         let mcu = McuTempSensor {
             tsens,
-            readings: handles.temperature,
+            thermal: handles.thermal,
         };
         spawner.spawn(unwrap!(temperature_task(
             (hashboard_temp, mcu),

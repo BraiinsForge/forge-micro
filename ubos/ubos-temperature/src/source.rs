@@ -20,22 +20,18 @@
 //! The sources of temperature readings and the task that samples them.
 //!
 //! A source implements [`ReadingSource`]: one [`sample`](ReadingSource::sample)
-//! reads once and submits every reading it took through a [`Handle`], and a
+//! reads once and submits every reading it took through the handle of
+//! `ubos-thermal`, and a
 //! read that fails submits nothing. The task of [`run`] samples the source
-//! at its start and on each sample interval of the config. `ubos-thermal`
-//! takes the readings from the one [`Receiver`]. This crate decides
+//! at its start and on each sample interval of the config. This crate decides
 //! nothing about a reading, so a board with nothing to measure submits
 //! nothing.
 
 use embassy_futures::select::{Either, select};
-use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
-use embassy_sync::channel::Channel;
 use embassy_time::{Duration, Instant, Timer};
 use ubos_config::{Config, Handle as ConfigHandle};
 use ubos_core::take_once::TakeOnce;
 use ubos_logging::{info, warn};
-
-use crate::Reading;
 
 #[cfg(test)]
 #[path = "tests/source.rs"]
@@ -60,48 +56,20 @@ impl<A: ReadingSource, B: ReadingSource> ReadingSource for (A, B) {
 
 static TAKEN: TakeOnce = TakeOnce::new("temperature");
 
-/// Depth of the channel of readings. It holds what the sources submit
-/// between two turns of the consumer.
-const READINGS_DEPTH: usize = 64;
-
-static READINGS: Channel<CriticalSectionRawMutex, Reading, READINGS_DEPTH> = Channel::new();
-
-/// The way for a source to submit its readings. A firmware takes it once
-/// and gives a copy to each source.
-#[derive(Clone, Copy)]
-pub struct Handle(());
-
-/// The right to take what the sources submitted.
-///
-/// It is not `Copy`, so the channel has one consumer.
-pub struct Receiver(());
-
-impl Receiver {
-    /// The next reading that a source submitted.
-    pub async fn receive(&mut self) -> Reading {
-        READINGS.receive().await
-    }
-}
-
 /// The right to run the task that samples the sources.
 ///
 /// It is not `Copy`, so a firmware that gives it to one task cannot give
 /// it to a second.
 pub struct Runner(());
 
-impl Handle {
-    /// The firmware's one handle, the runner of the sampling task and the
-    /// receiver of the consumer. A second call panics.
+impl Runner {
+    /// The firmware's one runner of the sampling task. A second call
+    /// panics.
     #[must_use]
     #[track_caller]
-    pub fn take() -> (Runner, Receiver, Self) {
+    pub fn take() -> Self {
         TAKEN.take();
-        (Runner(()), Receiver(()), Self(()))
-    }
-
-    /// Hand one reading to the consumer. Waits while the channel is full.
-    pub async fn submit(&self, reading: Reading) {
-        READINGS.send(reading).await;
+        Self(())
     }
 }
 

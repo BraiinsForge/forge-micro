@@ -18,7 +18,6 @@ defmt   = [
     "ubos-events/defmt",
     "ubos-logging/defmt",
     "ubos-metrics/defmt",
-    "ubos-temperature/defmt",
 ]
 # Lets the tests of a consumer publish on the watches as the thermal task
 # does. No firmware enables it.
@@ -35,7 +34,6 @@ ubos-config        = { workspace = true, default-features = false }
 ubos-core          = { workspace = true }
 ubos-events        = { workspace = true, default-features = false }
 ubos-metrics       = { workspace = true, default-features = false }
-ubos-temperature   = { workspace = true, default-features = false }
 ubos-logging       = { workspace = true }
 
 [dev-dependencies]

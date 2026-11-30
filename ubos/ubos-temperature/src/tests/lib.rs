@@ -20,6 +20,7 @@
 //! Unit tests for the source identity.
 
 use super::*;
+use ubos_core::index::{ChipAddress, HashboardIndex};
 
 #[test]
 fn a_hashboard_sensor_names_its_own_address_in_its_source() {

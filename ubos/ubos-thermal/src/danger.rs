@@ -24,12 +24,13 @@
 //! operator acknowledges it. The flag is `true` while mining must stay
 //! halted.
 
+use crate::{Reading, TempSource};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::watch::Watch;
+use portable_atomic::{AtomicI32, Ordering};
 use ubos_config::TemperatureDescriptor;
 use ubos_core::units::Temperature;
 use ubos_logging::{error, info};
-use ubos_temperature::{Reading, TempSource};
 
 use crate::Source;
 use crate::WATCH_CAPACITY;
@@ -94,6 +95,48 @@ impl Tripped {
     }
 }
 
+/// The hottest reading of each kind that found the input channel full,
+/// so a die at its limit sets the flag although its reading was dropped.
+/// Producers record into it from any task and the loop takes it on a tick.
+pub(crate) struct Dropped {
+    chip: AtomicI32,
+    hashboard: AtomicI32,
+}
+
+/// Stands for no reading, below any temperature a sensor reports.
+const NONE: i32 = i32::MIN;
+
+impl Dropped {
+    pub(crate) const fn new() -> Self {
+        Self {
+            chip: AtomicI32::new(NONE),
+            hashboard: AtomicI32::new(NONE),
+        }
+    }
+
+    /// Keep `reading` if it is the hottest of its kind so far.
+    pub(crate) fn record(&self, reading: Reading) {
+        let slot = match kind_of(reading.source) {
+            Some(Source::Chip) => &self.chip,
+            Some(Source::Hashboard) => &self.hashboard,
+            None => return,
+        };
+        slot.fetch_max(reading.value.millicelsius(), Ordering::Relaxed);
+    }
+
+    /// The hottest reading of `kind` since the last take, if any.
+    fn take(&self, kind: Source) -> Option<Temperature> {
+        let slot = match kind {
+            Source::Chip => &self.chip,
+            Source::Hashboard => &self.hashboard,
+        };
+        match slot.swap(NONE, Ordering::Relaxed) {
+            NONE => None,
+            millicelsius => Some(Temperature::from_millicelsius(millicelsius)),
+        }
+    }
+}
+
 /// The state of the dangerous temperature flag.
 pub(crate) struct Danger {
     /// Whether the flag is set. The watch takes it on each edge only, so
@@ -146,6 +189,16 @@ impl Danger {
     pub(crate) fn on_reading(&mut self, reading: Reading) {
         if let Some(kind) = kind_of(reading.source) {
             self.on_value(kind, reading.value);
+        }
+    }
+
+    /// Judge the hottest readings that `dropped` holds, as if they had
+    /// arrived.
+    pub(crate) fn on_dropped(&mut self, dropped: &Dropped) {
+        for kind in [Source::Chip, Source::Hashboard] {
+            if let Some(value) = dropped.take(kind) {
+                self.on_value(kind, value);
+            }
         }
     }
 

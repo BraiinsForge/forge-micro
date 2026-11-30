@@ -29,7 +29,9 @@ use embassy_time::{Duration, with_timeout};
 use embedded_hal_async::i2c::{I2c, SevenBitAddress};
 use ubos_logging::{Debug2Format, error};
 
-use crate::{Handle, ReadingError, ReadingSource, Sensor, SensorDescriptor};
+use ubos_thermal::Handle;
+
+use crate::{ReadingError, ReadingSource, Sensor, SensorDescriptor};
 
 #[cfg(test)]
 #[path = "tests/array.rs"]
@@ -44,12 +46,12 @@ const READ_TIMEOUT: Duration = Duration::from_millis(250);
 /// to `N` sensors.
 pub struct SensorArray<const N: usize, Bus> {
     sensors: heapless::Vec<Sensor<Bus>, N>,
-    readings: Handle,
+    thermal: Handle,
 }
 
 impl<const N: usize, Bus: I2c> SensorArray<N, Bus> {
     /// One [`Sensor`] for each of `sensors`, each read through a device
-    /// of its own from `bus_device`. Each reading goes to `readings`.
+    /// of its own from `bus_device`. Each reading goes to `thermal`.
     ///
     /// # Panics
     ///
@@ -57,7 +59,7 @@ impl<const N: usize, Bus: I2c> SensorArray<N, Bus> {
     #[must_use]
     pub fn new(
         sensors: impl IntoIterator<Item = &'static SensorDescriptor>,
-        readings: Handle,
+        thermal: Handle,
         mut bus_device: impl FnMut() -> Bus,
     ) -> Self {
         Self {
@@ -65,7 +67,7 @@ impl<const N: usize, Bus: I2c> SensorArray<N, Bus> {
                 .into_iter()
                 .map(|descriptor| Sensor::new(descriptor, bus_device()))
                 .collect(),
-            readings,
+            thermal,
         }
     }
 }
@@ -89,7 +91,7 @@ where
                 let Ok(reading) = result.inspect_err(|error| log_fault(address, error)) else {
                     continue;
                 };
-                self.readings.submit(reading).await;
+                self.thermal.submit(reading);
             }
         }
     }
