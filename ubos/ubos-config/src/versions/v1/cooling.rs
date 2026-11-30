@@ -69,7 +69,10 @@ pub enum FanMode {
     Fixed,
 }
 
-/// PID controller gains.
+/// The stored PID section. The cooling loop reads `min_fan_pwm` alone:
+/// it takes the gains and both smoothers from the `cooling_pid` of the
+/// machine descriptor, so the other fields are stored values that hold
+/// the layout of this version.
 #[derive(
     Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, postcard_schema::Schema,
 )]

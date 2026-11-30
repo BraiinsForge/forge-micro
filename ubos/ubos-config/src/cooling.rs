@@ -49,7 +49,8 @@ impl FanMode {
 }
 
 impl Default for PidConfig {
-    /// Factory-tuned PID gains that every new config starts with.
+    /// The floor of the fan duty, and the values of the fields that
+    /// nothing reads.
     fn default() -> Self {
         Self {
             min_fan_pwm: 20,

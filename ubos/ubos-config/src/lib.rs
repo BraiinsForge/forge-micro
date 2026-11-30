@@ -700,7 +700,6 @@ impl Config {
                 fixed_fan_pwm: cooling::DEFAULT_FIXED_FAN_PWM,
                 pid: PidConfig {
                     min_fan_pwm: defaults.min_fan_pwm.percent(),
-                    input_smoother_half_decay_secs: defaults.input_smoother_half_decay_secs,
                     ..PidConfig::default()
                 },
             },

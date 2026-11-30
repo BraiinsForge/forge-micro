@@ -50,7 +50,6 @@ pub(crate) const DEFAULTS: HashboardDefaults = HashboardDefaults {
         temp: Temperature::from_celsius(60),
     },
     min_fan_pwm: FanPwm::from_percent(20),
-    input_smoother_half_decay_secs: 0,
 };
 
 /// The frequency range of the chip that the bounds describe.

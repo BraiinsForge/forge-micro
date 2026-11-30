@@ -54,8 +54,4 @@ pub struct HashboardDefaults {
     pub cooling_target: PidTarget,
     /// Fan duty the cooling PID never goes below.
     pub min_fan_pwm: FanPwm,
-    /// Half-decay time of the smoother on the temperature the cooling PID
-    /// reads, counted in thermal samples, which are seconds at the default
-    /// one-second sample interval. Zero passes the reading through.
-    pub input_smoother_half_decay_secs: u32,
 }

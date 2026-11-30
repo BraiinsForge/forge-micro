@@ -63,7 +63,6 @@ fn bmm101_defaults_hold_its_start_values() {
                 temp: Temperature::from_celsius(60),
             },
             min_fan_pwm: FanPwm::from_percent(20),
-            input_smoother_half_decay_secs: 0,
         }
     );
 }
@@ -88,7 +87,6 @@ fn bfmx4_defaults_hold_its_start_values() {
                 temp: Temperature::from_celsius(47),
             },
             min_fan_pwm: FanPwm::from_percent(20),
-            input_smoother_half_decay_secs: 0,
         }
     );
 }
