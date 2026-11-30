@@ -32,10 +32,11 @@ use crate::control_board::{
     CONTROL_BOARD_RP2350, ControlBoardDescriptor,
 };
 
-/// The most chains one machine drives. The library crates cannot see a
-/// board's descriptor, so their per-chain tables are sized to this, and
-/// every descriptor here asserts its `chains` fits under it at compile
-/// time.
+/// The most chains one machine drives, and the size of every per-chain
+/// table in the library crates, which cannot see the descriptor of a
+/// board. Every descriptor here asserts at compile time that its
+/// `chains` fits, so a machine with more chains raises this value and
+/// nothing else.
 pub const MAX_CHAINS: usize = 3;
 
 /// A complete miner: the control board plus the hashboard, PSU, and

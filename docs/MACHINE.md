@@ -12,36 +12,18 @@ supplies only the typed peripheral bindings that data cannot express.
 
 ## Descriptor hierarchy
 
-The rustdoc of `ubos-machine` lists each descriptor, the crate that
-holds it, and the reason for that crate. A chip, a PSU and a sensor
-descriptor are in the crate of their driver. The hashboard, the control
-board, the platform and the machine descriptors are in `ubos-machine`.
+The rustdoc of `ubos-machine` describes the crate, and this file does
+not repeat it. The crate documentation lists each descriptor, the crate
+that holds it, and the reason for that crate. The items hold the
+contracts:
 
-`MachineDescriptor.chains` is the connector count: how many hashboard
-chains the machine has. Every chain carries the same `hashboard`, so
-`chains` is a count rather than a per-chain descriptor list. Every
-descriptor asserts `chains <= ubos_machine::MAX_CHAINS` at compile time.
-`ubos-machine` defines `MAX_CHAINS`. It is the ceiling
-every per-chain table in `ubos/` sizes itself to: the chain
-accounting in `ubos-mining`, the chain readings in `ubos-thermal`, the
-hashboard serial vector in `ubos-api`, and the work receiver budget in
-`stratum-client`. A machine with more chains raises
-`MAX_CHAINS` and nothing else.
+- `ubos_machine::MAX_CHAINS` is the ceiling on the chains of a machine.
+  Its rustdoc says which tables take their size from it.
+- `MachineDescriptor` says what `chains` counts, and why the type is
+  generic over its PSU.
 
-`ubos-machine` is its own crate. The composed descriptor names types
-of `ubos-asic`, `ubos-psu` and `ubos-temperature`, so it sits above
-them. It has no embassy dependency and no hardware dependency, so it
-builds the same for ARM, for Xtensa and for the host. The firmware
-binaries and `host-runner` read the same definitions.
-
-`MachineDescriptor` is generic over its PSU type (`Psu: Copy`) rather
-than wrapping a `Bmm`/`Bfm` sum type: no code ever handles a
-`MachineDescriptor` generically, every board names its own concrete
-`MINIMINER_*`/`HASHNODE` const or, on the Forge Axe, composes one
-machine type at boot, so a sum type would only add a
-match arm each board must unwrap without ever exercising the other
-side. The generic keeps the wrong PSU family for a board a type
-error, not a possibility a `match` has to rule out.
+This file holds what no single crate owns: the boundary between the
+descriptor data and the bindings of a firmware binary.
 
 ## The data / binding boundary
 
@@ -123,32 +105,6 @@ decode table then holds the open list and the list of the board. The
 `Catalogs::new` call stops the build when a code occurs twice across the
 two lists. A board that declares none keeps `install`. The check on the
 call names accepts both, because `install_with` starts with `install`.
-
-## Layering
-
-```mermaid
-graph TD
-    machine[ubos-machine] --> asic[ubos-asic]
-    machine --> psu[ubos-psu]
-    machine --> temperature[ubos-temperature]
-    machine --> metrics[ubos-metrics]
-    machine --> config[ubos-config]
-    asic --> core[ubos-core]
-    psu --> metrics
-    config --> core
-    temperature --> config
-    metrics --> core
-```
-
-An arrow points from a crate to a crate it depends on, and a
-dependency that another path already implies is left out. The firmware
-binaries and `host-runner` are the composition roots: each depends on
-`ubos-machine` and on most of the crates above it.
-
-`host-runner` is not one of the boards and has no
-`MachineDescriptor`; it reads the base descriptors directly —
-`BmmPsuDescriptor::DEFAULT` and `ubos_machine::BMM101_HASHBOARD.temp`, the same
-consts the machines wrap — so it cannot drift from the firmware.
 
 ## Follow-up work (not in this model yet)
 
