@@ -27,9 +27,9 @@
 //! machine's tuner set as the type parameter of [`crate::Miner`], and the
 //! miner runs whichever tuner that set selects for the configuration.
 
-use ubos_asic::HashboardDescriptor;
 use ubos_config::{FrequencyVoltageTarget, TunerInfo, Tuning};
 use ubos_core::units::{Efficiency, Frequency, Power, Voltage};
+use ubos_machine::HashboardDescriptor;
 use ubos_tuner::{Plan, Readings};
 
 /// Tuner-facing snapshot of the active frequency and voltage target.

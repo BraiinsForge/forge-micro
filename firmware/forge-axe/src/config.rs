@@ -119,7 +119,7 @@ pub struct Board {
 // TODO: the tasks drive the chips by this one descriptor at build time, so
 // this needs a refactor before an EEPROM can name a hashboard of another
 // chip, such as the BM1373.
-pub const BOARD: &ubos_asic::HashboardDescriptor = &ubos_asic::FORGE_AXE_HASHBOARD;
+pub const BOARD: &ubos_machine::HashboardDescriptor = &ubos_machine::FORGE_AXE_HASHBOARD;
 
 /// Injected into the mining actor as the concrete chain driver.
 pub const CHIP: ubos_asic::Chip = ubos_asic::Chip::Bm1370;

@@ -129,3 +129,15 @@ fn mining_info_reads_the_identity_and_the_defaults() {
     );
     assert_eq!(info.default_tuning, DefaultTuning::Fixed);
 }
+
+// The serial actor compares this pointer with the one of its driver.
+#[test]
+fn each_hashboard_names_the_chip_it_carries() {
+    for (board, chip) in [
+        (&BMM101_HASHBOARD, Chip::Bm1362),
+        (&BFMX4_HASHBOARD, Chip::Bm1370),
+        (&FORGE_AXE_HASHBOARD, Chip::Bm1370),
+    ] {
+        assert!(core::ptr::eq(board.chip, chip.chip_descriptor()));
+    }
+}

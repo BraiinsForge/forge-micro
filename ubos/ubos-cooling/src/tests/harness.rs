@@ -117,7 +117,7 @@ impl Drop for Rig {
 }
 
 /// The hashboard whose defaults the config task and the tests run on.
-const BOARD: &ubos_asic::HashboardDescriptor = &ubos_asic::BMM101_HASHBOARD;
+const BOARD: &ubos_machine::HashboardDescriptor = &ubos_machine::BMM101_HASHBOARD;
 
 /// The bounds of a machine that offers the fixed tuner alone.
 static BOUNDS: MiningBounds = BOARD.bounds(&[TunerInfo::Fixed { name: "Fixed" }], None);

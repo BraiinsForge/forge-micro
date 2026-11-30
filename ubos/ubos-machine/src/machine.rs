@@ -19,7 +19,7 @@
 
 //! Machine composition: control board plus hashboard, PSU, and sensors.
 
-use ubos_asic::HashboardDescriptor;
+use crate::HashboardDescriptor;
 use ubos_core::units::{Current, Power, Temperature, Voltage};
 use ubos_psu::sic45x::{LoopScale, Sic45xConfig};
 use ubos_psu::tps53647::{Phases, Tps53647Config};
@@ -96,7 +96,7 @@ impl MachineDescriptor<BmmPsuDescriptor> {
         Self {
             model: "miniminer",
             control_board,
-            hashboard: ubos_asic::BMM101_HASHBOARD,
+            hashboard: crate::BMM101_HASHBOARD,
             chains: CHAINS,
             psu: BmmPsuDescriptor::DEFAULT,
             psu_temp: &[],
@@ -150,7 +150,7 @@ const HASHNODE_SIC: Sic45xConfig = Sic45xConfig {
     voltage_min: Voltage::from_mv(400),
     // Single-sourced from the board descriptor so the regulator ceiling and
     // the tuner's `max_rail_voltage()` can never disagree.
-    voltage_max: ubos_asic::BFMX4_HASHBOARD.max_psu_voltage,
+    voltage_max: crate::BFMX4_HASHBOARD.max_psu_voltage,
 };
 
 /// Hashnode PSU config. Only the `SIC45x` voltage rail is board-specific;
@@ -165,7 +165,7 @@ const HASHNODE_PSU: BfmPsuDescriptor = BfmPsuDescriptor {
 pub const HASHNODE: MachineDescriptor<BfmPsuDescriptor> = MachineDescriptor {
     model: "Braiins Forge Miner x4",
     control_board: CONTROL_BOARD_HASHNODE,
-    hashboard: ubos_asic::BFMX4_HASHBOARD,
+    hashboard: crate::BFMX4_HASHBOARD,
     chains: 1,
     psu: HASHNODE_PSU,
     psu_temp: &[],
@@ -180,7 +180,7 @@ const _: () = assert!(
 /// confirmation.
 const FORGE_AXE_TPS: Tps53647Config = Tps53647Config {
     // Single-sourced for the reason given in `HASHNODE_SIC`.
-    voltage_max: ubos_asic::FORGE_AXE_HASHBOARD.max_psu_voltage,
+    voltage_max: crate::FORGE_AXE_HASHBOARD.max_psu_voltage,
     // The board populates three power stages.
     phases: Some(Phases::Three),
     ..Tps53647Config::DEFAULT

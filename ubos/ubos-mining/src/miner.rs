@@ -47,9 +47,9 @@ use core::cmp::Ordering;
 
 use crate::stats::ChainPresence;
 use embassy_time::{Duration, Instant};
-use ubos_asic::HashboardDescriptor;
 use ubos_core::units::{Frequency, Temperature, Voltage};
 use ubos_logging::{Debug2Format, info, warn};
+use ubos_machine::HashboardDescriptor;
 use ubos_psu::Handle as PsuHandle;
 use ubos_tuner::{ChainReadings, Plan, Readings};
 

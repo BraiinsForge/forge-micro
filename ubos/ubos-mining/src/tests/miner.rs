@@ -55,10 +55,11 @@ use ubos_tuner::{Plan, Readings};
 use crate::stats::{ChainPresence, ChainStats, ChainStatsHandle};
 use embassy_futures::block_on;
 use embassy_futures::join::{join, join3};
-use ubos_asic::{BMM101_HASHBOARD, ChainDriver, ChipDescriptor, ChipError, HashboardDescriptor};
+use ubos_asic::{ChainDriver, ChipDescriptor, ChipError};
 use ubos_asic::{PollBatch, PollProgress, ResultMode, ShareTarget, SolutionBatch, Transport};
 use ubos_core::index::HashboardIndex;
 use ubos_core::units::Frequency;
+use ubos_machine::{BMM101_HASHBOARD, HashboardDescriptor};
 
 use crate::chain::ChainHandle;
 use crate::reset::ResetPin;

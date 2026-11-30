@@ -20,8 +20,8 @@
 //! Behaviour tests for `PowerRampTuner` over synthetic readings and PSU samples.
 
 use embassy_time::Instant;
-use ubos_asic::BMM101_HASHBOARD;
 use ubos_core::units::{Efficiency, Frequency, Hashrate, Power, Voltage};
+use ubos_machine::BMM101_HASHBOARD;
 use ubos_psu::PsuReading;
 use ubos_tuner::{ChainReadings, Plan, Readings, Tuner};
 

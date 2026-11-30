@@ -36,10 +36,10 @@
 
 use embassy_time::{Duration, Instant};
 use libm::sqrt;
-use ubos_asic::HashboardDescriptor;
 use ubos_config::{TunerInfo, Tuning};
 use ubos_core::units::{Frequency, Power, Voltage};
 use ubos_logging::{debug, warn};
+use ubos_machine::HashboardDescriptor;
 use ubos_tuner::{Plan, Readings, Tuner};
 
 use super::{MachineTuner, PowerTarget};

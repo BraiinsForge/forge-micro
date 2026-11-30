@@ -64,10 +64,9 @@ use crate::scheduler::{FeeScheduler, RatioScheduler};
 const POLL: ResultMode = ResultMode::Poll {
     period: embassy_time::Duration::from_millis(60),
 };
-use ubos_asic::{
-    BIP320_VERSION_MASK, BMM101_HASHBOARD, Bm13xxDriver, Chip, ChipDescriptor, ShareTarget,
-};
+use ubos_asic::{BIP320_VERSION_MASK, Bm13xxDriver, Chip, ChipDescriptor, ShareTarget};
 use ubos_core::units::{FrequencyRange, Voltage};
+use ubos_machine::BMM101_HASHBOARD;
 
 use crate::stats::ChainStats;
 

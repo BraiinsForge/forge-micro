@@ -29,7 +29,7 @@
 //! and two of the descriptors they give are types of other crates, and the
 //! four lookups keep one shape.
 
-use ubos_asic::HashboardDescriptor;
+use crate::HashboardDescriptor;
 use ubos_eeprom::forge::{self, ControlBoardEeprom, HardwareType, Record};
 use ubos_psu::ForgeAxePsuDescriptor;
 use ubos_temperature::SensorDescriptor;
@@ -83,7 +83,7 @@ impl ForgeAxeEeprom {
 // EEPROM names.
 pub fn forge_axe_hashboard<'a>(record: &Record<'a>) -> Result<HashboardDescriptor, BoardError<'a>> {
     let hashboard = match hw_version(record, HardwareType::Hashboard)? {
-        "FAHB0001" => ubos_asic::FORGE_AXE_HASHBOARD,
+        "FAHB0001" => crate::FORGE_AXE_HASHBOARD,
         unknown => return Err(BoardError::HwVersion(unknown)),
     };
     erased(record)?;
@@ -176,7 +176,7 @@ fn erased<'a>(record: &Record<'a>) -> Result<(), BoardError<'a>> {
 /// reads.
 // NOTE: the lists name every hashboard and PSU that the lookups give.
 pub const FORGE_AXE_MAX_SENSORS: usize =
-    most_sensors(&[ubos_asic::FORGE_AXE_HASHBOARD.temp]) + most_sensors(&[FORGE_AXE_PSU.temp]);
+    most_sensors(&[crate::FORGE_AXE_HASHBOARD.temp]) + most_sensors(&[FORGE_AXE_PSU.temp]);
 
 impl MachineDescriptor<ForgeAxePsuDescriptor> {
     /// Compose the Forge Axe of its control board, hashboard and PSU.

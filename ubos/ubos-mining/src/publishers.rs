@@ -25,7 +25,7 @@
 //! `#[embassy_executor::task]` wrapper.
 
 use embassy_time::{Duration, Ticker};
-use ubos_asic::HashboardDescriptor;
+use ubos_machine::HashboardDescriptor;
 use ubos_metrics::Metric;
 use ubos_metrics::catalog::{HASHBOARD_LABEL, POOL_LABEL, TYPE_LABEL};
 use ubos_metrics::metric;

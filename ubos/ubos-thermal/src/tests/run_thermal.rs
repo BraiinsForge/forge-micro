@@ -71,11 +71,11 @@ impl Drop for StoreDir {
 
 /// The bounds of a machine that offers the fixed tuner alone.
 static BOUNDS: MiningBounds =
-    ubos_asic::BMM101_HASHBOARD.bounds(&[TunerInfo::Fixed { name: "Fixed" }], None);
+    ubos_machine::BMM101_HASHBOARD.bounds(&[TunerInfo::Fixed { name: "Fixed" }], None);
 
 /// The mining metadata the config task runs on. The defaults it publishes
 /// are those of [`crate::default_config`].
-static INFO: MiningInfo = ubos_asic::BMM101_HASHBOARD.mining_info(&BOUNDS, DefaultTuning::Fixed);
+static INFO: MiningInfo = ubos_machine::BMM101_HASHBOARD.mining_info(&BOUNDS, DefaultTuning::Fixed);
 
 /// The real config task over an empty store, which publishes the defaults
 /// on its first poll. `run` waits for that publish before it reads
@@ -89,7 +89,7 @@ fn run_config<'a>(
         ubos_config::run(
             runner,
             FileStorage::new(dir),
-            &ubos_asic::BMM101_HASHBOARD.defaults,
+            &ubos_machine::BMM101_HASHBOARD.defaults,
             &INFO,
             None,
             None,

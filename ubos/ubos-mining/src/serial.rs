@@ -55,12 +55,13 @@ use portable_atomic::{AtomicBool, Ordering};
 use serial_baudrate::BaudRate;
 use stratum_client::{AsicSession, Solution, WorkAssignment};
 use ubos_asic::{
-    BaudRateError, ChainDriver, ChainSolution, ChipError, HashboardDescriptor, JobVersion,
-    PollProgress, ResultMode, Transport, WorkJob, solution_hash,
+    BaudRateError, ChainDriver, ChainSolution, ChipError, JobVersion, PollProgress, ResultMode,
+    Transport, WorkJob, solution_hash,
 };
 use ubos_core::index::HashboardIndex;
 use ubos_core::units::Frequency;
 use ubos_logging::{Debug2Format, error, info, trace, warn};
+use ubos_machine::HashboardDescriptor;
 
 use crate::stats::ChainStats;
 

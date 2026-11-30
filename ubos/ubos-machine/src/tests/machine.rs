@@ -64,7 +64,7 @@ fn every_machine_has_a_threshold_for_each_kind_it_reads() {
     assert!(kinds_match_sensors(&HASHNODE));
     assert!(kinds_match_sensors(&MachineDescriptor::forge_axe(
         CONTROL_BOARD_FORGE_AXE,
-        ubos_asic::FORGE_AXE_HASHBOARD,
+        crate::FORGE_AXE_HASHBOARD,
         FORGE_AXE_PSU,
     )));
 }

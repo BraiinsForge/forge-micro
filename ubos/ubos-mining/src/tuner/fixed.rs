@@ -24,10 +24,10 @@
 
 use embassy_time::Duration;
 use libm::sqrt;
-use ubos_asic::HashboardDescriptor;
 use ubos_config::{TunerInfo, Tuning};
 use ubos_core::units::{Frequency, Voltage};
 use ubos_logging::{Debug2Format, debug, warn};
+use ubos_machine::HashboardDescriptor;
 use ubos_tuner::{Plan, Readings, Tuner};
 
 use super::{FixedTarget, MachineTuner};

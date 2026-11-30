@@ -134,7 +134,7 @@ pub struct Board {
 
 /// The 4-chip BM1370 hashboard. Every crate that needs board facts takes it
 /// explicitly rather than selecting a board behind a cargo feature.
-pub const BOARD: &ubos_asic::HashboardDescriptor = &MACHINE.hashboard;
+pub const BOARD: &ubos_machine::HashboardDescriptor = &MACHINE.hashboard;
 
 /// Injected into the mining actor as the concrete chain driver.
 pub const CHIP: ubos_asic::Chip = ubos_asic::Chip::Bm1370;

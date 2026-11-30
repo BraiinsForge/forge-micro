@@ -565,10 +565,21 @@ impl Chip {
     }
 
     /// The vendor-neutral half of this chip's descriptor, for a board
-    /// that needs a chain fact before it has built a driver.
+    /// that needs a chain fact before it has built a driver. `const` so
+    /// a hashboard constant in a machine crate takes it.
     #[must_use]
-    pub fn chip_descriptor(self) -> &'static ChipDescriptor {
-        &self.descriptor().chip
+    pub const fn chip_descriptor(self) -> &'static ChipDescriptor {
+        &self.bm_descriptor().chip
+    }
+
+    /// The static descriptor of this model. `const`, which the trait
+    /// method [`ChipProtocol::descriptor`] cannot be.
+    const fn bm_descriptor(self) -> &'static BmDescriptor {
+        match self {
+            Chip::Bm1362 => &BM1362,
+            Chip::Bm1366 => &BM1366,
+            Chip::Bm1370 => &BM1370,
+        }
     }
 
     /// Recover the job's work-id from byte 7 of a work response.
@@ -604,11 +615,7 @@ impl Chip {
 
 impl ChipProtocol for Chip {
     fn descriptor(&self) -> &'static BmDescriptor {
-        match self {
-            Chip::Bm1362 => &BM1362,
-            Chip::Bm1366 => &BM1366,
-            Chip::Bm1370 => &BM1370,
-        }
+        self.bm_descriptor()
     }
 
     // Forward every method a concrete chip overrides. The shared

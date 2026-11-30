@@ -80,7 +80,7 @@ const BOARD_NAME: &str = "host-runner";
 
 /// The host runner simulates the BMM101 hashboard, so it threads that
 /// board descriptor through the mining, config, and API layers.
-pub const BOARD: &ubos_asic::HashboardDescriptor = &ubos_asic::BMM101_HASHBOARD;
+pub const BOARD: &ubos_machine::HashboardDescriptor = &ubos_machine::BMM101_HASHBOARD;
 /// The tuners the host runner runs. The miner builds them, and
 /// [`BOUNDS`] lists them for the config and the mining form.
 pub type TunerSet = ubos_mining::tuner::Tuners;

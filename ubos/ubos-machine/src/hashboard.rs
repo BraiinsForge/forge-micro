@@ -26,12 +26,13 @@
 //! a new config, so a board and its defaults come from one constant. The
 //! static instances (such as
 //! [`BMM101_HASHBOARD`]) name the concrete hashboards the firmware
-//! supports; the consumer picks the matching [`crate::ChainDriver`]
+//! supports; the consumer picks the matching [`ubos_asic::ChainDriver`]
 //! implementation separately.
 
 use core::num::NonZeroU32;
 use core::ops::RangeInclusive;
 
+use ubos_asic::{ChainTopology, Chip, ChipDescriptor};
 use ubos_config::{
     DefaultTuning, HashboardDefaults, MiningBounds, MiningInfo, PidTarget, Source, Statistic,
     TemperatureDescriptor, TunerInfo,
@@ -44,14 +45,8 @@ use ubos_temperature::tmp102::Tmp102;
 use ubos_temperature::tmp461::Tmp461;
 use ubos_temperature::tmp464::Tmp464;
 
-use crate::{ChainTopology, ChipDescriptor};
-// The built-in hashboard statics below are populated with the built-in
-// bm13xx chip family; a board carrying another vendor's chip lives
-// beside that vendor's own driver crate instead of here.
-use crate::bm13xx::chip::{BM1362, BM1370};
-
 #[cfg(test)]
-#[path = "tests/board.rs"]
+#[path = "tests/hashboard.rs"]
 mod tests;
 
 /// Hashboard-level descriptor. Carries the chip's capability descriptor
@@ -179,7 +174,7 @@ impl HashboardDescriptor {
 /// `BmmPsuDescriptor::DEFAULT.dcdc_voltage_range` (`VRange2`, end
 /// 1675 mV).
 pub const BMM101_HASHBOARD: HashboardDescriptor = HashboardDescriptor {
-    chip: &BM1362.chip,
+    chip: Chip::Bm1362.chip_descriptor(),
     num_voltage_domains: 4,
     num_chips: 4,
     max_psu_voltage: Voltage::from_mv(1675),
@@ -220,7 +215,7 @@ pub const BMM101_HASHBOARD: HashboardDescriptor = HashboardDescriptor {
 /// x4) hashboard, carried on the Hashnode machine. Four BM1370 voltage
 /// domains stack in series at ~1.2 V each, ~4.8 V total.
 pub const BFMX4_HASHBOARD: HashboardDescriptor = HashboardDescriptor {
-    chip: &BM1370.chip,
+    chip: Chip::Bm1370.chip_descriptor(),
     num_voltage_domains: 4,
     num_chips: 4,
     max_psu_voltage: Voltage::from_mv(4800),
@@ -264,7 +259,7 @@ pub const BFMX4_HASHBOARD: HashboardDescriptor = HashboardDescriptor {
 /// The Forge Axe hashboard: four BM1370 in a single parallel voltage
 /// domain on a 1.2 V rail, driven by a TPS53647 multiphase VRM.
 pub const FORGE_AXE_HASHBOARD: HashboardDescriptor = HashboardDescriptor {
-    chip: &BM1370.chip,
+    chip: Chip::Bm1370.chip_descriptor(),
     num_voltage_domains: 1,
     num_chips: 4,
     // Caps max_rail_voltage below the chip's 1250 mV policy ceiling;

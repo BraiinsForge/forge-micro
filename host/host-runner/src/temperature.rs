@@ -22,13 +22,13 @@
 //! Reads the four LM75A board sensors via Linux i2c-dev; the
 //! controller exposes the maximum across all sensors so a single hot
 //! spot wins. Mirrors the `BRAIINS_MINI_BMM101_BM1362_4X1` descriptor
-//! in BOS. The sensor table is `ubos_asic::BMM101_HASHBOARD.temp`, the
+//! in BOS. The sensor table is `ubos_machine::BMM101_HASHBOARD.temp`, the
 //! same const the miniminer machines wrap, so it cannot drift from the
 //! firmware.
 
 use embedded_i2c_unix::I2c as HostI2c;
 use log::{error, info};
-use ubos_asic::BMM101_HASHBOARD;
+use ubos_machine::BMM101_HASHBOARD;
 use ubos_temperature::{Handle, SensorArray};
 
 use crate::psu::I2C_BUS_ENV;

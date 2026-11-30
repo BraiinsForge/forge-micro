@@ -34,12 +34,10 @@
 mod test_support;
 
 pub mod bm13xx;
-pub mod board;
 pub mod chain;
 pub mod transport;
 
 pub use bm13xx::{chip::Chip, driver::Bm13xxDriver};
-pub use board::*;
 pub use chain::{
     BIP320_VERSION_MASK, ChainDriver, ChainSolution, ChainTopology, ChipDescriptor, ChipError,
     JobVersion, MAX_INGEST_CHUNK, MAX_SOLUTIONS_PER_BATCH, PollBatch, PollProgress, ResultMode,

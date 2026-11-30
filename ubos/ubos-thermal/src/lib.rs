@@ -93,7 +93,7 @@ fn clock() -> std::sync::MutexGuard<'static, ()> {
 #[cfg(test)]
 fn default_config() -> ubos_config::Config {
     ubos_config::Config::for_board(
-        &ubos_asic::BMM101_HASHBOARD.defaults,
+        &ubos_machine::BMM101_HASHBOARD.defaults,
         ubos_config::DefaultTuning::Fixed,
     )
 }

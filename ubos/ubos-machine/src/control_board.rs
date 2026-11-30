@@ -131,7 +131,7 @@ pub const CONTROL_BOARD_ESP32S3: ControlBoardDescriptor = ControlBoardDescriptor
 };
 
 /// Control board and hashboard are one integrated product, so the name
-/// matches `ubos_asic::BFMX4_HASHBOARD.model` rather than naming a
+/// matches `crate::BFMX4_HASHBOARD.model` rather than naming a
 /// separate control-board PCB. The RP2350B here has the same core and
 /// target as the RP2350A, so it reuses the `RP2350` platform.
 pub const CONTROL_BOARD_HASHNODE: ControlBoardDescriptor = ControlBoardDescriptor {
@@ -147,7 +147,7 @@ pub const CONTROL_BOARD_HASHNODE: ControlBoardDescriptor = ControlBoardDescripto
 };
 
 /// Control board and hashboard are one integrated product, so the name
-/// matches `ubos_asic::FORGE_AXE_HASHBOARD.model`. The RP2350B here
+/// matches `crate::FORGE_AXE_HASHBOARD.model`. The RP2350B here
 /// differs from the RP2350A only in package and GPIO count, so it reuses
 /// the `RP2350` platform.
 pub const CONTROL_BOARD_FORGE_AXE: ControlBoardDescriptor = ControlBoardDescriptor {
