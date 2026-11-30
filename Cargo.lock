@@ -4225,9 +4225,7 @@ dependencies = [
  "heapless 0.9.4",
  "mining-protocol",
  "sha2 0.11.2",
- "ubos-config",
  "ubos-core",
- "ubos-temperature",
 ]
 
 [[package]]

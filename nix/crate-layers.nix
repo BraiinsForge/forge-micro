@@ -53,15 +53,12 @@ let
       "ubos-events"
       "ubos-logging"
     ];
-    # A hashboard descriptor holds units, the defaults of a config and
-    # the sensors on its board. The tests compare a header hash with the
-    # one mining-protocol computes, and that crate lists no workspace
-    # crate.
+    # A chip driver holds units and names no board. The tests compare a
+    # header hash with the one mining-protocol computes, and that crate
+    # lists no workspace crate.
     ubos-asic = [
       "mining-protocol"
-      "ubos-config"
       "ubos-core"
-      "ubos-temperature"
     ];
     # The metrics store holds the metric types, the store and the render.
     # A module that owns a state calculates it, holds it and pushes it,
