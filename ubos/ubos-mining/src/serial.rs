@@ -1099,6 +1099,7 @@ impl Serial {
         };
         if !session.submit_solution(slot.session_slot, submitted) {
             warn!("AsicSession solutions full, dropping submission");
+            stats.add_dropped_share();
         }
     }
 

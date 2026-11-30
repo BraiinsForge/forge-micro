@@ -60,6 +60,9 @@ pub struct ChainStats {
     desync_bytes: AtomicU32,
     /// The UART errors since the last [`Self::take_uart_errors`].
     uart_errors: AtomicU32,
+    /// The submissions dropped since the last
+    /// [`Self::take_dropped_shares`].
+    dropped_shares: AtomicU32,
     pool_shares: [AtomicU64; MAX_POOL_SLOTS],
     frequency_khz: AtomicU32,
     active_pool: AtomicU8,
@@ -76,6 +79,7 @@ impl ChainStats {
             hashrate: HashrateEstimator::new(),
             desync_bytes: AtomicU32::new(0),
             uart_errors: AtomicU32::new(0),
+            dropped_shares: AtomicU32::new(0),
             pool_shares: [const { AtomicU64::new(0) }; MAX_POOL_SLOTS],
             frequency_khz: AtomicU32::new(0),
             active_pool: AtomicU8::new(NO_POOL),
@@ -118,6 +122,21 @@ impl ChainStats {
     /// The UART errors since the last call, which resets the count.
     pub fn take_uart_errors(&self) -> u32 {
         self.uart_errors.swap(0, Ordering::Relaxed)
+    }
+
+    /// Saturating, for the reason of [`Self::add_desync_bytes`].
+    pub fn add_dropped_share(&self) {
+        let _ = self
+            .dropped_shares
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |held| {
+                Some(held.saturating_add(1))
+            });
+    }
+
+    /// The submissions dropped since the last call, which resets the
+    /// count.
+    pub fn take_dropped_shares(&self) -> u32 {
+        self.dropped_shares.swap(0, Ordering::Relaxed)
     }
 
     /// See [`HashrateEstimator::hashrate`].

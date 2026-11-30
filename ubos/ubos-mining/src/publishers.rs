@@ -84,6 +84,10 @@ fn emit_count_events() {
         if errors != 0 {
             crate::events::chain_uart_errors(chain, errors);
         }
+        let dropped = stats.take_dropped_shares();
+        if dropped != 0 {
+            crate::events::shares_dropped(chain, dropped);
+        }
     }
 }
 
