@@ -68,3 +68,23 @@ fn every_machine_has_a_threshold_for_each_kind_it_reads() {
         FORGE_AXE_PSU,
     )));
 }
+
+/// Whether each gain of `tuning` raises the duty of a hotter machine.
+fn gains_are_negative(tuning: PidTuning) -> bool {
+    tuning.proportional < 0 && tuning.integral < 0 && tuning.derivative < 0
+}
+
+#[test]
+fn every_machine_has_three_negative_gains() {
+    assert!(gains_are_negative(MINIMINER_RP2040.cooling_pid));
+    assert!(gains_are_negative(MINIMINER_RP2350.cooling_pid));
+    assert!(gains_are_negative(MINIMINER_BMM_ADAPTER.cooling_pid));
+    assert!(gains_are_negative(MINIMINER_ESP32S3.cooling_pid));
+    assert!(gains_are_negative(HASHNODE.cooling_pid));
+    let forge_axe = MachineDescriptor::forge_axe(
+        CONTROL_BOARD_FORGE_AXE,
+        crate::FORGE_AXE_HASHBOARD,
+        FORGE_AXE_PSU,
+    );
+    assert!(gains_are_negative(forge_axe.cooling_pid));
+}

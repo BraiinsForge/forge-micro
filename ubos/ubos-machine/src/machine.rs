@@ -39,6 +39,36 @@ use crate::control_board::{
 /// nothing else.
 pub const MAX_CHAINS: usize = 3;
 
+/// How the cooling PID of a machine answers a temperature.
+///
+/// A gain counts in thousandths of a percent of fan duty for each degree
+/// of error, so the integers hold a gain of -0.15 exactly. The error is
+/// the setpoint less the reading, so a gain is negative: a hotter machine
+/// needs more duty. A half-decay time counts in thermal samples, which are
+/// seconds at the default one-second sample interval.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PidTuning {
+    pub proportional: i32,
+    pub integral: i32,
+    pub derivative: i32,
+    /// Half-decay time of the smoother on the derivative.
+    pub derivative_half_decay_secs: u32,
+    /// Half-decay time of the smoother on the temperature the PID reads.
+    /// Zero passes the reading through.
+    pub input_half_decay_secs: u32,
+}
+
+impl PidTuning {
+    /// The tuning of a machine whose fans have no measured tuning.
+    pub const FACTORY: Self = Self {
+        proportional: -5000,
+        integral: -150,
+        derivative: -100_000,
+        derivative_half_decay_secs: 10,
+        input_half_decay_secs: 0,
+    };
+}
+
 /// A complete miner: the control board plus the hashboard, PSU, and
 /// temperature-sensor group it drives.
 ///
@@ -67,6 +97,10 @@ pub struct MachineDescriptor<Psu: Copy> {
     /// The temperature sensors on the PSU. The machine holds them for a
     /// PSU descriptor that has them, because it is generic over the PSU.
     pub psu_temp: &'static [SensorDescriptor],
+    /// The tuning the cooling loop runs its PID on. It is a fact of the
+    /// whole machine, because the fans, the heatsinks and the airflow
+    /// between them fix it together.
+    pub cooling_pid: PidTuning,
 }
 
 impl<Psu: Copy> MachineDescriptor<Psu> {
@@ -101,6 +135,7 @@ impl MachineDescriptor<BmmPsuDescriptor> {
             chains: CHAINS,
             psu: BmmPsuDescriptor::DEFAULT,
             psu_temp: &[],
+            cooling_pid: PidTuning::FACTORY,
         }
     }
 }
@@ -170,6 +205,7 @@ pub const HASHNODE: MachineDescriptor<BfmPsuDescriptor> = MachineDescriptor {
     chains: 1,
     psu: HASHNODE_PSU,
     psu_temp: &[],
+    cooling_pid: PidTuning::FACTORY,
 };
 const _: () = assert!(
     HASHNODE.chains <= MAX_CHAINS,

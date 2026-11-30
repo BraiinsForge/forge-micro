@@ -36,7 +36,7 @@ use ubos_temperature::SensorDescriptor;
 
 use crate::control_board::{CONTROL_BOARD_FORGE_AXE, ControlBoardDescriptor, HttpPoolSizes};
 use crate::front_panel::{FRONT_PANEL_FORGE_AXE, FrontPanelDescriptor};
-use crate::machine::{FORGE_AXE_PSU, MAX_CHAINS, MachineDescriptor};
+use crate::machine::{FORGE_AXE_PSU, MAX_CHAINS, MachineDescriptor, PidTuning};
 
 /// How many hashboard chains a Forge Axe drives.
 pub const FORGE_AXE_CHAINS: usize = 1;
@@ -193,6 +193,7 @@ impl MachineDescriptor<ForgeAxePsuDescriptor> {
             chains: FORGE_AXE_CHAINS,
             psu,
             psu_temp: psu.temp,
+            cooling_pid: PidTuning::FACTORY,
         }
     }
 }
