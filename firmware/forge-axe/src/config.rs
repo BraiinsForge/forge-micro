@@ -42,12 +42,12 @@ pub struct Board {
     pub watchdog: Peri<'static, WATCHDOG>,
     /// Status LEDs, assumed active-low like the Hashnode GPIO6 LED: each
     /// is off when driven high. Green #1 (GPIO6) carries the heartbeat
-    /// blink; red #1 (GPIO7), red #2 (GPIO8) and green #2 (GPIO9) are
+    /// blink; red #1 (GPIO7), green #2 (GPIO8) and red #2 (GPIO9) are
     /// held off until firmware gives them a meaning.
     pub led_green1: Peri<'static, PIN_6>,
     pub led_red1: Peri<'static, PIN_7>,
-    pub led_red2: Peri<'static, PIN_8>,
-    pub led_green2: Peri<'static, PIN_9>,
+    pub led_green2: Peri<'static, PIN_8>,
+    pub led_red2: Peri<'static, PIN_9>,
     pub spi: Peri<'static, SPI0>,
     /// W5500 SPI0: SCLK=GPIO18, MOSI=GPIO19, MISO=GPIO16.
     pub sck: Peri<'static, PIN_18>,
@@ -165,8 +165,8 @@ impl Board {
             watchdog: peripherals.WATCHDOG,
             led_green1: peripherals.PIN_6,
             led_red1: peripherals.PIN_7,
-            led_red2: peripherals.PIN_8,
-            led_green2: peripherals.PIN_9,
+            led_green2: peripherals.PIN_8,
+            led_red2: peripherals.PIN_9,
             spi: peripherals.SPI0,
             sck: peripherals.PIN_18,
             mosi: peripherals.PIN_19,
