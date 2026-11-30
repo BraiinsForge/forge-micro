@@ -100,10 +100,10 @@ map and the dependency direction.
     of each chain is a private table of atomics and no
     watch, because no task waits for it: the thermal task writes the
     table, and the API and the tuner read it through the handle. The
-    dies of each chain are a peak that the thermal task owns: it
-    folds the reading of a chip into the peak of its chain, and takes
-    the hottest and the mean of each chain on each tick. No other task
-    reads it. The
+    dies of each chain and the sensors of each hashboard are a peak
+    that the thermal task owns: it folds each reading into the peak of
+    its chain or its hashboard, and takes the hottest and the mean of
+    each on each tick. No other task reads it. The
     handle takes one command, the acknowledge of that flag, through a
     private `Signal`.
     Mining keeps a second private watch beside `STATE_WATCH`. It says

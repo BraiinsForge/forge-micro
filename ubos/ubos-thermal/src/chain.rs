@@ -84,7 +84,7 @@ const SILENT_TICKS_KEPT: u8 =
 /// keep the peak from before. It is the silence of an outage, so the
 /// tuner's ramp and a sensor read at the slowest sample interval never
 /// restart the peak.
-const RESTART_PAUSE: Duration = MAX_SILENCE;
+pub(crate) const RESTART_PAUSE: Duration = MAX_SILENCE;
 
 /// How many samples in a row a started chain may be silent before no
 /// chain gives its dies, so the chip filter runs out and mining cuts

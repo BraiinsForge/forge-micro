@@ -25,7 +25,7 @@ const SENSOR: u8 = 0x48;
 use super::*;
 use crate::TempStats;
 use ubos_config::{Source, Statistic};
-use ubos_core::index::{ChipAddress, HashboardIndex};
+use ubos_core::index::HashboardIndex;
 
 /// Samples that end with no reading, which is enough for a reading
 /// before them to leave the window.
@@ -56,9 +56,10 @@ fn each_reading_reaches_the_watch_of_its_source() {
     static WATCHES: Watches = Watches::new();
     let mut temperatures = Temperatures::new();
     let chain = HashboardIndex(0);
-    temperatures.update(reading(TempSource::chip(chain, ChipAddress::One(1)), 80));
+    temperatures.update_dies(stats(80, 80));
     temperatures.update(reading(TempSource::hashboard(chain, SENSOR), 60));
     temperatures.update(reading(TempSource::Ambient, 25));
+    temperatures.sample_hashboards();
     temperatures.publish(&WATCHES);
     let degrees = |celsius| Some(Temperature::from_celsius(celsius));
     assert_eq!(
@@ -75,15 +76,29 @@ fn each_reading_reaches_the_watch_of_its_source() {
 fn the_sample_carries_the_hottest_and_the_mean_of_a_kind() {
     static WATCHES: Watches = Watches::new();
     let mut temperatures = Temperatures::new();
-    let chain = HashboardIndex(0);
-    temperatures.update(reading(TempSource::chip(chain, ChipAddress::One(0)), 80));
-    temperatures.update(reading(TempSource::chip(chain, ChipAddress::One(1)), 70));
+    temperatures.update(reading(
+        TempSource::hashboard(HashboardIndex(0), SENSOR),
+        80,
+    ));
+    temperatures.update(reading(
+        TempSource::hashboard(HashboardIndex(0), SENSOR + 1),
+        70,
+    ));
+    // Each hashboard counts once in the mean.
+    temperatures.update(reading(
+        TempSource::hashboard(HashboardIndex(1), SENSOR),
+        60,
+    ));
+    temperatures.sample_hashboards();
     temperatures.publish(&WATCHES);
     assert_eq!(
         WATCHES.filtered.try_get().flatten(),
         Some(TempSample {
-            chip: Some(stats(80, 75)),
-            hashboard: None,
+            chip: None,
+            hashboard: Some(TempStats {
+                max: Temperature::from_celsius(80),
+                mean: Temperature::from_millicelsius(67_500),
+            }),
         })
     );
 }
@@ -92,8 +107,7 @@ fn the_sample_carries_the_hottest_and_the_mean_of_a_kind() {
 fn a_sample_with_neither_kind_inside_its_window_is_none() {
     static WATCHES: Watches = Watches::new();
     let mut temperatures = Temperatures::new();
-    let chain = HashboardIndex(0);
-    temperatures.update(reading(TempSource::chip(chain, ChipAddress::One(0)), 80));
+    temperatures.update_dies(stats(80, 80));
     for _ in 0..SILENT_SAMPLES {
         temperatures.end_sample();
     }
@@ -139,9 +153,9 @@ fn the_pid_temperature_is_the_statistic_of_the_target_over_its_kind() {
     static WATCHES: Watches = Watches::new();
     let mut temperatures = Temperatures::new();
     let chain = HashboardIndex(0);
-    temperatures.update(reading(TempSource::chip(chain, ChipAddress::One(0)), 90));
-    temperatures.update(reading(TempSource::chip(chain, ChipAddress::One(1)), 70));
+    temperatures.update_dies(stats(90, 80));
     temperatures.update(reading(TempSource::hashboard(chain, SENSOR), 60));
+    temperatures.sample_hashboards();
     let pid = |source, statistic, celsius| PidTemperature {
         source,
         statistic,
@@ -170,8 +184,7 @@ fn the_pid_temperature_is_the_statistic_of_the_target_over_its_kind() {
 fn the_pid_temperature_is_none_without_a_reading_of_the_target_kind() {
     static WATCHES: Watches = Watches::new();
     let mut temperatures = Temperatures::new();
-    let chain = HashboardIndex(0);
-    temperatures.update(reading(TempSource::chip(chain, ChipAddress::One(0)), 90));
+    temperatures.update_dies(stats(90, 90));
 
     // The die is never handed to a target that follows the hashboard.
     temperatures.publish_pid(target(Source::Hashboard, Statistic::Max), &WATCHES);
@@ -183,4 +196,18 @@ fn the_pid_temperature_is_none_without_a_reading_of_the_target_kind() {
     }
     temperatures.publish_pid(target(Source::Chip, Statistic::Max), &WATCHES);
     assert_eq!(WATCHES.pid.try_get().and_then(|pid| pid.temp), None);
+}
+
+#[test]
+fn a_hashboard_that_answers_after_an_outage_starts_its_peak_anew() {
+    let _clock = crate::test_support::clock();
+    let mut temperatures = Temperatures::new();
+    let source = TempSource::hashboard(HashboardIndex(0), SENSOR);
+    temperatures.update(reading(source, 85));
+    embassy_time::MockDriver::get().advance(crate::chain::RESTART_PAUSE);
+    temperatures.update(reading(source, 45));
+    assert_eq!(
+        temperatures.hashboards[0].stats().map(|stats| stats.max),
+        Some(Temperature::from_celsius(45))
+    );
 }

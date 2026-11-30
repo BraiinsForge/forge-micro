@@ -26,11 +26,15 @@
 use crate::{Reading, TempSource};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::watch::Watch;
+use embassy_time::Instant;
 use ubos_config::{PidTarget, Source, Statistic};
 use ubos_core::units::Temperature;
 
+use ubos_core::index::MAX_CHAINS;
+
 use crate::danger::FlagWatch;
 use crate::filter::TempFilter;
+use crate::peak::Peak;
 use crate::{TempSample, TempStats, WATCH_CAPACITY};
 
 #[cfg(test)]
@@ -94,6 +98,16 @@ pub(crate) struct Temperatures {
     hashboard: TempFilter,
     chip: TempFilter,
     ambient: TempFilter,
+    /// The sensors of each hashboard, which the sampling task reads in
+    /// turn as a chain reads its chips.
+    hashboards: [Peak; MAX_CHAINS],
+    /// Whether a sensor of each hashboard answered since the last sample,
+    /// so a hashboard whose sensors fall silent leaves the window.
+    answered: [bool; MAX_CHAINS],
+    /// When a sensor of each hashboard last answered, so an outage
+    /// restarts the peak as it does for a chain, see
+    /// [`RESTART_PAUSE`](crate::chain::RESTART_PAUSE).
+    last_answer: [Option<Instant>; MAX_CHAINS],
 }
 
 impl Temperatures {
@@ -102,6 +116,9 @@ impl Temperatures {
             hashboard: TempFilter::new(),
             chip: TempFilter::new(),
             ambient: TempFilter::new(),
+            hashboards: [const { Peak::new() }; MAX_CHAINS],
+            answered: [false; MAX_CHAINS],
+            last_answer: [None; MAX_CHAINS],
         }
     }
 
@@ -112,16 +129,37 @@ impl Temperatures {
         self.ambient.end_sample();
     }
 
-    /// Fold `reading` into the filter of its kind, whichever chain or
-    /// sensor it names.
+    /// Fold `reading` into the peak of its hashboard or the filter of
+    /// its kind. The die of a chip goes to the peak of its chain instead,
+    /// see [`update_dies`](Self::update_dies).
     pub(crate) fn update(&mut self, reading: Reading) {
-        let filter = match reading.source {
-            TempSource::Hashboard { .. } => &mut self.hashboard,
-            TempSource::Chip { .. } => &mut self.chip,
-            TempSource::Ambient => &mut self.ambient,
-            TempSource::Mcu | TempSource::ControlBoard | TempSource::Psu => return,
-        };
-        filter.update(reading.value);
+        match reading.source {
+            TempSource::Hashboard { chain, address } => {
+                let slot = chain.slot();
+                let (Some(sensors), Some(answered), Some(last_answer)) = (
+                    self.hashboards.get_mut(slot),
+                    self.answered.get_mut(slot),
+                    self.last_answer.get_mut(slot),
+                ) else {
+                    return;
+                };
+                let now = Instant::now();
+                let paused = last_answer.is_some_and(|last| {
+                    now.saturating_duration_since(last) >= crate::chain::RESTART_PAUSE
+                });
+                if paused {
+                    *sensors = Peak::new();
+                }
+                sensors.record(address, reading.value);
+                *answered = true;
+                *last_answer = Some(now);
+            }
+            TempSource::Ambient => self.ambient.update(reading.value),
+            TempSource::Chip { .. }
+            | TempSource::Mcu
+            | TempSource::ControlBoard
+            | TempSource::Psu => {}
+        }
     }
 
     /// Fold the hottest and the mean die of the chains of a sample into
@@ -129,6 +167,20 @@ impl Temperatures {
     /// dies reach the filter as the summary of every sample.
     pub(crate) fn update_dies(&mut self, dies: TempStats) {
         self.chip.update_stats(dies);
+    }
+
+    /// Fold the peak and the mean of each hashboard whose sensors
+    /// answered since the last sample into the hashboard filter. Each
+    /// hashboard counts once, as each chain does in the chip filter.
+    pub(crate) fn sample_hashboards(&mut self) {
+        for (sensors, answered) in self.hashboards.iter().zip(&mut self.answered) {
+            if !core::mem::take(answered) {
+                continue;
+            }
+            if let Some(stats) = sensors.stats() {
+                self.hashboard.update_stats(stats);
+            }
+        }
     }
 
     /// The chip and hashboard values, or `None` when neither has

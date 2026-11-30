@@ -35,13 +35,14 @@
 //! Cooling subscribes to the one temperature that its PID follows,
 //! through [`Handle::subscribe_pid_temperature`].
 //!
-//! The die of a chip goes into no filter when it arrives, whichever
-//! source read it, because a chain reads each chip once in a pass. The
-//! task folds it into the peak of its chain, in `peak`, and on each
-//! tick it takes the hottest and the mean die, in `chain`, for the chains
-//! that have reported a die. It keeps the hottest die of each chain in
-//! [`ChainReadings`], which the API and the tuner read through
-//! [`Handle::chains`].
+//! The die of a chip and the reading of a hashboard sensor go into no
+//! filter when they arrive, because a chain reads each chip and the
+//! sampling task each sensor once in a pass. The task folds each into the
+//! peak of its chain or its hashboard, in `peak`, and on each tick it
+//! takes the hottest and the mean of each, in `chain` for the chains that
+//! have reported a die and in `temps` for the hashboards. It keeps the
+//! hottest die of each chain in [`ChainReadings`], which the API and the
+//! tuner read through [`Handle::chains`].
 //!
 //! A board with nothing powered has no reading, which is no fault:
 //! "Chain presence" in `docs/MINING.md`.
@@ -322,7 +323,7 @@ impl Handle {
 
 /// Give `reading` its series, check it against the limit of its kind,
 /// and keep it for the next tick: the die of a chip in the peak of its
-/// chain, and any other reading in the filter of its kind. The check is
+/// chain, and any other reading in the temperatures. The check is
 /// here so that a hot reading sets the flag when it arrives and not on
 /// the next tick.
 fn take_reading(
@@ -392,6 +393,7 @@ pub async fn run(_runner: &mut Runner, config_handle: ConfigHandle) -> ! {
                 if let Some(dies) = chains.sample() {
                     temperatures.update_dies(dies);
                 }
+                temperatures.sample_hashboards();
                 let config = config_handle.current().await;
                 temperatures.publish(&WATCHES);
                 temperatures.publish_pid(config.cooling.target, &WATCHES);
