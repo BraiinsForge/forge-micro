@@ -139,6 +139,29 @@ fn dominant_priority_order_below_broken_fan() {
     assert_eq!(reasons.dominant(), Some(PauseReason::UserRequest));
 }
 
+/// Every reason, most severe first. Written out here so that the test
+/// does not read the rank from the code it checks.
+const BY_SEVERITY: [PauseReason; 4] = [
+    PauseReason::BrokenFan,
+    PauseReason::TunerFault,
+    PauseReason::OtaUpdate,
+    PauseReason::UserRequest,
+];
+
+#[test]
+fn of_two_active_reasons_the_dominant_one_is_the_more_severe() {
+    for (rank, &first) in BY_SEVERITY.iter().enumerate() {
+        for &second in &BY_SEVERITY[rank + 1..] {
+            let both = PauseReasons::default().assert(first).assert(second);
+            assert_eq!(
+                both.dominant(),
+                Some(first),
+                "{first:?} must outrank {second:?}"
+            );
+        }
+    }
+}
+
 #[test]
 fn a_user_resume_lifts_only_the_users_own_pause() {
     let reasons = PauseReasons::default()
