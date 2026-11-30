@@ -30,6 +30,10 @@
 //! configured constant under `FanMode::Fixed`. The failsafes below are
 //! not part of that choice: a reading with no measurement and a stalled
 //! thermal task force the fan to full in either mode.
+//!
+//! Each rule of the loop is on the item that keeps it: the failsafes on
+//! `Hold`, the switch between the modes on `Cooling::on_tick`, and the
+//! series the loop publishes on `publish_state` and `publish_pid`.
 
 #![no_std]
 #![allow(clippy::missing_errors_doc)]
@@ -276,7 +280,9 @@ enum Hold {
     None,
     /// The last reading carried no measurement, so the fan parks at full
     /// rather than following a value never measured. The control tick
-    /// hands nothing back in between, which would cycle it.
+    /// hands nothing back in between, which would cycle it. An idle
+    /// board is in this state, because the window of its thermal filter
+    /// holds no reading.
     NoMeasurement,
     /// No reading inside the stale window, so the PID can no longer be
     /// trusted.
@@ -450,7 +456,8 @@ impl Cooling {
     /// raises the fan to the floor instead, which is what the transition
     /// out of fixed needs: the PID commands nothing until the next
     /// reading, so a low fixed duty would otherwise hold for a whole
-    /// sample interval after the operator left fixed mode.
+    /// sample interval after the operator left fixed mode. A duty above
+    /// the floor stands until that reading.
     fn on_tick(&mut self, now: Instant) -> Step {
         let silence = now.duration_since(self.last_reading);
         if silence >= self.stale {
@@ -481,6 +488,10 @@ impl Cooling {
 /// the most recent tach readings, so a thermal wake republishes fresh
 /// PWM with the last sample instead of reading the counter over a short,
 /// uneven window.
+///
+/// `fan_speed_control` is the duty the loop commands, in percent, and
+/// `fan_rpm` is one series for each tachometer, with the `fan` label of
+/// [`TachReader::LABELS`].
 fn publish_state<const N: usize>(
     runner: &Runner,
     pwm: FanPwm,
@@ -517,7 +528,8 @@ fn publish_state<const N: usize>(
 /// it follows. Every `pid_source` series is pushed on each step,
 /// so a pair the PID stopped following reads 0, and all four read 0
 /// while the PID does not run, as `miner_state` marks the miner's
-/// state.
+/// state. The gauge has no push then, so both of its series leave the
+/// exposition when their TTL passes.
 fn publish_pid(pid: Option<PidInput>) {
     if let Some(input) = pid {
         for (role, temp) in [("measured", input.temp), ("target", input.target)] {

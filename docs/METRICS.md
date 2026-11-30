@@ -445,26 +445,11 @@ floating-point to the exposition path.
 
 Code: `ubos/ubos-cooling/src/lib.rs`.
 
-`ubos_cooling::run_cooling` writes these series on every step of the
-cooling loop:
-
-- `fan_speed_control` is the fan duty that the loop commands, from 0 to
-  100.
-- `fan_rpm` is the speed of a fan. A board with more than one
-  tachometer adds the `fan` label.
-- `pid_temperature_celsius{type="measured"}` is the value
-  that the PID follows. The raw readings behind it are under
-  "Reading series" above.
-- `pid_temperature_celsius{type="target"}` is the setpoint
-  for that value.
-- `pid_source{source="...",stat="..."}` carries one series for
-  each kind and statistic. The series that the PID follows reads 1, and
-  the other three read 0.
-
-If the fan mode is fixed, or a failsafe holds the fan at full, the PID
-does not run. Then every `pid_source` series reads 0, and the PID
-pushes no `pid_temperature_celsius` series, so both leave the
-exposition when their TTL passes.
+`ubos_cooling::run_cooling` writes `fan_speed_control`, `fan_rpm`,
+`pid_temperature_celsius` and `pid_source` on every step of the cooling
+loop. The rustdoc of `publish_state` and `publish_pid` in that file
+says what each series holds. It also says when the PID series read 0
+and when they leave the exposition.
 
 ## Per-pool series
 
