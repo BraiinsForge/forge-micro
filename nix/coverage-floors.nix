@@ -61,7 +61,7 @@ in
     ubos-config-std = targets.logic;
     ubos-core = 79;
     ubos-events = targets.logic;
-    ubos-manager = 38;
+    ubos-manager = targets.logic;
 
     embedded-i2c-unix = glue;
     host-runner = glue;
