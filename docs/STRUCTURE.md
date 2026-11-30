@@ -70,7 +70,8 @@ and drives the mining handle from the pause reasons it aggregates;
 hardware and protocol crates sit beside the chain without participating
 in it. `ubos-machine`'s pure descriptor data sits below the crates
 that read it: `ubos-mining` and `ubos-thermal` each depend on
-`ubos-machine` for `MAX_CHAINS` and for the hashboard descriptor.
+`ubos-machine` for `MAX_CHAINS` and for the hashboard descriptor, and
+`ubos-cooling` depends on it for `PidTuning`.
 
 Each crate holds the state that it produces, and a consumer reads that
 state through the handle of the crate. `ubos-mining` holds the hashrate
