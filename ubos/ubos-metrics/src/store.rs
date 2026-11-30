@@ -28,7 +28,7 @@ use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::channel::{Channel, SendDynamicSender};
 use embassy_sync::mutex::Mutex;
 use embassy_time::Instant;
-use portable_atomic::AtomicU32;
+use portable_atomic::{AtomicBool, AtomicU32, Ordering};
 use ubos_logging::warn;
 
 use ubos_core::units::Temperature;
@@ -130,6 +130,9 @@ fn push_escaped_label_value(key: &mut heapless::String<KEY_CAPACITY>, value: &st
     }
     Some(())
 }
+
+/// Set by the first push that finds the series map full in a boot.
+static MAP_FULL_REPORTED: AtomicBool = AtomicBool::new(false);
 
 /// The sender of the channel a board declares, from
 /// [`MetricsStatics::install`]. It is behind a blocking mutex and not in
@@ -294,5 +297,10 @@ fn upsert_metric<const MAX: usize>(
     map.retain(|_, held| !held.expiry.is_some_and(|expiry| expiry.is_expired(now_ms)));
     if map.insert(key, stored).is_err() {
         warn!("metrics map full, dropping metric");
+        // Each push of a new series fails the same way, so the event is
+        // for the first of the boot.
+        if !MAP_FULL_REPORTED.swap(true, Ordering::Relaxed) {
+            crate::events::metrics_map_full();
+        }
     }
 }

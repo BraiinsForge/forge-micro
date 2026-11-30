@@ -29,6 +29,7 @@ const EVENT_REGISTRY: &[&[EventDef]] = &[
     ubos_config::events::CATALOG,
     ubos_thermal::events::CATALOG,
     ubos_mining::events::CATALOG,
+    ubos_metrics::events::CATALOG,
     ubos_psu::events::CATALOG,
     ubos_manager::events::CATALOG,
     ubos_api::events::CATALOG,

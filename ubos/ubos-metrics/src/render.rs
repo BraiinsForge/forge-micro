@@ -26,6 +26,7 @@ use core::fmt::{self, Write as _};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::mutex::MutexGuard;
 use embassy_time::Instant;
+use portable_atomic::{AtomicBool, Ordering};
 use ubos_logging::warn;
 
 use crate::freshness::Expiry;
@@ -36,6 +37,9 @@ use crate::store::{MetricKey, MetricsStatics, StoredValue};
 mod tests;
 
 const MILLIS_PER_SECOND: u64 = 1_000;
+
+/// Set by the first truncated exposition of a boot.
+static TRUNCATED_REPORTED: AtomicBool = AtomicBool::new(false);
 
 /// A rendered exposition. It holds the body buffer of the store until it
 /// drops, so a second scrape waits for the first to finish its write.
@@ -77,6 +81,11 @@ impl<const MAX: usize, const BODY: usize, const DEPTH: usize> MetricsStatics<MAX
                     "prometheus response buffer overflow; truncated exposition served \
                      (raise the board's METRICS_RESPONSE_BYTES or reduce series count)"
                 );
+                // The scraper asks again each time, so the event is for
+                // the first overflow of the boot.
+                if !TRUNCATED_REPORTED.swap(true, Ordering::Relaxed) {
+                    crate::events::metrics_truncated();
+                }
             }
             writer.len
         };
