@@ -70,6 +70,23 @@ pub(crate) async fn publish_machine_facts(board: &HashboardDescriptor, chains: u
 /// How often the chain snapshot and the metrics are published.
 const PUBLISH_INTERVAL: Duration = Duration::from_secs(2);
 
+/// The ticks between two reads of the error counters. A chain on a bad
+/// line adds an error to each tick, and an event for each tick fills the
+/// event ring in minutes, so the events carry the count of 60 seconds.
+const COUNT_EVENT_TICKS: u32 = 30;
+
+/// Emit the count events of every chain that counted something since the
+/// last call.
+fn emit_count_events() {
+    for (chain, stats) in crate::stats::handle().chains().enumerate() {
+        let chain = u8::try_from(chain).unwrap_or(u8::MAX);
+        let errors = stats.take_uart_errors();
+        if errors != 0 {
+            crate::events::chain_uart_errors(chain, errors);
+        }
+    }
+}
+
 /// Publish the miner state and the confirmed accounting of each hashboard
 /// every [`PUBLISH_INTERVAL`], to the readers of [`MiningHandle::chains`]
 /// and to the metrics store. A hashboard series carries the `hashboard`
@@ -77,8 +94,14 @@ const PUBLISH_INTERVAL: Duration = Duration::from_secs(2);
 /// publishes its own commanded and measured rail voltages.
 pub async fn run_miner_metrics_publisher(mining: MiningHandle, pool_slots: usize) -> ! {
     let mut ticker = Ticker::every(PUBLISH_INTERVAL);
+    let mut ticks = 0u32;
     loop {
         ticker.next().await;
+        ticks += 1;
+        if ticks == COUNT_EVENT_TICKS {
+            ticks = 0;
+            emit_count_events();
+        }
         crate::control::publish_chains();
         let chains = mining.chains();
         for (chain, stats) in chains.iter().enumerate() {

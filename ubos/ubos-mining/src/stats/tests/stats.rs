@@ -223,6 +223,23 @@ fn share_counts_sum_across_chains() {
 }
 
 #[test]
+fn a_take_returns_the_count_since_the_last_take_and_resets_it() {
+    let stats = ChainStats::new();
+    stats.add_uart_error();
+    stats.add_uart_error();
+    assert_eq!(stats.take_uart_errors(), 2);
+    assert_eq!(stats.take_uart_errors(), 0);
+}
+
+#[test]
+fn the_event_counters_saturate_instead_of_wrapping() {
+    let stats = ChainStats::new();
+    stats.uart_errors.store(u32::MAX, Ordering::Relaxed);
+    stats.add_uart_error();
+    assert_eq!(stats.take_uart_errors(), u32::MAX);
+}
+
+#[test]
 fn desync_bytes_saturate_instead_of_wrapping() {
     let stats = ChainStats::new();
     stats.add_desync_bytes(u32::MAX - 1);

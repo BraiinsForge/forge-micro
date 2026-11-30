@@ -214,6 +214,7 @@ struct Harness<'a, const N: usize> {
     scheduler: Pinned,
     registry: WorkRegistry,
     mask_watch: VersionMaskWatch,
+    stats: ChainStats,
 }
 
 impl<'a, const N: usize> Harness<'a, N> {
@@ -233,12 +234,17 @@ impl<'a, const N: usize> Harness<'a, N> {
             scheduler: Pinned::new(pinned_slot),
             registry,
             mask_watch: VersionMaskWatch::default(),
+            stats: ChainStats::new(),
         }
     }
 
     fn dispatch(&mut self) -> Option<usize> {
+        let mut io = SerialIo {
+            serial: &mut self.serial,
+            stats: &self.stats,
+        };
         block_on(self.actor.dispatch_work(
-            &mut self.serial,
+            &mut io,
             &self.scheduler,
             &mut self.driver,
             &mut self.registry,
@@ -1758,8 +1764,10 @@ impl BaudRate for FlakySerial {
 #[test]
 fn transport_read_consumes_a_line_error_and_returns_the_bytes_behind_it() {
     let mut serial = FlakySerial { reads: 0 };
+    let stats = ChainStats::new();
     let mut io = SerialIo {
         serial: &mut serial,
+        stats: &stats,
     };
     let mut buf = [0u8; 8];
 
@@ -1771,6 +1779,7 @@ fn transport_read_consumes_a_line_error_and_returns_the_bytes_behind_it() {
         serial.reads, 2,
         "the error consumed one attempt, the bytes came on the next"
     );
+    assert_eq!(stats.take_uart_errors(), 1, "the line error was counted");
 }
 
 #[test]
@@ -1926,8 +1935,13 @@ fn dispatch_and_submit(
     });
     let mut mask_watch = VersionMaskWatch::default();
 
+    let stats = ChainStats::new();
+    let mut io = SerialIo {
+        serial: &mut serial,
+        stats: &stats,
+    };
     block_on(actor.dispatch_work(
-        &mut serial,
+        &mut io,
         &scheduler,
         &mut driver,
         &mut registry,
@@ -2039,8 +2053,13 @@ fn dispatch_job(session: &AsicSession<1>, chain: HashboardIndex, chains: usize) 
     });
     let mut mask_watch = VersionMaskWatch::default();
 
+    let stats = ChainStats::new();
+    let mut io = SerialIo {
+        serial: &mut serial,
+        stats: &stats,
+    };
     block_on(actor.dispatch_work(
-        &mut serial,
+        &mut io,
         &scheduler,
         &mut driver,
         &mut registry,

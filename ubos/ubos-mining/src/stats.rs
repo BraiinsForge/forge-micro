@@ -22,9 +22,10 @@
 //!
 //! Each `ChainStats` is owned by the board. That chain's serial actor
 //! and the miner write it, and the API, the display and the metrics
-//! publisher read it. The serial actor's `Reset` command also runs
-//! [`ChainStats::clear`], which puts every per-bring-up field back to
-//! its initial value. The chip count has one
+//! publisher read it; the publisher also resets the event counts with
+//! the `take_*` methods. The serial actor's `Reset`
+//! command also runs [`ChainStats::clear`], which puts every
+//! per-bring-up field back to its initial value. The chip count has one
 //! writer, the miner, which stores it with the enumeration outcome that
 //! produced it; the serial actor reports the count it read to the miner
 //! and writes nothing here, so the count and the presence can never
@@ -57,6 +58,8 @@ const NO_POOL: u8 = u8::MAX;
 pub struct ChainStats {
     hashrate: HashrateEstimator,
     desync_bytes: AtomicU32,
+    /// The UART errors since the last [`Self::take_uart_errors`].
+    uart_errors: AtomicU32,
     pool_shares: [AtomicU64; MAX_POOL_SLOTS],
     frequency_khz: AtomicU32,
     active_pool: AtomicU8,
@@ -72,6 +75,7 @@ impl ChainStats {
         Self {
             hashrate: HashrateEstimator::new(),
             desync_bytes: AtomicU32::new(0),
+            uart_errors: AtomicU32::new(0),
             pool_shares: [const { AtomicU64::new(0) }; MAX_POOL_SLOTS],
             frequency_khz: AtomicU32::new(0),
             active_pool: AtomicU8::new(NO_POOL),
@@ -100,6 +104,20 @@ impl ChainStats {
             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |held| {
                 Some(held.saturating_add(n))
             });
+    }
+
+    /// Saturating, for the reason of [`Self::add_desync_bytes`].
+    pub fn add_uart_error(&self) {
+        let _ = self
+            .uart_errors
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |held| {
+                Some(held.saturating_add(1))
+            });
+    }
+
+    /// The UART errors since the last call, which resets the count.
+    pub fn take_uart_errors(&self) -> u32 {
+        self.uart_errors.swap(0, Ordering::Relaxed)
     }
 
     /// See [`HashrateEstimator::hashrate`].

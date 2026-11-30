@@ -338,6 +338,9 @@ impl VersionMaskWatch {
 /// can achieve, so no vendor rate mapping lives here.
 struct SerialIo<'a, S> {
     serial: &'a mut S,
+    /// Counts each read, write and flush error for the event of the
+    /// chain, beside the log line of the error.
+    stats: &'a ChainStats,
 }
 
 impl<S> Transport for SerialIo<'_, S>
@@ -348,12 +351,14 @@ where
         trace!("TX ({} bytes): {}", bytes.len(), HexBytes(bytes));
         if let Err(e) = self.serial.write_all(bytes).await {
             error!("Serial write error: {:?}", Debug2Format(&e));
+            self.stats.add_uart_error();
         }
     }
 
     async fn flush(&mut self) {
         if let Err(e) = self.serial.flush().await {
             error!("Serial flush error: {:?}", Debug2Format(&e));
+            self.stats.add_uart_error();
         }
     }
 
@@ -379,6 +384,7 @@ where
                 }
                 Ok(Err(e)) => {
                     warn!("Serial read error: {:?}", Debug2Format(&e));
+                    self.stats.add_uart_error();
                 }
                 Err(_) => return 0,
             }
@@ -790,9 +796,13 @@ impl Serial {
 
             match select4(cmd_arm, park_arm, tick_arm, result_arm).await {
                 Either4::Third(()) => {
+                    let mut io = SerialIo {
+                        serial: &mut serial,
+                        stats,
+                    };
                     let dispatched = self
                         .dispatch_work(
-                            &mut serial,
+                            &mut io,
                             &scheduler,
                             &mut driver,
                             &mut registry,
@@ -828,10 +838,12 @@ impl Serial {
                     // ghost; drop the driver's buffered partial frame.
                     driver.line_error();
                     stats.add_desync_bytes(driver.take_desync());
+                    stats.add_uart_error();
                 }
                 Either4::Fourth(ResultEvent::PollDue(status_turn)) => {
                     let mut io = SerialIo {
                         serial: &mut serial,
+                        stats,
                     };
                     if status_turn {
                         driver.status_turn(&mut io).await;
@@ -892,7 +904,7 @@ impl Serial {
     /// run of the actor rather than for the life of the handle.
     async fn dispatch_work<S, const N: usize, Sch: Scheduler<N>>(
         &self,
-        serial: &mut S,
+        io: &mut SerialIo<'_, S>,
         scheduler: &Sch,
         driver: &mut impl ChainDriver,
         registry: &mut WorkRegistry,
@@ -983,11 +995,10 @@ impl Serial {
             merkle_root: assignment.merkle_root,
             prev_hash: assignment.prev_hash,
         };
-        let mut io = SerialIo { serial };
         // No current driver returns an error from send_work — a raw write
         // failure surfaces one layer down in SerialIo — but the trait
         // allows a future family to refuse a job, so log and keep mining.
-        if let Err(e) = driver.send_work(&mut io, &job).await {
+        if let Err(e) = driver.send_work(io, &job).await {
             error!("Failed to send work: {:?}", Debug2Format(&e));
             return None;
         }
@@ -1134,7 +1145,7 @@ impl Serial {
                 // the command arm, so the core-1 park is unserviceable
                 // until they return; see park_if_requested.
                 let count = {
-                    let mut io = SerialIo { serial };
+                    let mut io = SerialIo { serial, stats };
                     driver.reset_and_enumerate(&mut io, board).await
                 };
                 stats.add_desync_bytes(driver.take_desync());
@@ -1146,7 +1157,7 @@ impl Serial {
             }
             SerialMessage::Configure => {
                 let result = {
-                    let mut io = SerialIo { serial };
+                    let mut io = SerialIo { serial, stats };
                     driver.configure(&mut io, board).await
                 };
                 let result = result
@@ -1157,7 +1168,7 @@ impl Serial {
             }
             SerialMessage::PvtSweep => {
                 let answered = {
-                    let mut io = SerialIo { serial };
+                    let mut io = SerialIo { serial, stats };
                     driver.pvt_sweep(&mut io).await
                 };
                 stats.add_desync_bytes(driver.take_desync());
@@ -1174,7 +1185,7 @@ impl Serial {
             }
             SerialMessage::SetFrequency(freq) => {
                 let result = {
-                    let mut io = SerialIo { serial };
+                    let mut io = SerialIo { serial, stats };
                     driver.set_frequency(&mut io, freq).await
                 };
                 stats.add_desync_bytes(driver.take_desync());
