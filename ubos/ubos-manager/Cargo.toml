@@ -24,3 +24,15 @@ ubos-mining     = { workspace = true, default-features = false }
 ubos-core       = { workspace = true }
 ubos-logging    = { workspace = true }
 ubos-events     = { workspace = true, default-features = false }
+
+[dev-dependencies]
+# The `run_manager` tests publish on `CriticalSectionRawMutex`-backed
+# watches and channels, so the host test binary needs a linkable
+# critical-section implementation. The std impl is host-only and never
+# reaches firmware.
+critical-section = { workspace = true, features = ["std"] }
+# Each `run_manager` test takes the manager and mining handles in a
+# process of its own.
+rusty-fork       = { workspace = true }
+# The tests play the miner, which reads the commands the manager sends.
+ubos-mining      = { workspace = true, default-features = false, features = ["test-support"] }

@@ -4479,8 +4479,10 @@ version = "0.1.0"
 name = "ubos-manager"
 version = "0.1.0"
 dependencies = [
+ "critical-section",
  "defmt 1.2.0",
  "embassy-sync 0.8.0",
+ "rusty-fork",
  "ubos-core",
  "ubos-events",
  "ubos-logging",

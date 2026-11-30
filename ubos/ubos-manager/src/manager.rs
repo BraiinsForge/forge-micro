@@ -25,6 +25,10 @@ use ubos_mining::Handle as MiningHandle;
 use crate::Runner;
 use crate::pause::{Edge, PauseReason, PauseReasons};
 
+#[cfg(test)]
+#[path = "tests/manager.rs"]
+mod tests;
+
 /// Record the event that names the cause of a halt, so the operator
 /// reads why mining stopped.
 fn record_halt(reason: PauseReason) {

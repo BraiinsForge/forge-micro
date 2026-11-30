@@ -28,6 +28,11 @@
 #![allow(clippy::missing_panics_doc)]
 #![allow(clippy::module_name_repetitions)]
 
+// The host test binary links std for the `rusty-fork` macro and for the
+// event ring the `run_manager` tests read.
+#[cfg(test)]
+extern crate std;
+
 pub(crate) mod manager;
 pub(crate) mod message;
 pub mod pause;
