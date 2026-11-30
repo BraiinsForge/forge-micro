@@ -195,6 +195,11 @@ where
         .await;
         if miner.chains.iter().any(ChainHandle::is_present) {
             miner.empty_cycles = 0;
+            let present = miner.chains.iter().filter(|c| c.is_present()).count();
+            crate::events::bring_up_completed(
+                u8::try_from(present).unwrap_or(u8::MAX),
+                u8::try_from(miner.chains.len()).unwrap_or(u8::MAX),
+            );
             return BringUpNext::Present(StartWork);
         }
         if !miner.empty_cycle_spends_the_budget() {
@@ -202,6 +207,7 @@ where
                 "mining: no chain present on cycle {} of {}; cutting rail and retrying",
                 miner.empty_cycles, BRING_UP_CYCLES
             );
+            crate::events::bring_up_retried(miner.empty_cycles);
             return BringUpNext::Retry(Recover::after_fault());
         }
         error!(
