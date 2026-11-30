@@ -138,6 +138,14 @@ UBOS_OPENAPI_WRITE=1 cargo test --no-default-features --features schema
 The OTA upload routes and their headers are in that document. The
 flash layout is in `docs/OTA.md`.
 
+### Events
+
+`GET /api/system/events` and `GET /api/system/events/catalog` serve the
+event ring. The crate documentation of `ubos-events`, in
+[`ubos/ubos-events/src/lib.rs`](../ubos/ubos-events/src/lib.rs),
+describes the answer of each route, the `since` query and the width of
+each argument in the catalog.
+
 ### Metrics (port 8081)
 
 | Method | Path       | Description                                                |

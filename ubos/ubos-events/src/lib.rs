@@ -108,6 +108,58 @@
 //! // Safety: called once at boot before any task is spawned.
 //! ubos_events::init(unsafe { &mut *core::ptr::addr_of_mut!(BACKING) }, ubos_net::wall_clock_secs);
 //! ```
+//!
+//! # HTTP routes
+//!
+//! `ubos-api` serves the ring on two routes. Both need a login, like every
+//! other route under `/api/`, and a request with no login gets `401`.
+//!
+//! | Method | Path                         | Description                                  |
+//! |--------|------------------------------|----------------------------------------------|
+//! | GET    | `/api/system/events`         | The records of the ring, oldest first        |
+//! | GET    | `/api/system/events/catalog` | The table that turns a record into a message |
+//!
+//! `GET /api/system/events` answers `{"events":[...]}`. The query
+//! `?since=<seq>` returns only the records with a larger `seq`, so a client
+//! that keeps the highest `seq` it has seen reads only the new records. If
+//! the ring has overwritten records after `since`, the answer starts at the
+//! oldest record that is left, and the jump in `seq` shows the gap. A `since`
+//! that is not a number counts as 0.
+//!
+//! Each entry of `events` is one [`EventRecord`] with these keys:
+//!
+//! | Key    | Meaning                                                               |
+//! |--------|-----------------------------------------------------------------------|
+//! | `seq`  | The position of the record. It grows by one for each record.          |
+//! | `ts`   | Seconds since boot before the first NTP sync, Unix seconds after it.  |
+//! | `sev`  | `"info"`, `"warn"` or `"error"`.                                      |
+//! | `code` | The code of the event. The catalog entry with this code describes it. |
+//! | `args` | The values of the event as 22 lower-case hex digits, 11 bytes.        |
+//!
+//! `GET /api/system/events/catalog` answers an array with one [`EventDef`]
+//! for each event that the firmware can record. The answer is `[]` before
+//! the firmware installs the catalogs. An entry has `code`, `sev`, `fmt` and
+//! `args`. The text `fmt` has one `{}` for each entry of `args`, in order.
+//! Each entry of `args` is one [`ArgWidth`], and it gives the width of one
+//! value in the `args` of a record:
+//!
+//! | Entry of `args`   | Bytes | How a client shows the value                   |
+//! |-------------------|-------|------------------------------------------------|
+//! | `"u8"`, `"i8"`    | 1     | An integer.                                    |
+//! | `"u16"`, `"i16"`  | 2     | An integer.                                    |
+//! | `"u32"`, `"i32"`  | 4     | An integer.                                    |
+//! | `"temperature"`   | 4     | Signed millidegrees Celsius, shown in degrees. |
+//! | `"frequency"`     | 4     | kHz, shown in MHz.                             |
+//! | `"voltage"`       | 4     | mV, shown in volts.                            |
+//! | `"power"`         | 4     | mW, shown in watts.                            |
+//! | `"efficiency"`    | 4     | mJ/TH, shown in J/TH.                          |
+//! | `{"cause":[...]}` | 1     | The word at the index that the byte gives.     |
+//!
+//! The words of a cause are in the order of their numbers. A client shows
+//! the number when the list has no word at that index. The catalog of one
+//! board can hold more entries than the catalog of another, because a board
+//! adds its own entries. A record whose code is not in the catalog has no
+//! message, and a client shows its code.
 
 #![cfg_attr(not(feature = "std"), no_std)]
 
