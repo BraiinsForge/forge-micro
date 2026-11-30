@@ -67,12 +67,12 @@ exclude = ["micro-sv2"]
 
 [workspace.package]
 license = "GPL-3.0-or-later"
-version = "0.0.1"
 edition = "2024"
 publish = false
 
 [workspace.metadata.crane]
 name = "ubos-main"
+version = "0.0.1"
 
 # The host tests take their critical-section implementation from a
 # `critical-section` dev-dependency with the `std` feature. The crate
