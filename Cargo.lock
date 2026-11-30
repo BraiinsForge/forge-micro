@@ -4303,6 +4303,7 @@ dependencies = [
  "ubos-config",
  "ubos-core",
  "ubos-logging",
+ "ubos-machine",
  "ubos-metrics",
  "ubos-temperature",
  "ubos-thermal",
@@ -4465,6 +4466,7 @@ version = "0.1.0"
 dependencies = [
  "defmt 1.2.0",
  "ubos-asic",
+ "ubos-config",
  "ubos-core",
  "ubos-eeprom",
  "ubos-psu",

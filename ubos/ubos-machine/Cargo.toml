@@ -12,6 +12,7 @@ version = "0.1.0"
 defmt = [
     "dep:defmt",
     "ubos-asic/defmt",
+    "ubos-config/defmt",
     "ubos-eeprom/defmt",
     "ubos-psu/defmt",
     "ubos-temperature/defmt",
@@ -23,6 +24,9 @@ workspace = true
 [dependencies]
 defmt            = { workspace = true, optional = true }
 ubos-asic        = { workspace = true }
+# A hashboard descriptor holds the values its model hands to a new
+# config, in the type the config schema declares.
+ubos-config      = { workspace = true }
 ubos-core        = { workspace = true }
 ubos-eeprom      = { workspace = true }
 ubos-psu         = { workspace = true }
