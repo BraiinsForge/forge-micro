@@ -251,7 +251,17 @@ impl Runner {
     }
 
     /// Take the next halt or resume.
+    #[cfg(not(feature = "test-support"))]
     pub(crate) async fn next_message(&self) -> Message {
+        COMMAND_CHANNEL.receive().await
+    }
+
+    /// Take the next halt or resume. Public under `test-support`, so a
+    /// test in another crate can play the miner and read the commands
+    /// that reach it. Firmware must not enable the feature: any task could
+    /// then take the commands that belong to the miner.
+    #[cfg(feature = "test-support")]
+    pub async fn next_message(&self) -> Message {
         COMMAND_CHANNEL.receive().await
     }
 }

@@ -19,7 +19,8 @@ defmt   = [
     "ubos-thermal/defmt",
 ]
 
-# The worker side of the park, for the tests of the crates that request it.
+# The worker side of the park and the command queue, for the tests of the
+# crates that drive mining.
 test-support = []
 
 [lints]
