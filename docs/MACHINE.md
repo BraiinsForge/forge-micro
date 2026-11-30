@@ -21,6 +21,9 @@ contracts:
   Its rustdoc says which tables take their size from it.
 - `MachineDescriptor` says what `chains` counts, and why the type is
   generic over its PSU.
+- `MachineDescriptor::cooling_pid` is the tuning of the cooling PID.
+  The firmware gives it to the cooling task, and the cooling loop reads
+  no gain from the stored config.
 
 This file holds what no single crate owns: the boundary between the
 descriptor data and the bindings of a firmware binary.
