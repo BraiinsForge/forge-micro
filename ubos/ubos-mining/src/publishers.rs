@@ -70,20 +70,17 @@ pub(crate) async fn publish_machine_facts(board: &HashboardDescriptor, chains: u
 /// How often the chain snapshot and the metrics are published.
 const PUBLISH_INTERVAL: Duration = Duration::from_secs(2);
 
-/// The ticks between two reads of the error counters. A chain on a bad
-/// line adds an error to each tick, and an event for each tick fills the
-/// event ring in minutes, so the events carry the count of 60 seconds.
+/// The ticks between two reads of the dropped shares. A chain behind a
+/// full pool queue can drop a share on each tick, and an event for each
+/// tick fills the event ring in minutes, so the event carries the count
+/// of 60 seconds.
 const COUNT_EVENT_TICKS: u32 = 30;
 
-/// Emit the count events of every chain that counted something since the
+/// Emit the count event of every chain that dropped a share since the
 /// last call.
 fn emit_count_events() {
     for (chain, stats) in crate::stats::handle().chains().enumerate() {
         let chain = u8::try_from(chain).unwrap_or(u8::MAX);
-        let errors = stats.take_uart_errors();
-        if errors != 0 {
-            crate::events::chain_uart_errors(chain, errors);
-        }
         let dropped = stats.take_dropped_shares();
         if dropped != 0 {
             crate::events::shares_dropped(chain, dropped);
@@ -113,6 +110,9 @@ pub async fn run_miner_metrics_publisher(mining: MiningHandle, pool_slots: usize
                 .label(HASHBOARD_LABEL, chain)
                 .try_push();
             metric!("uart_desync_bytes", Count(u64::from(stats.desync_bytes)))
+                .label(HASHBOARD_LABEL, chain)
+                .try_push();
+            metric!("uart_errors", Count(u64::from(stats.uart_errors)))
                 .label(HASHBOARD_LABEL, chain)
                 .try_push();
             metric!("hashboard_present", Flag(stats.presence.is_present()))

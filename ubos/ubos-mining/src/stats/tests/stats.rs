@@ -225,23 +225,28 @@ fn share_counts_sum_across_chains() {
 #[test]
 fn a_take_returns_the_count_since_the_last_take_and_resets_it() {
     let stats = ChainStats::new();
-    stats.add_uart_error();
-    stats.add_uart_error();
     stats.add_dropped_share();
-    assert_eq!(stats.take_uart_errors(), 2);
     assert_eq!(stats.take_dropped_shares(), 1);
-    assert_eq!(stats.take_uart_errors(), 0);
     assert_eq!(stats.take_dropped_shares(), 0);
 }
 
 #[test]
-fn the_event_counters_saturate_instead_of_wrapping() {
+fn the_uart_errors_are_a_lifetime_count_in_the_snapshot() {
+    let stats = ChainStats::new();
+    stats.add_uart_error();
+    stats.add_uart_error();
+    assert_eq!(stats.uart_errors(), 2);
+    assert_eq!(stats.snapshot().uart_errors, 2);
+}
+
+#[test]
+fn the_error_counters_saturate_instead_of_wrapping() {
     let stats = ChainStats::new();
     stats.uart_errors.store(u32::MAX, Ordering::Relaxed);
     stats.dropped_shares.store(u32::MAX, Ordering::Relaxed);
     stats.add_uart_error();
     stats.add_dropped_share();
-    assert_eq!(stats.take_uart_errors(), u32::MAX);
+    assert_eq!(stats.uart_errors(), u32::MAX);
     assert_eq!(stats.take_dropped_shares(), u32::MAX);
 }
 

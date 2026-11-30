@@ -58,7 +58,6 @@ const NO_POOL: u8 = u8::MAX;
 pub struct ChainStats {
     hashrate: HashrateEstimator,
     desync_bytes: AtomicU32,
-    /// The UART errors since the last [`Self::take_uart_errors`].
     uart_errors: AtomicU32,
     /// The submissions dropped since the last
     /// [`Self::take_dropped_shares`].
@@ -119,11 +118,6 @@ impl ChainStats {
             });
     }
 
-    /// The UART errors since the last call, which resets the count.
-    pub fn take_uart_errors(&self) -> u32 {
-        self.uart_errors.swap(0, Ordering::Relaxed)
-    }
-
     /// Saturating, for the reason of [`Self::add_desync_bytes`].
     pub fn add_dropped_share(&self) {
         let _ = self
@@ -163,6 +157,11 @@ impl ChainStats {
     #[must_use]
     pub fn desync_bytes(&self) -> u32 {
         self.desync_bytes.load(Ordering::Relaxed)
+    }
+
+    #[must_use]
+    pub fn uart_errors(&self) -> u32 {
+        self.uart_errors.load(Ordering::Relaxed)
     }
 
     /// Chip count of a `Present` chain, zero for any other state. Read
@@ -224,6 +223,7 @@ impl ChainStats {
             shares: self.share_count(),
             pool_shares,
             desync_bytes: self.desync_bytes(),
+            uart_errors: self.uart_errors(),
             active_pool: self.active_pool(),
         }
     }
@@ -262,6 +262,8 @@ pub struct ChainSnapshot {
     /// The lifetime chip shares that each pool slot was credited.
     pub pool_shares: [Shares; MAX_POOL_SLOTS],
     pub desync_bytes: u32,
+    /// The lifetime read, write, flush and line errors of the UART.
+    pub uart_errors: u32,
     /// The pool slot the chain is mining, or `None` if it has no work.
     pub active_pool: Option<usize>,
 }

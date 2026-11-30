@@ -1761,7 +1761,7 @@ fn transport_read_consumes_a_line_error_and_returns_the_bytes_behind_it() {
         serial.reads, 2,
         "the error consumed one attempt, the bytes came on the next"
     );
-    assert_eq!(stats.take_uart_errors(), 1, "the line error was counted");
+    assert_eq!(stats.uart_errors(), 1, "the line error was counted");
 }
 
 #[test]

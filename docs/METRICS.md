@@ -529,6 +529,9 @@ that bring-up of the chain pushes, as "Machine facts" says:
 - `uart_desync_bytes` — the chain's lifetime count of UART
   bytes that the driver discarded, on a failed CRC or to find the start
   of a frame.
+- `uart_errors` — the chain's lifetime count of UART errors: each
+  failed read, write and flush, and each line error such as a framing
+  error or an overrun.
 - `hashrate_hps` — the smoothed hashrate of the chain's own
   estimator.
 - `hashboard_shares{type="valid"}` — the chain's lifetime chip shares,
