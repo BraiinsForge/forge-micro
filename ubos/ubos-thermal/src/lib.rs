@@ -134,11 +134,18 @@ const WATCH_CAPACITY: usize = 4;
 
 static TAKEN: ubos_core::take_once::TakeOnce = ubos_core::take_once::TakeOnce::new("thermal");
 
-/// Depth of the input channel. The loop takes one reading at a time and
-/// yields after each, so the depth holds the readings of the sensors and
-/// the dies of the chains that arrive while it yields. A reading that
-/// finds it full is dropped, see [`Handle::submit`].
+/// Depth of the input channel. The loop takes a batch of readings and
+/// then yields, so the depth holds the readings of the sensors and the
+/// dies of the chains that arrive while it yields. A reading that finds
+/// it full is dropped, see [`Handle::submit`].
 const INPUT_DEPTH: usize = 256;
+
+/// How many readings the loop takes before it yields. A yield costs a
+/// round of the executor, so one reading per yield cannot keep up with a
+/// burst of dies while the executor is busy. The batch stays well under
+/// the depth of the metrics channel, which its ingest task drains only
+/// when the loop yields.
+const INPUT_BATCH: usize = 16;
 
 /// The readings that found the input channel full since the last tick.
 /// [`Handle::submit`] counts them from the task of any producer and the
@@ -396,6 +403,12 @@ pub async fn run(_runner: &mut Runner, config_handle: ConfigHandle) -> ! {
             }
             Either3::Second(reading) => {
                 take_reading(reading, &mut temperatures, &mut chains, &mut danger);
+                for _ in 1..INPUT_BATCH {
+                    let Ok(reading) = INPUT.try_receive() else {
+                        break;
+                    };
+                    take_reading(reading, &mut temperatures, &mut chains, &mut danger);
+                }
             }
             // A new limit judges the next reading, so a lowered limit does
             // not wait for a tick.

@@ -112,8 +112,8 @@ fn settle<F: Future>(thermal: &mut Pin<&mut F>) {
 }
 
 /// Poll `thermal` far enough to take a backlog of twice the depth of the
-/// input channel. The loop yields after each input, so an input costs a
-/// poll, and one that waited on the full channel costs a second.
+/// input channel. An input costs at most a poll, and one that waited on
+/// the full channel costs a second.
 fn settle_backlog<F: Future>(thermal: &mut Pin<&mut F>) {
     let mut cx = Context::from_waker(Waker::noop());
     for _ in 0..4 * super::INPUT_DEPTH {
@@ -294,6 +294,51 @@ rusty_fork_test! {
             super::INPUT.try_receive().is_err(),
             "the loop takes the readings between two ticks"
         );
+    }
+
+    #[test]
+    fn the_loop_takes_a_batch_of_readings_in_one_poll() {
+        let _clock = clock();
+        let driver = MockDriver::get();
+        driver.reset();
+        let (mut thermal_runner, thermal_handle) = crate::Handle::take();
+        let (mut config_runner, config) = ubos_config::Handle::take();
+        let store = StoreDir::new();
+        let mut config_task = pin!(run_config(&store, &mut config_runner));
+        settle(&mut config_task);
+        let mut thermal = pin!(run(&mut thermal_runner, config));
+        prime(&mut thermal);
+        let waiting = 2 * super::INPUT_BATCH + 8;
+        for _ in 0..waiting {
+            thermal_handle.submit(chip_reading(70));
+        }
+        let mut cx = Context::from_waker(Waker::noop());
+        let _ = thermal.as_mut().poll(&mut cx);
+        assert_eq!(super::INPUT.len(), waiting - super::INPUT_BATCH);
+    }
+
+    #[test]
+    fn a_few_readings_are_taken_at_once_and_the_loop_waits_for_more() {
+        let _clock = clock();
+        let driver = MockDriver::get();
+        driver.reset();
+        let (mut thermal_runner, thermal_handle) = crate::Handle::take();
+        let (mut config_runner, config) = ubos_config::Handle::take();
+        let store = StoreDir::new();
+        let mut config_task = pin!(run_config(&store, &mut config_runner));
+        settle(&mut config_task);
+        let mut thermal = pin!(run(&mut thermal_runner, config));
+        prime(&mut thermal);
+        for _ in 0..5 {
+            thermal_handle.submit(chip_reading(70));
+        }
+        let mut cx = Context::from_waker(Waker::noop());
+        let _ = thermal.as_mut().poll(&mut cx);
+        assert_eq!(super::INPUT.len(), 0);
+        settle(&mut thermal);
+        thermal_handle.submit(chip_reading(71));
+        let _ = thermal.as_mut().poll(&mut cx);
+        assert_eq!(super::INPUT.len(), 0, "the loop still takes a later reading");
     }
 
     #[test]
