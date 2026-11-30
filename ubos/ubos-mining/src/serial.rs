@@ -765,6 +765,7 @@ impl Serial {
                 }
                 Either4::Fourth(ResultEvent::Read(Ok(0))) => {
                     error!("Serial port EOF");
+                    crate::events::chain_serial_lost(self.chain.0);
                     stats.add_desync_bytes(driver.take_desync());
                     self.stand_down(park, &mut serial);
                     return Err(ErrorKind::BrokenPipe);

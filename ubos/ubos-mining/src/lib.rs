@@ -78,6 +78,7 @@ ubos_events::events! {
     bring_up_retried(cycle: u8)                   warn  = "No chain answered on cycle {}; the rail is cut and the bring-up retries",
     bring_up_completed(present: u8, wired: u8)    info  = "Bring-up complete; {} of {} chains present",
     tuner_cancel_timed_out()                      warn  = "The tuner did not stop in time",
+    chain_serial_lost(chain: u8)                  error = "Chain {} lost its serial port",
     chains_parked(cycles: u8)                     error = "No chain answered in {} cycles. The miner is parked until Start",
     chain_configure_failed(chain: u8, attempt: u8) error = "Chain {} refused its configuration on attempt {}",
     frequency_ramp_began(frequency: Frequency)    info  = "Frequency ramp started to {} MHz",
