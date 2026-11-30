@@ -50,7 +50,6 @@ ubos-logging       = { workspace = true }
 # joining it; a build cannot link two time drivers.
 embassy-time     = { workspace = true, features = ["generic-queue-8", "mock-driver"] }
 critical-section = { workspace = true, features = ["std"] }
-ubos-asic        = { workspace = true }
 # The loop tests run the real config task over a `FileStorage`.
 ubos-config      = { workspace = true, default-features = false, features = ["std"] }
 # The `run_thermal` tests take the thermal handle, which a process gives

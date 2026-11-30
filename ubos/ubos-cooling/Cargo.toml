@@ -46,7 +46,6 @@ ubos-thermal     = { workspace = true }
 # task on it.
 ubos-config      = { workspace = true, default-features = false, features = ["std"] }
 # The hashboard that the config task of the tests runs on.
-ubos-asic        = { workspace = true }
 ubos-machine     = { workspace = true }
 # The reading that the sensor of the tests submits to thermal.
 ubos-temperature = { workspace = true }
