@@ -176,6 +176,7 @@ where
                 .is_err()
         {
             warn!("mining: tuner cancellation timed out");
+            crate::events::tuner_cancel_timed_out();
         }
         next
     }
