@@ -213,7 +213,7 @@ struct Harness<'a, const N: usize> {
     driver: Bm13xxDriver,
     scheduler: Pinned,
     registry: WorkRegistry,
-    last_version_mask: Option<u32>,
+    mask_watch: VersionMaskWatch,
 }
 
 impl<'a, const N: usize> Harness<'a, N> {
@@ -232,7 +232,7 @@ impl<'a, const N: usize> Harness<'a, N> {
             driver,
             scheduler: Pinned::new(pinned_slot),
             registry,
-            last_version_mask: None,
+            mask_watch: VersionMaskWatch::default(),
         }
     }
 
@@ -243,7 +243,7 @@ impl<'a, const N: usize> Harness<'a, N> {
             &mut self.driver,
             &mut self.registry,
             &mut self.receivers,
-            &mut self.last_version_mask,
+            &mut self.mask_watch,
         ))
     }
 
@@ -1924,7 +1924,7 @@ fn dispatch_and_submit(
             .work_receiver(slot)
             .expect("test session has a free receiver per slot")
     });
-    let mut last_version_mask = None;
+    let mut mask_watch = VersionMaskWatch::default();
 
     block_on(actor.dispatch_work(
         &mut serial,
@@ -1932,7 +1932,7 @@ fn dispatch_and_submit(
         &mut driver,
         &mut registry,
         &mut receivers,
-        &mut last_version_mask,
+        &mut mask_watch,
     ));
     let job = driver.last_job.take().expect("the tick dispatched a job");
 
@@ -2037,7 +2037,7 @@ fn dispatch_job(session: &AsicSession<1>, chain: HashboardIndex, chains: usize) 
             .work_receiver(slot)
             .expect("test session has a free receiver per slot")
     });
-    let mut last_version_mask = None;
+    let mut mask_watch = VersionMaskWatch::default();
 
     block_on(actor.dispatch_work(
         &mut serial,
@@ -2045,7 +2045,7 @@ fn dispatch_job(session: &AsicSession<1>, chain: HashboardIndex, chains: usize) 
         &mut driver,
         &mut registry,
         &mut receivers,
-        &mut last_version_mask,
+        &mut mask_watch,
     ));
     driver.last_job.take()
 }
@@ -2057,4 +2057,13 @@ fn table_numbers_each_actor_by_its_position() {
         assert_eq!(usize::from(actor.chain().0), position);
         assert_eq!(actor.chains(), TABLE.len());
     }
+}
+
+#[test]
+fn a_grant_that_idles_the_chain_and_a_later_grant_that_frees_it_each_make_one_edge() {
+    let mut watch = VersionMaskWatch::default();
+    assert_eq!(watch.edge(false), None, "a usable first grant is no edge");
+    assert_eq!(watch.edge(true), Some(MaskEdge::Idle));
+    assert_eq!(watch.edge(true), None, "a second narrow grant is no edge");
+    assert_eq!(watch.edge(false), Some(MaskEdge::Usable));
 }

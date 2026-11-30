@@ -292,6 +292,45 @@ pub struct Serial {
     parked: AtomicBool,
 }
 
+/// What the dispatch last saw of the pool's version grant.
+#[derive(Default)]
+struct VersionMaskWatch {
+    /// The mask the last dispatched assignment granted.
+    last: Option<u32>,
+    /// Whether this chain was left idle by that grant.
+    idle: bool,
+}
+
+/// The change of a chain between idle and working that a grant caused.
+#[derive(Debug, PartialEq)]
+enum MaskEdge {
+    Idle,
+    Usable,
+}
+
+impl VersionMaskWatch {
+    /// Whether `mask` is a grant that the previous dispatch did not see.
+    fn is_new(&mut self, mask: u32) -> bool {
+        let new = self.last != Some(mask);
+        self.last = Some(mask);
+        new
+    }
+
+    /// The edge that a grant made, or `None` when the chain stays in the
+    /// state it was in. A chain that starts on a usable grant has no edge.
+    fn edge(&mut self, unsplittable: bool) -> Option<MaskEdge> {
+        if self.idle == unsplittable {
+            return None;
+        }
+        self.idle = unsplittable;
+        Some(if unsplittable {
+            MaskEdge::Idle
+        } else {
+            MaskEdge::Usable
+        })
+    }
+}
+
 /// [`Transport`] over the actor's UART. Frames written by the driver go
 /// straight to the line; reads are bounded by the driver-supplied
 /// timeout; the baud switch programs the driver-supplied rate verbatim —
@@ -696,7 +735,7 @@ impl Serial {
         // The version mask the last dispatched assignment granted, so a
         // grant this chain cannot split is reported once per grant
         // rather than once per work tick.
-        let mut last_version_mask: Option<u32> = None;
+        let mut mask_watch = VersionMaskWatch::default();
         let mut pool_weights = self
             .pool_weights
             .receiver()
@@ -758,7 +797,7 @@ impl Serial {
                             &mut driver,
                             &mut registry,
                             &mut work_receivers,
-                            &mut last_version_mask,
+                            &mut mask_watch,
                         )
                         .await;
                     stats.set_active_pool(dispatched);
@@ -847,9 +886,9 @@ impl Serial {
     /// Dispatch one work tick, returning the pool slot whose job went
     /// to the chain, or `None` when the tick dispatched nothing.
     ///
-    /// `last_version_mask` carries the grant the previous dispatch saw,
-    /// so a grant this chain cannot split is reported once per grant
-    /// rather than once per tick. `run` owns it, since it lives for one
+    /// `mask_watch` carries the grant the previous dispatch saw, so a
+    /// grant this chain cannot split is reported once per grant rather
+    /// than once per tick. `run` owns it, since it lives for one
     /// run of the actor rather than for the life of the handle.
     async fn dispatch_work<S, const N: usize, Sch: Scheduler<N>>(
         &self,
@@ -858,7 +897,7 @@ impl Serial {
         driver: &mut impl ChainDriver,
         registry: &mut WorkRegistry,
         work_receivers: &mut [DynReceiver<'_, WorkAssignment>; N],
-        last_version_mask: &mut Option<u32>,
+        mask_watch: &mut VersionMaskWatch,
     ) -> Option<usize>
     where
         S: Read + Write + BaudRate,
@@ -917,8 +956,12 @@ impl Serial {
         // loses the hashrate of every chain but the first, and once per
         // grant rather than once per work tick.
         let unsplittable = self.chain.0 != 0 && self.chains > 1 && job_version.rolled_mask == 0;
-        if *last_version_mask != Some(assignment.version_mask) {
-            *last_version_mask = Some(assignment.version_mask);
+        if mask_watch.is_new(assignment.version_mask) {
+            match mask_watch.edge(unsplittable) {
+                Some(MaskEdge::Idle) => crate::events::chain_idle_version_mask(self.chain.0),
+                Some(MaskEdge::Usable) => crate::events::chain_version_mask_usable(self.chain.0),
+                None => {}
+            }
             if unsplittable {
                 error!(
                     "chain {}: the pool granted the version mask 0x{:08X}. It has too few bits for {} chains. This chain rolls no version bits, so it is left idle rather than hashing the same headers as chain 0 and submitting duplicate shares.",

@@ -79,6 +79,8 @@ ubos_events::events! {
     bring_up_completed(present: u8, wired: u8)    info  = "Bring-up complete; {} of {} chains present",
     tuner_cancel_timed_out()                      warn  = "The tuner did not stop in time",
     chain_serial_lost(chain: u8)                  error = "Chain {} lost its serial port",
+    chain_idle_version_mask(chain: u8)            error = "Chain {} is idle. The version mask of the pool has too few bits",
+    chain_version_mask_usable(chain: u8)          info  = "Chain {} works again. The version mask of the pool has enough bits",
     chains_parked(cycles: u8)                     error = "No chain answered in {} cycles. The miner is parked until Start",
     chain_configure_failed(chain: u8, attempt: u8) error = "Chain {} refused its configuration on attempt {}",
     frequency_ramp_began(frequency: Frequency)    info  = "Frequency ramp started to {} MHz",
