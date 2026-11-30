@@ -23,9 +23,15 @@ use crate::bm13xx::framing::RESPONSE_LEN;
 use crate::bm13xx::framing::crc5;
 use crate::chain::MAX_SOLUTIONS_PER_BATCH;
 use crate::test_support::{MockTransport, block_on};
-use crate::{ChainDriver, WorkJob};
+use crate::{ChainDriver, ChainTopology, WorkJob};
 
 use super::Bm13xxDriver;
+
+/// A four-chip chain with one chip in each voltage domain.
+const FOUR_CHIPS: ChainTopology = ChainTopology {
+    num_chips: 4,
+    num_voltage_domains: 4,
+};
 
 /// A single BM1362 chip-id register reply, the same frame the framing
 /// parser test pins: value `0x1362_0300` (chip-id field `0x1362`), reg
@@ -36,11 +42,10 @@ const BM1362_CHIP_ID_REPLY: [u8; 11] = [
 
 #[test]
 fn reset_and_enumerate_counts_matching_responders() {
-    let mut driver = Bm13xxDriver::new(Chip::Bm1362);
+    let mut driver = Bm13xxDriver::new(Chip::Bm1362, FOUR_CHIPS);
     let mut io = MockTransport::with_reads(&BM1362_CHIP_ID_REPLY);
-    let board = crate::BMM101_HASHBOARD;
 
-    let count = block_on(driver.reset_and_enumerate(&mut io, &board));
+    let count = block_on(driver.reset_and_enumerate(&mut io));
 
     // Exactly one responder reported the BM1362 chip-id.
     assert_eq!(count, 1);
@@ -51,7 +56,7 @@ fn reset_and_enumerate_counts_matching_responders() {
 
 #[test]
 fn reset_and_enumerate_counts_line_garble_as_desync() {
-    let mut driver = Bm13xxDriver::new(Chip::Bm1362);
+    let mut driver = Bm13xxDriver::new(Chip::Bm1362, FOUR_CHIPS);
     // Garble ahead of the reply forces the bring-up read's ephemeral
     // parser to resync; the dropped bytes must reach the driver's
     // desync tally rather than dying with the parser.
@@ -63,9 +68,8 @@ fn reset_and_enumerate_counts_line_garble_as_desync() {
         .extend_from_slice(&BM1362_CHIP_ID_REPLY)
         .expect("test frames fit");
     let mut io = MockTransport::with_reads(&reads);
-    let board = crate::BMM101_HASHBOARD;
 
-    let count = block_on(driver.reset_and_enumerate(&mut io, &board));
+    let count = block_on(driver.reset_and_enumerate(&mut io));
 
     assert_eq!(count, 1);
     assert_eq!(driver.take_desync(), 4);
@@ -73,16 +77,15 @@ fn reset_and_enumerate_counts_line_garble_as_desync() {
 
 #[test]
 fn reset_and_enumerate_stops_at_the_read_reply_budget_on_a_wedged_line() {
-    let mut driver = Bm13xxDriver::new(Chip::Bm1362);
+    let mut driver = Bm13xxDriver::new(Chip::Bm1362, FOUR_CHIPS);
     // A line that never carries the `0xAA 0x55` preamble keeps the
     // ephemeral parser resyncing byte by byte forever; twice the budget
     // so the read stopping is pinned on the budget rather than on the
     // mock line running dry.
     let garbage = [0xFFu8; super::READ_REPLY_BUDGET * 2];
     let mut io = MockTransport::with_reads(&garbage);
-    let board = crate::BMM101_HASHBOARD;
 
-    let count = block_on(driver.reset_and_enumerate(&mut io, &board));
+    let count = block_on(driver.reset_and_enumerate(&mut io));
 
     // No chip-id reply was ever parsed off the wedged line.
     assert_eq!(count, 0);
@@ -96,12 +99,11 @@ fn reset_and_enumerate_stops_at_the_read_reply_budget_on_a_wedged_line() {
 
 #[test]
 fn configure_fails_when_the_host_baud_switch_is_refused() {
-    let mut driver = Bm13xxDriver::new(Chip::Bm1362);
+    let mut driver = Bm13xxDriver::new(Chip::Bm1362, FOUR_CHIPS);
     let mut io = MockTransport::new();
     io.fail_baud = true;
-    let board = crate::BMM101_HASHBOARD;
 
-    let result = block_on(driver.configure(&mut io, &board));
+    let result = block_on(driver.configure(&mut io));
 
     // The chips have already been told to move, so a refused host
     // switch must fail bring-up rather than return Ok on a misclocked
@@ -113,7 +115,7 @@ fn configure_fails_when_the_host_baud_switch_is_refused() {
 
 #[test]
 fn send_work_serializes_the_hw_work_frame() {
-    let mut driver = Bm13xxDriver::new(Chip::Bm1362);
+    let mut driver = Bm13xxDriver::new(Chip::Bm1362, FOUR_CHIPS);
     // Matches the job's zero version_mask below, so send_work writes
     // only the work frame and no `MidstateCalReg` broadcast.
     driver.programmed_mask = Some(0x0000);
@@ -165,7 +167,7 @@ fn work_response(nonce: u32, work_id: u8, version_idx: u16) -> [u8; 11] {
 
 #[test]
 fn ingest_decodes_a_solution_and_recovers_the_work_id() {
-    let mut driver = Bm13xxDriver::new(Chip::Bm1362);
+    let mut driver = Bm13xxDriver::new(Chip::Bm1362, FOUR_CHIPS);
     // work-id 16 divided by the BM1362 midstate stride (8) is work_id 2.
     let frame = work_response(0x1234_5678, 16, 0);
 
@@ -179,7 +181,7 @@ fn ingest_decodes_a_solution_and_recovers_the_work_id() {
 
 #[test]
 fn ingest_reassembles_a_frame_split_across_reads() {
-    let mut driver = Bm13xxDriver::new(Chip::Bm1362);
+    let mut driver = Bm13xxDriver::new(Chip::Bm1362, FOUR_CHIPS);
     let frame = work_response(0xdead_beef, 24, 0);
 
     // No solution until the frame is complete.
@@ -194,7 +196,7 @@ fn ingest_reassembles_a_frame_split_across_reads() {
 
 #[test]
 fn ingest_drops_the_batch_overflow_solution_in_a_single_oversized_call() {
-    let mut driver = Bm13xxDriver::new(Chip::Bm1362);
+    let mut driver = Bm13xxDriver::new(Chip::Bm1362, FOUR_CHIPS);
     // `ingest` takes an unbounded byte slice, so nothing stops a single
     // call from carrying more valid, CRC-passing frames than one batch
     // holds. One more than the batch capacity forces the overflow path;
@@ -239,7 +241,7 @@ fn ingest_drops_the_batch_overflow_solution_in_a_single_oversized_call() {
 
 #[test]
 fn bm1370_work_id_packing_round_trips_through_the_driver() {
-    let mut driver = Bm13xxDriver::new(Chip::Bm1370);
+    let mut driver = Bm13xxDriver::new(Chip::Bm1370, FOUR_CHIPS);
     // Matches the job's zero version_mask below, so send_work writes
     // only the work frame and no `MidstateCalReg` broadcast.
     driver.programmed_mask = Some(0x0000);
@@ -283,7 +285,7 @@ fn bm1370_work_id_packing_round_trips_through_the_driver() {
 
 #[test]
 fn line_error_drops_the_partial_frame_into_the_desync_tally() {
-    let mut driver = Bm13xxDriver::new(Chip::Bm1362);
+    let mut driver = Bm13xxDriver::new(Chip::Bm1362, FOUR_CHIPS);
     let frame = work_response(0x1234_5678, 16, 0);
 
     // Buffer a partial frame, then fault the line.
@@ -299,7 +301,7 @@ fn line_error_drops_the_partial_frame_into_the_desync_tally() {
 
 #[test]
 fn reset_clears_desync_and_parser_state_but_keeps_chip_identity() {
-    let mut driver = Bm13xxDriver::new(Chip::Bm1370);
+    let mut driver = Bm13xxDriver::new(Chip::Bm1370, FOUR_CHIPS);
     let frame = work_response(0x1234_5678, 0x40, 0);
     let garble: [u8; 4] = [0x00, 0xFF, 0xAA, 0x11];
 
@@ -330,8 +332,8 @@ fn reset_clears_desync_and_parser_state_but_keeps_chip_identity() {
 
 #[test]
 fn capability_metadata_matches_the_chip_model() {
-    let bm1362 = Bm13xxDriver::new(Chip::Bm1362);
-    let bm1370 = Bm13xxDriver::new(Chip::Bm1370);
+    let bm1362 = Bm13xxDriver::new(Chip::Bm1362, FOUR_CHIPS);
+    let bm1370 = Bm13xxDriver::new(Chip::Bm1370, FOUR_CHIPS);
 
     assert_eq!(bm1362.boot_uart_rate(), 115_200);
     // BM1362: 256 work-ids / midstate 8 = 32 slots.
@@ -348,7 +350,7 @@ fn capability_metadata_matches_the_chip_model() {
 
 #[test]
 fn poll_results_is_empty_for_the_push_family() {
-    let mut driver = Bm13xxDriver::new(Chip::Bm1362);
+    let mut driver = Bm13xxDriver::new(Chip::Bm1362, FOUR_CHIPS);
     let mut io = MockTransport::new();
     assert!(block_on(driver.poll_results(&mut io)).solutions.is_empty());
 }
@@ -381,7 +383,7 @@ fn expected_midstate_cal_write(bitmask: u16) -> heapless::Vec<u8, 4096> {
 // shifted down by 13) before the work frame.
 #[test]
 fn send_work_programs_the_narrowed_version_rolled_bitmask() {
-    let mut driver = Bm13xxDriver::new(Chip::Bm1362);
+    let mut driver = Bm13xxDriver::new(Chip::Bm1362, FOUR_CHIPS);
     driver.programmed_mask = Some(0xFFFF);
     let mut io = MockTransport::new();
     let job = WorkJob {
@@ -406,7 +408,7 @@ fn send_work_programs_the_narrowed_version_rolled_bitmask() {
 // programmed.
 #[test]
 fn send_work_skips_the_register_write_when_the_mask_is_unchanged() {
-    let mut driver = Bm13xxDriver::new(Chip::Bm1362);
+    let mut driver = Bm13xxDriver::new(Chip::Bm1362, FOUR_CHIPS);
     driver.programmed_mask = Some(0xFFFF);
     let mut io = MockTransport::new();
     let job = WorkJob {
@@ -445,10 +447,9 @@ fn send_work_skips_the_register_write_when_the_mask_is_unchanged() {
 // bitmask is the full `0xFFFF`) causes no register write at all.
 #[test]
 fn send_work_with_the_full_mask_after_reset_writes_no_register() {
-    let mut driver = Bm13xxDriver::new(Chip::Bm1362);
+    let mut driver = Bm13xxDriver::new(Chip::Bm1362, FOUR_CHIPS);
     let mut io = MockTransport::with_reads(&BM1362_CHIP_ID_REPLY);
-    let board = crate::BMM101_HASHBOARD;
-    block_on(driver.reset_and_enumerate(&mut io, &board));
+    block_on(driver.reset_and_enumerate(&mut io));
     io.writes.clear();
 
     let job = WorkJob {

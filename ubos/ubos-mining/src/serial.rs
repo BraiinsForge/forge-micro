@@ -869,7 +869,6 @@ impl Serial {
                             msg,
                             &mut serial,
                             &mut driver,
-                            board,
                             &mut work_ticker,
                             &mut poll_cadence,
                             &mut registry,
@@ -1110,7 +1109,6 @@ impl Serial {
         msg: SerialMessage,
         serial: &mut S,
         driver: &mut impl ChainDriver,
-        board: &'static HashboardDescriptor,
         work_ticker: &mut Option<Ticker>,
         poll_cadence: &mut Option<PollCadence>,
         registry: &mut WorkRegistry,
@@ -1147,7 +1145,7 @@ impl Serial {
                 // until they return; see park_if_requested.
                 let count = {
                     let mut io = SerialIo { serial, stats };
-                    driver.reset_and_enumerate(&mut io, board).await
+                    driver.reset_and_enumerate(&mut io).await
                 };
                 stats.add_desync_bytes(driver.take_desync());
                 // The count goes back to the miner, which stores it
@@ -1159,7 +1157,7 @@ impl Serial {
             SerialMessage::Configure => {
                 let result = {
                     let mut io = SerialIo { serial, stats };
-                    driver.configure(&mut io, board).await
+                    driver.configure(&mut io).await
                 };
                 let result = result
                     .inspect(|frequency| stats.set_frequency(*frequency))

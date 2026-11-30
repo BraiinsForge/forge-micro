@@ -19,6 +19,7 @@
 
 use super::*;
 
+use crate::ChainTopology;
 use crate::bm13xx::framing::ControlCommand;
 use crate::bm13xx::registers::{
     BaudRateReg, ChipIdReg, ChipNonceOffsetReg, CoreControlReg, CoreRegister,
@@ -27,7 +28,6 @@ use crate::bm13xx::registers::{
     UartRelayReg,
 };
 use crate::test_support::block_on;
-use crate::{BMM101_HASHBOARD, HashboardDescriptor};
 use ubos_core::index::ChipAddress;
 
 /// One recorded bus operation. Addresses are encoded as a `u16` so the
@@ -148,87 +148,60 @@ impl ChipBus for MockBus {
 /// descriptor id, so enumeration matches without a hardcoded literal.
 fn run_bringup_for<C: ChipProtocol>(
     chip: &C,
-    board: HashboardDescriptor,
+    topology: ChainTopology,
     responders: u8,
 ) -> (heapless::Vec<Op, 512>, u8) {
     let mut bus = MockBus::new(responders, u32::from(chip.descriptor().chip_id));
     let count = block_on(async {
         chip.reset_chain(&mut bus).await;
         let count = chip.enumerate_chips(&mut bus).await;
-        chip.initialize_domains(&mut bus, &board).await;
-        chip.initialize_cores(&mut bus, &board).await;
-        chip.split_nonce_space(&mut bus, &board).await;
+        chip.initialize_domains(&mut bus, topology).await;
+        chip.initialize_cores(&mut bus, topology).await;
+        chip.split_nonce_space(&mut bus, topology).await;
         chip.enable_fast_uart(&mut bus).await;
         count
     });
     (bus.ops, count)
 }
 
-/// Runs the full BM1362 bring-up against the `BMM101_HASHBOARD` board.
+/// Runs the full BM1362 bring-up against the four-chip chain.
 fn run_bringup(responders: u8) -> (heapless::Vec<Op, 512>, u8) {
-    run_bringup_for(&Bm1362, BMM101_HASHBOARD, responders)
+    run_bringup_for(&Bm1362, FOUR_CHIPS, responders)
 }
 
-/// The config defaults of the synthetic hashboards below. A bring-up
-/// reads the topology of a board and none of these values.
-const TEST_DEFAULTS: ubos_config::HashboardDefaults = ubos_config::HashboardDefaults {
-    frequency: ubos_core::units::Frequency::from_mhz(0),
-    voltage: ubos_core::units::Voltage::from_mv(0),
-    efficiency: ubos_core::units::Efficiency::from_mj_per_th(core::num::NonZeroU32::MIN),
-    dangerous: ubos_config::TemperatureDescriptor {
-        chip: Some(ubos_core::units::Temperature::from_celsius(110)),
-        hashboard: Some(ubos_core::units::Temperature::from_celsius(90)),
-    },
-    cooling_target: ubos_config::PidTarget {
-        source: ubos_config::Source::Hashboard,
-        statistic: ubos_config::Statistic::Max,
-        temp: ubos_core::units::Temperature::from_celsius(0),
-    },
-    min_fan_pwm: ubos_core::units::FanPwm::ZERO,
-    input_smoother_half_decay_secs: 0,
+/// A four-chip chain with one chip in each voltage domain.
+const FOUR_CHIPS: ChainTopology = ChainTopology {
+    num_chips: 4,
+    num_voltage_domains: 4,
 };
 
-/// Synthetic eight-chip, two-domain hashboard for BM1366 multi-domain
+/// Synthetic eight-chip, two-domain chain for BM1366 multi-domain
 /// tests. Four chips per domain; addressing stride is 1.
-const BMM_TEST_MULTI_DOMAIN: HashboardDescriptor = HashboardDescriptor {
-    chip: &BM1366.chip,
-    num_voltage_domains: 2,
+const MULTI_DOMAIN: ChainTopology = ChainTopology {
     num_chips: 8,
-    max_psu_voltage: ubos_core::units::Voltage::from_mv(5000),
-    defaults: TEST_DEFAULTS,
-    swarm_color: "blue",
-    model: "test",
-    eeprom_i2c_address: None,
-    temp: &[],
+    num_voltage_domains: 2,
 };
 
-/// Single-chip BM1370 hashboard used in the `MiscSettings` bring-up
-/// test. Topology is intentionally minimal; the 0xb9 write does not
-/// depend on chip count or domain count.
-const BM1370_TEST_BOARD: HashboardDescriptor = HashboardDescriptor {
-    chip: &BM1370.chip,
-    num_voltage_domains: 1,
+/// Single-chip BM1370 chain used in the `MiscSettings` bring-up test.
+/// Topology is intentionally minimal; the 0xb9 write does not depend on
+/// chip count or domain count.
+const SINGLE_CHIP: ChainTopology = ChainTopology {
     num_chips: 1,
-    max_psu_voltage: ubos_core::units::Voltage::from_mv(5000),
-    defaults: TEST_DEFAULTS,
-    swarm_color: "blue",
-    model: "test",
-    eeprom_i2c_address: None,
-    temp: &[],
+    num_voltage_domains: 1,
 };
 
-/// Runs the full BM1366 bring-up against the multi-domain test board.
+/// Runs the full BM1366 bring-up against the multi-domain test chain.
 fn run_bringup_bm1366(responders: u8) -> (heapless::Vec<Op, 512>, u8) {
-    run_bringup_for(&Bm1366, BMM_TEST_MULTI_DOMAIN, responders)
+    run_bringup_for(&Bm1366, MULTI_DOMAIN, responders)
 }
 
-/// Runs the full BM1370 bring-up against the single-chip test board.
+/// Runs the full BM1370 bring-up against the single-chip test chain.
 fn run_bringup_bm1370(responders: u8) -> (heapless::Vec<Op, 512>, u8) {
-    run_bringup_for(&Bm1370, BM1370_TEST_BOARD, responders)
+    run_bringup_for(&Bm1370, SINGLE_CHIP, responders)
 }
 
 // ---------------------------------------------------------------------------
-// BM1362 / BMM101_HASHBOARD tests (unchanged behavior)
+// BM1362 four-chip chain tests (unchanged behavior)
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -305,24 +278,25 @@ fn nonce_offsets_are_computed_per_chip() {
     assert!(offsets.windows(2).all(|pair| pair[0] < pair[1]));
 }
 
-// A zero-chip board must return from the nonce split without dividing
+// A zero-chip chain must return from the nonce split without dividing
 // the offset space by the chip count and without writing any
 // nonce-offset register.
 #[test]
 fn nonce_split_on_an_empty_chain_writes_nothing() {
-    let mut board = BMM101_HASHBOARD;
-    board.num_chips = 0;
+    let empty = ChainTopology {
+        num_chips: 0,
+        num_voltage_domains: 4,
+    };
     let mut bus = MockBus::new(0, u32::from(BM1362.chip_id));
-    block_on(Bm1362.split_nonce_space(&mut bus, &board));
+    block_on(Bm1362.split_nonce_space(&mut bus, empty));
     assert!(
         bus.ops.is_empty(),
         "empty chain must not program nonce offsets"
     );
 }
 
-// A four-chip, four-domain board with one chip per domain needs no
-// relay programming, so BMM101_HASHBOARD must emit no UartRelayReg
-// writes.
+// A four-chip, four-domain chain with one chip per domain needs no
+// relay programming, so it must emit no UartRelayReg writes.
 #[test]
 fn bm1362_single_chip_per_domain_emits_no_uart_relay_writes() {
     let (ops, _) = run_bringup(4);
@@ -546,10 +520,7 @@ fn bm1366_writes_no_misc_settings() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn bmm101_selects_bm1362() {
-    // The BMM101_HASHBOARD board descriptor must declare the BM1362 chip model and
-    // the vendor spec behind it must carry the expected model identifier.
-    assert_eq!(BMM101_HASHBOARD.chip.asic_model, Chip::Bm1362.asic_model());
+fn bm1362_carries_its_chip_id() {
     assert_eq!(Chip::Bm1362.descriptor().chip_id, 0x1362);
 }
 
@@ -565,10 +536,8 @@ fn chip_enum_dispatches_post_core_config() {
         let chip = Chip::Bm1370;
         chip.reset_chain(&mut bm1370_bus).await;
         let _ = chip.enumerate_chips(&mut bm1370_bus).await;
-        chip.initialize_domains(&mut bm1370_bus, &BM1370_TEST_BOARD)
-            .await;
-        chip.initialize_cores(&mut bm1370_bus, &BM1370_TEST_BOARD)
-            .await;
+        chip.initialize_domains(&mut bm1370_bus, SINGLE_CHIP).await;
+        chip.initialize_cores(&mut bm1370_bus, SINGLE_CHIP).await;
     });
 
     let bm1370_misc_count = bm1370_bus
@@ -586,10 +555,8 @@ fn chip_enum_dispatches_post_core_config() {
         let chip = Chip::Bm1362;
         chip.reset_chain(&mut bm1362_bus).await;
         let _ = chip.enumerate_chips(&mut bm1362_bus).await;
-        chip.initialize_domains(&mut bm1362_bus, &BMM101_HASHBOARD)
-            .await;
-        chip.initialize_cores(&mut bm1362_bus, &BMM101_HASHBOARD)
-            .await;
+        chip.initialize_domains(&mut bm1362_bus, FOUR_CHIPS).await;
+        chip.initialize_cores(&mut bm1362_bus, FOUR_CHIPS).await;
     });
 
     let bm1362_misc_count = bm1362_bus

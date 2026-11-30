@@ -42,6 +42,9 @@ over a `Transport` (`write_all` / `flush` / `read` / `set_baud` /
 - `reset_and_enumerate` / `configure` — bring the chain up to a safe-boot
   operating point on the fast UART; `configure` owns the baud switch.
   It returns the programmed frequency, which the serial actor records.
+  A driver that reads the chip count or the domain count of the chain
+  takes them at construction, as a `ChainTopology`. A driver names no
+  hashboard.
 - `set_frequency` — one ramp step, vendor-specific PLL programming.
 - `send_work` — dispatch a neutral `WorkJob`; its consumer-assigned
   `work_id` is the bounded local registry index mapped onto the chip's echo
@@ -214,8 +217,9 @@ rather than a closed enum naming every vendor. Within `bm13xx`, the
 Selection is a **compile-time property of the firmware**: the neutral
 `HashboardDescriptor.chip` (a `&'static ChipDescriptor`) carries the chip
 facts, and each firmware crate injects its driver from a `config::CHIP`
-(e.g. `Bm13xxDriver::new(config::CHIP)`), so no shared type names every
-vendor. A chain is always a single chip model. Each firmware's
+(e.g. `Bm13xxDriver::new(config::CHIP, config::BOARD.topology())`), so
+no shared type names every vendor. A chain is always a single chip
+model. Each firmware's
 `config::BOARD` / `config::CHIP` is the single point selection flows
 from.
 

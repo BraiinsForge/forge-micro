@@ -219,7 +219,7 @@ struct Harness<'a, const N: usize> {
 
 impl<'a, const N: usize> Harness<'a, N> {
     fn new(session: &'a AsicSession<N>, pinned_slot: usize) -> Self {
-        let driver = Bm13xxDriver::new(Chip::Bm1362);
+        let driver = Bm13xxDriver::new(Chip::Bm1362, BMM101_HASHBOARD.topology());
         let registry = WorkRegistry::new(driver.work_slots());
         Self {
             actor: Serial::new(HashboardIndex(0), 1),
@@ -556,19 +556,11 @@ impl ChainDriver for StubDriver {
         1
     }
 
-    async fn reset_and_enumerate(
-        &mut self,
-        _io: &mut impl Transport,
-        _board: &HashboardDescriptor,
-    ) -> u8 {
+    async fn reset_and_enumerate(&mut self, _io: &mut impl Transport) -> u8 {
         self.enumerate_count
     }
 
-    async fn configure(
-        &mut self,
-        _io: &mut impl Transport,
-        _board: &HashboardDescriptor,
-    ) -> Result<Frequency, ChipError> {
+    async fn configure(&mut self, _io: &mut impl Transport) -> Result<Frequency, ChipError> {
         match self.configure_err {
             Some(err) => Err(err),
             None => Ok(self.configured_frequency),
@@ -672,7 +664,6 @@ fn run_command_over<const N: usize>(
         msg,
         &mut serial,
         driver,
-        &BMM101_HASHBOARD,
         &mut state.work_ticker,
         &mut state.poll_cadence,
         &mut state.registry,
@@ -1243,20 +1234,12 @@ impl ChainDriver for ResultDriver {
         self.work_slots
     }
 
-    async fn reset_and_enumerate(
-        &mut self,
-        _io: &mut impl Transport,
-        _board: &HashboardDescriptor,
-    ) -> u8 {
+    async fn reset_and_enumerate(&mut self, _io: &mut impl Transport) -> u8 {
         0
     }
 
-    async fn configure(
-        &mut self,
-        _io: &mut impl Transport,
-        board: &HashboardDescriptor,
-    ) -> Result<Frequency, ChipError> {
-        Ok(board.chip.frequency_range.min())
+    async fn configure(&mut self, _io: &mut impl Transport) -> Result<Frequency, ChipError> {
+        Ok(self.descriptor().frequency_range.min())
     }
 
     async fn set_frequency(

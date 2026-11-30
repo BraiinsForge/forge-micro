@@ -264,7 +264,7 @@ async fn boot(spawner: Spawner) {
                     &PARK,
                     miner_serial,
                     &ASIC_SESSION,
-                    ubos_asic::Bm13xxDriver::new(config::CHIP)
+                    ubos_asic::Bm13xxDriver::new(config::CHIP, config::BOARD.topology())
                 )));
             });
         },

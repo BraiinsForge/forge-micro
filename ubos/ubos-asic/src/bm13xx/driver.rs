@@ -32,11 +32,10 @@
 use ubos_core::index::ChipAddress;
 use ubos_core::units::Frequency;
 
-use crate::HashboardDescriptor;
 use crate::chain::{
-    BIP320_VERSION_MASK, ChainDriver, ChainSolution, ChipDescriptor, ChipError, MAX_INGEST_CHUNK,
-    MAX_SOLUTIONS_PER_BATCH, PollBatch, PollProgress, ResultMode, ShareTarget, SolutionBatch,
-    WorkJob,
+    BIP320_VERSION_MASK, ChainDriver, ChainSolution, ChainTopology, ChipDescriptor, ChipError,
+    MAX_INGEST_CHUNK, MAX_SOLUTIONS_PER_BATCH, PollBatch, PollProgress, ResultMode, ShareTarget,
+    SolutionBatch, WorkJob,
 };
 use crate::transport::Transport;
 
@@ -97,6 +96,7 @@ const VERSION_FIELD_SHIFT: u32 = BIP320_VERSION_MASK.trailing_zeros();
 /// count drained through [`ChainDriver::take_desync`].
 pub struct Bm13xxDriver {
     chip: Chip,
+    topology: ChainTopology,
     parser: ResponseParser,
     desync: u32,
     /// The `version_rolled_bitmask` value last broadcast to the chain,
@@ -114,11 +114,12 @@ pub struct Bm13xxDriver {
 }
 
 impl Bm13xxDriver {
-    /// Build a driver for `chip`.
+    /// Build a driver for a chain of `chip` in the shape `topology`.
     #[must_use]
-    pub const fn new(chip: Chip) -> Self {
+    pub const fn new(chip: Chip, topology: ChainTopology) -> Self {
         Self {
             chip,
+            topology,
             parser: ResponseParser::new(),
             desync: 0,
             programmed_mask: None,
@@ -246,11 +247,7 @@ impl ChainDriver for Bm13xxDriver {
             / usize::from(self.chip.descriptor().midstate_count)
     }
 
-    async fn reset_and_enumerate(
-        &mut self,
-        io: &mut impl Transport,
-        _board: &HashboardDescriptor,
-    ) -> u8 {
+    async fn reset_and_enumerate(&mut self, io: &mut impl Transport) -> u8 {
         let chip = self.chip;
         let mut bus = TransportBus {
             io,
@@ -265,18 +262,15 @@ impl ChainDriver for Bm13xxDriver {
         chip.enumerate_chips(&mut bus).await
     }
 
-    async fn configure(
-        &mut self,
-        io: &mut impl Transport,
-        board: &HashboardDescriptor,
-    ) -> Result<Frequency, ChipError> {
+    async fn configure(&mut self, io: &mut impl Transport) -> Result<Frequency, ChipError> {
+        let topology = self.topology;
         // `initialize_domains`, `initialize_cores`, and `split_nonce_space`
-        // each walk `0..board.num_chips`, and enumeration only assigns
+        // each walk `0..topology.num_chips`, and enumeration only assigns
         // addresses below `MAX_CHAIN_CHIPS`. A descriptor claiming more
         // chips than the chain can address is a config bug.
         debug_assert!(
-            usize::from(board.num_chips) <= MAX_CHAIN_CHIPS,
-            "board.num_chips exceeds MAX_CHAIN_CHIPS"
+            usize::from(topology.num_chips) <= MAX_CHAIN_CHIPS,
+            "topology.num_chips exceeds MAX_CHAIN_CHIPS"
         );
         let chip = self.chip;
         let safe_boot = chip.descriptor().chip.frequency_range.min();
@@ -285,9 +279,9 @@ impl ChainDriver for Bm13xxDriver {
                 io,
                 desync: &mut self.desync,
             };
-            chip.initialize_domains(&mut bus, board).await;
-            chip.initialize_cores(&mut bus, board).await;
-            chip.split_nonce_space(&mut bus, board).await;
+            chip.initialize_domains(&mut bus, topology).await;
+            chip.initialize_cores(&mut bus, topology).await;
+            chip.split_nonce_space(&mut bus, topology).await;
             chip.set_pll(&mut bus, safe_boot).await?;
             chip.post_pll_rearm(&mut bus).await;
             let ticket = TicketMaskReg::from_difficulty(BRINGUP_DIFFICULTY)
@@ -451,7 +445,7 @@ impl ChainDriver for Bm13xxDriver {
     }
 
     fn reset(&mut self) {
-        *self = Self::new(self.chip);
+        *self = Self::new(self.chip, self.topology);
     }
 
     fn line_error(&mut self) {

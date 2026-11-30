@@ -37,8 +37,7 @@ use super::registers::{
     DomainSelect, HashCountingNumberReg, IoDriverStrengthCtrlReg, MidstateCalReg, MiscCtrlReg,
     MiscSettingsReg, Pll0DividerReg, PllParameterReg, Register, SoftResetControlReg, UartRelayReg,
 };
-use crate::HashboardDescriptor;
-use crate::chain::{ChipDescriptor, ChipError};
+use crate::chain::{ChainTopology, ChipDescriptor, ChipError};
 
 #[cfg(test)]
 #[path = "tests/chip.rs"]
@@ -142,7 +141,7 @@ pub struct BmDescriptor {
 /// chip-id register. Each method drives `bus` imperatively; host-side
 /// policy (PSU voltage, the host UART baud switch, work dispatch, the
 /// frequency ramp) stays in the consumer, not here. Chip count and
-/// series topology come from the `HashboardDescriptor`.
+/// series topology come from the [`ChainTopology`].
 //
 // The default method bodies are the bring-up recipe shared by every
 // chip; a chip model varies only through [`Self::descriptor`]. A model
@@ -199,11 +198,11 @@ pub trait ChipProtocol {
 
     /// Configure the per-domain output drivers (and, on chains with more
     /// than one chip per domain, UART relaying) for the series topology
-    /// from `board`.
+    /// from `topology`.
     ///
     /// Always broadcasts `AnalogMuxControl::disabled()` and
     /// `IoDriverStrengthCtrlReg::default_drive_strengths()` first. When
-    /// `board.num_voltage_domains == 0` or `chips_per_domain <= 1` (which
+    /// `topology.num_voltage_domains == 0` or `chips_per_domain <= 1` (which
     /// covers single-chip-per-domain hashboards such as the four-chip
     /// BMM101), no relay programming is emitted. Otherwise, for each
     /// domain the last chip receives a boosted clock-out drive strength
@@ -211,7 +210,7 @@ pub trait ChipProtocol {
     /// relay-enabled `UartRelayReg`. The gap count scales with how far
     /// the domain sits from the chain head so the relay inserts enough
     /// inter-byte spacing.
-    async fn initialize_domains(&self, bus: &mut impl ChipBus, board: &HashboardDescriptor) {
+    async fn initialize_domains(&self, bus: &mut impl ChipBus, topology: ChainTopology) {
         bus.write_register(ChipAddress::All, AnalogMuxControl::disabled())
             .await;
         bus.write_register(
@@ -220,7 +219,7 @@ pub trait ChipProtocol {
         )
         .await;
 
-        let num_domains = board.num_voltage_domains;
+        let num_domains = topology.num_voltage_domains;
         if num_domains == 0 {
             return;
         }
@@ -231,10 +230,10 @@ pub trait ChipProtocol {
         // receive no relay programming. Every modeled board divides
         // evenly; the assert pins the precondition for any new descriptor.
         debug_assert!(
-            board.num_chips.is_multiple_of(num_domains),
+            topology.num_chips.is_multiple_of(num_domains),
             "chips must divide evenly across voltage domains; remainder chips receive no relay programming"
         );
-        let chips_per_domain = board.num_chips / num_domains;
+        let chips_per_domain = topology.num_chips / num_domains;
         if chips_per_domain <= 1 {
             // Single-chip-per-domain chains need no UART relay; the
             // default drive strengths written above are sufficient.
@@ -247,7 +246,7 @@ pub trait ChipProtocol {
             // indices, so the addressing stride is one.
             let domain_index_wide = u16::from(domain_index);
             let chips_per_domain_wide = u16::from(chips_per_domain);
-            let num_chips_wide = u16::from(board.num_chips);
+            let num_chips_wide = u16::from(topology.num_chips);
 
             // First and last chip addresses in this domain, bounded by
             // num_chips. Both stay within num_chips - 1 <= u8::MAX.
@@ -292,7 +291,7 @@ pub trait ChipProtocol {
     }
 
     /// Configure the per-core clock, delay, and reset settings.
-    async fn initialize_cores(&self, bus: &mut impl ChipBus, board: &HashboardDescriptor) {
+    async fn initialize_cores(&self, bus: &mut impl ChipBus, topology: ChainTopology) {
         bus.write_register(
             ChipAddress::All,
             CoreControlReg::default_hash_clock_config(),
@@ -308,7 +307,7 @@ pub trait ChipProtocol {
         )
         .await;
         bus.delay_ms(SETTLE_GAP_MS).await;
-        for chip in ChipAddress::range(usize::from(board.num_chips)) {
+        for chip in ChipAddress::range(usize::from(topology.num_chips)) {
             bus.write_register(
                 chip,
                 SoftResetControlReg::reset_core_domain(DomainSelect::Domain1),
@@ -334,8 +333,8 @@ pub trait ChipProtocol {
 
     /// Program each chip a disjoint nonce offset via the nonce-offset
     /// register so the chain searches the nonce space without overlap.
-    async fn split_nonce_space(&self, bus: &mut impl ChipBus, board: &HashboardDescriptor) {
-        let num_chips = board.num_chips;
+    async fn split_nonce_space(&self, bus: &mut impl ChipBus, topology: ChainTopology) {
+        let num_chips = topology.num_chips;
         if num_chips == 0 {
             return;
         }
@@ -667,7 +666,7 @@ impl ChipProtocol for Bm1362 {
 /// the common helpers; the chip differs only in its `BmDescriptor`
 /// (higher core voltage and core count). Chains with more than one chip
 /// per domain additionally program the UART relay, driven entirely by
-/// the `HashboardDescriptor` topology rather than by anything
+/// the [`ChainTopology`] rather than by anything
 /// chip-specific.
 pub struct Bm1366;
 

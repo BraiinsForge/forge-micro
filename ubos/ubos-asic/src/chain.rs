@@ -45,7 +45,6 @@ use sha2::{Digest, Sha256};
 use ubos_core::index::HashboardIndex;
 use ubos_core::units::{Difficulty, Frequency, FrequencyRange, Shares, Voltage};
 
-use crate::board::HashboardDescriptor;
 use crate::transport::Transport;
 
 #[cfg(test)]
@@ -246,6 +245,20 @@ impl defmt::Format for ChipError {
             }
         }
     }
+}
+
+/// The shape of one chain, which is all a driver reads of the hashboard
+/// it runs. A hashboard descriptor lives in a machine crate above this
+/// one, so a driver is built with these two numbers and names no board.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub struct ChainTopology {
+    /// Number of chips on the serial chain. Drives the per-chip
+    /// bring-up loops and the nonce-space division.
+    pub num_chips: u8,
+    /// Number of voltage domains stacked in series on the rail. Equals
+    /// `num_chips` only when each chip is a domain of its own.
+    pub num_voltage_domains: u8,
 }
 
 /// Capability bounds for a single ASIC, consumed by the tuner. Strictly
@@ -563,11 +576,7 @@ pub trait ChainDriver {
     /// needs board-level control that [`Transport`] does not carry
     /// documents that step on its driver; the consumer's retry repeats
     /// only the wire sequence.
-    async fn reset_and_enumerate(
-        &mut self,
-        io: &mut impl Transport,
-        board: &HashboardDescriptor,
-    ) -> u8;
+    async fn reset_and_enumerate(&mut self, io: &mut impl Transport) -> u8;
 
     /// Configure the enumerated chain and bring it to a running,
     /// safe-boot operating point: per-domain/core setup, the boot-
@@ -575,11 +584,7 @@ pub trait ChainDriver {
     /// the fast UART — including switching `io` itself to the fast rate.
     /// On success, return the programmed hash-clock frequency.
     /// The chain is configured and the line is at the fast rate.
-    async fn configure(
-        &mut self,
-        io: &mut impl Transport,
-        board: &HashboardDescriptor,
-    ) -> Result<Frequency, ChipError>;
+    async fn configure(&mut self, io: &mut impl Transport) -> Result<Frequency, ChipError>;
 
     /// Program the hash-clock frequency. Called repeatedly by the tuner
     /// ramp; the driver owns the vendor-specific PLL programming.

@@ -41,8 +41,8 @@ pub mod transport;
 pub use bm13xx::{chip::Chip, driver::Bm13xxDriver};
 pub use board::*;
 pub use chain::{
-    BIP320_VERSION_MASK, ChainDriver, ChainSolution, ChipDescriptor, ChipError, JobVersion,
-    MAX_INGEST_CHUNK, MAX_SOLUTIONS_PER_BATCH, PollBatch, PollProgress, ResultMode,
+    BIP320_VERSION_MASK, ChainDriver, ChainSolution, ChainTopology, ChipDescriptor, ChipError,
+    JobVersion, MAX_INGEST_CHUNK, MAX_SOLUTIONS_PER_BATCH, PollBatch, PollProgress, ResultMode,
     ShareDifficulty, ShareTarget, SolutionBatch, VersionPartition, WorkJob, block_header,
     partition_version_mask, rolled_version, solution_hash,
 };

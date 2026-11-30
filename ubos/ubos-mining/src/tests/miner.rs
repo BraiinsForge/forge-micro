@@ -165,25 +165,17 @@ impl ChainDriver for BringUpDriver {
         1
     }
 
-    async fn reset_and_enumerate(
-        &mut self,
-        _io: &mut impl Transport,
-        _board: &HashboardDescriptor,
-    ) -> u8 {
+    async fn reset_and_enumerate(&mut self, _io: &mut impl Transport) -> u8 {
         let index = self.call.min(self.counts.len() - 1);
         self.call += 1;
         self.counts[index]
     }
 
-    async fn configure(
-        &mut self,
-        _io: &mut impl Transport,
-        board: &HashboardDescriptor,
-    ) -> Result<Frequency, ChipError> {
+    async fn configure(&mut self, _io: &mut impl Transport) -> Result<Frequency, ChipError> {
         if self.configure_err {
             Err(ChipError::BaudSwitch(3_000_000))
         } else {
-            Ok(board.chip.frequency_range.min())
+            Ok(self.descriptor().frequency_range.min())
         }
     }
 

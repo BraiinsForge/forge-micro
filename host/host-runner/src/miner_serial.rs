@@ -59,7 +59,7 @@ pub async fn miner_serial_task(park: &'static ubos_mining::Park) -> ! {
             serial,
             &ASIC_SESSION,
             crate::BOARD,
-            ubos_asic::Bm13xxDriver::new(CHIP),
+            ubos_asic::Bm13xxDriver::new(CHIP, crate::BOARD.topology()),
             scheduler,
         )
         .await

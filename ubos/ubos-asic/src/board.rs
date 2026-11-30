@@ -44,7 +44,7 @@ use ubos_temperature::tmp102::Tmp102;
 use ubos_temperature::tmp461::Tmp461;
 use ubos_temperature::tmp464::Tmp464;
 
-use crate::ChipDescriptor;
+use crate::{ChainTopology, ChipDescriptor};
 // The built-in hashboard statics below are populated with the built-in
 // bm13xx chip family; a board carrying another vendor's chip lives
 // beside that vendor's own driver crate instead of here.
@@ -101,6 +101,16 @@ pub struct HashboardDescriptor {
 }
 
 impl HashboardDescriptor {
+    /// The shape of the chain, which is all a chain driver reads of
+    /// this descriptor.
+    #[must_use]
+    pub const fn topology(&self) -> ChainTopology {
+        ChainTopology {
+            num_chips: self.num_chips,
+            num_voltage_domains: self.num_voltage_domains,
+        }
+    }
+
     /// Open-core rail voltage: the per-chip maximum scaled by the
     /// number of series-stacked voltage domains, clamped against the
     /// PSU's configured upper bound. The tuner anchors the

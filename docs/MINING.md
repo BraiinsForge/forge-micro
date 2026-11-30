@@ -54,9 +54,9 @@ task idles for 60 s between log lines, keeping the rest of the firmware
 The serial actor is generic over the chip driver and the work scheduler,
 both injected at spawn:
 
-- `ubos_asic::Bm13xxDriver::new(config::CHIP)`, where `config::CHIP` is
-  `Chip::Bm1370`, supplies the BM13xx frame layouts and reset timing for
-  the concrete chip.
+- `ubos_asic::Bm13xxDriver::new(config::CHIP, config::BOARD.topology())`,
+  where `config::CHIP` is `Chip::Bm1370`, supplies the BM13xx frame
+  layouts and reset timing for the concrete chip.
 - `ubos_mining::scheduler::RatioScheduler` distributes generated work
   across the configured pool slots by a clamped deficit counter;
   `run_pool_weights_watcher` keeps its weights in sync with config.
