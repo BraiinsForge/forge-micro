@@ -4666,6 +4666,7 @@ dependencies = [
  "embassy-time",
  "embedded-hal-async",
  "heapless 0.9.4",
+ "portable-atomic",
  "rusty-fork",
  "ubos-config",
  "ubos-core",

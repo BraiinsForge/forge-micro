@@ -32,6 +32,10 @@
 #[cfg(test)]
 extern crate std;
 
+#[cfg(test)]
+#[path = "tests/run.rs"]
+mod tests_run;
+
 mod array;
 pub mod lm75a;
 mod source;

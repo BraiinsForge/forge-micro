@@ -32,9 +32,14 @@ ubos-logging       = { workspace = true }
 [dev-dependencies]
 # The sources wait on timers, which need a time driver and a timer queue
 # on the host, and the channel of readings needs a critical-section
-# backend.
+# backend. `mock-driver` gives the sampling tests a virtual clock; it
+# replaces the `std` driver rather than joining it, because a build cannot
+# link two time drivers.
 embassy-time     = { workspace = true, features = ["generic-queue-8", "mock-driver"] }
 critical-section = { workspace = true, features = ["std"] }
+portable-atomic  = { workspace = true }
+# The sampling tests run the real config task over a `FileStorage`.
+ubos-config      = { workspace = true, default-features = false, features = ["std"] }
 # The tests of the sources take the handle of the readings, which a
 # process gives out once, so each runs in a process of its own.
 rusty-fork       = { workspace = true }
