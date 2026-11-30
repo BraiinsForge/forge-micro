@@ -20,7 +20,7 @@
 //! Unit tests for the `PauseReasons` bitmap.
 
 use super::message::Message;
-use super::pause::{PauseReason, PauseReasons};
+use super::pause::{Edge, PauseReason, PauseReasons};
 
 #[test]
 fn default_is_empty() {
@@ -148,4 +148,85 @@ fn a_user_resume_lifts_only_the_users_own_pause() {
     assert!(!reasons.contains(PauseReason::UserRequest));
     assert!(reasons.contains(PauseReason::BrokenFan));
     assert!(!reasons.is_empty());
+}
+
+/// The mask after `messages`, applied in order to an empty one.
+fn after(messages: &[Message]) -> PauseReasons {
+    messages
+        .iter()
+        .fold(PauseReasons::default(), |reasons, &message| {
+            reasons.apply(message)
+        })
+}
+
+#[test]
+fn the_first_reason_halts_and_names_itself() {
+    let cases = [
+        (Message::BrokenFan, PauseReason::BrokenFan),
+        (Message::TunerFault, PauseReason::TunerFault),
+        (Message::OtaBegin, PauseReason::OtaUpdate),
+        (Message::Stop, PauseReason::UserRequest),
+    ];
+    for (message, reason) in cases {
+        let (reasons, edge) = PauseReasons::default().step(message);
+        assert_eq!(edge, Edge::Halt(reason), "{message:?}");
+        assert!(reasons.contains(reason), "{message:?}");
+    }
+}
+
+#[test]
+fn a_second_reason_does_not_halt_again() {
+    let (reasons, edge) = after(&[Message::Stop]).step(Message::BrokenFan);
+    assert_eq!(edge, Edge::Hold);
+    assert!(reasons.contains(PauseReason::BrokenFan));
+}
+
+#[test]
+fn a_repeated_reason_does_not_halt_again() {
+    let (_, edge) = after(&[Message::BrokenFan]).step(Message::BrokenFan);
+    assert_eq!(edge, Edge::Hold);
+}
+
+#[test]
+fn mining_resumes_only_when_the_last_reason_clears() {
+    let halted = after(&[Message::TunerFault, Message::BrokenFan]);
+    let (one_left, edge) = halted.step(Message::FanRestored);
+    assert_eq!(edge, Edge::Hold);
+    let (none_left, edge) = one_left.step(Message::TunerRecovered);
+    assert_eq!(edge, Edge::Resume);
+    assert!(none_left.is_empty());
+}
+
+#[test]
+fn a_start_with_nothing_paused_wakes_a_parked_miner() {
+    let (reasons, edge) = PauseReasons::default().step(Message::Start);
+    assert_eq!(edge, Edge::Wake);
+    assert!(reasons.is_empty());
+}
+
+#[test]
+fn a_start_that_ends_the_user_pause_resumes() {
+    let (_, edge) = after(&[Message::Stop]).step(Message::Start);
+    assert_eq!(edge, Edge::Resume);
+}
+
+#[test]
+fn a_start_under_another_halt_leaves_mining_halted() {
+    let (reasons, edge) = after(&[Message::BrokenFan]).step(Message::Start);
+    assert_eq!(edge, Edge::Hold);
+    assert!(!reasons.is_empty());
+}
+
+#[test]
+fn a_clearing_message_with_nothing_paused_changes_nothing() {
+    let clearing = [
+        Message::FanRestored,
+        Message::TunerRecovered,
+        Message::OtaEnd,
+    ];
+    for message in clearing {
+        let (reasons, edge) = PauseReasons::default().step(message);
+        assert_eq!(edge, Edge::Hold, "{message:?}");
+        assert!(reasons.is_empty(), "{message:?}");
+    }
 }

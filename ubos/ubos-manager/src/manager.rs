@@ -23,33 +23,24 @@ use ubos_logging::info;
 use ubos_mining::Handle as MiningHandle;
 
 use crate::Runner;
-use crate::message::Message;
-use crate::pause::{PauseReason, PauseReasons, effect};
+use crate::pause::{Edge, PauseReason, PauseReasons};
 
-/// The `PauseReason` an asserting `Message` sets, or `None` for a
-/// clearing one, so the halt event can carry the discriminant of the
-/// newly-active reason. Read off [`effect`], the one table that
-/// interprets a message, so the two cannot disagree.
-///
-/// Free rather than a method on `Message`: hanging it off the public
-/// type would hand every sender the mapping, and `message.rs` states why
-/// a sender must never spell a `PauseReason`.
-fn halt_reason(message: Message) -> Option<PauseReason> {
-    match effect(message) {
-        (reason, true) => Some(reason),
-        (_, false) => None,
+/// Record the event that names the cause of a halt, so the operator
+/// reads why mining stopped.
+fn record_halt(reason: PauseReason) {
+    match reason {
+        PauseReason::BrokenFan => crate::events::mining_halted_broken_fan(),
+        PauseReason::UserRequest => crate::events::mining_halted_user_request(),
+        PauseReason::OtaUpdate => crate::events::mining_halted_ota_update(),
+        PauseReason::TunerFault => crate::events::mining_halted_tuner_fault(),
     }
 }
 
 /// Run the manager loop forever.
 ///
 /// Drains the command channel fed by `Handle::send`, interprets each
-/// [`Message`] into a `PauseReason` bit transition on the live
-/// [`PauseReasons`] mask, publishes the updated mask, and calls
-/// `mining.halt()`/`resume()` on the empty/non-empty edge. A `Start`
-/// that leaves the mask empty resumes as well, because a miner that
-/// parked itself clears no reason and could otherwise be released only
-/// through a pause and a resume.
+/// [`Message`](crate::Message) through [`PauseReasons::step`], publishes
+/// the new mask, and carries out the [`Edge`] it returns.
 pub async fn run_manager(runner: &mut Runner, mining: MiningHandle) -> ! {
     let publisher = runner.publisher();
     let mut reasons = PauseReasons::default();
@@ -58,27 +49,20 @@ pub async fn run_manager(runner: &mut Runner, mining: MiningHandle) -> ! {
 
     loop {
         let message = runner.next_message().await;
-        let was_empty = reasons.is_empty();
-        let triggering_reason = halt_reason(message);
-        reasons = reasons.apply(message);
+        let (next, edge) = reasons.step(message);
+        reasons = next;
         publisher.send(reasons);
-        let is_empty = reasons.is_empty();
-        if was_empty && !is_empty {
-            if let Some(reason) = triggering_reason {
-                match reason {
-                    PauseReason::BrokenFan => crate::events::mining_halted_broken_fan(),
-                    PauseReason::UserRequest => crate::events::mining_halted_user_request(),
-                    PauseReason::OtaUpdate => crate::events::mining_halted_ota_update(),
-                    PauseReason::TunerFault => crate::events::mining_halted_tuner_fault(),
-                }
+        match edge {
+            Edge::Halt(reason) => {
+                record_halt(reason);
+                mining.halt().await;
             }
-            mining.halt().await;
-        } else if !was_empty && is_empty {
-            crate::events::mining_resumed();
-            // Restart only when the last pause reason has cleared.
-            mining.resume().await;
-        } else if is_empty && message == Message::Start {
-            mining.resume().await;
+            Edge::Resume => {
+                crate::events::mining_resumed();
+                mining.resume().await;
+            }
+            Edge::Wake => mining.resume().await,
+            Edge::Hold => {}
         }
     }
 }

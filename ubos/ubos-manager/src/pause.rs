@@ -84,6 +84,23 @@ impl PauseReasons {
         }
     }
 
+    /// Apply `message` and say what it asks of mining.
+    ///
+    /// A mask can only leave the empty state through a message that
+    /// asserts a reason, so the reason of a halt is the one the message
+    /// names.
+    #[must_use]
+    pub(crate) fn step(self, message: Message) -> (Self, Edge) {
+        let after = self.apply(message);
+        let edge = match (self.is_empty(), after.is_empty()) {
+            (true, false) => Edge::Halt(effect(message).0),
+            (false, true) => Edge::Resume,
+            (true, true) if message == Message::Start => Edge::Wake,
+            _ => Edge::Hold,
+        };
+        (after, edge)
+    }
+
     #[must_use]
     pub fn assert(self, reason: PauseReason) -> Self {
         Self(self.0 | (1u16 << reason as u8))
@@ -113,6 +130,22 @@ impl PauseReasons {
     pub fn dominant(self) -> Option<PauseReason> {
         PRIORITY.into_iter().find(|&r| self.contains(r))
     }
+}
+
+/// What a message asks of mining, given the mask before it and the mask
+/// after it. The manager task carries each one out, so the decision is
+/// a value a test can read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Edge {
+    /// The first reason was asserted, and it is the cause of the halt.
+    Halt(PauseReason),
+    /// The last reason cleared, so mining restarts.
+    Resume,
+    /// A `Start` found nothing paused. It still reaches mining, for a
+    /// miner that parked itself after a bring-up found no chain.
+    Wake,
+    /// Mining stays as it is.
+    Hold,
 }
 
 /// The one bit a message moves, and whether it asserts or clears it.
