@@ -65,12 +65,6 @@ impl<const CAP: usize> RingBuffer<CAP> {
     }
 }
 
-impl<const CAP: usize> Default for RingBuffer<CAP> {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 /// PID controller with an exponentially-smoothed derivative. Once
 /// settled the integral runs at 15% gain, which suppresses quantization
 /// noise.
