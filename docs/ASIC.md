@@ -17,7 +17,8 @@ the bring-up sequence, and the per-chip differences.
 
 - **`ubos-asic`** — pure and unit-testable, owns no UART and performs no
   direct I/O. Holds the vendor-neutral seam (`ChainDriver` /
-  `Transport`), the `ChipDescriptor` / `HashboardDescriptor` data, and the
+  `Transport`), the `ChipDescriptor` data, the `ChainTopology` that a
+  driver takes, and the
   `bm13xx` module (the Bitmain register layouts, wire framing, and
   `Bm1362` / `Bm1366` / `Bm1370` recipes) implementing `ChainDriver` as
   `Bm13xxDriver`. Other vendor drivers implement the same `ChainDriver`
@@ -130,27 +131,24 @@ A hashboard is a chain of chips in series. Power is organized into
 **voltage domains**: a domain is one series element on the rail, and a
 domain may contain more than one chip wired in parallel.
 
-`HashboardDescriptor` carries the topology:
+`Bm13xxDriver::new` takes the topology as a `ChainTopology`:
 
 | Field | Meaning |
 |-------|---------|
-| `chip` | the `&'static ChipDescriptor` for the chip on the board |
 | `num_chips` | total chips on the serial chain |
 | `num_voltage_domains` | series voltage domains on the rail |
-| `max_psu_voltage` | upper rail bound the PSU enforces |
 
-`chips_per_domain = num_chips / num_voltage_domains`. Chips within a
-domain are in parallel; domains are stacked in series, so the open-core
-rail voltage is `chip.max_chip_voltage * num_voltage_domains` clamped to
-`max_psu_voltage`.
+`chips_per_domain = num_chips / num_voltage_domains`. The chips of one
+domain are in parallel, and the domains are in series.
 
-The boards defined today are `BMM101_HASHBOARD` (four BM1362 chips) and
-`BFMX4_HASHBOARD` (four BM1370 chips), each with four domains, one chip
-per domain.
+`ubos-asic` holds no hashboard. The `HashboardDescriptor` of a board
+gives its topology with `HashboardDescriptor::topology`. The descriptor
+and the hashboard constants are in `ubos-machine`, and the rustdoc of
+`ubos_machine::hashboard` describes them.
 
 Chip-internal voltage stacking inside a package is **not modeled** — it
 is a chip implementation detail with no bearing on the driver. All
-domain handling is driven by the board topology above, uniformly across
+domain handling is driven by the chain topology above, uniformly across
 every chip model.
 
 ### Per-chip facts
@@ -215,19 +213,13 @@ rather than a closed enum naming every vendor. Within `bm13xx`, the
 `Bm1370` — a within-family enum, not a cross-vendor one.
 
 Selection is a **compile-time property of the firmware**: the neutral
-`HashboardDescriptor.chip` (a `&'static ChipDescriptor`) carries the chip
+`ubos_machine::HashboardDescriptor.chip` (a `&'static ChipDescriptor`) carries the chip
 facts, and each firmware crate injects its driver from a `config::CHIP`
 (e.g. `Bm13xxDriver::new(config::CHIP, config::BOARD.topology())`), so
 no shared type names every vendor. A chain is always a single chip
 model. Each firmware's
 `config::BOARD` / `config::CHIP` is the single point selection flows
 from.
-
-The descriptor also holds the values that its hashboard model hands to
-a new config, in its `defaults` field. The type of the field is
-`ubos_config::HashboardDefaults`, so `ubos-asic` depends on
-`ubos-config`. `ubos-config` reads these values as plain data and names
-no board.
 
 ### The serial actor
 

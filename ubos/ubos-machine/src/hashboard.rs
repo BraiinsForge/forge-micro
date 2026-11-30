@@ -28,6 +28,22 @@
 //! [`BMM101_HASHBOARD`]) name the concrete hashboards the firmware
 //! supports; the consumer picks the matching [`ubos_asic::ChainDriver`]
 //! implementation separately.
+//!
+//! # Topology
+//!
+//! A hashboard is a chain of chips on one serial line. Its power is
+//! organized into voltage domains: the domains are in series on the
+//! rail, and the chips of one domain are in parallel. A domain holds
+//! `num_chips / num_voltage_domains` chips, and the open-core rail
+//! voltage is `chip.max_chip_voltage * num_voltage_domains`, clamped to
+//! `max_psu_voltage`. A chain driver reads the two counts through
+//! [`HashboardDescriptor::topology`] and nothing else of the board.
+//!
+//! # Other chip vendors
+//!
+//! The constants here carry the built-in `bm13xx` chips. A hashboard that
+//! carries the chip of another vendor is a constant of the machine crate
+//! that stands beside the driver crate of that vendor.
 
 use core::num::NonZeroU32;
 use core::ops::RangeInclusive;

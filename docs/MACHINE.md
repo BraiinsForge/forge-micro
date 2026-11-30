@@ -10,21 +10,12 @@ descriptor, and a `MachineDescriptor` composes them into the single
 source of truth a firmware binary builds from. The firmware binary
 supplies only the typed peripheral bindings that data cannot express.
 
-## Descriptor hierarchy — each descriptor lives with its component
+## Descriptor hierarchy
 
-There is no central "descriptors" crate. Each descriptor is owned by
-the crate that owns the component:
-
-| Descriptor | Crate | Consts |
-|------------|-------|--------|
-| `ChipDescriptor` | `ubos-asic` | embedded in the `BmDescriptor` statics (`BM1362`, `BM1366`, `BM1370`) in the crate-internal `ubos_asic::bm13xx::chip` |
-| `HashboardDescriptor` | `ubos-asic` | `BMM101_HASHBOARD`, `BFMX4_HASHBOARD` |
-| `BmmPsuDescriptor` | `ubos-psu` | `BmmPsuDescriptor::DEFAULT` |
-| `BfmPsuDescriptor` | `ubos-psu` | `BfmPsuDescriptor::DEFAULT` |
-| `SensorDescriptor` | `ubos-temperature` | enum only; the `temp` field of each hashboard and PSU descriptor lists the sensors on that board |
-| `PlatformDescriptor` | `ubos-machine` | `RP2040` .. `ESP32S3` |
-| `ControlBoardDescriptor` | `ubos-machine` | `CONTROL_BOARD_*` |
-| `MachineDescriptor<Psu>` | `ubos-machine` | `MINIMINER_*`, `HASHNODE` |
+The rustdoc of `ubos-machine` lists each descriptor, the crate that
+holds it, and the reason for that crate. A chip, a PSU and a sensor
+descriptor are in the crate of their driver. The hashboard, the control
+board, the platform and the machine descriptors are in `ubos-machine`.
 
 `MachineDescriptor.chains` is the connector count: how many hashboard
 chains the machine has. Every chain carries the same `hashboard`, so
@@ -37,27 +28,11 @@ hashboard serial vector in `ubos-api`, and the work receiver budget in
 `stratum-client`. A machine with more chains raises
 `MAX_CHAINS` and nothing else.
 
-Two placements are deliberate:
-
-- **The hashboard descriptor stays in `ubos-asic`.**
-  `ChipProtocol::initialize_domains` and `max_rail_voltage` consume it
-  inside asic bring-up; moving it to a hashboard crate that depends on
-  `ubos-asic` would create a cycle. It is legitimately chip-chain
-  topology.
-- **`ubos-machine` is its own crate.** The composed descriptor
-  references `ubos-asic`/`ubos-psu`/`ubos-temperature` types, so it
-  sits above them, and no existing library crate occupies that layer
-  with machine semantics. It carries no embassy or hardware
-  dependencies, so it builds identically for ARM, Xtensa, and the
-  host, and both composition roots — the firmware binaries and
-  `host-runner` — read the same definitions.
-
-Two components have no descriptor on purpose: the fan, because the
-`ubos_cooling::FanOutput`/tach traits already abstract everything the
-binary would otherwise configure, and mining identity (`MiningInfo`).
-The hashboard descriptor builds the `MiningInfo` of each board with
-`HashboardDescriptor::mining_info`, so the machine needs no record of
-its own for it.
+`ubos-machine` is its own crate. The composed descriptor names types
+of `ubos-asic`, `ubos-psu` and `ubos-temperature`, so it sits above
+them. It has no embassy dependency and no hardware dependency, so it
+builds the same for ARM, for Xtensa and for the host. The firmware
+binaries and `host-runner` read the same definitions.
 
 `MachineDescriptor` is generic over its PSU type (`Psu: Copy`) rather
 than wrapping a `Bmm`/`Bfm` sum type: no code ever handles a
@@ -157,9 +132,10 @@ graph TD
     machine --> psu[ubos-psu]
     machine --> temperature[ubos-temperature]
     machine --> metrics[ubos-metrics]
-    asic --> config[ubos-config]
+    machine --> config[ubos-config]
+    asic --> core[ubos-core]
     psu --> metrics
-    config --> core[ubos-core]
+    config --> core
     temperature --> config
     metrics --> core
 ```
@@ -171,7 +147,7 @@ binaries and `host-runner` are the composition roots: each depends on
 
 `host-runner` is not one of the boards and has no
 `MachineDescriptor`; it reads the base descriptors directly —
-`BmmPsuDescriptor::DEFAULT` and `ubos_asic::BMM101_HASHBOARD.temp`, the same
+`BmmPsuDescriptor::DEFAULT` and `ubos_machine::BMM101_HASHBOARD.temp`, the same
 consts the machines wrap — so it cannot drift from the firmware.
 
 ## Follow-up work (not in this model yet)

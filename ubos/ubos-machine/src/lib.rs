@@ -27,6 +27,30 @@
 //! dependencies, so the firmware binaries and the host runner build from
 //! the same definitions. The firmware binary supplies the typed
 //! peripheral bindings this data cannot express; see `docs/MACHINE.md`.
+//!
+//! # Where each descriptor lives
+//!
+//! | Descriptor | Crate | Constants |
+//! |------------|-------|-----------|
+//! | [`HashboardDescriptor`] | this crate | [`BMM101_HASHBOARD`], [`BFMX4_HASHBOARD`], [`FORGE_AXE_HASHBOARD`] |
+//! | [`PlatformDescriptor`] | this crate | [`RP2040`], [`RP2350`], [`ESP32S3`] |
+//! | [`ControlBoardDescriptor`] | this crate | `CONTROL_BOARD_*` |
+//! | [`MachineDescriptor`] | this crate | `MINIMINER_*`, [`HASHNODE`] |
+//! | [`ubos_asic::ChipDescriptor`] | `ubos-asic` | one for each chip model, from [`ubos_asic::Chip::chip_descriptor`] |
+//! | [`ubos_psu::BmmPsuDescriptor`], [`ubos_psu::BfmPsuDescriptor`] | `ubos-psu` | the `DEFAULT` of each |
+//! | [`ubos_temperature::SensorDescriptor`] | `ubos-temperature` | none: the `temp` field of a hashboard or a PSU lists its sensors |
+//!
+//! A chip, a PSU and a sensor each have a driver, and the descriptor is
+//! the input of that driver, so it lives in the driver crate. A
+//! hashboard, a control board and a platform are parts of a machine with
+//! no driver of their own, so they live here. This crate depends on the
+//! driver crates, so a chip driver cannot name a hashboard, and it takes
+//! a [`ubos_asic::ChainTopology`] in its place.
+//!
+//! The fan has no descriptor, because the output and tachometer traits
+//! of `ubos-cooling` hold all that a binary configures. Mining identity
+//! has none either, because [`HashboardDescriptor::mining_info`] builds
+//! it for each board.
 
 #![no_std]
 

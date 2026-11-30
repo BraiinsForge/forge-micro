@@ -477,7 +477,7 @@ hottest hashboard reading reaches `dangerous_hashboard_temp`. If the die
 reading sets the flag, the flag stays until the operator acknowledges it.
 The TMP461 remote channel gives no reading while the ASIC has no power.
 If a hashboard reading sets the flag, the flag clears when every kind of
-reading is at or below `cooldown_temp`. See "The overheat halt". `BFMX4_HASHBOARD` in `ubos-asic` gives the
+reading is at or below `cooldown_temp`. See "The overheat halt". `BFMX4_HASHBOARD` in `ubos-machine` gives the
 factory value of both thresholds.
 
 ## Host parity

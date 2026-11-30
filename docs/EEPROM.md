@@ -16,7 +16,7 @@ correctly here without a second format or flasher.
 Descriptor and control-board names had drifted from the real hardware.
 Fixing this first kept the EEPROM work from naming the wrong board:
 
-- **`ubos_asic::BMM100` → `BMM101_HASHBOARD`.** The hashboard this
+- **`BMM100` → `BMM101_HASHBOARD`.** The hashboard this
   firmware targets carries `BMM101`'s sensor layout (LM75A at
   `0x49..=0x4c`; `BMM101_SENSORS` already reflected this correctly).
   `BMM100` was an earlier hardware revision (sensor at `0x48` instead)
@@ -27,7 +27,7 @@ Fixing this first kept the EEPROM work from naming the wrong board:
   `ubos-psu/src/config.rs`'s `BmmPsuDescriptor::DEFAULT` doc comment
   names both revisions, because that PSU configuration is shared
   verbatim between them.
-- **`ubos_asic::HASHNODE` (hashboard descriptor) → `BFMX4_HASHBOARD`**;
+- **`HASHNODE` (hashboard descriptor) → `BFMX4_HASHBOARD`**;
   **`ubos_machine::HASHNODE_SENSORS` → `BFMX4_SENSORS`.** "Hashnode" is
   the product codename for the whole integrated PCB (control board +
   hashboard + PSU); "BFMX4" (Braiins Forge Miner x4) is the hashboard
