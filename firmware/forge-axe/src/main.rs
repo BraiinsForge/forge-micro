@@ -36,7 +36,7 @@ use embassy_net::{EthernetAddress, StackResources};
 use embassy_net_wiznet::chip::W5500;
 use embassy_net_wiznet::{Device, Runner, State};
 use embassy_rp::flash::{Blocking as FlashBlocking, Flash};
-use embassy_rp::gpio::{Input, Level, Output, Pull};
+use embassy_rp::gpio::{AnyPin, Input, Level, Output, Pull};
 use embassy_rp::peripherals::{DMA_CH0, DMA_CH1, DMA_CH3, I2C1, PIO1, SPI0, TRNG, UART1};
 #[cfg(feature = "display")]
 use embassy_rp::peripherals::{DMA_CH2, SPI1};
@@ -46,7 +46,7 @@ use embassy_rp::spi::{Async, Config as SpiConfig, Spi};
 use embassy_rp::trng;
 use embassy_rp::uart::BufferedInterruptHandler;
 use embassy_rp::watchdog::Watchdog;
-use embassy_rp::{bind_interrupts, dma};
+use embassy_rp::{Peri, bind_interrupts, dma};
 use embassy_sync::blocking_mutex::Mutex as BlockingMutex;
 use embassy_sync::mutex::Mutex;
 use embassy_time::Delay;
@@ -414,13 +414,23 @@ async fn boot(spawner: Spawner) {
 
     // The LEDs are active-low; start HIGH (LED off) so the initial blink
     // phase matches the active-low convention.
-    let led = Output::new(hw.led_green1, Level::High);
+    let off = |pin: Peri<'static, AnyPin>| Output::new(pin, Level::High);
+    let mut green1_red2 = [hw.led_green1.into(), hw.led_red2.into()].map(off);
+    let mut red1_green2 = [hw.led_red1.into(), hw.led_green2.into()].map(off);
+    // Both LEDs light in opposite colors and swap them before the EEPROM
+    // read, so a dead color shows at boot even without EEPROMs.
+    for _ in 0..3 {
+        for leds in [&mut green1_red2, &mut red1_green2] {
+            leds.iter_mut().for_each(Output::set_low);
+            embassy_time::Timer::after_millis(200).await;
+            leds.iter_mut().for_each(Output::set_high);
+        }
+    }
+    let [led, red2] = green1_red2;
     spawner.spawn(unwrap!(led_blink_task(led)));
     // The other three LEDs have no meaning yet. Forgetting the outputs
     // keeps them driven off, because dropping one would release the pin.
-    core::mem::forget(Output::new(hw.led_red1, Level::High));
-    core::mem::forget(Output::new(hw.led_red2, Level::High));
-    core::mem::forget(Output::new(hw.led_green2, Level::High));
+    core::mem::forget((red1_green2, red2));
 
     use embassy_rp::i2c::{Config as I2cConfig, I2c};
 
