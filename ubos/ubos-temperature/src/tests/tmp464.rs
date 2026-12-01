@@ -19,13 +19,13 @@
 
 use super::*;
 
-// Every row of the part's temperature data format table, so the decode
-// is checked against the vendor's own examples. Each row is the
+// A table of example words across the register's range, so the decode
+// is checked at both signs and at every fraction step. Each row is the
 // temperature in millicelsius, truncated toward zero as the decode's
 // integer math is, beside the register's high and low byte.
 #[test]
-fn table_1_temperature_data_format() {
-    let table_1 = [
+fn decodes_the_temperature_data_format() {
+    let examples = [
         (-64_000, [0xE0, 0x00]),
         (-50_000, [0xE7, 0x00]),
         (-25_000, [0xF3, 0x80]),
@@ -60,7 +60,7 @@ fn table_1_temperature_data_format() {
         (175_000, [0x57, 0x80]),
         (191_000, [0x5F, 0x80]),
     ];
-    for (millicelsius, register) in table_1 {
+    for (millicelsius, register) in examples {
         assert_eq!(
             Temperature::from(RawTmp464(register)),
             Temperature::from_millicelsius(millicelsius),
