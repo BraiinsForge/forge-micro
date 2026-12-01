@@ -221,6 +221,42 @@ fn rolled_version_reconstructs_a_whole_field_echo_for_a_partitioned_chain() {
     assert_eq!(header_version, expected);
 }
 
+// A job version takes the pool's bits outside the grant and the chain's
+// fixed bits inside it, and leaves the chain the shared rolled mask.
+#[test]
+fn job_version_partitioned_clears_the_grant_and_adds_the_fixed_bits() {
+    let granted = BIP320_VERSION_MASK;
+    let chains = 3;
+    let pool_version = 0x2000_0000 | granted;
+    for chain in 0..3 {
+        let chain = HashboardIndex(chain);
+        let partition = partition_version_mask(granted, chain, chains);
+        let job = JobVersion::partitioned(pool_version, granted, chain, chains);
+        assert_eq!(job.version, 0x2000_0000 | partition.fixed_bits, "{chain:?}");
+        assert_eq!(job.rolled_mask, partition.rolled_mask, "{chain:?}");
+    }
+}
+
+// A pinned version has nothing to roll, so no echo changes it.
+#[test]
+fn job_version_pinned_ignores_the_echo() {
+    let job = JobVersion::pinned(0x2000_0004);
+    assert_eq!(job.rolled_mask, 0);
+    assert_eq!(job.rolled(!0), 0x2000_0004);
+}
+
+// A solution is merged under the mask the job was dispatched with.
+#[test]
+fn job_version_rolled_merges_under_its_own_mask() {
+    let job = JobVersion::partitioned(0x2000_0000, BIP320_VERSION_MASK, HashboardIndex(1), 2);
+    let echoed = 0x0000_E000;
+    assert_eq!(
+        job.rolled(echoed),
+        rolled_version(job.version, echoed, job.rolled_mask)
+    );
+    assert_eq!(job.rolled(echoed) & !job.rolled_mask, job.version);
+}
+
 // Difficulty one places `0xFFFF` at bit 208, and each doubling of the
 // difficulty shifts the mantissa right one bit.
 #[test]
