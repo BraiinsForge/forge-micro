@@ -20,7 +20,9 @@
 //! Behaviour tests for `PowerRampTuner` over synthetic readings and PSU samples.
 
 use embassy_time::Instant;
+use rusty_fork::rusty_fork_test;
 use ubos_core::units::{Efficiency, Frequency, Hashrate, Power, Voltage};
+use ubos_events::{const_fnv1a, test_ring};
 use ubos_machine::BMM101_HASHBOARD;
 use ubos_psu::PsuReading;
 use ubos_tuner::{ChainReadings, Plan, Readings, Tuner};
@@ -84,6 +86,10 @@ fn apply(readings: &mut Readings<1>, plan: &Plan<1>, power: u32) {
 fn is_empty(plan: &Plan<1>) -> bool {
     plan.rail.is_none() && plan.frequencies[0].is_none()
 }
+
+const RAMP_BEGAN: u32 = const_fnv1a("frequency_ramp_began");
+const RAMP_FINISHED: u32 = const_fnv1a("frequency_ramp_finished");
+const RAMP_RETREATED: u32 = const_fnv1a("frequency_ramp_retreated");
 
 #[test]
 fn zero_target_stays_at_safe_boot() {
@@ -154,11 +160,6 @@ fn ramp_lowers_the_rail_after_reaching_the_target_and_stops_at(
 }
 
 #[test]
-fn ramp_stops_at_the_efficiency_limit() {
-    ramp_lowers_the_rail_after_reaching_the_target_and_stops_at(TARGET, EFFICIENCY_LIMIT);
-}
-
-#[test]
 fn ramp_stops_at_the_chip_maximum_below_the_efficiency_limit() {
     ramp_lowers_the_rail_after_reaching_the_target_and_stops_at(
         power_target(TARGET.input_power.mw(), 1),
@@ -166,26 +167,78 @@ fn ramp_stops_at_the_chip_maximum_below_the_efficiency_limit() {
     );
 }
 
-#[test]
-fn excess_power_returns_to_safe_boot_and_ends_the_ramp() {
-    let mut tuner = PowerRampTuner::new(&BMM101_HASHBOARD);
-    let mut readings = safe_boot();
-    let plan = tuner.step(TARGET, &readings, &());
-    apply(&mut readings, &plan, 10_000);
-    let plan = tuner.step(TARGET, &readings, &());
-    apply(&mut readings, &plan, 10_000);
-    let plan = tuner.step(TARGET, &readings, &());
-    assert!(!is_empty(&plan));
-    apply(&mut readings, &plan, 50_000);
-    let mut plan = tuner.step(TARGET, &readings, &());
-    while !is_empty(&plan) {
-        apply(&mut readings, &plan, 50_000);
-        plan = tuner.step(TARGET, &readings, &());
+// Each test installs the event ring, so it runs in a process of its own.
+rusty_fork_test! {
+    #[test]
+    fn ramp_stops_at_the_efficiency_limit() {
+        test_ring::install();
+        ramp_lowers_the_rail_after_reaching_the_target_and_stops_at(TARGET, EFFICIENCY_LIMIT);
+        assert_eq!(test_ring::codes_after(0), [RAMP_BEGAN, RAMP_FINISHED]);
     }
-    assert_eq!(readings.chains, safe_boot().chains);
-    assert_eq!(readings.voltage, BMM101_HASHBOARD.max_rail_voltage());
-    apply(&mut readings, &plan, 10_000);
-    assert!(is_empty(&tuner.step(TARGET, &readings, &())));
+
+    #[test]
+    fn stale_telemetry_returns_to_safe_boot() {
+        test_ring::install();
+        let mut tuner = PowerRampTuner::new(&BMM101_HASHBOARD);
+        let mut readings = safe_boot();
+        let plan = tuner.step(TARGET, &readings, &());
+        apply(&mut readings, &plan, 10_000);
+        let plan = tuner.step(TARGET, &readings, &());
+        apply(&mut readings, &plan, 10_000);
+        readings.psu = None;
+        readings.now += embassy_time::Duration::from_secs(61);
+        let mut plan = tuner.step(TARGET, &readings, &());
+        while !is_empty(&plan) {
+            readings.now += plan.delay;
+            if let Some(next) = plan.frequencies[0] {
+                readings.chains[0]
+                    .as_mut()
+                    .expect("present chain")
+                    .frequency = next;
+            }
+            plan = tuner.step(TARGET, &readings, &());
+        }
+        assert_eq!(readings.chains, safe_boot().chains);
+        assert_eq!(test_ring::codes_after(0), [RAMP_BEGAN, RAMP_RETREATED]);
+    }
+
+    #[test]
+    fn excess_power_returns_to_safe_boot_and_ends_the_ramp() {
+        test_ring::install();
+        let mut tuner = PowerRampTuner::new(&BMM101_HASHBOARD);
+        let mut readings = safe_boot();
+        let plan = tuner.step(TARGET, &readings, &());
+        apply(&mut readings, &plan, 10_000);
+        let plan = tuner.step(TARGET, &readings, &());
+        apply(&mut readings, &plan, 10_000);
+        let plan = tuner.step(TARGET, &readings, &());
+        assert!(!is_empty(&plan));
+        apply(&mut readings, &plan, 50_000);
+        let mut plan = tuner.step(TARGET, &readings, &());
+        while !is_empty(&plan) {
+            apply(&mut readings, &plan, 50_000);
+            plan = tuner.step(TARGET, &readings, &());
+        }
+        assert_eq!(readings.chains, safe_boot().chains);
+        assert_eq!(readings.voltage, BMM101_HASHBOARD.max_rail_voltage());
+        apply(&mut readings, &plan, 10_000);
+        assert!(is_empty(&tuner.step(TARGET, &readings, &())));
+        assert_eq!(test_ring::codes_after(0), [RAMP_BEGAN, RAMP_RETREATED]);
+    }
+
+    #[test]
+    fn zero_target_records_no_event() {
+        test_ring::install();
+        let mut tuner = PowerRampTuner::new(&BMM101_HASHBOARD);
+        let readings = safe_boot();
+        let zero = PowerTarget {
+            input_power: Power::from_mw(0),
+            ..TARGET
+        };
+        assert!(is_empty(&tuner.step(zero, &readings, &())));
+        assert!(is_empty(&tuner.step(zero, &readings, &())));
+        assert_eq!(test_ring::codes_after(0), [0u32; 0]);
+    }
 }
 
 #[test]
@@ -201,30 +254,6 @@ fn power_drop_after_the_target_restores_the_previous_point() {
     apply(&mut readings, &plan, 30_000);
     assert_eq!((frequency(&readings), readings.voltage), previous);
     assert!(is_empty(&tuner.step(TARGET, &readings, &())));
-}
-
-#[test]
-fn stale_telemetry_returns_to_safe_boot() {
-    let mut tuner = PowerRampTuner::new(&BMM101_HASHBOARD);
-    let mut readings = safe_boot();
-    let plan = tuner.step(TARGET, &readings, &());
-    apply(&mut readings, &plan, 10_000);
-    let plan = tuner.step(TARGET, &readings, &());
-    apply(&mut readings, &plan, 10_000);
-    readings.psu = None;
-    readings.now += embassy_time::Duration::from_secs(61);
-    let mut plan = tuner.step(TARGET, &readings, &());
-    while !is_empty(&plan) {
-        readings.now += plan.delay;
-        if let Some(next) = plan.frequencies[0] {
-            readings.chains[0]
-                .as_mut()
-                .expect("present chain")
-                .frequency = next;
-        }
-        plan = tuner.step(TARGET, &readings, &());
-    }
-    assert_eq!(readings.chains, safe_boot().chains);
 }
 
 #[test]

@@ -72,5 +72,7 @@ rusty-fork = { workspace = true }
 # needs a queue implementation, so `generic-queue-8` joins `std` here
 # the same way `ubos-psu` and `ubos-cooling` already carry it.
 embassy-time = { workspace = true, features = ["std", "generic-queue-8"] }
+# The tuner tests read the events a ramp records.
+ubos-events = { workspace = true, default-features = false, features = ["test-util"] }
 # The machine tests publish as the thermal task does.
 ubos-thermal = { workspace = true, default-features = false, features = ["test-util"] }

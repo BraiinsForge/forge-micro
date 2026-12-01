@@ -311,6 +311,20 @@ impl PowerRampTuner {
         })
     }
 
+    /// Give up the ramp at `point`: record it and start the walk to safe
+    /// boot.
+    fn retreat<const CHAINS: usize>(
+        &self,
+        point: OperatingPoint,
+        readings: &Readings<CHAINS>,
+    ) -> (Phase, Plan<CHAINS>) {
+        crate::events::frequency_ramp_retreated(point.frequency);
+        let plan = self
+            .walk_to_safe_boot(readings)
+            .unwrap_or(Self::unchanged());
+        (Phase::Retreat, plan)
+    }
+
     /// One ramp step from `point`, the present operating point: the next
     /// phase and its plan.
     fn ramp<const CHAINS: usize>(
@@ -322,7 +336,6 @@ impl PowerRampTuner {
         readings: &Readings<CHAINS>,
     ) -> (Phase, Plan<CHAINS>) {
         let unchanged = Self::unchanged();
-        let retreat = || self.walk_to_safe_boot(readings).unwrap_or(unchanged);
         let waiting = Phase::Ramp {
             target_reached,
             last,
@@ -334,7 +347,7 @@ impl PowerRampTuner {
         }
         if readings.now.saturating_duration_since(progress.healthy_at) > PSU_READING_MAX_DELAY {
             warn!("power-ramp-tuner: PSU reading stale; stepping to safe boot");
-            return (Phase::Retreat, retreat());
+            return self.retreat(point, readings);
         }
         let Some(psu) =
             healthy.filter(|psu| Instant::from_millis(psu.timestamp_ms) > progress.commanded_at)
@@ -357,7 +370,7 @@ impl PowerRampTuner {
                     psu.input_power.mw(),
                     limits.max_power.mw()
                 );
-                return (Phase::Retreat, retreat());
+                return self.retreat(point, readings);
             }
             TuningAction::MaxFrequencyBelowTarget => {
                 warn!(
@@ -499,7 +512,9 @@ impl<const CHAINS: usize> Tuner<CHAINS> for PowerRampTuner {
             } => self.ramp(&mut progress, target_reached, last, point, readings),
             Phase::Complete => (Phase::Complete, unchanged),
         };
-        if matches!(phase, Phase::Complete) && !matches!(progress.phase, Phase::Complete) {
+        // A retreat and a zero target also end at `Complete`, and neither
+        // is a ramp that kept its point.
+        if matches!(progress.phase, Phase::Ramp { .. }) && matches!(phase, Phase::Complete) {
             let restored = plan.frequencies.iter().flatten().max().copied();
             crate::events::frequency_ramp_finished(restored.unwrap_or(point.frequency));
         }

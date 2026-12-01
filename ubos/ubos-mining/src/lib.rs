@@ -87,4 +87,5 @@ ubos_events::events! {
     chain_configure_failed(chain: u8, attempt: u8) error = "Chain {} refused its configuration on attempt {}",
     frequency_ramp_began(frequency: Frequency)    info  = "Frequency ramp started to {} MHz",
     frequency_ramp_finished(frequency: Frequency) info  = "Frequency ramp complete at {} MHz",
+    frequency_ramp_retreated(frequency: Frequency) warn = "Frequency ramp gave up at {} MHz; it returns to the safe point",
 }
