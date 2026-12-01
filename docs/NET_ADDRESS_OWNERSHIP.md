@@ -82,8 +82,10 @@ beside the existing net tasks, taking `Stack<'static>`, the net
    lands the SPA on `/login` — the unambiguous "it took effect" signal.
    No fallback state is held in net; the revert target lives in config.
 2. Poll `stack.config_v4()` and publish the assigned address via
-   `Handle::set_ipv4`, which records `ip_assigned` once per genuine
-   change.
+   `Publisher::set_ipv4`, which records `ip_assigned` once per genuine
+   change. When the stack holds no address, withdraw the published one
+   via `Publisher::clear_ipv4`, which records `ip_lost` if an address
+   was published.
 3. For a DHCP-mode change, once a lease is observed, send
    `ConfirmNetwork` to config. Config no-ops a confirm with nothing
    pending, so a boot lease is harmless.
@@ -106,8 +108,9 @@ publishing the same address is safe.
 ## Events
 
 `network_applied` and `network_reverted` belong to `ubos-config`, beside
-the state machine that decides them. `ip_assigned` belongs to `ubos-net`,
-fired solely from the observer task. The record format and the design
+the state machine that decides them. `ip_assigned` and `ip_lost` belong
+to `ubos-net`, and the `Publisher` records them when the published
+address changes. The record format and the design
 rationale are in `ubos/ubos-events/src/lib.rs`. The served catalog is
 `GET /api/system/events/catalog`, described in [`ubos/ubos-api/openapi.json`](../ubos/ubos-api/openapi.json).
 

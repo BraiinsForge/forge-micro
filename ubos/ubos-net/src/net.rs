@@ -44,6 +44,10 @@ use ubos_core::consts::Net;
 
 use crate::ntp::Ntp;
 
+#[cfg(test)]
+#[path = "tests/net.rs"]
+mod tests;
+
 /// Sockets the shared net stack occupies beyond a board's HTTP pools:
 /// DHCP, DNS, mDNS, NTP, and the stratum client. A board sizes its
 /// `StackResources` to cover these plus its pools; see
@@ -172,11 +176,11 @@ type CSMutex = CriticalSectionRawMutex;
 ///
 /// Each field is `None` until its producer runs, so a consumer reading the
 /// state before DHCP assigns an address still sees the MAC, and vice versa.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub struct NetState {
-    /// Live IPv4 address, or `None` until DHCP or a static config assigns
-    /// one. Written at boot by [`wait_for_config`] and refreshed on live
-    /// applies by [`run_network_control`].
+    /// Live IPv4 address, or `None` while the stack holds none. Written at
+    /// boot by [`wait_for_config`], and refreshed or withdrawn by
+    /// [`run_network_control`].
     pub ipv4: Option<Ipv4Address>,
     /// Board MAC, or `None` until [`Publisher::set_mac`] runs at boot.
     pub mac: Option<[u8; 6]>,
@@ -283,6 +287,22 @@ impl Publisher {
         if changed.get() {
             let [octet0, octet1, octet2, octet3] = ipv4.octets();
             crate::events::ip_assigned(octet0, octet1, octet2, octet3);
+        }
+    }
+
+    /// Withdraw the published IPv4 address after the stack lost it, and
+    /// record `ip_lost` if one was published. The display and `/api/info`
+    /// then show no address, and the next lease records `ip_assigned`
+    /// again, also for the same address.
+    pub fn clear_ipv4(&self) {
+        let lost = Cell::new(false);
+        STATE_WATCH.sender().send_if_modified(|state| {
+            let had = state.as_mut().and_then(|state| state.ipv4.take());
+            lost.set(had.is_some());
+            had.is_some()
+        });
+        if lost.get() {
+            crate::events::ip_lost();
         }
     }
 
@@ -599,18 +619,24 @@ pub async fn run_network_control(
                 }
             }
             Either::Second(()) => {
-                if let Some(lease) = stack.config_v4() {
-                    let address = lease.address.address();
-                    if last_addr != Some(address) {
-                        last_addr = Some(address);
-                        publisher.set_ipv4(address);
-                    }
-                    // A fresh DHCP lease confirms the pending change. Retry
-                    // until the send lands: a dropped confirm would let the
-                    // window expire and revert a working lease.
-                    if confirm_pending && config.try_send(Message::ConfirmNetwork) {
-                        confirm_pending = false;
-                    }
+                let Some(lease) = stack.config_v4() else {
+                    // The stack holds no address, so none stays published.
+                    // The address before an applied change goes the same
+                    // way when the new lease does not come.
+                    last_addr = None;
+                    publisher.clear_ipv4();
+                    continue;
+                };
+                let address = lease.address.address();
+                if last_addr != Some(address) {
+                    last_addr = Some(address);
+                    publisher.set_ipv4(address);
+                }
+                // A fresh DHCP lease confirms the pending change. Retry
+                // until the send lands: a dropped confirm would let the
+                // window expire and revert a working lease.
+                if confirm_pending && config.try_send(Message::ConfirmNetwork) {
+                    confirm_pending = false;
                 }
             }
         }

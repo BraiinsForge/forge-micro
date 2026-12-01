@@ -63,4 +63,5 @@ ubos_events::events! {
     // while the board has no network.
     ethernet_init_failed() error = "Ethernet chip init failed, the board resets",
     ntp_synced(boot_time: u32) info = "Time synced, the boot was at {}",
+    ip_lost() warn = "IP address lost",
 }
