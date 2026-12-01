@@ -34,6 +34,8 @@ ubos-metrics    = { workspace = true, default-features = false }
 critical-section = { workspace = true, features = ["std"] }
 # A test that takes the handle runs in a process of its own.
 rusty-fork = { workspace = true }
+# The outage tests read the events a session end records.
+ubos-events = { workspace = true, default-features = false, features = ["test-util"] }
 # The test binary links the counter pushes, which stamp each metric
 # with `embassy_time::Instant::now()`. The std time driver is
 # host-only and never reaches firmware.

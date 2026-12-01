@@ -40,6 +40,7 @@ pub mod connector;
 pub mod extension;
 pub mod job_ring;
 pub mod metrics;
+pub mod outage;
 pub mod run;
 pub mod state;
 pub mod work;
@@ -47,6 +48,7 @@ pub mod work_ring;
 
 ubos_events::events! {
     pool_unreachable(pool: u8) warn = "Pool {} unreachable",
+    pool_rejected(pool: u8)    warn = "Pool {} refused the session",
 }
 
 /// Delay between reconnect attempts when the TCP session drops or the
@@ -112,6 +114,7 @@ pub use connector::{PoolConnector, SessionError, run_stratum_session};
 pub use extension::{NoExtension, SessionExtension};
 pub use job_ring::{JOB_RING_DEPTH, JobRing, JobSlot, JobSlotError};
 pub use metrics::PoolCountersHandle;
+pub use outage::{Outages, SessionEnd};
 pub use run::{NTIME_ROLL_MAX_SECS, run_stratum_client};
 pub use state::StratumState;
 pub use work::{MAX_EXTRANONCE_2, OutstandingWork, Solution, WorkAssignment};
