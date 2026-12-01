@@ -201,3 +201,27 @@ fn keeps_a_reading_above_the_operating_range() {
         Ok(Temperature::from_millicelsius(127_937))
     );
 }
+
+// A bus that no part drives reads every bit as one, which would decode
+// to a cold reading, so the word is a fault under the sensor's source.
+#[test]
+fn refuses_the_word_of_an_undriven_bus() {
+    assert_eq!(read(reads(UNDRIVEN_WORD)), Err(Error::Undriven));
+    assert_eq!(
+        read_all(reads(UNDRIVEN_WORD)).as_slice(),
+        [Err(ReadingError {
+            source: TempSource::Psu,
+            fault: SensorFault::Undriven,
+        })]
+    );
+}
+
+// The coldest step below zero the part sends is a reading, so a board in
+// a cold room is still measured.
+#[test]
+fn accepts_one_step_below_zero() {
+    assert_eq!(
+        read(reads([0xFF, 0xF0])),
+        Ok(Temperature::from_millicelsius(-62))
+    );
+}

@@ -133,6 +133,7 @@ pub enum SensorFault<E> {
     OpenCircuit,
     ShortCircuit,
     Saturated,
+    Undriven,
 }
 
 impl<E> From<lm75a::Error<E>> for SensorFault<E> {
@@ -140,6 +141,7 @@ impl<E> From<lm75a::Error<E>> for SensorFault<E> {
         match e {
             lm75a::Error::I2c(e) => Self::I2c(e),
             lm75a::Error::OutOfRange(temperature) => Self::OutOfRange(temperature),
+            lm75a::Error::Undriven => Self::Undriven,
         }
     }
 }
@@ -149,6 +151,7 @@ impl<E> From<tmp102::Error<E>> for SensorFault<E> {
         match e {
             tmp102::Error::I2c(e) => Self::I2c(e),
             tmp102::Error::OutOfRange(temperature) => Self::OutOfRange(temperature),
+            tmp102::Error::Undriven => Self::Undriven,
         }
     }
 }

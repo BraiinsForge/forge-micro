@@ -42,6 +42,12 @@ const REG_TEMPERATURE: u8 = 0x00;
 const MIN_TEMPERATURE: Temperature = Temperature::from_millicelsius(-55_000);
 const MAX_TEMPERATURE: Temperature = Temperature::from_millicelsius(125_000);
 
+/// The word a bus reads when the part acknowledges and then drives no data
+/// bit, because an idle data line is pulled high. It is refused although a
+/// part whose reserved low bits read as ones sends it at −0.125 °C, because
+/// a dead sensor would otherwise read as just under 0 °C.
+const UNDRIVEN_WORD: [u8; 2] = [0xFF; 2];
+
 #[derive(Clone, Copy)]
 pub struct Lm75a {
     pub(crate) address: SevenBitAddress,
@@ -76,6 +82,9 @@ impl Lm75a {
         i2c.write_read(self.address, &[REG_TEMPERATURE], &mut buffer)
             .await
             .map_err(Error::I2c)?;
+        if buffer == UNDRIVEN_WORD {
+            return Err(Error::Undriven);
+        }
         let temperature: Temperature = RawLm75a(buffer).into();
         if !(MIN_TEMPERATURE..=MAX_TEMPERATURE).contains(&temperature) {
             return Err(Error::OutOfRange(temperature));
@@ -96,6 +105,8 @@ impl Lm75a {
 pub enum Error<E> {
     I2c(E),
     OutOfRange(Temperature),
+    /// Every bit read as one, so no part drove the bus.
+    Undriven,
 }
 
 /// The 16-bit big-endian temperature register as read from the bus.

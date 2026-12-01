@@ -81,11 +81,19 @@ fn every_driver_fault_keeps_its_kind() {
         SensorFault::<ErrorKind>::from(lm75a::Error::OutOfRange(OUT_OF_RANGE)),
         out_of_range
     );
+    assert_eq!(
+        SensorFault::<ErrorKind>::from(lm75a::Error::Undriven),
+        SensorFault::Undriven
+    );
 
     assert_eq!(SensorFault::from(tmp102::Error::I2c(ErrorKind::Other)), bus);
     assert_eq!(
         SensorFault::<ErrorKind>::from(tmp102::Error::OutOfRange(OUT_OF_RANGE)),
         out_of_range
+    );
+    assert_eq!(
+        SensorFault::<ErrorKind>::from(tmp102::Error::Undriven),
+        SensorFault::Undriven
     );
 
     assert_eq!(SensorFault::from(tmp461::Error::I2c(ErrorKind::Other)), bus);
