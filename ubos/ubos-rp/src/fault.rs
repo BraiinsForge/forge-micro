@@ -37,7 +37,8 @@ fn panic(_info: &core::panic::PanicInfo) -> ! {
     }
 }
 
-/// `HardFault` handler: defmt-logs the stacked exception frame.
+/// `HardFault` handler: marks the fault for the next boot and defmt-logs
+/// the stacked exception frame.
 ///
 /// cortex-m-rt's default handler executes `udf`, which probe-rs reports only
 /// as a bare "Exception" with an unreliable unwound backtrace. The stacked PC
@@ -45,6 +46,7 @@ fn panic(_info: &core::panic::PanicInfo) -> ! {
 /// board is left to the hardware watchdog.
 #[cortex_m_rt::exception]
 unsafe fn HardFault(frame: &cortex_m_rt::ExceptionFrame) -> ! {
+    crate::reset::record_fault_mark();
     defmt::error!(
         "HardFault: pc={=u32:#x} lr={=u32:#x} xpsr={=u32:#x} r0={=u32:#x} r1={=u32:#x} r2={=u32:#x} r3={=u32:#x} r12={=u32:#x}",
         frame.pc(),

@@ -238,7 +238,7 @@ async fn boot(spawner: Spawner) {
     let shared_flash: &'static ubos_rp::ota::SharedFlashMutex<{ config::Flash::SIZE }> =
         SHARED_FLASH.init(BlockingMutex::new(RefCell::new(flash)));
 
-    ubos_rp::capture_reset_diag();
+    let _ = ubos_rp::capture_reset_diag();
 
     info!("boot: firmware v{}", config::FIRMWARE_VERSION);
 

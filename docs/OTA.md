@@ -440,6 +440,10 @@ diagnostics survive exactly one boot cycle. SCRATCH1 (offset) is left untouched;
 it is only meaningful while SCRATCH0 holds the magic, so a stale offset is
 ignored once SCRATCH0 is cleared.
 
+SCRATCH3 holds the mark of a hardware fault and is no part of the OTA
+breadcrumb. The `HardFault` handler writes it, and the boot reads it for
+the `previous_boot_faulted` event and then clears it.
+
 ## Build and dev loop
 
 The application crate (`firmware/hashnode`) has a single build variant.

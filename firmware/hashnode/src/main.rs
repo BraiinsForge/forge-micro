@@ -264,7 +264,7 @@ async fn boot(spawner: Spawner) {
             hw.flash
         ))));
 
-    ubos_rp::capture_reset_diag();
+    let _ = ubos_rp::capture_reset_diag();
 
     info!("boot: firmware v{}", config::FIRMWARE_VERSION);
 
