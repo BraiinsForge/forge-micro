@@ -30,13 +30,15 @@ use ubos_core::units::{
     Efficiency, FanPwm, FanRpm, Frequency, Hashrate, Power, Temperature, Voltage,
 };
 
-use crate::board::{BASIC_ROOT, LAN_PEER, request};
+use crate::board::{
+    BASIC_ROOT, BOARD, LAN_PEER, body, get, pause_reasons, post, request, service, settle,
+};
 use crate::ota::{MAX_BUILD_ID_LEN, OtaPhase, OtaWritePhase, ResetReason};
 use crate::rest::{API_INFO_BODY_BUFFER_SIZE, CONFIG_RESPONSE_BUFFER_SIZE};
 use crate::schema::info::{ApiInfo, ApiInfoChain, ApiInfoOta};
 use crate::schema::state::{ApiChainState, ApiMiningState, ApiPauseReason};
 use rusty_fork::rusty_fork_test;
-use ubos_manager::PauseReason;
+use ubos_manager::{PauseReason, PauseReasons};
 use ubos_mining::MiningState;
 use ubos_mining::stats::ChainPresence;
 
@@ -775,4 +777,185 @@ fn event_seqs(response: &str) -> std::vec::Vec<u32> {
             digits.parse().expect("BUG: seq is a decimal number")
         })
         .collect()
+}
+
+// ---------------------------------------------------------------------------
+// The routes behind the gates, each through the service
+// ---------------------------------------------------------------------------
+
+/// The body of every action route that only acknowledges.
+const ACK: &str = "{\"message\":\"ack\"}";
+
+/// Publishes the dangerous temperature flag as the thermal task of the
+/// board does.
+fn publish_dangerous(set: bool) {
+    BOARD.with(|board| board.thermal.publish_dangerous(set));
+}
+
+/// Whether the operator acknowledged the overheat halt since the last
+/// call, as the thermal task of the board reads it.
+fn halt_acknowledged() -> bool {
+    BOARD.with(|board| board.thermal.take_acknowledge())
+}
+
+/// The config the config task of the board committed.
+fn committed() -> ubos_config::Config {
+    embassy_futures::block_on(service().config.current())
+}
+
+/// Whether a reboot was requested since the last call. The reset task of
+/// a board waits on the same call, which ends a flush delay after the
+/// request, so the clock moves past that delay.
+fn reboot_requested() -> bool {
+    let mut wait = core::pin::pin!(ubos_core::reboot::wait_for_reboot_request());
+    let mut cx = core::task::Context::from_waker(core::task::Waker::noop());
+    let _ = wait.as_mut().poll(&mut cx);
+    embassy_time::MockDriver::get().advance(embassy_time::Duration::from_secs(1));
+    wait.as_mut().poll(&mut cx).is_ready()
+}
+
+rusty_fork_test! {
+    #[test]
+    fn pause_halts_mining_on_the_request_of_the_operator() {
+        let (status, response) = post("/api/system/pause", &[]);
+        settle();
+        assert_eq!((status, body(&response)), (200, ACK));
+        assert_eq!(
+            pause_reasons(),
+            PauseReasons::default().assert(PauseReason::UserRequest)
+        );
+    }
+
+    #[test]
+    fn resume_lifts_the_pause_of_the_operator() {
+        post("/api/system/pause", &[]);
+        settle();
+        let (status, response) = post("/api/system/resume", &[]);
+        settle();
+        assert_eq!((status, body(&response)), (200, ACK));
+        assert!(pause_reasons().is_empty());
+    }
+
+    #[test]
+    fn resume_during_an_overheat_halt_is_refused_and_the_pause_stands() {
+        publish_dangerous(true);
+        post("/api/system/pause", &[]);
+        settle();
+        let (status, response) = post("/api/system/resume", &[]);
+        settle();
+        assert_eq!(status, 409);
+        assert!(response.contains("an overheat halt stands"), "{response}");
+        assert_eq!(
+            pause_reasons(),
+            PauseReasons::default().assert(PauseReason::UserRequest)
+        );
+        assert!(!halt_acknowledged());
+    }
+
+    #[test]
+    fn thermal_clear_acknowledges_the_overheat_halt_and_lifts_the_pause_of_the_operator() {
+        publish_dangerous(true);
+        post("/api/system/pause", &[]);
+        settle();
+        let (status, response) = post("/api/system/thermal/clear", &[]);
+        settle();
+        assert_eq!((status, body(&response)), (200, ACK));
+        assert!(halt_acknowledged());
+        assert!(pause_reasons().is_empty());
+    }
+
+    // A cross-site link carries the session cookie on a `GET`, so a `GET`
+    // on an action route must refuse and name the method the route takes.
+    #[test]
+    fn an_action_route_refuses_a_get_and_does_not_act() {
+        let (pause, pause_response) = get("/api/system/pause");
+        let (restart, _) = get("/api/system/restart");
+        let (reset, _) = get("/api/system/factory_reset");
+        settle();
+        assert_eq!((pause, restart, reset), (405, 405, 405));
+        assert!(pause_response.contains("Allow: POST\r\n"), "{pause_response}");
+        assert!(pause_reasons().is_empty());
+        assert!(!reboot_requested());
+    }
+
+    #[test]
+    fn a_route_with_two_methods_names_both_when_it_refuses_a_third() {
+        let (status, response) =
+            request(LAN_PEER, "DELETE", "/api/system/network", &[BASIC_ROOT], &[]);
+        assert_eq!(status, 405);
+        assert!(response.contains("Allow: GET, POST\r\n"), "{response}");
+    }
+
+    #[test]
+    fn restart_acknowledges_and_requests_the_reboot() {
+        let (status, response) = post("/api/system/restart", &[]);
+        assert_eq!((status, body(&response)), (200, ACK));
+        assert!(reboot_requested());
+    }
+
+    // The three stubs answer as the dashboard expects and must stay
+    // without effect until they are implemented.
+    #[test]
+    fn the_stub_actions_acknowledge_and_change_nothing() {
+        let before = committed();
+        let (identify, identify_response) = post("/api/system/identify", &[]);
+        let (dismiss, dismiss_response) = post("/api/system/blockFound/dismiss", &[]);
+        let (patch, patch_response) = request(
+            LAN_PEER,
+            "PATCH",
+            "/api/system",
+            &[BASIC_ROOT],
+            b"{\"hostname\":\"rig\"}",
+        );
+        settle();
+        assert_eq!((identify, body(&identify_response)), (200, ACK));
+        assert_eq!((dismiss, body(&dismiss_response)), (200, ACK));
+        assert_eq!((patch, body(&patch_response)), (200, ACK));
+        assert!(pause_reasons().is_empty());
+        assert!(!reboot_requested());
+        assert_eq!(committed(), before);
+    }
+
+    // The reset drops the operator's settings, ends the session that asked
+    // for it and reboots, in one request.
+    #[test]
+    fn factory_reset_restores_the_defaults_ends_every_session_and_reboots() {
+        let defaults = committed();
+        post("/api/system/network", &network_body(&ubos_config::NetworkMode::Dhcp, "rig", false));
+        settle();
+        assert_eq!(committed().network.hostname.as_str(), "rig");
+        let (cookie, csrf) = session_headers();
+        let (before, _) = request(LAN_PEER, "GET", "/api/info", &[&cookie], &[]);
+        assert_eq!(before, 200);
+
+        let (status, response) = request(
+            LAN_PEER,
+            "POST",
+            "/api/system/factory_reset",
+            &[&cookie, &csrf],
+            &[],
+        );
+        settle();
+
+        assert_eq!((status, body(&response)), (200, ACK));
+        assert_eq!(committed(), defaults);
+        assert!(reboot_requested());
+        let (after, _) = request(LAN_PEER, "GET", "/api/info", &[&cookie], &[]);
+        assert_eq!(after, 401, "the session outlived the reset");
+    }
+}
+
+/// The body of a `POST /api/system/network` for `mode`.
+fn network_body(
+    mode: &ubos_config::NetworkMode,
+    hostname: &str,
+    confirm: bool,
+) -> std::vec::Vec<u8> {
+    let mut mode_json = [0u8; 128];
+    let len = serde_json_core::to_slice(mode, &mut mode_json).expect("a mode fits the probe");
+    let mode_json = std::str::from_utf8(&mode_json[..len]).expect("serde_json_core emits UTF-8");
+    std::format!(
+        "{{\"mode\":{mode_json},\"hostname\":\"{hostname}\",\"confirm_after_switch\":{confirm}}}"
+    )
+    .into_bytes()
 }

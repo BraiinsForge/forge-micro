@@ -116,6 +116,9 @@ pub(crate) type Task = core::pin::Pin<std::boxed::Box<dyn core::future::Future<O
 /// The service of a test and what stands behind it.
 pub(crate) struct Board {
     pub(crate) service: &'static crate::rest::RestApiService,
+    /// Publishes the dangerous temperature flag as the thermal task does,
+    /// and reads the acknowledge of the operator.
+    pub(crate) thermal: ubos_thermal::Runner,
     /// The manager, the config task and the credential sync, each as the
     /// firmware runs it. A test reads what a request changed after these
     /// tasks handled what the request sent.
@@ -133,7 +136,7 @@ fn board() -> Board {
     let (config_runner, config) = ubos_config::Handle::take();
     let net = ubos_net::net::Handle::take().1;
     let mining = ubos_mining::Handle::take().1;
-    let thermal = ubos_thermal::Handle::take().1;
+    let (thermal_runner, thermal) = ubos_thermal::Handle::take();
     let service = crate::rest::RestApiService::new(
         "test",
         "test",
@@ -154,6 +157,7 @@ fn board() -> Board {
     let storage = MemoryStorage(std::collections::BTreeMap::new());
     let board = Board {
         service: std::boxed::Box::leak(std::boxed::Box::new(service)),
+        thermal: thermal_runner,
         tasks: core::cell::RefCell::new([
             std::boxed::Box::pin(async move {
                 ubos_manager::run_manager(manager_runner, mining).await;
@@ -295,6 +299,24 @@ pub(crate) fn request(
         .expect("BUG: the handler returned Err on a mock socket");
         answer(connection)
     })
+}
+
+/// Sends a `GET` for `path` with the default credentials.
+pub(crate) fn get(path: &str) -> (u16, std::string::String) {
+    request(LAN_PEER, "GET", path, &[BASIC_ROOT], &[])
+}
+
+/// Sends a `POST` of `body` to `path` with the default credentials.
+pub(crate) fn post(path: &str, body: &[u8]) -> (u16, std::string::String) {
+    request(LAN_PEER, "POST", path, &[BASIC_ROOT], body)
+}
+
+/// The body of a response that states its length.
+pub(crate) fn body(response: &str) -> &str {
+    response
+        .split_once("\r\n\r\n")
+        .expect("BUG: a response has a blank line after its headers")
+        .1
 }
 
 /// The message of the panic that `catch_unwind` caught.
