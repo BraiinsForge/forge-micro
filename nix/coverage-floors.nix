@@ -52,7 +52,7 @@ in
     stratum-v1 = 79;
     stratum-v2 = 77;
     transitions = targets.logic;
-    ubos-api = 31;
+    ubos-api = targets.logic;
     ubos-assets = targets.logic;
     ubos-auth = targets.logic;
     ubos-build = 7;
