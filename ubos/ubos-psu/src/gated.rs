@@ -34,6 +34,10 @@ use ubos_core::units::{Power, Voltage};
 
 use crate::{Error, ModelString, Psu, StatusFlags, VoltageSource};
 
+#[cfg(test)]
+#[path = "tests/gated.rs"]
+mod tests;
+
 /// One GPIO line reached through `&self`. `Psu` methods take `&self`, but
 /// the pin traits take `&mut self`, so the pin sits in a `RefCell`. The
 /// `NoopRawMutex` wrapper excludes nothing; it is what lets the cell live
