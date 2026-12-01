@@ -279,7 +279,7 @@ async fn boot(spawner: Spawner) {
         },
     );
 
-    ubos_esp32::capture_reset_diag();
+    let _ = ubos_esp32::capture_reset_diag();
 
     // The chip has one flash peripheral, so the config store and the OTA
     // writer share this driver; `multicore_auto_park` parks core 1 around

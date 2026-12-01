@@ -21,15 +21,18 @@
 
 use defmt::{info, warn};
 use esp_hal::rtc_cntl::SocResetReason;
-use ubos_api::{OtaWritePhase, ResetReason};
+use ubos_api::{Boot, BootReason, OtaWritePhase};
 
-/// Report why the chip last reset and publish it for the OTA reset
-/// diagnostics. A watchdog reason means the previous run stalled the executor
-/// past `config::Watchdog::TIMEOUT`. The OTA breadcrumb fields are absent
-/// because no scratch register here survives the reset, and the two-slot
-/// otadata scheme is self-healing, so a reset is never an in-progress write.
-pub fn capture_reset_diag() {
-    let reset_reason = match esp_hal::system::reset_reason() {
+/// Report why the chip last reset, publish it for the OTA reset
+/// diagnostics and return it for the boot event. A watchdog reason means
+/// the previous run stalled the executor past `config::Watchdog::TIMEOUT`.
+/// The OTA breadcrumb fields are absent because no scratch register here
+/// survives the reset, and the two-slot otadata scheme is self-healing, so a
+/// reset is never an in-progress write. The crash is `None` for the same
+/// reason: the panic handler has no register to mark.
+#[must_use]
+pub fn capture_reset_diag() -> Boot {
+    let reason = match esp_hal::system::reset_reason() {
         Some(
             SocResetReason::CoreMwdt0
             | SocResetReason::CoreMwdt1
@@ -41,19 +44,23 @@ pub fn capture_reset_diag() {
             | SocResetReason::SysSuperWdt,
         ) => {
             warn!("last reset: watchdog");
-            ResetReason::WatchdogTimeout
+            BootReason::Watchdog
         }
         Some(SocResetReason::SysBrownOut) => {
             warn!("last reset: brownout");
-            ResetReason::Unknown
+            BootReason::Brownout
         }
         Some(SocResetReason::CoreSw | SocResetReason::CpuSw) => {
             info!("last reset: software");
-            ResetReason::Clean
+            BootReason::Software
         }
-        Some(SocResetReason::ChipPowerOn) | None => {
+        Some(SocResetReason::ChipPowerOn) => {
             info!("last reset: power-on or external");
-            ResetReason::Clean
+            BootReason::PowerOn
+        }
+        None => {
+            info!("last reset: not reported");
+            BootReason::Unknown
         }
         Some(
             SocResetReason::CoreDeepSleep
@@ -64,8 +71,12 @@ pub fn capture_reset_diag() {
             | SocResetReason::CorePwrGlitch,
         ) => {
             info!("last reset: other");
-            ResetReason::Unknown
+            BootReason::Unknown
         }
     };
-    ubos_api::publish_reset_diag(reset_reason, false, 0, OtaWritePhase::None);
+    ubos_api::publish_reset_diag(reason.into(), false, 0, OtaWritePhase::None);
+    Boot {
+        reason,
+        crash: None,
+    }
 }
