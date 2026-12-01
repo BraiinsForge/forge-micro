@@ -244,6 +244,117 @@ impl RestApiService {
             ota,
         }
     }
+
+    /// Answer `GET /api/info` with the telemetry snapshot.
+    ///
+    /// A method of its own so the body buffer and the one await that
+    /// holds it stay out of the branches of `handle`.
+    async fn serve_info<TcpSocket, const N: usize>(
+        &self,
+        connection: &mut Connection<'_, TcpSocket, N>,
+    ) -> Result<(), HttpError<TcpSocket::Error>>
+    where
+        TcpSocket: Read + Write + TcpSplit,
+    {
+        let mut body_buf = [0u8; API_INFO_BODY_BUFFER_SIZE];
+        // The snapshot is a temporary, so it does not live on the
+        // future across the write.
+        let serialize_result = serde_json_core::ser::to_slice(&self.info(), &mut body_buf);
+        // Both outcomes share one await: a buffer held across two
+        // awaits grows every HTTP worker by its size.
+        let (status, body): (Status, &[u8]) = if let Ok(length) = serialize_result {
+            (Status::OK, &body_buf[..length])
+        } else {
+            warn!("info: failed to serialize ApiInfo response");
+            (
+                Status::INTERNAL_SERVER_ERROR,
+                b"{\"message\":\"serialization error\"}",
+            )
+        };
+        write_json_response(connection, status, body).await
+    }
+
+    /// Answer `GET /api/config` with the configuration snapshot.
+    ///
+    /// A method of its own so the body buffer stays out of the branches
+    /// of `handle`.
+    async fn serve_config<TcpSocket, const N: usize>(
+        &self,
+        connection: &mut Connection<'_, TcpSocket, N>,
+    ) -> Result<(), HttpError<TcpSocket::Error>>
+    where
+        TcpSocket: Read + Write + TcpSplit,
+    {
+        // The view is read before the buffer exists, so the
+        // future holds the buffer across the write only.
+        let response = self.config.view().await;
+        let mut body_buf = [0u8; CONFIG_RESPONSE_BUFFER_SIZE];
+        // Drop the response struct before the await so it does
+        // not live on the rest_api future stack across
+        // write_json_response.
+        let serialize_result = {
+            let response = response;
+            serde_json_core::ser::to_slice(&response, &mut body_buf)
+        };
+        let Ok(length) = serialize_result else {
+            warn!("config: failed to serialize ConfigUpdate response");
+            return write_message(
+                connection,
+                Status::INTERNAL_SERVER_ERROR.with_message("config serialize failed"),
+            )
+            .await;
+        };
+        write_json_response(connection, Status::OK, &body_buf[..length]).await
+    }
+
+    /// Answer `POST /api/config` by validating the update in `body` and
+    /// sending the merged config to the config task.
+    ///
+    /// A method of its own so the validation branches stay out of
+    /// `handle`.
+    async fn update_config<TcpSocket, const N: usize>(
+        &self,
+        connection: &mut Connection<'_, TcpSocket, N>,
+        body: &[u8],
+    ) -> Result<(), HttpError<TcpSocket::Error>>
+    where
+        TcpSocket: Read + Write + TcpSplit,
+    {
+        info!("config update ({} bytes)", body.len());
+        let Ok((mut update, _)) =
+            serde_json_core::de::from_slice::<ubos_config::ConfigUpdate>(body)
+        else {
+            warn!("config: rejected POST /api/config with invalid JSON");
+            return write_message(
+                connection,
+                Status::BAD_REQUEST.with_message("invalid config update JSON"),
+            )
+            .await;
+        };
+
+        let current = self.config.current().await;
+
+        // An empty password means the operator did not re-type the
+        // current secret. It is restored before validation, so the
+        // stored value is the one checked.
+        if let Some(ref mut api) = update.api
+            && api.password.is_empty()
+        {
+            api.password = current.api.password.clone();
+        }
+
+        if let Err(reason) = update.validate(&current, self.bounds) {
+            warn!("config: rejected POST /api/config: {}", reason);
+            return write_message(connection, Status::BAD_REQUEST.with_message(reason)).await;
+        }
+
+        let mut new_config = current;
+        update.apply(&mut new_config);
+        self.config
+            .send(ubos_config::Message::Update(new_config))
+            .await;
+        write_json_response(connection, Status::OK, CONFIG_ACK_BODY).await
+    }
 }
 
 impl Service for RestApiService {
@@ -410,83 +521,9 @@ impl Service for RestApiService {
         }
 
         match (method, path) {
-            ("GET", "/api/info") => {
-                let mut body_buf = [0u8; API_INFO_BODY_BUFFER_SIZE];
-                // The snapshot is a temporary, so it does not live on the
-                // future across the write.
-                let serialize_result = serde_json_core::ser::to_slice(&self.info(), &mut body_buf);
-                // Both outcomes share one await: a buffer held across two
-                // awaits grows every HTTP worker by its size.
-                let (status, body): (Status, &[u8]) = if let Ok(length) = serialize_result {
-                    (Status::OK, &body_buf[..length])
-                } else {
-                    warn!("info: failed to serialize ApiInfo response");
-                    (
-                        Status::INTERNAL_SERVER_ERROR,
-                        b"{\"message\":\"serialization error\"}",
-                    )
-                };
-                write_json_response(connection, status, body).await
-            }
-            ("GET", "/api/config") => {
-                // The view is read before the buffer exists, so the
-                // future holds the buffer across the write only.
-                let response = self.config.view().await;
-                let mut body_buf = [0u8; CONFIG_RESPONSE_BUFFER_SIZE];
-                // Drop the response struct before the await so it does
-                // not live on the rest_api future stack across
-                // write_json_response.
-                let serialize_result = {
-                    let response = response;
-                    serde_json_core::ser::to_slice(&response, &mut body_buf)
-                };
-                let Ok(length) = serialize_result else {
-                    warn!("config: failed to serialize ConfigUpdate response");
-                    return write_message(
-                        connection,
-                        Status::INTERNAL_SERVER_ERROR.with_message("config serialize failed"),
-                    )
-                    .await;
-                };
-                write_json_response(connection, Status::OK, &body_buf[..length]).await
-            }
-            ("POST", "/api/config") => {
-                info!("config update ({} bytes)", body.len());
-                let Ok((mut update, _)) =
-                    serde_json_core::de::from_slice::<ubos_config::ConfigUpdate>(body)
-                else {
-                    warn!("config: rejected POST /api/config with invalid JSON");
-                    return write_message(
-                        connection,
-                        Status::BAD_REQUEST.with_message("invalid config update JSON"),
-                    )
-                    .await;
-                };
-
-                let current = self.config.current().await;
-
-                // An empty password means the operator did not re-type the
-                // current secret. It is restored before validation, so the
-                // stored value is the one checked.
-                if let Some(ref mut api) = update.api
-                    && api.password.is_empty()
-                {
-                    api.password = current.api.password.clone();
-                }
-
-                if let Err(reason) = update.validate(&current, self.bounds) {
-                    warn!("config: rejected POST /api/config: {}", reason);
-                    return write_message(connection, Status::BAD_REQUEST.with_message(reason))
-                        .await;
-                }
-
-                let mut new_config = current;
-                update.apply(&mut new_config);
-                self.config
-                    .send(ubos_config::Message::Update(new_config))
-                    .await;
-                write_json_response(connection, Status::OK, CONFIG_ACK_BODY).await
-            }
+            ("GET", "/api/info") => self.serve_info(connection).await,
+            ("GET", "/api/config") => self.serve_config(connection).await,
+            ("POST", "/api/config") => self.update_config(connection, body).await,
             (_, "/api/info" | "/api/config") => {
                 write_status_only(
                     connection,
