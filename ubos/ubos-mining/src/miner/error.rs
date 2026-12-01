@@ -23,6 +23,10 @@ use embedded_io::ErrorKind;
 use ubos_core::units::Frequency;
 use ubos_psu::Error as PsuError;
 
+#[cfg(test)]
+#[path = "../tests/error.rs"]
+mod tests;
+
 /// Error type for chip-control operations. `Serial` wraps the
 /// `embedded_io` error kind, so a caller is not coupled to the serial
 /// actor's types.
