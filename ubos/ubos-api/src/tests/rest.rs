@@ -786,6 +786,9 @@ fn event_seqs(response: &str) -> std::vec::Vec<u32> {
 /// The body of every action route that only acknowledges.
 const ACK: &str = "{\"message\":\"ack\"}";
 
+/// The body of a route that accepted a change.
+const OK: &str = "{\"ok\":true}";
+
 /// Publishes the dangerous temperature flag as the thermal task of the
 /// board does.
 fn publish_dangerous(set: bool) {
@@ -945,6 +948,8 @@ rusty_fork_test! {
     }
 }
 
+// --- the network routes ---
+
 /// The body of a `POST /api/system/network` for `mode`.
 fn network_body(
     mode: &ubos_config::NetworkMode,
@@ -958,4 +963,172 @@ fn network_body(
         "{{\"mode\":{mode_json},\"hostname\":\"{hostname}\",\"confirm_after_switch\":{confirm}}}"
     )
     .into_bytes()
+}
+
+/// A static address that passes the validation.
+fn static_mode() -> ubos_config::NetworkMode {
+    ubos_config::NetworkMode::Static {
+        address: [10, 0, 0, 2],
+        prefix_len: 24,
+        gateway: [10, 0, 0, 1],
+        dns: heapless::Vec::new(),
+    }
+}
+
+/// Asks for a static address with the confirm window, and lets the config
+/// task arm the preview.
+fn preview_static() -> (u16, std::string::String) {
+    let answer = post(
+        "/api/system/network",
+        &network_body(&static_mode(), "rig", true),
+    );
+    settle();
+    answer
+}
+
+rusty_fork_test! {
+    // A wrong static address strands the board, and a change with no
+    // window is stored at once, so a reboot does not recover it.
+    #[test]
+    fn a_static_change_without_the_confirm_window_is_refused() {
+        let before = committed();
+        let (status, response) =
+            post("/api/system/network", &network_body(&static_mode(), "rig", false));
+        settle();
+        assert_eq!(status, 400);
+        assert_eq!(
+            body(&response),
+            "{\"message\":\"static address changes require the confirm window\"}"
+        );
+        assert_eq!(committed(), before);
+        assert!(get("/api/system/network").1.contains("\"pending\":false"));
+    }
+
+    #[test]
+    fn a_dhcp_change_without_the_confirm_window_is_committed_at_once() {
+        let (status, response) = post(
+            "/api/system/network",
+            &network_body(&ubos_config::NetworkMode::Dhcp, "rig", false),
+        );
+        settle();
+        assert_eq!((status, body(&response)), (200, OK));
+        assert_eq!(committed().network.hostname.as_str(), "rig");
+        assert!(get("/api/system/network").1.contains("\"mode\":\"dhcp\",\"pending\":false"));
+    }
+
+    // The status reports the previewed mode while the committed network
+    // is still the old one, and the confirm commits the preview.
+    #[test]
+    fn a_static_change_is_a_preview_until_the_operator_confirms_it() {
+        let (status, response) = preview_static();
+        assert_eq!((status, body(&response)), (200, OK));
+        let window = service().config.pending_seconds_remaining();
+        assert!(window > 0);
+        let (_, pending) = get("/api/system/network");
+        assert!(
+            pending.contains(&std::format!(
+                "\"mode\":\"static\",\"pending\":true,\"seconds_remaining\":{window},"
+            )),
+            "{pending}"
+        );
+        assert!(
+            get("/api/info").1.contains(&std::format!("\"net_confirm_seconds\":{window},")),
+            "the dashboard reads the countdown from /api/info"
+        );
+        assert_eq!(committed().network.mode, ubos_config::NetworkMode::Dhcp);
+
+        let (status, response) = post("/api/system/network/confirm", &[]);
+        settle();
+
+        assert_eq!((status, body(&response)), (200, ACK));
+        assert_eq!(committed().network.mode, static_mode());
+        assert_eq!(committed().network.hostname.as_str(), "rig");
+        let (_, settled) = get("/api/system/network");
+        assert!(
+            settled.contains("\"mode\":\"static\",\"pending\":false,\"seconds_remaining\":0,"),
+            "{settled}"
+        );
+    }
+
+    #[test]
+    fn a_reverted_preview_leaves_the_committed_network() {
+        let before = committed();
+        preview_static();
+        let (status, response) = post("/api/system/network/revert", &[]);
+        settle();
+        assert_eq!((status, body(&response)), (200, ACK));
+        assert_eq!(committed(), before);
+        let (_, settled) = get("/api/system/network");
+        assert!(settled.contains("\"mode\":\"dhcp\",\"pending\":false"), "{settled}");
+    }
+
+    #[test]
+    fn a_preview_that_nobody_confirms_stops_being_reported_when_its_window_ends() {
+        preview_static();
+        let window = service().config.pending_seconds_remaining();
+        embassy_time::MockDriver::get().advance(embassy_time::Duration::from_secs(window));
+        settle();
+        let (_, settled) = get("/api/system/network");
+        assert!(settled.contains("\"mode\":\"dhcp\",\"pending\":false"), "{settled}");
+        assert_eq!(committed().network.mode, ubos_config::NetworkMode::Dhcp);
+    }
+
+    #[test]
+    fn a_network_change_that_does_not_parse_or_validate_is_refused() {
+        let before = committed();
+        let (unparsed, unparsed_response) = post("/api/system/network", b"{\"mode\":");
+        let (invalid, invalid_response) = post(
+            "/api/system/network",
+            &network_body(&ubos_config::NetworkMode::Dhcp, "-rig", true),
+        );
+        settle();
+        assert_eq!(unparsed, 400);
+        assert_eq!(body(&unparsed_response), "{\"message\":\"invalid JSON\"}");
+        assert_eq!(invalid, 400);
+        assert_eq!(
+            body(&invalid_response),
+            "{\"message\":\"network.hostname must not start or end with a hyphen\"}"
+        );
+        assert_eq!(committed(), before);
+        assert_eq!(service().config.pending_seconds_remaining(), 0);
+    }
+
+    // A command the config task has no room for must not answer as if it
+    // took effect, so the operator retries.
+    #[test]
+    fn a_network_command_that_finds_the_queue_full_answers_busy() {
+        while service().config.try_send(ubos_config::Message::RevertNetwork) {}
+        let (apply, apply_response) = post(
+            "/api/system/network",
+            &network_body(&ubos_config::NetworkMode::Dhcp, "rig", false),
+        );
+        let (confirm, _) = post("/api/system/network/confirm", &[]);
+        let (revert, _) = post("/api/system/network/revert", &[]);
+        settle();
+        assert_eq!((apply, confirm, revert), (503, 503, 503));
+        assert_eq!(body(&apply_response), "{\"message\":\"busy, retry\"}");
+        assert_eq!(committed().network.hostname.as_str(), "");
+    }
+
+    #[test]
+    fn the_network_status_reports_the_address_the_stack_runs_on() {
+        let (_, down) = get("/api/system/network");
+        assert!(
+            down.contains("\"address\":null,\"prefix_len\":null,\"gateway\":null,\"dns\":[]}"),
+            "{down}"
+        );
+        let live = embassy_net::StaticConfigV4 {
+            address: embassy_net::Ipv4Cidr::new(embassy_net::Ipv4Address::new(10, 0, 0, 2), 24),
+            gateway: Some(embassy_net::Ipv4Address::new(10, 0, 0, 1)),
+            dns_servers: core::iter::once(embassy_net::Ipv4Address::new(10, 0, 0, 53)).collect(),
+        };
+        service().stack.set_config_v4(embassy_net::ConfigV4::Static(live));
+        let (_, up) = get("/api/system/network");
+        assert!(
+            up.contains(
+                "\"address\":[10,0,0,2],\"prefix_len\":24,\"gateway\":[10,0,0,1],\"dns\":[[10,0,0,53]]}"
+            ),
+            "{up}"
+        );
+    }
 }
