@@ -37,13 +37,13 @@ in
   inherit targets;
 
   floors = {
-    ubos-asic = 81;
-    ubos-cooling = 84;
-    ubos-eeprom = 80;
-    ubos-mining = 79;
-    ubos-ota = 76;
-    ubos-psu = 83;
-    ubos-temperature = 26;
+    ubos-asic = targets.board;
+    ubos-cooling = targets.board;
+    ubos-eeprom = targets.board;
+    ubos-mining = targets.board;
+    ubos-ota = targets.board;
+    ubos-psu = targets.board;
+    ubos-temperature = targets.board;
     ubos-thermal = targets.board;
 
     mining-protocol = targets.logic;
