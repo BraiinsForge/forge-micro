@@ -17,11 +17,12 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! Unit tests for [`super::Accumulator`].
+//! Unit tests for [`super::Accumulator`] and [`super::TempStats`].
 
 use ubos_core::units::Temperature;
 
 use super::{Accumulator, TempStats};
+use crate::Statistic;
 
 #[test]
 fn an_accumulator_answers_the_hottest_and_the_mean_reading() {
@@ -39,4 +40,15 @@ fn an_accumulator_answers_the_hottest_and_the_mean_reading() {
             mean: Temperature::from_millicelsius(52_666),
         }
     );
+}
+
+#[test]
+fn a_statistic_names_the_hottest_or_the_mean_reading() {
+    let stats = TempStats {
+        max: Temperature::from_millicelsius(72_000),
+        mean: Temperature::from_millicelsius(65_000),
+    };
+
+    assert_eq!(stats.temp(Statistic::Max), stats.max);
+    assert_eq!(stats.temp(Statistic::Mean), stats.mean);
 }
