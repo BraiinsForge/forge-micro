@@ -138,6 +138,8 @@ use embedded_hal_mock::eh1::i2c::{Mock, Transaction};
 use std::vec;
 use std::vec::Vec;
 
+use crate::{Reading, ReadingError, SensorFault};
+
 const ADDRESS: u8 = 0x4c;
 
 const SENSOR: Tmp461 = Tmp461 {
@@ -274,5 +276,72 @@ fn local_refuses_a_reading_below_zero() {
     assert_eq!(
         read_local(&local(0, 0xF6, 0x00)),
         Err(Error::OutOfRange(Temperature::from_millicelsius(-10_000)))
+    );
+}
+
+/// Reads both channels over a bus that expects `transactions`, and
+/// checks that the driver made every one of them.
+fn read_all(transactions: &[Transaction]) -> Readings<ErrorKind> {
+    let mut bus = Mock::new(transactions);
+    let readings = embassy_futures::block_on(SENSOR.read_temperatures(&mut bus));
+    bus.done();
+    readings
+}
+
+// The local channel comes first and each reading carries the source
+// its channel was declared with.
+#[test]
+fn both_channels_are_read_and_tagged_with_their_source() {
+    let mut transactions = local(0, 0x28, 0x40);
+    transactions.extend(remote(0, 0x55, 0x80));
+    assert_eq!(
+        read_all(&transactions).as_slice(),
+        [
+            Ok(Reading {
+                source: TempSource::Ambient,
+                value: Temperature::from_millicelsius(40_250),
+            }),
+            Ok(Reading {
+                source: TempSource::ControlBoard,
+                value: Temperature::from_millicelsius(85_500),
+            }),
+        ]
+    );
+}
+
+// A fault of the diode is reported under the diode's source and leaves
+// the package reading in place, and the reverse holds too.
+#[test]
+fn a_faulted_channel_is_reported_beside_the_reading_of_the_other() {
+    let mut transactions = local(0, 0x28, 0x40);
+    transactions.push(reads(REG_STATUS, STATUS_OPEN));
+    assert_eq!(
+        read_all(&transactions).as_slice(),
+        [
+            Ok(Reading {
+                source: TempSource::Ambient,
+                value: Temperature::from_millicelsius(40_250),
+            }),
+            Err(ReadingError {
+                source: TempSource::ControlBoard,
+                fault: SensorFault::OpenCircuit,
+            }),
+        ]
+    );
+
+    let mut transactions = local(0, 0x7F, 0xF0);
+    transactions.extend(remote(0, 0x55, 0x80));
+    assert_eq!(
+        read_all(&transactions).as_slice(),
+        [
+            Err(ReadingError {
+                source: TempSource::Ambient,
+                fault: SensorFault::Saturated,
+            }),
+            Ok(Reading {
+                source: TempSource::ControlBoard,
+                value: Temperature::from_millicelsius(85_500),
+            }),
+        ]
     );
 }
