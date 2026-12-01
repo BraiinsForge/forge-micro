@@ -20,7 +20,7 @@
 //! The order `GatedPsu` drives its enable lines and its inner supply
 //! in, and what it does when the inner supply fails.
 
-use core::cell::RefCell;
+use core::cell::{Cell, RefCell};
 use core::convert::Infallible;
 use std::rc::Rc;
 
@@ -88,6 +88,9 @@ impl InputPin for PowerGood {
 struct Inner {
     log: Log,
     fails: bool,
+    /// Makes the enable alone fail, as a supply that answers its status
+    /// and then refuses the on command does.
+    enable_fails: Cell<bool>,
 }
 
 impl Inner {
@@ -105,7 +108,11 @@ impl Psu for Inner {
     type BusError = Infallible;
 
     async fn enable(&self) -> Result<(), Error<Infallible>> {
-        self.call("inner enable", ())
+        let result = self.call("inner enable", ());
+        if self.enable_fails.get() {
+            return Err(Error::Timeout);
+        }
+        result
     }
     async fn disable(&self) -> Result<(), Error<Infallible>> {
         self.call("inner disable", ())
@@ -174,6 +181,7 @@ fn gated(
     let inner = Inner {
         log: log.clone(),
         fails,
+        enable_fails: Cell::new(false),
     };
     let psu = GatedPsu::new(
         inner,
@@ -211,6 +219,28 @@ fn enable_raises_no_line_when_the_status_read_fails() {
     assert!(matches!(block_on(psu.enable()), Err(Error::Timeout)));
 
     assert_eq!(*log.borrow(), ["status"]);
+}
+
+#[test]
+fn enable_drops_the_lines_in_reverse_when_the_inner_enable_fails() {
+    let (psu, log) = gated(false, Some(true), InnerGate::DriveOperation);
+    psu.inner.enable_fails.set(true);
+
+    assert!(matches!(block_on(psu.enable()), Err(Error::Timeout)));
+
+    assert_eq!(
+        *log.borrow(),
+        [
+            "status",
+            "heartbeat",
+            "first high",
+            "second high",
+            "inner enable",
+            "inner disable",
+            "second low",
+            "first low"
+        ]
+    );
 }
 
 #[test]
