@@ -51,8 +51,8 @@ use rand::rngs::SysRng;
 use static_cell::{ConstStaticCell, StaticCell};
 use stratum_client::{AsicSession, NoExtension};
 use stratum_client::{
-    NtimeRoll, PoolConnector, RECONNECT_DELAY, SESSION_REJECTED_DELAY, SOCKET_TIMEOUT,
-    STRATUM_TCP_BUFFER_SIZE, SessionError, run_stratum_session,
+    NtimeRoll, PoolConnector, SOCKET_TIMEOUT, STRATUM_TCP_BUFFER_SIZE, SessionEnd, SessionError,
+    run_stratum_session,
 };
 use ubos_config::FileStorage;
 use ubos_mining::Handle as MiningHandle;
@@ -417,20 +417,10 @@ async fn stratum_client_task(stack: Stack<'static>, config_handle: ubos_config::
                 }
             };
 
-            // A pool rejection does not fix itself, so it retries on the
-            // longer cadence instead of the transport one.
-            let delay = match &result {
-                Err(error) => {
-                    log_session_error(error);
-                    if error.is_rejection() {
-                        SESSION_REJECTED_DELAY
-                    } else {
-                        RECONNECT_DELAY
-                    }
-                }
-                Ok(()) => RECONNECT_DELAY,
-            };
-            Timer::after(delay).await;
+            if let Err(error) = &result {
+                log_session_error(error);
+            }
+            Timer::after(SessionEnd::of(&result).retry_delay()).await;
         };
         if matches!(
             select3(
