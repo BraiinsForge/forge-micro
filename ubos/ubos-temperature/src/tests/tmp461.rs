@@ -126,3 +126,153 @@ fn extended_range_applies_offset() {
         Temperature::from_millicelsius(0)
     );
 }
+
+// ---------------------------------------------------------------------------
+// Register reads and fault classification
+// ---------------------------------------------------------------------------
+
+extern crate std;
+
+use embedded_hal_async::i2c::ErrorKind;
+use embedded_hal_mock::eh1::i2c::{Mock, Transaction};
+use std::vec;
+use std::vec::Vec;
+
+const ADDRESS: u8 = 0x4c;
+
+const SENSOR: Tmp461 = Tmp461 {
+    address: ADDRESS,
+    local: TempSource::Ambient,
+    remote: TempSource::ControlBoard,
+};
+
+/// One register read that answers `value`.
+fn reads(register: u8, value: u8) -> Transaction {
+    Transaction::write_read(ADDRESS, vec![register], vec![value])
+}
+
+/// The reads of the remote channel after a clear status: the range, then
+/// the high byte before the low one.
+fn remote(config: u8, high: u8, low: u8) -> Vec<Transaction> {
+    vec![
+        reads(REG_STATUS, 0),
+        reads(REG_CONFIG, config),
+        reads(REG_REMOTE_HIGH, high),
+        reads(REG_REMOTE_LOW, low),
+    ]
+}
+
+/// The reads of the local channel: the range, then high before low.
+fn local(config: u8, high: u8, low: u8) -> Vec<Transaction> {
+    vec![
+        reads(REG_CONFIG, config),
+        reads(REG_LOCAL_HIGH, high),
+        reads(REG_LOCAL_LOW, low),
+    ]
+}
+
+/// Reads the remote channel over a bus that expects `transactions`, and
+/// checks that the driver made every one of them.
+fn read_remote(transactions: &[Transaction]) -> Result<Temperature, Error<ErrorKind>> {
+    let mut bus = Mock::new(transactions);
+    let result = embassy_futures::block_on(SENSOR.read_remote_temperature(&mut bus));
+    bus.done();
+    result
+}
+
+fn read_local(transactions: &[Transaction]) -> Result<Temperature, Error<ErrorKind>> {
+    let mut bus = Mock::new(transactions);
+    let result = embassy_futures::block_on(SENSOR.read_local_temperature(&mut bus));
+    bus.done();
+    result
+}
+
+#[test]
+fn remote_reads_a_die_temperature_in_either_range() {
+    assert_eq!(
+        read_remote(&remote(0, 0x55, 0x80)),
+        Ok(Temperature::from_millicelsius(85_500))
+    );
+    assert_eq!(
+        read_remote(&remote(CONFIG_EXTENDED_RANGE, 0x95, 0x00)),
+        Ok(Temperature::from_millicelsius(85_000))
+    );
+}
+
+// An open diode, the state of an unpowered ASIC, ends the read at the
+// status register.
+#[test]
+fn remote_reports_an_open_diode_without_reading_further() {
+    assert_eq!(
+        read_remote(&[reads(REG_STATUS, STATUS_OPEN)]),
+        Err(Error::OpenCircuit)
+    );
+}
+
+#[test]
+fn remote_reports_a_shorted_diode() {
+    assert_eq!(
+        read_remote(&remote(0, 0xC0, 0x00)),
+        Err(Error::ShortCircuit)
+    );
+}
+
+// The full-scale rail is a floating diode, not a die temperature, and
+// where it lies depends on the range.
+#[test]
+fn remote_reports_the_saturation_rail_of_the_active_range() {
+    assert_eq!(read_remote(&remote(0, 0x7F, 0xF0)), Err(Error::Saturated));
+    assert_eq!(
+        read_remote(&remote(CONFIG_EXTENDED_RANGE, 0xFF, 0xF0)),
+        Err(Error::Saturated)
+    );
+}
+
+#[test]
+fn remote_refuses_a_reading_outside_the_operating_range() {
+    // 234 - 64 = 170 °C in extended range, above the 160 °C limit.
+    assert_eq!(
+        read_remote(&remote(CONFIG_EXTENDED_RANGE, 0xEA, 0x00)),
+        Err(Error::OutOfRange(Temperature::from_millicelsius(170_000)))
+    );
+    // 0xFF is -1 °C in standard range, below zero.
+    assert_eq!(
+        read_remote(&remote(0, 0xFF, 0x00)),
+        Err(Error::OutOfRange(Temperature::from_millicelsius(-1_000)))
+    );
+}
+
+#[test]
+fn remote_reports_a_bus_error() {
+    let failing =
+        Transaction::write_read(ADDRESS, vec![REG_STATUS], vec![0]).with_error(ErrorKind::Other);
+    assert_eq!(read_remote(&[failing]), Err(Error::I2c(ErrorKind::Other)));
+}
+
+#[test]
+fn local_reads_the_package_temperature() {
+    assert_eq!(
+        read_local(&local(0, 0x28, 0x40)),
+        Ok(Temperature::from_millicelsius(40_250))
+    );
+}
+
+// The local channel never reads a rail on a working sensor, so a rail
+// marks the package defective.
+#[test]
+fn local_reports_the_rails_of_a_defective_package() {
+    assert_eq!(read_local(&local(0, 0xC0, 0x00)), Err(Error::ShortCircuit));
+    assert_eq!(read_local(&local(0, 0x7F, 0xF0)), Err(Error::Saturated));
+    assert_eq!(
+        read_local(&local(CONFIG_EXTENDED_RANGE, 0xFF, 0xF0)),
+        Err(Error::Saturated)
+    );
+}
+
+#[test]
+fn local_refuses_a_reading_below_zero() {
+    assert_eq!(
+        read_local(&local(0, 0xF6, 0x00)),
+        Err(Error::OutOfRange(Temperature::from_millicelsius(-10_000)))
+    );
+}

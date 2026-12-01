@@ -47,6 +47,10 @@ ubos-thermal     = { workspace = true, default-features = false, features = ["te
 # The tests take the thermal handle, which a process gives out once, so
 # each runs in a process of its own.
 rusty-fork       = { workspace = true }
+# The TMP461 tests script the register reads and check that the driver
+# makes exactly those, in that order.
+embedded-hal-mock = { version = "0.11", default-features = false, features = ["embedded-hal-async", "eh1"] }
+embassy-futures   = { workspace = true }
 
 [package.metadata.cargo-shear]
 ignored = ["defmt"]
