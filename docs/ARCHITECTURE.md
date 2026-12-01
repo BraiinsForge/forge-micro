@@ -96,7 +96,8 @@ map and the dependency direction.
     `ubos-temperature` is no subsystem of this template: it has no state
     and takes no command, and its task samples the sensors of the board.
     It depends on `ubos-thermal`, and `ubos-thermal` reads no sensor. Its state is one private watch for each filtered
-    temperature and one for the dangerous flag. The hottest die
+    temperature, one for the dangerous flag and one for the missing
+    PID temperature flag. The hottest die
     of each chain is a private table of atomics and no
     watch, because no task waits for it: the thermal task writes the
     table, and the API and the tuner read it through the handle. The
@@ -104,13 +105,11 @@ map and the dependency direction.
     that the thermal task owns: it folds each reading into the peak of
     its chain or its hashboard, and takes the hottest and the mean of
     each on each tick. No other task reads it. The
-    handle takes one command, the acknowledge of that flag, through a
-    private `Signal`.
-    Mining keeps a second private watch beside `STATE_WATCH`. It says
-    whether the miner holds the rail off because no temperature reading
-    was left. The lifecycle status cannot say this, because the miner is
-    `Stopped` for the retry delay, as after any failed bring-up. A
-    third private watch carries the snapshot of the chains, which the
+    handle takes two commands, each through a private `Signal`: the
+    acknowledge of the dangerous temperature flag, and the word of the
+    miner that the rail is cut, which drops the dies of every chain.
+    Mining keeps a second private watch beside `STATE_WATCH`. It
+    carries the snapshot of the chains, which the
     API and the display read through the handle. Two tasks of the crate
     send it, the metrics publisher on its ticker and the miner when the
     presence of a chain changes, and both send the snapshot of the one
@@ -147,10 +146,12 @@ holds it.
 
 - **One writer per `STATE_WATCH`** — the module's own `run` task.
 - **Only the manager writes `stop`/`start`.** Every other producer
-  influences mining by sending a `Message` into the manager. The
-  dangerous temperature flag of `ubos-thermal` is the exception:
-  `ubos-mining` reads it itself, as "The overheat stop" in `MINING.md`
-  says. The message vocabulary is in `ubos-manager/src/message.rs`.
+  influences mining by sending a `Message` into the manager. The two
+  temperature flags of `ubos-thermal` are the exception: `ubos-mining`
+  reads the dangerous flag and the missing PID temperature flag itself,
+  as "The overheat stop" and "The missing temperature stop" in
+  `MINING.md` say. The message vocabulary is in
+  `ubos-manager/src/message.rs`.
 - **The API talks only to handles.** No handler reads another crate's
   atomics or statics.
 - **The metrics push channel is the one sanctioned shared static.**
@@ -163,8 +164,8 @@ holds it.
   at once.
 - **`StopReasons` records intent; `MiningState` records lifecycle status.**
   The manager publishes the stop mask before the miner completes a stop.
-  OTA sends `OtaBegin` to the manager and then waits for `Stopped`
-  through `ubos_mining::Handle::wait_stopped`.
+  OTA sends `OtaBegin` to the manager and then waits for `Stopped` or
+  `NoTemperature` through `ubos_mining::Handle::wait_stopped`.
   The OTA engine separately parks all serial workers before flash writes.
 - **Hardware settings stay with their owners.** Chain statistics expose
   each serial actor's confirmed frequency. The PSU exposes the shared

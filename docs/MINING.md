@@ -76,9 +76,10 @@ stop contract: the messages, the reason that each message asserts, and
 the edges that stop and start mining.
 
 `ubos-thermal` sends no message to the manager. `ubos-mining` stops by
-itself on the dangerous temperature flag of `ubos-thermal`. The manager
-cannot start a machine that the flag holds. See "The overheat stop"
-below.
+itself on the dangerous temperature flag of `ubos-thermal`, and on its
+missing PID temperature flag. The manager cannot start a machine that
+one of these stops holds. See "The overheat stop" and "The missing
+temperature stop" below.
 
 ### The pool gate
 
@@ -121,23 +122,36 @@ nothing else holds the mask. The order of the reasons of the manager
 is `PRIORITY` in `ubos/ubos-manager/src/stop.rs`, which
 `StopReasons::dominant` walks.
 
-### The unreadable temperature
+### The missing temperature stop
 
-Thermal does not stop on a silent sensor. `ubos-mining` watches the
-readings while it mines. If `Handle::has_no_reading()` holds during
-`Settle` for one sample interval of thermal plus `UNREADABLE_MARGIN`,
-the miner cuts the rail and goes to `Recover`. It does the same when
-thermal stops ticking for that long, which it reads from the pid
-temperature watch. `has_no_reading` is true when neither the chips nor
-the hashboard sensors have a reading inside the window of the filter.
+`ubos-thermal` publishes the missing PID temperature flag. What sets
+the flag and what clears it is the module doc of
+`ubos/ubos-thermal/src/missing.rs`. The flag is no fault by itself,
+and `ubos-mining` decides when it is one. The miner then stops with the
+rail off and reports `MiningState::NoTemperature`.
 
-The manager holds no stop reason for this rail cut, and no operator
-control exists for it. The API reports it as `temperatureUnreadable`
-while `Handle::temperature_unreadable()` holds, which is the retry
-delay in `Recover`. The miner then starts bring-up again. A
-sensor that never answers again is a hardware fault, for example a
-`SensorArray` on a dead I2C bus. The miner then cuts the rail again
-each time the grace ends.
+The rustdoc of each crate holds its part of the rules:
+
+| Rule | Item | File |
+|------|------|------|
+| The wait for the first temperature of a run | `AwaitTemperature` | `ubos/ubos-mining/src/miner/states.rs` |
+| The states that stop when the flag becomes set | `MinerState::watches_temperature` | `ubos/ubos-mining/src/miner/machine.rs` |
+| What ends the stop | `Stopped` | `ubos/ubos-mining/src/miner/states.rs` |
+| The dies that thermal drops on a rail cut | `Handle::forget_chains` | `ubos/ubos-thermal/src/handle.rs` |
+| What the fan does without a PID temperature | `Hold` | `ubos/ubos-cooling/src/control.rs` |
+
+A board whose chips measure the temperature has no reading while its
+rail is off, so its stop does not end by itself. The operator ends it
+with `POST /api/system/thermal/clear`. The API calls
+`Handle::acknowledge()` and then sends `Start` to the manager. The
+manager sends a start to the miner, and the start ends the stop. The
+acknowledge does not move the missing flag.
+
+The manager holds no stop reason for this stop. The API reports it as
+`temperatureUnreadable` while the miner reports `NoTemperature`, behind
+`dangerousTemperature` and in front of every reason of the manager. A
+bare `POST /api/system/start` during the stop is refused with 409, as
+during the overheat stop.
 
 The mining command channel carries `Message::Stop` and `Message::Start`.
 The active miner ignores redundant Start messages.
@@ -173,7 +187,8 @@ The files are in `ubos/ubos-mining/src/`:
 | The budget of failed plans | `PLAN_FAILURE_BUDGET` | `miner/states.rs` |
 | The budget of bring-up cycles that find no chain | `BRING_UP_CYCLES` | `miner.rs` |
 | The loss of the pool | `PoolWatch` | `miner/pool.rs` |
-| The missing temperature readings | `TemperatureWatch` | `miner/temperature.rs` |
+| The wait for the first temperature of a run | `AwaitTemperature` | `miner/states.rs` |
+| The states that stop when the temperature is lost | `MinerState::watches_temperature` | `miner/machine.rs` |
 
 ### Policy and hardware boundary
 
@@ -239,9 +254,11 @@ forgets a chain is the module doc of
 A stop depends on the dies too. A rail cut ends the dies of every
 chain, so a board whose chips are its thermometer becomes silent when
 it stops. That silence is no fault, because a stopped board has
-nothing powered. `ubos-mining` therefore watches for the missing
-readings only in `Settle`, when it mines. A stop that waits for a
-reading can never end, because the stop is what ends the readings.
+nothing powered. `ubos-mining` therefore reads the missing readings
+as a fault only in `StartWork`, `Step` and `Settle`, after
+`AwaitTemperature` saw a reading. The stop that follows ends the
+readings of such a board, so it does not end by itself. See "The
+missing temperature stop".
 
 ### Tolerance ends at bring-up
 
@@ -253,15 +270,14 @@ therefore take the whole machine down:
 
 - **A chain that reported a die and goes silent.** The thermal task
   takes no dies while such a chain is silent for its budget. The chip
-  filter then becomes empty. If no hashboard sensor has a reading
-  either, `ubos-mining` cuts the rail and goes to `Recover`. The other
-  chains hash and stop with it, because an unread die is the greater
-  risk. A chain that never reported a die is not watched.
+  filter then becomes empty. If the cooling PID follows the chips,
+  thermal sets the missing PID temperature flag, and `ubos-mining`
+  cuts the rail and stops. The other chains hash and stop with it,
+  because an unread die is the greater risk. A chain that never
+  reported a die is not watched.
 
-  The miner starts bring-up again by itself. See "The unreadable
-  temperature" above. A chain that enumerates clean and becomes silent
-  again therefore goes through bring-up about once for each silence
-  budget.
+  The stop stays until the operator clears it. See "The missing
+  temperature stop" above.
 - **A present chain that refuses a ramp step.** The plan executor
   reports the first error, so the miner cuts the rail and retries the
   whole bring-up. A persistent frequency-command failure therefore

@@ -336,7 +336,11 @@ spelled as `MiningState::as_api_str` does; the current state reads 1
 and the others 0, and every series reads 0 before the first publish.
 `miner_state{state="running"}` becomes 1 after present chains start
 to receive work.
-OTA waits for the miner's `Stopped` state, independent of this metric.
+`miner_state{state="noTemperature"}` reads 1 while the miner holds the
+rail off because the PID temperature is missing. See "The missing
+temperature stop" in `docs/MINING.md`.
+OTA waits for the `Stopped` state or the `NoTemperature` state of the
+miner, independent of this metric.
 
 ## Board temperature
 
