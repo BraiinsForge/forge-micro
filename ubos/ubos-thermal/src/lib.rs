@@ -340,10 +340,10 @@ fn take_reading(
     }
 }
 
-/// The time between two ticks of the loop of [`run`].
-fn tick_interval(config: &ubos_config::Config) -> Duration {
-    Duration::from_millis(u64::from(config.thermal.sample_interval_ms))
-}
+/// The time between two ticks of the loop of [`run`], and between two
+/// samples of a source. The operator cannot change it, so every task that
+/// waits on a tick of thermal states its wait from this one value.
+pub const SAMPLE_INTERVAL: Duration = Duration::from_secs(1);
 
 /// Log how many readings [`Handle::submit`] dropped since the last tick.
 fn report_dropped() {
@@ -359,8 +359,8 @@ fn report_dropped() {
 /// Run the thermal task: take each reading that a producer submits when
 /// it arrives, and on each tick take the dies of the chains, publish the
 /// filtered temperatures and check the dangerous temperature flag. It
-/// never returns. The tick is a timer of this task at the sample
-/// interval of the config, so a board whose sources all fall silent
+/// never returns. The tick is a timer of this task at
+/// [`SAMPLE_INTERVAL`], so a board whose sources all fall silent
 /// still publishes that it has no reading.
 /// `_runner` is borrowed mutably, so one task at a time runs.
 pub async fn run(_runner: &mut Runner, config_handle: ConfigHandle) -> ! {
@@ -370,8 +370,7 @@ pub async fn run(_runner: &mut Runner, config_handle: ConfigHandle) -> ! {
     let mut chains = ChainTemperature::new();
     let mut danger = Danger::new(&WATCHES.danger, current.thermal.dangerous);
     danger.publish();
-    let mut interval = tick_interval(&current);
-    let mut ticker = Ticker::every(interval);
+    let mut ticker = Ticker::every(SAMPLE_INTERVAL);
 
     info!("thermal: started");
 
@@ -416,11 +415,6 @@ pub async fn run(_runner: &mut Runner, config_handle: ConfigHandle) -> ! {
             // not wait for a tick.
             Either3::Third(config) => {
                 danger.set_limits(config.thermal.dangerous);
-                let changed = tick_interval(&config);
-                if changed != interval {
-                    interval = changed;
-                    ticker = Ticker::every(interval);
-                }
                 continue;
             }
         }

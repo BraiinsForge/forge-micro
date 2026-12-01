@@ -34,7 +34,7 @@ use core::future::Future;
 use core::pin::{Pin, pin};
 use core::task::{Context, Waker};
 
-use embassy_time::{Duration, MockDriver};
+use embassy_time::MockDriver;
 use rusty_fork::rusty_fork_test;
 use ubos_config::{
     DefaultTuning, FileStorage, MiningBounds, MiningInfo, Runner as ConfigRunner, TunerInfo,
@@ -42,7 +42,7 @@ use ubos_config::{
 use ubos_core::units::{Frequency, Temperature, Voltage};
 
 use super::test_support::{DEFAULTS, clock, default_config};
-use super::{Reading, TempSource, run};
+use super::{Reading, SAMPLE_INTERVAL, TempSource, run};
 
 /// The directory of the config store of one test, removed when the test
 /// ends.
@@ -131,13 +131,8 @@ fn prime<F: Future>(task: &mut Pin<&mut F>) {
 fn tick<F: Future>(thermal: &mut Pin<&mut F>) {
     // The loop takes what was submitted before the tick is due.
     settle(thermal);
-    MockDriver::get().advance(interval());
+    MockDriver::get().advance(SAMPLE_INTERVAL);
     settle(thermal);
-}
-
-/// The sample interval of [`default_config`].
-fn interval() -> Duration {
-    Duration::from_millis(u64::from(default_config().thermal.sample_interval_ms))
 }
 
 fn chip_reading(celsius: i32) -> Reading {
@@ -261,7 +256,7 @@ rusty_fork_test! {
         tick(&mut thermal);
         // Nothing polls the loop while four of its ticks pass, which is
         // more than the window of the filter holds.
-        MockDriver::get().advance(interval() * 4);
+        MockDriver::get().advance(SAMPLE_INTERVAL * 4);
         settle(&mut thermal);
         let hashboard = thermal_handle.filtered().and_then(|sample| sample.hashboard);
         assert_eq!(

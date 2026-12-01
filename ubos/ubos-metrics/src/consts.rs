@@ -29,8 +29,7 @@ impl Metrics {
     /// samples in a row do not remove a series. A publisher with its own
     /// rate multiplies its interval by this to state its TTL.
     pub const TTL_INTERVALS: u32 = 3;
-    /// The slowest interval at which a series is pushed, the upper bound
-    /// of the thermal sample interval.
+    /// The slowest interval at which a series is pushed.
     pub const SLOWEST_PUSH_INTERVAL: Duration = Duration::from_secs(60);
     /// The TTL of a measured metric that states none.
     pub const DEFAULT_TTL: Duration =

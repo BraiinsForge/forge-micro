@@ -40,7 +40,7 @@ pub use ubos_core::index::MAX_CHAINS;
 /// of error, so the integers hold a gain of -0.15 exactly. The error is
 /// the setpoint less the reading, so a gain is negative: a hotter machine
 /// needs more duty. A half-decay time counts in thermal samples, which are
-/// seconds at the default one-second sample interval.
+/// seconds, because the sample interval of thermal is one second.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PidTuning {
     pub proportional: i32,

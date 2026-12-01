@@ -26,9 +26,8 @@
 //!
 //! Metrics: `../../../docs/METRICS.md`.
 
-use crate::{Reading, TempSource, TempStats};
+use crate::{Reading, SAMPLE_INTERVAL, TempSource, TempStats};
 use embedded_hal_async::i2c::SevenBitAddress;
-use ubos_config::thermal::BOUNDS;
 use ubos_core::index::{ChipAddress, HashboardIndex};
 use ubos_core::units::Temperature;
 use ubos_metrics::catalog::{
@@ -40,10 +39,10 @@ use ubos_metrics::metric;
 
 /// The default TTL of a metric is a multiple of the slowest push
 /// interval. A sample interval above it would let a series expire between
-/// two pushes, so the bound of the config must stay within it.
+/// two pushes, so the interval must stay within it.
 const _: () = assert!(
-    *BOUNDS.sample_interval_ms.end() as u128 <= Metrics::SLOWEST_PUSH_INTERVAL.as_millis() as u128,
-    "the thermal sample interval bound exceeds Metrics::SLOWEST_PUSH_INTERVAL"
+    SAMPLE_INTERVAL.as_millis() <= Metrics::SLOWEST_PUSH_INTERVAL.as_millis(),
+    "SAMPLE_INTERVAL exceeds Metrics::SLOWEST_PUSH_INTERVAL"
 );
 
 /// Push one reading under the name and the labels that its source names,
