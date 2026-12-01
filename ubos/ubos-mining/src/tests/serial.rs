@@ -1360,6 +1360,51 @@ fn read_of_zero_bytes_ends_the_run_and_the_same_actor_serves_a_later_command() {
     });
 }
 
+// A park wake that reaches an idle worker with no park requested sends
+// it back to its loop unparked, and it keeps serving commands. The wake
+// is sent once the worker is blocked in its select, so the test takes
+// that arm on every run.
+#[test]
+fn a_park_wake_without_a_request_leaves_the_idle_worker_serving() {
+    // Serializes with the other `run_with` and park tests; see
+    // `read_of_zero_bytes_ends_the_run_and_the_same_actor_serves_a_later_command`.
+    critical_section::with(|_| {
+        static SESSION: AsicSession<1> = AsicSession::new();
+        static LINE_ERRORS: AtomicU32 = AtomicU32::new(0);
+        static INGEST_CALLS: AtomicU32 = AtomicU32::new(0);
+
+        let actor = Serial::new(HashboardIndex(0), 1);
+        let driver = ResultDriver::new(ResultMode::Push, &LINE_ERRORS, &INGEST_CALLS);
+        let scheduler = Pinned::new(0);
+        let serial = ScriptedSerial::quiet();
+        let park = crate::fixture::park();
+
+        let (terminate_result, run_result) = block_on(join(
+            async {
+                // Let the worker reach its select before the wake.
+                yield_now().await;
+                park.resignal();
+                yield_now().await;
+                assert!(park.has_workers());
+                assert!(!park.is_parked());
+                actor.terminate().await
+            },
+            actor.run_with(
+                park,
+                serial,
+                &SESSION,
+                &BMM101_HASHBOARD,
+                driver,
+                scheduler,
+                &TEST_STATS,
+            ),
+        ));
+
+        assert!(matches!(terminate_result, Ok(())));
+        assert!(matches!(run_result, Ok(())));
+    });
+}
+
 #[test]
 fn read_line_error_recovers_the_parser_and_the_actor_keeps_serving_commands() {
     // See the comment on
