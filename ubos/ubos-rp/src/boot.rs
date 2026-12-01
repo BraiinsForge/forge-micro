@@ -20,7 +20,6 @@
 //! The boot glue: the chip id the MAC derives from, the entropy seeds, the
 //! in-place view of a flash partition and the `WIZnet` bring-up.
 
-use defmt::error;
 use embassy_net_wiznet::chip::Chip;
 use embassy_net_wiznet::{Device, Runner, State};
 use embassy_rp::clocks::RoscRng;
@@ -146,7 +145,7 @@ pub async fn wiznet_or_reset<
     reset: RST,
 ) -> (Device<'_>, Runner<'_, C, SPI, INT, RST>) {
     let Ok(pair) = embassy_net_wiznet::new(mac, state, spi, int, reset).await else {
-        error!("WIZnet init failed; resetting to retry");
+        ubos_net::events::ethernet_init_failed();
         Timer::after(WIZNET_RETRY_DELAY).await;
         cortex_m::peripheral::SCB::sys_reset();
     };

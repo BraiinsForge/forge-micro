@@ -29,7 +29,7 @@
 #![no_std]
 #![no_main]
 
-use defmt::{error, info, unwrap};
+use defmt::{info, unwrap};
 use embassy_executor::Spawner;
 use embassy_net::StackResources;
 use embassy_net_wiznet::chip::W5100S;
@@ -346,7 +346,7 @@ async fn boot(spawner: Spawner) {
     let Ok((device, runner)) =
         embassy_net_wiznet::new(mac_addr, state, ethernet_spi, phy_int, phy_reset).await
     else {
-        error!("WIZnet init failed; resetting to retry");
+        ubos_net::events::ethernet_init_failed();
         Timer::after(WIZNET_RETRY_DELAY).await;
         esp_hal::system::software_reset();
     };
