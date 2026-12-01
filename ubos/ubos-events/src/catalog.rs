@@ -58,7 +58,7 @@ pub enum ArgWidth {
 ///
 /// The catalog route budgets this beside [`MAX_FMT_LEN`], and the
 /// [`events!`](crate::events) macro enforces it at compile time.
-pub const MAX_CAUSE_JSON: usize = 96;
+pub const MAX_CAUSE_JSON: usize = 128;
 
 /// Bytes of JSON a cause argument adds around its words: the object that
 /// names it and the brackets of its list.

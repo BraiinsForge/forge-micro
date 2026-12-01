@@ -1181,8 +1181,9 @@ fn the_longest_event_def_with_a_cause_fits_its_buffer() {
 // the path that skips it and keeps the streamed array valid.
 #[test]
 fn oversized_event_def_does_not_fit_its_buffer() {
+    // One escaped byte for each byte of the buffer cannot fit it.
     let fmt: &'static str =
-        std::boxed::Box::leak("\"".repeat(ubos_events::MAX_FMT_LEN).into_boxed_str());
+        std::boxed::Box::leak("\"".repeat(super::DEF_JSON_MAX).into_boxed_str());
     let def = ubos_events::EventDef {
         code: 1,
         severity: ubos_events::Severity::Info,
