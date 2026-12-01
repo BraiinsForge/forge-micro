@@ -61,3 +61,5 @@ embassy-time      = { workspace = true, features = ["mock-driver", "generic-queu
 ubos-http         = { workspace = true, default-features = false, features = ["mock"] }
 # The resume and clear tests publish the flag of thermal as its task does.
 ubos-thermal = { workspace = true, default-features = false, features = ["test-util"] }
+# The start tests publish the lifecycle status of mining as the miner does.
+ubos-mining  = { workspace = true, default-features = false, features = ["test-util"] }
