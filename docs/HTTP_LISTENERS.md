@@ -14,86 +14,29 @@ reproduce the measurement.
 
 ## Current design
 
-`ubos_http::serve_worker` (`ubos/ubos-http/src/serve.rs`) is the
-per-connection accept loop. Each board spawns a pool of independent
-worker tasks per listener via the `http_worker_task!` macro — one embassy
-task per worker:
+The rustdoc of each crate holds the design. This table names the item
+that owns each fact.
 
-- `bind_tcp` binds the listener once and returns a `'static` acceptor that
-  every worker shares (it is `Copy`).
-- `split_work_buffer` hands each worker a non-overlapping `'static` slice
-  of the parse buffer.
-- each worker owns one socket from a `TcpBuffers<POOL, TX, RX>` pool,
-  accepts a connection, serves it, and loops back to accept.
+| Fact | Item |
+|------|------|
+| The accept loop of one worker, and how a connection ends | `ubos_http::serve`, in `ubos/ubos-http/src/serve.rs` |
+| One task for each worker, and the buffers of a pool | `http_worker_task!` and `serve_http_pool!`, in the same file |
+| The two timeouts and the buffer sizes of port 80 | `ubos_http::consts::Http` |
+| The request count of a pool, exported as `http_requests{port}` | `ubos_http::RequestCounter` |
+| The router that joins the two handlers of port 80 | `ubos_http::PrefixRouter` |
+| The allow-list, the authentication and the CSRF step | `ubos_auth::gate` |
+| The pool depths of a board | `HttpPoolSizes`, in `ubos/ubos-machine/src/control_board.rs` |
 
-The worker calls `extract_request_parts` once per request and hands the
-resulting `&RequestParts` to `Service::handle` alongside the peer address
-and the edge-http `Connection`. Every `Service` implementor reads its
-method, path, and tracked headers from that one `RequestParts` value
-instead of copying them out again, and `PrefixRouter` routes on
-`parts.path` rather than a second borrow of the connection.
+Two properties of that design decide the capacity:
 
-Each worker counts every request that it serves on the counter of its
-pool, a `ubos_http::RequestCounter` that `serve_http_pool!` declares for
-the port. The first worker to claim the export joins a loop to its accept
-loop, and the loop pushes the count each second as the series
-`http_requests{port}`. The metrics port is counted too. See
-`docs/METRICS.md`, "State series".
-
-The allow-list, authentication, and CSRF sequencing that used to be
-copied into each handler now lives in `ubos_auth::gate`. A caller passes
-`gate_identity` the peer address, the `Authorization` and `Cookie`
-header values, and a `Policy` naming whether an anonymous request is
-admitted; it returns either the authenticated identity to proceed with
-or a rejection to answer. REST and the dashboard differ only in that
-`Policy`: REST never admits an anonymous request, and the dashboard
-admits one so a browser can reach `/login`. Both handlers read a
-mutating request's body before the CSRF step, so an oversized body
-answers 413 without spending the single-use token, then call
-`check_csrf` with the identity already resolved and the request's token.
-The identity is resolved once, so a session that lapses during the body
-read is still checked as the session it was admitted as. `ubos-auth`
-reaches no crate above `ubos-logging`, so both functions take these
-values as plain arguments rather than depending on `ubos-http`'s
-`RequestParts` type.
-
-The depth is a per-board constant (`http` and `metrics` of the
-`HttpPoolSizes` in `ControlBoardDescriptor`) that sizes the `TcpBuffers`, the parse buffer,
-and the worker task pool. Because each worker is its own task with its own static
-future, the whole per-listener footprint is fixed and linker-checked; it
-does not depend on how deeply any single future is polled. An earlier
-design folded the whole worker pool into one `join_array` future, which
-grew with the pool and overflowed the stack at boot for large pools — the
-per-task structure removes that failure mode (see below).
-
-Two properties matter for capacity:
-
-- **The port 80 listener keeps a connection alive.** A response carries no
-  `Connection: close` header, so the browser reuses one connection for the
-  page assets and for every poll that follows. A worker is therefore
-  pinned to the client for as long as the page is open. The metrics
-  listener still closes after each scrape. An error response is safe on a
-  connection that stays open, because edge-http reads the rest of the
-  request body before it writes the status line, in `complete_request`.
-  No unread bytes stay in the stream.
-- **Each of the two waits is bounded on its own.** A worker waits at most
-  `Http::IDLE_TIMEOUT` (3 s) for a request to arrive on an open
-  connection, and the socket timeout `Http::SOCKET_TIMEOUT`
-  (`Net::SOCKET_TIMEOUT`, 10 s) bounds progress inside one exchange. An
-  upload therefore runs for as long as bytes keep arriving, and an
-  abandoned browser frees its worker after 3 s. One value cannot do both
-  jobs. A single 3 s aborts an OTA upload mid-sector, and a single 10 s
-  lets two abandoned tabs hold the whole HTTP surface of a tight board.
-  The acceptor sets the socket timeout before each socket listens, so a
-  handshake that the peer never completes is reset after 10 s and its
-  worker goes back to accept.
-  A completed exchange that asked to close gets a bounded graceful close.
-  A request whose headers overflow gets a 431, and a request whose framing
-  does not resolve, such as a `Content-Length` that is not a number, gets
-  a 400. Both then get the same bounded close.
-  Every other exit aborts with a reset. This is what
-  removed the earlier ~30 s unreachable window after a live network apply,
-  where a single graceful-closing socket blocked all new connections.
+- **The port 80 listener keeps a connection alive.** A worker stays with
+  one client for as long as the page is open. The metrics listener
+  closes after each scrape.
+- **Each of the two waits has its own bound.** A worker waits
+  `Http::IDLE_TIMEOUT` (3 s) for a request on an open connection, so an
+  abandoned browser frees its worker after 3 s. `Http::SOCKET_TIMEOUT`
+  (10 s) bounds the progress inside one exchange, so an upload continues
+  for as long as bytes arrive.
 
 Buffer sizes:
 

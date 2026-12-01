@@ -22,6 +22,8 @@
 //! and spawns one [`serve_worker`] per pool slot through
 //! `http_worker_task!`. Per-worker state lives in each task's own
 //! storage, so a pool that does not fit fails the link, not the board.
+//! The capacity that follows from it, and the measurements, are in
+//! `docs/HTTP_LISTENERS.md`.
 
 use core::convert::Infallible;
 use core::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -168,6 +170,9 @@ where
             )
             .await
             {
+                // The connection stays open after an error answer too:
+                // edge-http reads the rest of the request body before it
+                // writes the status line, so no unread byte stays behind.
                 Ok(false) => {}
                 // A graceful FIN lets the client read the final response;
                 // bounded so a vanished peer cannot hold the worker.

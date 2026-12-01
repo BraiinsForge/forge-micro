@@ -59,46 +59,25 @@ the shared metric map the service renders.
 
 The router reads the request path first. A path that starts with `/api/`
 reaches the REST handler. Every other path reaches the dashboard
-handler. The two route tables do not overlap. Each handler then runs its
-own chain, and the two chains differ only where this section says so.
+handler. The two route tables do not overlap. Each handler then runs the
+same four steps, and the rustdoc of the item in the second column holds
+the rules of each step.
 
-### Dashboard handler
+| Step | Item | Answer on failure |
+|------|------|-------------------|
+| IP allow-list | `ubos_auth::gate::gate_identity` | `401`, `{"message":"Client not in allowed network range"}` |
+| Authentication | `ubos_auth::gate::gate_identity` | `401` with `WWW-Authenticate: Basic realm="ubos"` |
+| CSRF | `ubos_auth::gate::check_csrf` | `403`, `{"message":"CSRF token invalid or missing"}` |
+| Routing | `system::route` in `ubos-api`, and the dashboard handler in `ubos-webui/src/dashboard.rs` | `404` for an unknown path, `405` for a wrong method |
 
-1. **IP allow-list** (`ubos-auth/src/allow_list.rs`). Off-list peers get
-   `401` with body `{"message":"Client not in allowed network range"}`,
-   before any auth attempt.
-2. **Authentication** (`ubos_auth::auth::authenticate`,
-   `ubos-auth/src/auth.rs`). Anonymous routes (`/login`, `/dashboard-logo.svg`,
-   `/login-logo.svg`) skip. Everything else requires either `Authorization: Basic …` or a
-   valid `session=` cookie. Failure: `401`,
-   `WWW-Authenticate: Basic realm="ubos"`.
-3. **CSRF** (session-authenticated, state-changing only). `POST` from a
-   session client carrying a prior session cookie must include an
-   `X-CSRF-Token` header matching a token bound to that session. Basic
-   clients are exempt. Anonymous `POST /login` (no active session
-   cookie) is exempt. Failure: `403`,
-   `{"message":"CSRF token invalid or missing"}`.
-4. **Routing**. Known paths: `/`, `/login`, `/logout`, `/dashboard-logo.svg`,
-   `/login-logo.svg`.
-   Wrong method on a known path → `405`. Unknown path → `404`.
+The two handlers differ in two steps:
 
-### REST handler
-
-1. **IP allow-list** (`ubos-auth/src/allow_list.rs`). Same check as the
-   dashboard handler.
-2. **Authentication** (`ubos_auth::auth::authenticate`,
-   `ubos-auth/src/auth.rs`). Every route under `/api/` requires auth.
-   There are no anonymous endpoints. Anonymous requests receive `401`
-   with `WWW-Authenticate: Basic realm="ubos"`.
-3. **CSRF** (session-authenticated, state-changing only). `POST`,
-   `PATCH`, `DELETE` from a session client must carry an `X-CSRF-Token`
-   header matching a token bound to that session. Basic clients are
-   exempt. Failure: `403`,
-   `{"message":"CSRF token invalid or missing"}`.
-4. **Routing** (`system::route`). Every path is looked up in one table,
-   `system::ROUTES`. A query string takes no part in the match. Wrong
-   method on a known path → `405` with an `Allow` header that lists the
-   methods of that path. Unknown path → `404`.
+- **Authentication.** Every route under `/api/` requires authentication.
+  The dashboard handler admits an anonymous request to `/login`,
+  `/dashboard-logo.svg` and `/login-logo.svg`.
+- **Routing.** The REST handler reads every path from one table,
+  `system::ROUTES`. A query string takes no part in the match. Its `405`
+  carries an `Allow` header that lists the methods of that path.
 
 Both handlers share the credential store, the session table and the CSRF
 table, so a session started on the login form authenticates an API call
@@ -180,109 +159,76 @@ The configuration schema hash changes. No version in
 the firmware cannot upgrade a configuration stored before it.
 The firmware loads the defaults instead.
 
-`miner.tuning` uses serde's externally tagged enum shape. A fixed target
-is `{"Fixed":{"frequency_khz":525000,"voltage_mv":1400}}`; a power target
+The rustdoc of `ubos-config` holds the meaning and the rules of each
+section of `/api/config`, and `openapi.json` carries the same text as
+the description of each field. This table names the owner of each
+section.
+
+| Section | Types | Rules |
+|---------|-------|-------|
+| `pool`, `fee`, `fee_permille` | `PoolEntry`, and the fields of `ConfigUpdate` | `PoolEntry::validate`, `MAX_POOL_WEIGHT` |
+| `thermal` | `ThermalConfig`, `TemperatureDescriptor` | `ThermalConfig::validate`, `ConfigUpdate::validate` |
+| `cooling` | `CoolingUpdate`, `PidTarget`, `FanMode` | `CoolingConfig::validate_target` and the two duty validators |
+| `miner` | `Tuning`, `PowerTarget`, `FrequencyVoltageTarget` | `Tuning::validate`, with the bounds of `/api/system/asic` |
+
+`miner.tuning` has the variant name as its one key. A fixed target is
+`{"Fixed":{"frequency_khz":525000,"voltage_mv":1400}}`. A power target
 is `{"Power":{"input_power_mw":44000,"efficiency_mj_per_th":40000}}`.
 
-The input power must lie in `bounds.inputPowerMw` of `/api/system/asic`.
-The efficiency is the input power for each TH/s of theoretical hashrate,
-which is one hash for each core in each clock cycle.
-The tuner stops its ramp at the frequency that gives this efficiency
-at the target power. The API refuses a zero efficiency.
-
-Each `pool` entry carries an optional `weight` (unsigned integer,
-`0..=100000`) that sets its share of dispatched work in the ratio
-scheduler. An absent key defaults to 0, which marks the slot
-backup-only: it is mined solely when no weighted slot has work, so a
-weightless pool list keeps the primary-plus-backups behavior. When
-every entry is 0 the first slot is treated as weighted. Weights take
-effect at runtime on the same config-watch publish that restarts the
-pool sessions; the delivered split is observable via the
-`pool_work_shares{pool=...}` metric.
-
-A board that runs a fee slot serves its entry as `fee`, one entry of
-the same shape as a `pool` entry, beside the operator's list, and the
-share of the work the slot takes as `fee_permille`, in thousandths.
-The board states both and the operator cannot edit them. A `GET` on a
-board that runs no fee slot has neither key. A `POST` that carries
-`fee` or `fee_permille` back is accepted and the fields are ignored,
-so a `POST` of the `GET` body leaves the list as it was.
-
-The `thermal` section has a dangerous temperature for each kind of
-reading that the machine measures. `dangerous_chip_temp` is the halt
-threshold of the chip readings, and `dangerous_hashboard_temp` is the
-halt threshold of the hashboard readings. If a machine does not read a
-kind, the field of that kind is `null`. The API refuses a `thermal` that
-adds or removes a kind. If the machine reads both kinds,
-`dangerous_hashboard_temp` must not be above `dangerous_chip_temp`.
-
-The `cooling` section carries `mode`, either `"auto"` or `"fixed"`,
-alongside `fixed_fan_pwm` and `min_fan_pwm`, both 0-100. Each duty is
-validated on its own, independently of the mode, so one can be edited
-while the other governs the fan. The thermal thresholds and the target
-temperature are integers in millicelsius, so `67000` is 67 °C. A fixed
-duty of 0 is accepted. The mining halt protects the board.
-
-`target` is the one reading that the PID follows, and the temperature
-that the PID holds it at:
+`cooling.target` is one object:
 
 ```json
 {"source": "chip", "statistic": "max", "temp": 80000}
 ```
 
-`source` is `"chip"` or `"hashboard"`, and the machine must measure that
-kind. `statistic` is `"max"` or `"mean"` of the readings of that kind.
-`temp` is validated under both modes. It must stay below the dangerous
-temperature of its kind, and that rule is what bounds how low that
-dangerous temperature can be set.
+Each temperature is an integer in millicelsius, so `67000` is 67 °C.
 
-The rustdoc of `ubos-cooling` says what the fan does with these
+A change of a pool `weight` takes effect when the config watch restarts
+the pool sessions. The metric `pool_work_shares{pool=...}` shows the
+split that the scheduler delivers.
+
+The rustdoc of `ubos-cooling` says what the fan does with the cooling
 values: under each mode, at a switch between the modes, and while a
 failsafe holds the fan at full. The crate documentation in
 `ubos/ubos-cooling/src/lib.rs` names the item that holds each rule.
 
-`API_VARIANT = "ubos-0.3"` (`ubos-api/src/schema/mod.rs:51`) ships on
+`API_VARIANT = "ubos-0.3"` (`ubos-api/src/schema/mod.rs`) ships on
 every versioned response. Clients dispatch on this string rather than
 treating ubos as a reference-device; the minor bumps on each schema-breaking
 change while pre-1.0.
 
 ## Authentication
 
-Two paths share a single credential store
-(`pub static CREDENTIALS` at `ubos-auth/src/auth.rs:113`, seeded from
-the persisted `config.api` section at boot via `set_credentials` and
-refreshed on each config watch publish; `init_credentials` supplies the
-`root` / `root` fallback only when the store is empty).
+A client authenticates in one of two ways. Both read one credential
+store, which the firmware fills from the `config.api` section. A
+`POST /api/config` that changes the credentials takes effect at once and
+persists across a reboot. A board with an empty store accepts `root` /
+`root`.
 
-**HTTP Basic** — `Authorization: Basic <base64>`. Stateless,
-re-validated per request, exempt from CSRF. Use this for machine
-clients. Credentials are compared in constant time.
+- **HTTP Basic.** Send `Authorization: Basic <base64>` with each
+  request. The firmware checks it on each request and applies no CSRF
+  step. Use this for a machine client.
+- **Session cookie.** `POST /login` with a form body sets a `session=`
+  cookie with `HttpOnly; SameSite=Lax; Path=/`. A session lasts 24 h.
 
-**Session cookie** — `POST /login` with a form body issues a 32-char
-base64url token in `Set-Cookie: session=<token>; HttpOnly;
-SameSite=Lax; Path=/`. The token is looked up in a fixed
-`FnvIndexMap<_, _, 8>` with 24 h TTL; the oldest entry is evicted on
-overflow so a tab refresh cannot lock out parallel tabs. See
-`ubos-auth/src/session.rs`.
-Lax still sends the cookie on a cross-site top-level GET navigation,
-and a cookie ignores the port. So every GET route on the dashboard and
-on the API server must have no side effects.
+CAUTION: Do not give a `GET` route a side effect. A `SameSite=Lax`
+cookie travels on a cross-site top-level `GET` navigation, and a cookie
+ignores the port.
 
-Credentials are plaintext, not hashed. They are seeded from the
-persisted `config.api` section at boot and refreshed whenever the
-config watch publishes, so a `POST /api/config` change takes effect at
-runtime and persists across reboots.
+The rustdoc of `ubos-auth` holds the rules: the `auth` module for the
+credential store and the compare, and the `session` module for the
+session table.
 
 ## CSRF
 
-State-changing requests from session clients carry `X-CSRF-Token`.
-The token is minted on `GET /` (single-use, bound to the issuing
-session, 1 h TTL) and stored in `FnvIndexMap<_, _, 16>` at
-`ubos-auth/src/csrf.rs`. Mismatched session id or expired token → `403`.
+A session client must send `X-CSRF-Token` with each `POST`, `PATCH` and
+`DELETE`. The firmware issues the token in the `X-CSRF-Token` header of
+`GET /`. A token is valid for one request, for 1 h, and only for the
+session that received it. A Basic client needs no token, because the
+`Authorization` header proves the identity on each request.
 
-Basic auth bypasses the check; the `Authorization` header already
-proves identity per request without any ambient browser credentials to
-forge.
+The rustdoc of the `csrf` module in `ubos-auth` holds the rules of the
+token table.
 
 ## CORS
 
@@ -312,40 +258,22 @@ LAN can reach the surface at all.
 
 ## IP allow-list
 
-Network-level screen applied before auth (`ubos-auth/src/allow_list.rs`).
-Default ranges (`DEFAULT_ALLOW_LIST`):
-
-- `10.0.0.0/8`
-- `172.16.0.0/12`
-- `192.168.0.0/16`
-- `169.254.0.0/16`
-
-IPv4-mapped IPv6 (`::ffff:x.x.x.x`) is unwrapped and checked as IPv4.
-Native IPv6 is rejected until a v6 list is added.
+The firmware checks the peer address before the authentication. The
+default list is the RFC 1918 private ranges and the link-local range
+`169.254.0.0/16`. The firmware refuses a native IPv6 peer.
+`DEFAULT_ALLOW_LIST` and `is_allowed` in `ubos-auth/src/allow_list.rs`
+hold the list and the rule.
 
 ## mDNS
 
-Each service-owning crate declares its advertisement at the call site
-that owns the port:
+Each crate that owns a service declares its entry with
+`ubos_mdns::declare_service!`. The rustdoc of that macro shows the form,
+and the rustdoc of `ubos-mdns/src/responder.rs` describes the `board=`
+and `mcu=` TXT pairs that the responder adds. A board names its entries
+to `ubos_firmware::mdns_services!`, which adds `PROMETHEUS_SERVICE` only
+in a build with the `metrics` feature.
 
-```rust
-ubos_mdns::declare_service!(
-    pub REST_API_SERVICE = ubos_mdns::ServiceEntry {
-        service: "_ubos",
-        port: ubos_http::consts::Http::PORT,
-        txt_keys:   &["path"],
-        txt_values: &["/api/"],
-    }
-);
-```
-
-A board names its own entries to `ubos_firmware::mdns_services!`, which
-adds `PROMETHEUS_SERVICE` only in a build with the `metrics` feature,
-and passes the slice it returns to `ubos_mdns::run_mdns`. Responder code in
-`ubos-mdns/src/responder.rs` runtime-appends `board=` and `mcu=` TXT
-pairs per service. No `linkme` is used.
-
-Today the workspace advertises:
+The workspace advertises these services:
 
 | Service        | Port | Declared in                                  |
 |----------------|------|----------------------------------------------|
@@ -353,57 +281,37 @@ Today the workspace advertises:
 | `_ubos`        | 80   | `ubos-api/src/rest.rs`                       |
 | `_prometheus`  | 8081 | `ubos-prometheus/src/lib.rs`, `metrics` only |
 
-Hostnames are composed per-board in each firmware's `config.rs` from
-the `MDNS_HOSTNAME_BASE` const and the last MAC byte.
+Each firmware composes its hostname in its `config.rs` from the
+`MDNS_HOSTNAME_BASE` const and the last MAC byte.
 
 ## Static assets
 
-| Asset            | Source                       | Encoding | Cache                       |
-|------------------|------------------------------|----------|-----------------------------|
-| Dashboard SPA    | `ubos-webui/index.html`      | gzip     | `Cache-Control: no-store`   |
-| Login form       | `ubos-webui/login.html`      | gzip     | `Cache-Control: no-store`   |
-| Dashboard logo   | `$UBOS_BRAND/dashboard-logo.svg` | gzip | `public, max-age=86400`     |
-| Login logo       | `$UBOS_BRAND/login-logo.svg` | gzip     | `public, max-age=86400`     |
-| Tab icon         | `$UBOS_BRAND/favicon.*`      | inlined  | rides inside each page      |
-
-Assets are Zopfli-gzipped at build time by `ubos-webui/build.rs` and
-embedded via `include_bytes!`; no runtime compression cost. The tab icon
-is the exception. It has no path of its own: `build.rs` encodes it into
-a `data:` URI that each page links, so a page load asks for the page and
-the wordmark and nothing more. A board answers as few as two requests at
-once, and a third request costs the page its wordmark. Safari is the
-exception on the Forge brand. It does not show an SVG tab icon, and it
-can ask the board for `/favicon.ico` instead. `brand/README.md` gives
-the reason that the Forge brand accepts this cost.
+`ubos-webui` owns the pages and the logos. The rustdoc of
+`ubos-webui/build.rs` describes how the build compresses the pages and
+why the tab icon rides inside each page. The module doc of
+`ubos-webui/src/dashboard.rs` lists the routes. `brand/README.md` gives
+the cost that the Forge brand accepts on Safari.
 
 ## Limits and timeouts
 
-| Constant                          | Value      | Location                              |
-|-----------------------------------|------------|---------------------------------------|
-| `Net::SOCKET_TIMEOUT`             | 10 s       | `ubos-core/src/consts.rs`             |
-| `Http::PORT`                      | 80         | `ubos-http/src/consts.rs`             |
-| `Http::RX_BUFFER_SIZE`            | 2048 B     | `ubos-http/src/consts.rs`             |
-| `Http::TX_BUFFER_SIZE`            | 2048 B     | `ubos-http/src/consts.rs`             |
-| `Http::REQUEST_BUFFER_SIZE`       | 2048 B     | `ubos-http/src/consts.rs`             |
-| `Http::SOCKET_TIMEOUT`            | 10 s       | `ubos-http/src/consts.rs`             |
-| `Http::IDLE_TIMEOUT`              | 3 s        | `ubos-http/src/consts.rs`             |
-| `Prometheus::PORT`                | 8081       | `ubos-prometheus/src/lib.rs`          |
-| `MAX_SESSIONS`                    | 8          | `ubos-auth/src/session.rs`            |
-| `SESSION_TTL_SECS`                | 86 400     | `ubos-auth/src/session.rs`            |
-| `MAX_TOKENS` (CSRF)               | 16         | `ubos-auth/src/csrf.rs`               |
-| `CSRF_TTL_SECS`                   | 3 600      | `ubos-auth/src/csrf.rs`               |
-| `HttpPoolSizes::http`             | 1 to 8     | `ubos-machine/src/control_board.rs`   |
-| `HttpPoolSizes::metrics`          | 1 to 5     | `ubos-machine/src/control_board.rs`   |
-| `MAX_METRICS`                     | per board  | each board's `src/config.rs`          |
-| `METRICS_RESPONSE_BYTES`          | per board  | each board's `src/config.rs`          |
-| `METRICS_CHANNEL_DEPTH`           | per board  | each board's `src/config.rs`          |
+Each limit is a constant, and the rustdoc of the constant gives its
+reason. This table names the owner of each group.
 
-Each listener is served by a fixed pool of accept-loop workers. Port 80
-keeps a connection alive, so an open dashboard holds one slot for as
-long as the page is open. See `docs/HTTP_LISTENERS.md` for the capacity
-model, the per-board depths, and the RAM bound that caps them.
+| Limits | Owner |
+|--------|-------|
+| Port, buffer sizes and the two timeouts of port 80 | `ubos_http::consts::Http` |
+| Port, buffer sizes and timeouts of port 8081 | `ubos_prometheus::Prometheus` |
+| Session count and session lifetime | `ubos-auth/src/session.rs` |
+| CSRF token count and token lifetime | `ubos-auth/src/csrf.rs` |
+| Pool depths, `HttpPoolSizes` | `ubos-machine/src/control_board.rs` |
+| `MAX_METRICS`, `METRICS_RESPONSE_BYTES`, `METRICS_CHANNEL_DEPTH` | the `src/config.rs` of each board |
 
-The last two rows are the exposition map and its render buffer. Each
+A fixed pool of accept-loop workers serves each listener. Port 80 keeps
+a connection alive, so an open dashboard holds one slot for as long as
+the page is open. See `docs/HTTP_LISTENERS.md` for the capacity model,
+the depths of each board, and the RAM bound that caps them.
+
+The last row is the exposition map and its render buffer. Each
 board states them in its own `config.rs`. Every board in this tree
 holds 128 series, except `esp32s3` and `rp2040`, which hold 64. The RAM
 of those boards does not hold the larger map, and both ship without the

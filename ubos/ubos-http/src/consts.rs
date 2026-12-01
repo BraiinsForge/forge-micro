@@ -33,6 +33,9 @@ impl Http {
     /// Ethernet chip's own RX buffer, which cannot be drained while a
     /// flash write freezes both cores.
     pub const RX_BUFFER_SIZE: usize = 2048;
+    /// The bytes one connection has in flight, since unacknowledged data
+    /// stays here for a retransmission. A response therefore moves this
+    /// much for each round trip, whatever window the client offers.
     pub const TX_BUFFER_SIZE: usize = 2048;
     /// One request, headers plus a small POST body.
     pub const REQUEST_BUFFER_SIZE: usize = 2048;
