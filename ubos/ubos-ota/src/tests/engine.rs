@@ -48,6 +48,7 @@ enum Call {
     Prepare,
     Write(usize, Vec<u8>),
     Activate,
+    Reboot,
     Breadcrumb(u32, OtaWritePhase),
     ClearBreadcrumb,
 }
@@ -139,8 +140,11 @@ impl OtaBackend for RecordingBackend {
         self.activate_error.map_or(Ok(()), Err)
     }
 
+    /// Records the reset and unwinds, because a host test has no MCU to
+    /// reset and the caller must still never see a return.
     fn reboot(&mut self) -> ! {
-        panic!("the tests never reboot");
+        self.record(Call::Reboot);
+        panic!("the backend reset the board");
     }
 
     fn running_slot_label(&self) -> &'static str {
@@ -310,6 +314,67 @@ fn abort_ends_the_session_and_can_repeat() {
     );
     assert_eq!(engine.bytes_written(), None);
     assert_eq!(engine.write_chunk(&[2]), Err(OtaError::Flash));
+}
+
+#[test]
+fn a_session_begun_after_an_abort_writes_from_offset_zero() {
+    let mut engine = engine(RecordingBackend::default());
+    engine.begin().expect("first begin");
+    engine
+        .write_chunk(&[1, 2, 3])
+        .expect("chunk of the abandoned upload");
+    engine.abort();
+    take_calls(&engine);
+
+    engine.begin().expect("second begin");
+    engine.write_chunk(&[9]).expect("chunk of the new upload");
+    assert_eq!(
+        take_calls(&engine),
+        vec![
+            Call::Prepare,
+            Call::Breadcrumb(0, OtaWritePhase::None),
+            Call::Breadcrumb(0, OtaWritePhase::InFlash),
+            Call::Write(0, vec![9]),
+            Call::Breadcrumb(1, OtaWritePhase::FlashDone),
+        ]
+    );
+    assert_eq!(engine.bytes_written(), Some(1));
+}
+
+#[test]
+fn a_finished_session_refuses_a_second_finish_without_activating_again() {
+    let mut engine = engine(RecordingBackend::default());
+    engine.begin().expect("begin");
+    engine.finish().expect("finish");
+    take_calls(&engine);
+
+    assert_eq!(engine.finish(), Err(OtaError::Flash));
+    assert_eq!(take_calls(&engine), vec![]);
+}
+
+#[test]
+fn reboot_into_new_resets_through_the_backend_and_touches_nothing_else() {
+    let mut engine = engine(RecordingBackend::default());
+    engine.begin().expect("begin");
+    engine.finish().expect("finish");
+    take_calls(&engine);
+
+    let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        engine.reboot_into_new();
+    }));
+
+    assert!(unwound.is_err(), "the reset must never return");
+    assert_eq!(take_calls(&engine), vec![Call::Reboot]);
+}
+
+#[test]
+fn a_staged_image_declares_no_config_before_or_during_a_session() {
+    let mut engine = engine(RecordingBackend::default());
+    assert!(engine.staged_config().is_none());
+
+    engine.begin().expect("begin");
+    engine.write_chunk(&[1, 2, 3]).expect("chunk");
+    assert!(engine.staged_config().is_none());
 }
 
 #[test]
