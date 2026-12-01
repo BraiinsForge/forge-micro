@@ -34,8 +34,8 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use crate::board::{
-    BASIC_ROOT, BOARD, LAN_PEER, Task, body, get, panic_message, pause_reasons, poll, post,
-    request, service, settle,
+    BASIC_ROOT, BOARD, LAN_PEER, MINING_INFO, Task, body, get, panic_message, pause_reasons, poll,
+    post, request, service, settle,
 };
 use crate::mock_ota::{MockOtaTarget, register};
 use crate::ota::{MAX_BUILD_ID_LEN, OtaPhase, OtaWritePhase, ResetReason};
@@ -1389,4 +1389,225 @@ rusty_fork_test! {
         assert_eq!(ota_phase(), OtaPhase::Idle);
         assert_eq!(pause_reasons(), ota_pause());
     }
+}
+
+// --- the routes that only read ---
+
+/// `value` as the JSON a handler serializes it to.
+fn json<V: serde::Serialize>(value: &V) -> std::string::String {
+    let mut buffer = [0u8; 1024];
+    let len = serde_json_core::to_slice(value, &mut buffer).expect("the value fits the probe");
+    std::string::String::from(
+        std::str::from_utf8(&buffer[..len]).expect("serde_json_core emits UTF-8"),
+    )
+}
+
+/// A catalog with one definition that takes every argument width, which
+/// the test installs as the open list, and a second catalog, which it
+/// installs as the list of the board.
+static CATALOGS: [&[ubos_events::EventDef]; 2] = [
+    &[ubos_events::EventDef {
+        code: 7,
+        severity: ubos_events::Severity::Warn,
+        fmt: "every width {} {} {} {} {} {} {} {} {} {} {}",
+        args: &[
+            ubos_events::ArgWidth::U8,
+            ubos_events::ArgWidth::U16,
+            ubos_events::ArgWidth::U32,
+            ubos_events::ArgWidth::I8,
+            ubos_events::ArgWidth::I16,
+            ubos_events::ArgWidth::I32,
+            ubos_events::ArgWidth::Temperature,
+            ubos_events::ArgWidth::Frequency,
+            ubos_events::ArgWidth::Voltage,
+            ubos_events::ArgWidth::Power,
+            ubos_events::ArgWidth::Efficiency,
+        ],
+    }],
+    &[ubos_events::EventDef {
+        code: 8,
+        severity: ubos_events::Severity::Error,
+        fmt: "no argument",
+        args: &[],
+    }],
+];
+
+rusty_fork_test! {
+    #[test]
+    fn system_info_reports_the_board_as_it_stands() {
+        let (status, idle) = get("/api/system/info");
+        assert_eq!(status, 200);
+        for field in [
+            "\"boardName\":\"test\",\"build\":\"test\",\"hostname\":\"test\",",
+            "\"ip\":\"\",\"time\":\"\",\"asicCount\":1,\"asicModel\":\"TEST\",",
+            "\"ota\":null,\"miningState\":null,\"paused\":false,\"pauseReason\":null,",
+        ] {
+            assert!(idle.contains(field), "{field} is not in {idle}");
+        }
+
+        post("/api/system/pause", &[]);
+        post("/api/system/network", &network_body(&ubos_config::NetworkMode::Dhcp, "rig", false));
+        settle();
+        BOARD.with(|board| {
+            board.net.set_ipv4(embassy_net::Ipv4Address::new(10, 0, 0, 2));
+            board.net.set_mac([2, 0, 0, 0, 0, 0xab]);
+            board.net.set_ntp_offset(NTP_OFFSET);
+        });
+
+        let (_, paused) = get("/api/system/info");
+        for field in [
+            "\"hostname\":\"rig\",",
+            "\"ip\":\"10.0.0.2\",\"time\":\"01:01:01 UTC\",",
+            "\"paused\":true,\"pauseReason\":\"userRequest\",",
+        ] {
+            assert!(paused.contains(field), "{field} is not in {paused}");
+        }
+        let (_, dashboard) = get("/api/info");
+        for field in [
+            "\"paused\":true,\"pause_reason\":\"userRequest\",",
+            "\"ip\":\"10.0.0.2\",\"mac\":\"02:00:00:00:00:ab\",\"time\":\"01:01:01 UTC\",",
+        ] {
+            assert!(dashboard.contains(field), "{field} is not in {dashboard}");
+        }
+        let (_, statistics) = get("/api/system/statistics");
+        assert!(
+            statistics.contains(&std::format!("{{\"currentTimestamp\":{},", NTP_OFFSET * 1000)),
+            "{statistics}"
+        );
+    }
+
+    // The dashboard shows an upload and what the last reset did to one
+    // from this block, which is read without the lock an upload holds.
+    #[test]
+    fn the_dashboard_info_reports_the_image_the_upload_and_the_last_reset() {
+        register(MockOtaTarget::succeeds());
+        crate::ota::publish_reset_diag(
+            ResetReason::WatchdogTimeout,
+            true,
+            8192,
+            OtaWritePhase::None,
+        );
+
+        let (_, idle) = get("/api/info");
+        let image = std::format!(
+            "\"ota\":{{\"runningSlot\":\"MOCK\",\"runningVersion\":0,\
+             \"hasPreviousImage\":false,\"previousVersion\":null,\"maxImageBytes\":{},",
+            crate::system::OTA_MAX_IMAGE_BYTES
+        );
+        assert!(idle.contains(&image), "{idle}");
+        assert!(
+            idle.contains(
+                "\"phase\":\"idle\",\"bytesWritten\":0,\"chunks\":0,\"lastError\":0,\
+                 \"resetReason\":\"watchdogTimeout\",\"resetOtaActive\":true,\
+                 \"resetOtaOffset\":8192,\"resetWritePhase\":\"none\"}"
+            ),
+            "{idle}"
+        );
+        assert!(get("/api/system/info").1.contains("\"ota\":{\"runningSlot\":\"MOCK\","));
+
+        upload_first_chunk(&[]);
+        let (_, uploading) = get("/api/info");
+        assert!(
+            uploading.contains(&std::format!(
+                "\"phase\":\"uploading\",\"bytesWritten\":{},\"chunks\":1,",
+                SECTOR.len()
+            )),
+            "{uploading}"
+        );
+
+        // The breadcrumb a boot reads back is a raw register value, and a
+        // value no phase has reads as no write in progress.
+        for (breadcrumb, phase) in [(1, "inFlash"), (2, "flashDone"), (3, "panic"), (4, "none")] {
+            crate::ota::publish_reset_diag(
+                ResetReason::WatchdogTimeout,
+                true,
+                8192,
+                OtaWritePhase::from_u32(breadcrumb),
+            );
+            let (_, info) = get("/api/info");
+            assert!(
+                info.contains(&std::format!("\"resetWritePhase\":\"{phase}\"}}")),
+                "breadcrumb {breadcrumb}: {info}"
+            );
+        }
+    }
+
+    // The dashboard takes the limits of its inputs from these routes, so
+    // each serves the value the config validates against.
+    #[test]
+    fn the_bounds_routes_serve_the_bounds_the_config_validates_against() {
+        let (_, asic) = get("/api/system/asic");
+        let (_, thermal) = get("/api/system/thermal");
+        let (_, cooling) = get("/api/system/cooling");
+        assert_eq!(body(&asic), json(&MINING_INFO));
+        assert_eq!(body(&thermal), json(&ubos_config::THERMAL_INFO));
+        assert_eq!(body(&cooling), json(&ubos_config::COOLING_INFO));
+    }
+
+    #[test]
+    fn the_routes_with_nothing_to_report_serve_their_empty_bodies() {
+        let (_, temperature) = get("/api/system/temperature");
+        let (_, statistics) = get("/api/system/statistics");
+        let (_, scoreboard) = get("/api/system/scoreboard");
+        assert_eq!(
+            body(&temperature),
+            "{\"chipMax\":null,\"chipMean\":null,\"hashboardMax\":null,\
+             \"hashboardMean\":null,\"ambient\":null,\"pidSource\":null}"
+        );
+        assert_eq!(
+            body(&statistics),
+            "{\"currentTimestamp\":0,\"labels\":[\"hashrate\",\"temperature\",\
+             \"fan_rpm\",\"fan_pwm\",\"power_mw\"],\"statistics\":[]}"
+        );
+        assert_eq!(body(&scoreboard), "[]");
+    }
+
+    #[test]
+    fn the_routes_this_platform_lacks_answer_501() {
+        let (scan, scan_response) = get("/api/system/wifi/scan");
+        let (www, www_response) = post("/api/system/OTAWWW", &[]);
+        let unsupported = "{\"message\":\"unsupported on this platform\"}";
+        assert_eq!((scan, body(&scan_response)), (501, unsupported));
+        assert_eq!((www, body(&www_response)), (501, unsupported));
+    }
+
+    #[test]
+    fn the_event_catalog_is_an_empty_list_before_a_board_installs_one() {
+        let (status, response) = get("/api/system/events/catalog");
+        assert_eq!(status, 200);
+        assert_eq!(chunked_body(&response), "[]");
+    }
+
+    // The dashboard decodes each record by the widths its definition
+    // lists, so every width must reach it under its own name.
+    #[test]
+    fn the_event_catalog_lists_every_definition_with_its_argument_widths() {
+        ubos_events::set_catalogs(&CATALOGS[..1], &CATALOGS[1..]);
+        let (status, response) = get("/api/system/events/catalog");
+        assert_eq!(status, 200);
+        assert_eq!(
+            chunked_body(&response),
+            "[{\"code\":7,\"sev\":\"warn\",\
+             \"fmt\":\"every width {} {} {} {} {} {} {} {} {} {} {}\",\
+             \"args\":[\"u8\",\"u16\",\"u32\",\"i8\",\"i16\",\"i32\",\"temperature\",\
+             \"frequency\",\"voltage\",\"power\",\"efficiency\"]},\
+             {\"code\":8,\"sev\":\"error\",\"fmt\":\"no argument\",\"args\":[]}]"
+        );
+    }
+}
+
+/// The clock offset the info test publishes: one day, one hour, one
+/// minute and one second after the epoch.
+const NTP_OFFSET: u64 = 86_400 + 3_661;
+
+/// The body of a chunked response, with the chunk framing taken out.
+fn chunked_body(response: &str) -> std::string::String {
+    let mut rest = body(response);
+    let mut joined = std::string::String::new();
+    while let Some((size, after)) = rest.split_once("\r\n") {
+        let size = usize::from_str_radix(size, 16).expect("BUG: a chunk states its size in hex");
+        joined.push_str(&after[..size]);
+        rest = after[size..].trim_start_matches("\r\n");
+    }
+    joined
 }
