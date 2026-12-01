@@ -449,11 +449,17 @@ fn operations() -> Vec<Operation> {
             Auth::Csrf,
             &[],
             None,
-            std::vec![ACK, error(409, "An overheat stop stands; clear it first")],
+            std::vec![
+                ACK,
+                error(
+                    409,
+                    "An overheat stop or a missing temperature stop stands; clear it first"
+                )
+            ],
         ),
         action(
             Route::ThermalClearAck,
-            "Clear an overheat stop and start mining"
+            "Clear an overheat stop or a missing temperature stop and start mining"
         ),
         action(Route::RestartAck, "Reboot once the response is sent"),
         action(Route::FactoryReset, "Wipe persisted config and reboot"),

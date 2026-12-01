@@ -119,9 +119,11 @@ pub(crate) struct Board {
     /// Publishes the address, the MAC and the clock that the service
     /// reports.
     pub(crate) net: ubos_net::net::Publisher,
-    /// Publishes the dangerous temperature flag as the thermal task does,
-    /// and reads the acknowledge of the operator.
+    /// Publishes the flags of thermal as the thermal task does, and reads
+    /// the acknowledge of the operator.
     pub(crate) thermal: ubos_thermal::Runner,
+    /// Publishes the lifecycle status of mining as the miner does.
+    pub(crate) mining: ubos_mining::Runner,
     /// The manager, the config task and the credential sync, each as the
     /// firmware runs it. A test reads what a request changed after these
     /// tasks handled what the request sent.
@@ -138,7 +140,7 @@ fn board() -> Board {
     let (manager_runner, manager) = ubos_manager::Handle::take();
     let (config_runner, config) = ubos_config::Handle::take();
     let (net_publisher, net) = ubos_net::net::Handle::take();
-    let mining = ubos_mining::Handle::take().1;
+    let (mining_runner, mining) = ubos_mining::Handle::take();
     let (thermal_runner, thermal) = ubos_thermal::Handle::take();
     let service = crate::rest::RestApiService::new(
         "test",
@@ -162,6 +164,7 @@ fn board() -> Board {
         service: std::boxed::Box::leak(std::boxed::Box::new(service)),
         net: net_publisher,
         thermal: thermal_runner,
+        mining: mining_runner,
         tasks: core::cell::RefCell::new([
             std::boxed::Box::pin(async move {
                 ubos_manager::run_manager(manager_runner, mining).await;

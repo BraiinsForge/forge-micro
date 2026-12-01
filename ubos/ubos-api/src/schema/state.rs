@@ -89,7 +89,8 @@ pub enum ApiStopReason {
     UserRequest,
     /// A firmware update is erasing flash.
     OtaUpdate,
-    /// A temperature sensor that owes a reading is not giving one.
+    /// Mining holds the rail off because the temperature that the
+    /// cooling PID follows is missing.
     TemperatureUnreadable,
 }
 

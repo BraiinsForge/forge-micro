@@ -544,7 +544,7 @@
           },
           {
             "const": "temperatureUnreadable",
-            "description": "A temperature sensor that owes a reading is not giving one.",
+            "description": "Mining holds the rail off because the temperature that the\ncooling PID follows is missing.",
             "type": "string"
           }
         ]
@@ -3502,7 +3502,7 @@
                 }
               }
             },
-            "description": "An overheat stop stands; clear it first"
+            "description": "An overheat stop or a missing temperature stop stands; clear it first"
           },
           "413": {
             "description": "Body exceeds the request buffer"
@@ -3709,7 +3709,7 @@
             "description": "Body exceeds the request buffer"
           }
         },
-        "summary": "Clear an overheat stop and start mining"
+        "summary": "Clear an overheat stop or a missing temperature stop and start mining"
       }
     },
     "/api/system/wifi/scan": {

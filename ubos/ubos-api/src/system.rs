@@ -807,9 +807,10 @@ impl RestApiService {
     }
 
     /// Handle `POST /api/system/start`. `Start` lifts only the operator's
-    /// own stop, so a start while the dangerous temperature flag is set
-    /// answers 409 rather than acking a stop that stands; see "The overheat
-    /// stop" in `docs/MINING.md`.
+    /// own stop, so a start while the dangerous temperature flag is set, or
+    /// while mining holds the rail off for a missing temperature, answers 409
+    /// rather than acking a stop that stands; see "The overheat stop" and "The
+    /// missing temperature stop" in `docs/MINING.md`.
     async fn handle_start<T, const N: usize>(
         &self,
         connection: &mut Connection<'_, T, N>,
@@ -821,6 +822,15 @@ impl RestApiService {
             return write_message(
                 connection,
                 Status::CONFLICT.with_message("an overheat stop stands; clear it to start"),
+            )
+            .await;
+        }
+        if self.mining.state() == Some(ubos_mining::MiningState::NoTemperature) {
+            return write_message(
+                connection,
+                Status::CONFLICT.with_message(
+                    "The board has no temperature reading. Clear the stop to start mining.",
+                ),
             )
             .await;
         }

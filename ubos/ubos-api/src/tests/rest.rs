@@ -800,6 +800,17 @@ fn publish_dangerous(set: bool) {
     BOARD.with(|board| board.thermal.publish_dangerous(set));
 }
 
+/// Publish the missing PID temperature flag as the thermal task of the
+/// board does.
+fn publish_missing_pid(set: bool) {
+    BOARD.with(|board| board.thermal.publish_missing_pid(set));
+}
+
+/// Publish the lifecycle status of mining as the miner of the board does.
+fn publish_mining_state(state: ubos_mining::MiningState) {
+    BOARD.with(|board| ubos_mining::test_util::publish(&board.mining, state));
+}
+
 /// Whether the operator acknowledged the overheat stop since the last
 /// call, as the thermal task of the board reads it.
 fn overheat_acknowledged() -> bool {
@@ -858,6 +869,35 @@ rusty_fork_test! {
             StopReasons::default().assert(StopReason::UserRequest)
         );
         assert!(!overheat_acknowledged());
+    }
+
+    #[test]
+    fn start_during_the_missing_temperature_stop_is_refused_and_the_stop_stands() {
+        post("/api/system/stop", &[]);
+        settle();
+        publish_mining_state(ubos_mining::MiningState::NoTemperature);
+        let (status, response) = post("/api/system/start", &[]);
+        settle();
+        assert_eq!(status, 409);
+        assert!(response.contains("no temperature reading"), "{response}");
+        assert_eq!(
+            stop_reasons(),
+            StopReasons::default().assert(StopReason::UserRequest)
+        );
+    }
+
+    #[test]
+    fn start_starts_while_the_flag_of_thermal_is_set_on_a_stopped_board() {
+        // The flag is also set on a good board with its rail off, so the
+        // hold of mining decides and the flag does not.
+        publish_missing_pid(true);
+        post("/api/system/stop", &[]);
+        settle();
+        publish_mining_state(ubos_mining::MiningState::Stopped);
+        let (status, response) = post("/api/system/start", &[]);
+        settle();
+        assert_eq!((status, body(&response)), (200, ACK));
+        assert!(stop_reasons().is_empty());
     }
 
     #[test]
