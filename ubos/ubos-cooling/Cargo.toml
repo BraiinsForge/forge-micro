@@ -53,6 +53,8 @@ ubos-machine     = { workspace = true }
 ubos-metrics     = { workspace = true, default-features = false, features = ["metrics"] }
 # Each test takes its handles in a process of its own.
 rusty-fork       = { workspace = true }
+# The fan controller tests script each bus transfer and its failure.
+embedded-hal-mock = { version = "0.11", default-features = false, features = ["embedded-hal-async", "eh1"] }
 
 [package.metadata.cargo-shear]
 ignored = ["defmt"]

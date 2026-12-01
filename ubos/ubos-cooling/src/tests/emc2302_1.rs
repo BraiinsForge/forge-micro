@@ -18,9 +18,136 @@
 // shall be considered distinct from the grant above.
 
 //! The EMC2302-1 conversions: the vendor's own example, the valid
-//! count limit, a stopped fan, the ranges and the duty range.
+//! count limit, a stopped fan, the ranges and the duty range. The bus
+//! tests script each transfer of the driver and each failure of one.
+
+use std::vec;
+use std::vec::Vec;
+
+use embassy_futures::block_on;
+use embedded_hal_async::i2c::ErrorKind;
+use embedded_hal_mock::eh1::i2c::{Mock, Transaction};
 
 use super::*;
+
+/// Fan Configuration 1 at power-on, with RNG at its `01` setting.
+const CONFIG_POWER_ON: u8 = 0x2B;
+/// The power-on configuration with RNG set to `00`.
+const CONFIG_RPM_MIN_500: u8 = 0x0B;
+/// The power-on configuration with RNG set to `11`.
+const CONFIG_RPM_MIN_4000: u8 = 0x6B;
+/// A TACH Reading of 1296 counts, high byte first.
+const TACH_1296: [u8; 2] = [0x28, 0x80];
+/// What 1296 counts read at the multipliers 1, 2 and 8.
+const RPM_1296_M1: u32 = 3034;
+const RPM_1296_M2: u32 = 6068;
+const RPM_1296_M8: u32 = 24272;
+
+/// The transfers that set one channel's range from its power-on value.
+fn set_range_transfers(channel: &Channel, written: u8) -> [Transaction; 2] {
+    [
+        Transaction::write_read(ADDRESS, vec![channel.config], vec![CONFIG_POWER_ON]),
+        Transaction::write(ADDRESS, vec![channel.config, written]),
+    ]
+}
+
+/// One TACH read of 1296 counts on `channel`.
+fn tach_transfer(channel: &Channel) -> Transaction {
+    Transaction::write_read(ADDRESS, vec![channel.tach], TACH_1296.to_vec())
+}
+
+/// Build the fan and the tach over `transfers` and hand back the bus, so
+/// the test can check that every transfer ran.
+fn build(range: Range, transfers: &[Transaction]) -> (Fan<Mock>, Tach<Mock>, Mock) {
+    let bus = Mock::new(transfers);
+    let (fan, tach) = block_on(new_with_range(range, || bus.clone()));
+    (fan, tach, bus)
+}
+
+#[test]
+fn setup_writes_the_range_and_the_tach_reads_at_it() {
+    let [a, b] = &CHANNELS;
+    let mut transfers = Vec::new();
+    transfers.extend(set_range_transfers(a, CONFIG_RPM_MIN_500));
+    transfers.extend(set_range_transfers(b, CONFIG_RPM_MIN_500));
+    transfers.extend([tach_transfer(a), tach_transfer(b)]);
+    let (_fan, mut tach, mut bus) = build(Range::RpmMin500, &transfers);
+
+    let rpms = block_on(tach.read_rpms());
+
+    assert_eq!(rpms.map(FanRpm::rpm), [RPM_1296_M1; FANS]);
+    bus.done();
+}
+
+#[test]
+fn failed_config_read_keeps_the_power_on_range() {
+    let [a, b] = &CHANNELS;
+    let mut transfers = vec![
+        Transaction::write_read(ADDRESS, vec![a.config], vec![0]).with_error(ErrorKind::Other),
+    ];
+    transfers.extend(set_range_transfers(b, CONFIG_RPM_MIN_500));
+    transfers.extend([tach_transfer(a), tach_transfer(b)]);
+    let (_fan, mut tach, mut bus) = build(Range::RpmMin500, &transfers);
+
+    let rpms = block_on(tach.read_rpms());
+
+    assert_eq!(rpms.map(FanRpm::rpm), [RPM_1296_M2, RPM_1296_M1]);
+    bus.done();
+}
+
+#[test]
+fn failed_config_write_keeps_the_range_read_back() {
+    let [a, b] = &CHANNELS;
+    let mut transfers = vec![
+        Transaction::write_read(ADDRESS, vec![a.config], vec![CONFIG_RPM_MIN_4000]),
+        Transaction::write(ADDRESS, vec![a.config, CONFIG_RPM_MIN_500])
+            .with_error(ErrorKind::Other),
+    ];
+    transfers.extend(set_range_transfers(b, CONFIG_RPM_MIN_500));
+    transfers.extend([tach_transfer(a), tach_transfer(b)]);
+    let (_fan, mut tach, mut bus) = build(Range::RpmMin500, &transfers);
+
+    let rpms = block_on(tach.read_rpms());
+
+    assert_eq!(rpms.map(FanRpm::rpm), [RPM_1296_M8, RPM_1296_M1]);
+    bus.done();
+}
+
+#[test]
+fn failed_tach_read_reports_a_stopped_fan() {
+    let [a, b] = &CHANNELS;
+    let mut transfers = Vec::new();
+    transfers.extend(set_range_transfers(a, CONFIG_RPM_MIN_500));
+    transfers.extend(set_range_transfers(b, CONFIG_RPM_MIN_500));
+    transfers.extend([
+        Transaction::write_read(ADDRESS, vec![a.tach], vec![0, 0]).with_error(ErrorKind::Other),
+        tach_transfer(b),
+    ]);
+    let (_fan, mut tach, mut bus) = build(Range::RpmMin500, &transfers);
+
+    let rpms = block_on(tach.read_rpms());
+
+    assert_eq!(rpms.map(FanRpm::rpm), [0, RPM_1296_M1]);
+    bus.done();
+}
+
+#[test]
+fn duty_reaches_the_second_fan_when_the_first_write_fails() {
+    let [a, b] = &CHANNELS;
+    let setting = duty_to_setting(FanPwm::from_percent(40));
+    let mut transfers = Vec::new();
+    transfers.extend(set_range_transfers(a, CONFIG_POWER_ON));
+    transfers.extend(set_range_transfers(b, CONFIG_POWER_ON));
+    transfers.extend([
+        Transaction::write(ADDRESS, vec![a.setting, setting]).with_error(ErrorKind::Other),
+        Transaction::write(ADDRESS, vec![b.setting, setting]),
+    ]);
+    let (mut fan, _tach, mut bus) = build(Range::POWER_ON, &transfers);
+
+    block_on(fan.set_pwm(FanPwm::from_percent(40)));
+
+    bus.done();
+}
 
 // The vendor's own example: 3000 RPM is a TACH target of 1296, 51h in
 // the TACH Target Register.
