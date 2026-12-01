@@ -34,7 +34,7 @@ use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout, Unaligned};
 
 #[cfg(test)]
 #[path = "tests/format.rs"]
-mod tests;
+pub(crate) mod tests;
 
 pub const EEPROM_LEN: usize = BOARD_INFO_LEN + FIRMWARE_INFO_LEN;
 

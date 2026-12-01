@@ -24,7 +24,7 @@ use super::*;
 /// Build a valid dump with every field populated and both CRCs filled
 /// in. Each test corrupts one field of it to reach a single validation
 /// failure.
-fn valid_dump() -> [u8; EEPROM_LEN] {
+pub(crate) fn valid_dump() -> [u8; EEPROM_LEN] {
     let mut board = RawBoardInfo {
         magic: MAGIC,
         version: VERSION_0,

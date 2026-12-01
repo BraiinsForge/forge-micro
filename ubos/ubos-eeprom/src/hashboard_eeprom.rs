@@ -23,6 +23,10 @@ use ubos_logging::{Debug2Format, info, warn};
 
 use crate::format;
 
+#[cfg(test)]
+#[path = "tests/hashboard_eeprom.rs"]
+mod tests;
+
 /// Raw byte-level access to a hashboard EEPROM. One implementation per
 /// bus/chip; [`format::HashboardEepromData::parse`] consumes the bytes
 /// this produces without needing to know how they were fetched.
