@@ -569,3 +569,34 @@ fn core_register_unmapped_id_preserves_bits() {
         assert_eq!(decoded.into_bits(), unmapped);
     }
 }
+
+// The UART clock registers reuse the PLL0 layouts at their own
+// addresses, so each has to carry the payload through unchanged.
+#[test]
+fn uart_pll_registers_keep_the_payload_at_their_own_address() {
+    const PARAMETER: [u8; 4] = [0x40, 0xa8, 0x02, 0x65];
+    const DIVIDER: [u8; 4] = [0x00, 0x00, 0x00, 0x07];
+
+    assert_eq!(Pll1ParameterReg::REG_NUM, 0x60);
+    assert_eq!(Pll3ParameterReg::REG_NUM, 0x68);
+    assert_eq!(Pll1DividerReg::REG_NUM, 0x74);
+    assert_eq!(Pll3DividerReg::REG_NUM, 0x7c);
+
+    assert_eq!(
+        Pll1ParameterReg::from_be_bytes(PARAMETER).to_be_bytes(),
+        PARAMETER
+    );
+    assert_eq!(
+        Pll3ParameterReg::from_be_bytes(PARAMETER).to_be_bytes(),
+        PARAMETER
+    );
+    assert_eq!(
+        Pll1DividerReg::from_be_bytes(DIVIDER).to_be_bytes(),
+        DIVIDER
+    );
+    assert_eq!(
+        Pll3DividerReg::from_be_bytes(DIVIDER).to_be_bytes(),
+        DIVIDER
+    );
+    assert_eq!(Pll3DividerReg::from_be_bytes(DIVIDER).0.wdiv(), 0x07);
+}
