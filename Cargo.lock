@@ -4653,6 +4653,7 @@ dependencies = [
  "ubos-led",
  "ubos-metrics",
  "ubos-mining",
+ "ubos-net",
  "ubos-ota",
 ]
 

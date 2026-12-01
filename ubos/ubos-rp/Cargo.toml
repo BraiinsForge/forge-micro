@@ -21,6 +21,8 @@ ubos-metrics = { workspace = true }
 ubos-api = { workspace = true, features = ["defmt"] }
 ubos-ota = { workspace = true, features = ["defmt"] }
 ubos-mining = { workspace = true, features = ["defmt"] }
+# The owner of the event that a failed Ethernet chip init records.
+ubos-net = { workspace = true, features = ["defmt"] }
 serial-baudrate = { workspace = true }
 embedded-io-async = { workspace = true }
 embassy-time = { workspace = true }
