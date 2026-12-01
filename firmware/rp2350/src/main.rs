@@ -225,7 +225,10 @@ async fn boot(spawner: Spawner) {
     let (runners, handles) = ubos_firmware::Handles::take();
 
     // Safety: called once at boot, before any task that records an event runs.
-    ubos_firmware::events::install(unsafe { &mut *core::ptr::addr_of_mut!(EVENT_LOG_BACKING) });
+    ubos_firmware::events::install(
+        unsafe { &mut *core::ptr::addr_of_mut!(EVENT_LOG_BACKING) },
+        ubos_rp::capture_reset_diag(),
+    );
 
     static SHARED_FLASH: StaticCell<ubos_rp::ota::SharedFlashMutex<{ config::Flash::SIZE }>> =
         StaticCell::new();
@@ -237,8 +240,6 @@ async fn boot(spawner: Spawner) {
         >::new_blocking(
             hw.flash
         ))));
-
-    let _ = ubos_rp::capture_reset_diag();
 
     info!("boot: firmware v{}", config::FIRMWARE_VERSION);
 

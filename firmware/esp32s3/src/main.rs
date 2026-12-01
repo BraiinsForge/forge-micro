@@ -250,7 +250,10 @@ async fn boot(spawner: Spawner) {
     let (runners, handles) = ubos_firmware::Handles::take();
 
     // Safety: called once at boot, before any task runs.
-    ubos_firmware::events::install(unsafe { &mut (*core::ptr::addr_of_mut!(EVENT_LOG_BACKING)).0 });
+    ubos_firmware::events::install(
+        unsafe { &mut (*core::ptr::addr_of_mut!(EVENT_LOG_BACKING)).0 },
+        ubos_esp32::capture_reset_diag(),
+    );
 
     let timg0 = TimerGroup::new(hw.timg0);
     esp_rtos::start(timg0.timer0, hw.scheduler_interrupt0);
@@ -278,8 +281,6 @@ async fn boot(spawner: Spawner) {
             );
         },
     );
-
-    let _ = ubos_esp32::capture_reset_diag();
 
     // The chip has one flash peripheral, so the config store and the OTA
     // writer share this driver; `multicore_auto_park` parks core 1 around

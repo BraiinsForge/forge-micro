@@ -19,6 +19,7 @@
 
 //! The user-facing event ring and the decode table that reads it back.
 
+use ubos_api::Boot;
 use ubos_events::EventDef;
 
 /// Per-crate event catalogs of the open crates, which the events
@@ -35,6 +36,7 @@ const EVENT_REGISTRY: &[&[EventDef]] = &[
     ubos_api::events::CATALOG,
     ubos_net::events::CATALOG,
     stratum_client::events::CATALOG,
+    crate::boot::events::CATALOG,
 ];
 
 // FNV-1a slug hashes must not collide across crates, or the decode table would
@@ -67,26 +69,30 @@ impl Catalogs {
     }
 }
 
-/// Install the event ring over `backing`, and the decode table beside it.
+/// Install the event ring over `backing` and the decode table beside it,
+/// and record `boot` as the first event of this boot.
 ///
 /// Call this once at boot, before any task that records an event runs. The
 /// backing store stays in the board crate, because its size follows that
 /// board's capacity and its section placement follows what that MCU retains
-/// across a warm reset.
+/// across a warm reset. `boot` is what `capture_reset_diag` of the platform
+/// returned.
 ///
 /// The clock is [`ubos_net::wall_clock_secs`], which returns uptime before
 /// NTP sync and Unix time after; the ring stores whichever it gets, without
 /// recording which it was.
-pub fn install<const N: usize>(backing: &'static mut ubos_events::RetainedRing<N>) {
-    ubos_events::set_catalogs(EVENT_REGISTRY, &[]);
-    ubos_events::init(backing, ubos_net::wall_clock_secs);
+pub fn install<const N: usize>(backing: &'static mut ubos_events::RetainedRing<N>, boot: Boot) {
+    static NO_BOARD: Catalogs = Catalogs::new(&[]);
+    install_with(backing, &NO_BOARD, boot);
 }
 
 /// [`install`] with the catalogs of the board added to the decode table.
 pub fn install_with<const N: usize>(
     backing: &'static mut ubos_events::RetainedRing<N>,
     board: &'static Catalogs,
+    boot: Boot,
 ) {
     ubos_events::set_catalogs(EVENT_REGISTRY, board.0);
     ubos_events::init(backing, ubos_net::wall_clock_secs);
+    crate::boot::record(boot);
 }

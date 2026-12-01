@@ -248,7 +248,10 @@ async fn boot(spawner: Spawner) {
     let (runners, handles) = ubos_firmware::Handles::take();
 
     // Safety: called once at boot, before any task runs.
-    ubos_firmware::events::install(unsafe { &mut *core::ptr::addr_of_mut!(EVENT_LOG_BACKING) });
+    ubos_firmware::events::install(
+        unsafe { &mut *core::ptr::addr_of_mut!(EVENT_LOG_BACKING) },
+        ubos_rp::capture_reset_diag(),
+    );
 
     // The board has one FLASH peripheral, so the config backend and the OTA
     // partitions borrow one driver from this mutex, which serialises their
@@ -263,8 +266,6 @@ async fn boot(spawner: Spawner) {
         >::new_blocking(
             hw.flash
         ))));
-
-    let _ = ubos_rp::capture_reset_diag();
 
     info!("boot: firmware v{}", config::FIRMWARE_VERSION);
 

@@ -225,7 +225,10 @@ async fn boot(spawner: Spawner) {
     let (runners, handles) = ubos_firmware::Handles::take();
 
     // Safety: called once at boot, before any task that records an event runs.
-    ubos_firmware::events::install(unsafe { &mut *core::ptr::addr_of_mut!(EVENT_LOG_BACKING) });
+    ubos_firmware::events::install(
+        unsafe { &mut *core::ptr::addr_of_mut!(EVENT_LOG_BACKING) },
+        ubos_rp::capture_reset_diag(),
+    );
 
     let mut flash = Flash::<_, FlashBlocking, { config::Flash::SIZE }>::new_blocking(hw.flash);
     let mac_addr = runners.net.publish_mac(
@@ -237,8 +240,6 @@ async fn boot(spawner: Spawner) {
         StaticCell::new();
     let shared_flash: &'static ubos_rp::ota::SharedFlashMutex<{ config::Flash::SIZE }> =
         SHARED_FLASH.init(BlockingMutex::new(RefCell::new(flash)));
-
-    let _ = ubos_rp::capture_reset_diag();
 
     info!("boot: firmware v{}", config::FIRMWARE_VERSION);
 

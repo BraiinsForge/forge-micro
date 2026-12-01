@@ -30,6 +30,7 @@
 //! carries no unit tests. Anything worth testing stays in the subsystem
 //! crates below.
 
+mod boot;
 pub mod events;
 pub mod handles;
 pub mod net;
