@@ -43,7 +43,8 @@ critical-section = { workspace = true, features = ["std"] }
 # forward with no real delay; `mock-driver` supplies that clock and
 # `generic-queue-8` gives it the timer queue the ticker awaits on.
 embassy-time     = { workspace = true, features = ["mock-driver", "generic-queue-8"] }
-ubos-thermal     = { workspace = true }
+# The tests publish the dangerous temperature flag as the thermal task does.
+ubos-thermal     = { workspace = true, features = ["test-util"] }
 # `FileStorage` is the store of the host, and the tests run the real config
 # task on it.
 ubos-config      = { workspace = true, default-features = false, features = ["std"] }
