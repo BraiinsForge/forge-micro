@@ -21,8 +21,8 @@
 //!
 //! Only `run_manager` writes the published mask, from the [`Message`]s
 //! it receives, and every other task reads a copy. The dangerous
-//! temperature flag of `ubos-thermal` and the unreadable temperature
-//! rail cut of `ubos-mining` stop mining without passing through here.
+//! temperature flag of `ubos-thermal` and the missing temperature stop
+//! of `ubos-mining` stop mining without passing through here.
 
 use crate::message::Message;
 
