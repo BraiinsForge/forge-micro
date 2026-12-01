@@ -32,6 +32,10 @@ use ubos_core::units::{Efficiency, Frequency, Power, Voltage};
 use ubos_machine::HashboardDescriptor;
 use ubos_tuner::{Plan, Readings};
 
+#[cfg(test)]
+#[path = "tests/tuners.rs"]
+mod tests;
+
 /// Tuner-facing snapshot of the active frequency and voltage target.
 ///
 /// `Copy` so the miner can pass it by value into the trait methods
