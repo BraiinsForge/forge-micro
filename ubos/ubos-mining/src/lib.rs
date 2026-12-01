@@ -67,6 +67,7 @@ ubos_events::events! {
     pool_lost()                                   warn  = "No pool holds a job; rail cut",
     temperature_unreadable()                      error = "Temperature unreadable; rail cut",
     psu_enabled()                                 info  = "PSU enabled",
+    psu_enable_failed()                           warn  = "PSU enable failed",
     work_initialized()                            info  = "Work initialized",
     work_initialization_failed()                  error = "Work initialization failed",
     tuner_fault()                                 error = "Tuner fault",

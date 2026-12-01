@@ -130,14 +130,17 @@ where
 {
     type Next = EnableNext;
 
-    /// A failed enable is logged and bring-up goes on, because enumeration
+    /// A failed enable is recorded and bring-up goes on, because enumeration
     /// finds a rail that did not come up.
     async fn run(self, context: &mut Context<'_, R, T, CHAINS>) -> EnableNext {
         Timer::after(RESET_HOLD).await;
         info!("mining: enabling PSU");
-        crate::events::psu_enabled();
-        if let Err(error) = context.miner.psu_handle.enable().await {
-            warn!("psu enable failed: {:?}", Debug2Format(&error));
+        match context.miner.psu_handle.enable().await {
+            Ok(()) => crate::events::psu_enabled(),
+            Err(error) => {
+                warn!("psu enable failed: {:?}", Debug2Format(&error));
+                crate::events::psu_enable_failed();
+            }
         }
         Timer::after(RESET_HOLD).await;
         EnableNext::Enabled(ExitReset)
