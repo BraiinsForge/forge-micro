@@ -33,6 +33,10 @@ use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::watch::Watch;
 use portable_atomic::{AtomicU32, AtomicUsize, Ordering};
 
+#[cfg(test)]
+#[path = "tests/park.rs"]
+mod tests;
+
 /// One wake receiver for each chain that a board can run.
 const WAKE_RECEIVERS: usize = crate::stats::MAX_CHAINS;
 
