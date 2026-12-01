@@ -23,20 +23,31 @@ extern crate std;
 
 use core::convert::Infallible;
 use core::future::Future;
+use core::num::NonZeroU32;
 use core::pin::pin;
 use core::task::{Context as Task, Waker};
 use embassy_futures::block_on;
 use embassy_time::MockDriver;
 use rusty_fork::rusty_fork_test;
 use transitions::{State, check};
+use ubos_core::units::{Efficiency, Power};
+use ubos_events::{const_fnv1a, test_ring};
 
 use super::{Context, Pending, PendingNext, PreviewState, Settled, SettledNext};
 use crate::storage::CONFIG_KEY;
 use crate::tests_fixture::{DEFAULTS, default_config};
 use crate::tests_memory::Memory;
 use crate::{
-    CONFIRM_WINDOW, Config, DefaultTuning, Handle, Message, NetworkConfig, NetworkMode, Runner,
-    StagedConfig, decode_blob,
+    CONFIRM_WINDOW, Config, DefaultTuning, Handle, Message, MinerConfig, NetworkConfig,
+    NetworkMode, PowerTarget, Runner, StagedConfig, Tuning, decode_blob,
+};
+
+const TUNING_CHANGED_POWER: u32 = const_fnv1a("tuning_changed_power");
+
+/// A power target that differs from the tuning of the defaults.
+const OTHER_TARGET: PowerTarget = PowerTarget {
+    input_power: Power::from_mw(44_000),
+    efficiency: Efficiency::from_mj_per_th(NonZeroU32::new(40_000).expect("nonzero")),
 };
 
 // Every state is reachable from `Settled` and has a path back to it.
@@ -174,6 +185,42 @@ rusty_fork_test! {
         assert_eq!(stored_network(&context), Some(new.network.clone()));
         assert_eq!(block_on(handle.current()), new);
         assert_eq!(context.committed, new);
+    }
+
+    // The tuning events tell the operator that the miner follows a new
+    // target, so an update of another section records none.
+    #[test]
+    fn an_update_that_keeps_the_tuning_records_no_tuning_event() {
+        test_ring::install();
+        let (runner, handle) = take();
+        let mut context = context(&runner);
+        let new = Config {
+            network: static_network(60),
+            ..default_config()
+        };
+
+        send(handle, Message::Update(new));
+        block_on(Settled.run(&mut context));
+
+        assert_eq!(test_ring::codes_after(0), [0u32; 0]);
+    }
+
+    #[test]
+    fn an_update_of_the_tuning_records_its_event() {
+        test_ring::install();
+        let (runner, handle) = take();
+        let mut context = context(&runner);
+        let new = Config {
+            miner: MinerConfig {
+                tuning: Tuning::Power(OTHER_TARGET),
+            },
+            ..default_config()
+        };
+
+        send(handle, Message::Update(new));
+        block_on(Settled.run(&mut context));
+
+        assert_eq!(test_ring::codes_after(0), [TUNING_CHANGED_POWER]);
     }
 
     // A factory reset stores the defaults and publishes their network.

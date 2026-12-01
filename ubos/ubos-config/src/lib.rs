@@ -1124,14 +1124,6 @@ async fn apply_update<S: Storage>(runner: &Runner, new: &Config, storage: &mut S
     let generation = GENERATION_WATCH.try_get().map_or(1, |g| g.wrapping_add(1));
     GENERATION_WATCH.sender().send(generation);
     info!("config: applied update, generation {}", generation);
-    match &new.miner.tuning {
-        Tuning::Fixed(target) => {
-            crate::events::tuning_changed_fixed(target.frequency, target.voltage);
-        }
-        Tuning::Power(target) => {
-            crate::events::tuning_changed_power(target.input_power, target.efficiency);
-        }
-    }
 }
 
 /// Persist and publish a network change without the generation bump: the

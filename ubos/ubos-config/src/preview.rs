@@ -39,7 +39,7 @@ use ubos_logging::{info, warn};
 use crate::storage::Storage;
 use crate::{
     CONFIRM_WINDOW, Config, DOWNGRADE_DONE, DefaultTuning, HashboardDefaults, Message,
-    NETWORK_WATCH, NetworkConfig, NetworkMode, PENDING_STATUS, Runner, StagedConfig,
+    NETWORK_WATCH, NetworkConfig, NetworkMode, PENDING_STATUS, Runner, StagedConfig, Tuning,
 };
 
 #[cfg(test)]
@@ -147,6 +147,16 @@ impl<S: Storage> Context<'_, S> {
     /// never carries a pending preview into the store.
     async fn update(&mut self, new: Config) {
         crate::apply_update(self.runner, &new, &mut self.storage).await;
+        if new.miner.tuning != self.committed.miner.tuning {
+            match &new.miner.tuning {
+                Tuning::Fixed(target) => {
+                    crate::events::tuning_changed_fixed(target.frequency, target.voltage);
+                }
+                Tuning::Power(target) => {
+                    crate::events::tuning_changed_power(target.input_power, target.efficiency);
+                }
+            }
+        }
         self.committed = new;
     }
 
