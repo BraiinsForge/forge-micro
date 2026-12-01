@@ -21,9 +21,11 @@
 //! `RestApiService::handle`. The routes are the `Route` variants;
 //! the surface is documented in `docs/REST_API.md`.
 //!
-//! The two OTA endpoints are intercepted in `rest.rs` ahead of
-//! [`dispatch`], because they stream their body straight from the
-//! connection. A known path with the wrong method answers 405.
+//! `route` reads every path of the service off [`ROUTES`]. It answers both
+//! OTA endpoints with an [`Upload`] and the routes of the dashboard with a
+//! [`Dashboard`], and `rest.rs` serves those itself: an upload streams its
+//! body straight from the connection, and a dashboard body has a buffer of
+//! its own. A known path with the wrong method answers 405.
 
 use core::fmt::Write as _;
 
@@ -188,20 +190,21 @@ pub(crate) fn build_time_string(net: ubos_net::net::Handle) -> String<24> {
 }
 
 /// Write a 405 with the `Allow` header RFC 7231 requires on it.
-async fn write_method_not_allowed<T, const N: usize>(
+pub(crate) async fn write_method_not_allowed<T, const N: usize>(
     connection: &mut Connection<'_, T, N>,
-    allowed: &'static str,
+    entry: &PathRoutes,
 ) -> Result<(), HttpError<T::Error>>
 where
     T: Read + Write + TcpSplit,
 {
     let body = b"method not allowed";
+    let allow = entry.allow();
     let content_length = ubos_http::format_content_length(body.len());
 
     let mut headers: heapless::Vec<(&str, &str), { ubos_http::MAX_RESPONSE_HEADERS }> =
         heapless::Vec::new();
     headers
-        .push(("Allow", allowed))
+        .push(("Allow", allow.as_str()))
         .expect("BUG: response header vec sized for max headers");
     headers
         .push(("Content-Type", "text/plain"))
@@ -1256,7 +1259,8 @@ const EVENT_JSON_MAX: usize = 128;
 /// of the causes an event may carry.
 const DEF_JSON_MAX: usize = 256 + ubos_events::MAX_CAUSE_JSON;
 
-/// A known route on the `/api/system/*` surface.
+/// A known route on the `/api/system/*` surface whose body, if it has
+/// one, fits the buffer `RestApiService::handle` reads it into.
 #[derive(PartialEq, Eq, Clone, Copy, Debug)]
 pub(crate) enum Route {
     /// `GET /api/system/info`
@@ -1279,10 +1283,6 @@ pub(crate) enum Route {
     SystemEventsCatalog,
     /// `GET /api/system/wifi/scan`
     SystemWifiScan,
-    /// `POST /api/system/OTA`
-    SystemOta,
-    /// `POST /api/system/OTA/chunk`
-    SystemOtaChunk,
     /// `POST /api/system/OTAWWW`
     SystemOtaWww,
     /// `POST /api/system/pause`
@@ -1311,225 +1311,227 @@ pub(crate) enum Route {
     NetworkRevert,
 }
 
-impl Route {
-    /// Whether the handler of this route reads the request body from the
-    /// connection itself, a sector at a time.
-    ///
-    /// A firmware image and one chunk of it are both larger than the buffer
-    /// `RestApiService::handle` reads a body into, so it leaves the body of
-    /// such a route on the connection.
-    pub(crate) const fn streams_body(self) -> bool {
-        matches!(self, Self::SystemOta | Self::SystemOtaChunk)
-    }
+/// A firmware upload on the `/api/system/*` surface.
+///
+/// Its handler reads the body from the connection itself, because an
+/// image and one chunk of it are both larger than the buffer
+/// `RestApiService::handle` reads a body into.
+#[derive(PartialEq, Eq, Clone, Copy, Debug)]
+pub(crate) enum Upload {
+    /// `POST /api/system/OTA`
+    Image,
+    /// `POST /api/system/OTA/chunk`
+    Chunk,
 }
 
-// The host tests read the surface off the enum: the OpenAPI route
-// table takes each operation's method and path from `endpoint`, and
-// `ALL` lets a test walk every variant. The firmware never asks.
-#[cfg(test)]
-impl Route {
-    /// Every variant once, in the order the enum declares them.
-    pub(crate) const ALL: [Self; 25] = [
-        Self::SystemInfo,
-        Self::SystemAsic,
-        Self::SystemThermal,
-        Self::SystemTemperature,
-        Self::SystemCooling,
-        Self::SystemStatistics,
-        Self::SystemScoreboard,
-        Self::SystemEvents,
-        Self::SystemEventsCatalog,
-        Self::SystemWifiScan,
-        Self::SystemOta,
-        Self::SystemOtaChunk,
-        Self::SystemOtaWww,
-        Self::PauseAck,
-        Self::ResumeAck,
-        Self::ThermalClearAck,
-        Self::RestartAck,
-        Self::IdentifyAck,
-        Self::BlockFoundDismissAck,
-        Self::PatchSystem,
-        Self::FactoryReset,
-        Self::NetworkGet,
-        Self::NetworkPost,
-        Self::NetworkConfirm,
-        Self::NetworkRevert,
-    ];
+/// A route of the dashboard, outside the `/api/system/*` surface.
+///
+/// `RestApiService::handle` serves it itself, because each one
+/// serializes into a buffer of its own size.
+#[derive(PartialEq, Eq, Clone, Copy, Debug)]
+pub(crate) enum Dashboard {
+    /// `GET /api/info`
+    Info,
+    /// `GET /api/config`
+    Config,
+    /// `POST /api/config`
+    ConfigUpdate,
+}
 
-    /// The method and path `route` answers this variant for.
-    pub(crate) const fn endpoint(self) -> (&'static str, &'static str) {
-        match self {
-            Self::SystemInfo => ("GET", "/api/system/info"),
-            Self::SystemAsic => ("GET", "/api/system/asic"),
-            Self::SystemThermal => ("GET", "/api/system/thermal"),
-            Self::SystemTemperature => ("GET", "/api/system/temperature"),
-            Self::SystemCooling => ("GET", "/api/system/cooling"),
-            Self::SystemStatistics => ("GET", "/api/system/statistics"),
-            Self::SystemScoreboard => ("GET", "/api/system/scoreboard"),
-            Self::SystemEvents => ("GET", "/api/system/events"),
-            Self::SystemEventsCatalog => ("GET", "/api/system/events/catalog"),
-            Self::SystemWifiScan => ("GET", "/api/system/wifi/scan"),
-            Self::SystemOta => ("POST", "/api/system/OTA"),
-            Self::SystemOtaChunk => ("POST", "/api/system/OTA/chunk"),
-            Self::SystemOtaWww => ("POST", "/api/system/OTAWWW"),
-            Self::PauseAck => ("POST", "/api/system/pause"),
-            Self::ResumeAck => ("POST", "/api/system/resume"),
-            Self::ThermalClearAck => ("POST", "/api/system/thermal/clear"),
-            Self::RestartAck => ("POST", "/api/system/restart"),
-            Self::IdentifyAck => ("POST", "/api/system/identify"),
-            Self::BlockFoundDismissAck => ("POST", "/api/system/blockFound/dismiss"),
-            Self::PatchSystem => ("PATCH", "/api/system"),
-            Self::FactoryReset => ("POST", "/api/system/factory_reset"),
-            Self::NetworkGet => ("GET", "/api/system/network"),
-            Self::NetworkPost => ("POST", "/api/system/network"),
-            Self::NetworkConfirm => ("POST", "/api/system/network/confirm"),
-            Self::NetworkRevert => ("POST", "/api/system/network/revert"),
-        }
-    }
+/// What a method of a path reaches, by who serves it.
+#[derive(PartialEq, Eq, Clone, Copy, Debug)]
+pub(crate) enum Endpoint {
+    /// Served by [`dispatch`].
+    System(Route),
+    Upload(Upload),
+    Dashboard(Dashboard),
 }
 
 /// Outcome of `route()`, kept apart from the response so the table is
 /// testable without a `Connection`.
-#[derive(PartialEq, Eq, Debug)]
+#[derive(PartialEq, Eq, Clone, Copy, Debug)]
 pub(crate) enum DispatchOutcome {
-    Handled(Route),
-    /// Known path, wrong method; carries the `Allow` value.
-    MethodNotAllowed {
-        allowed: &'static str,
-    },
+    Found(Endpoint),
+    /// Known path, wrong method; carries the entry of the path, which
+    /// names the methods it answers.
+    MethodNotAllowed(&'static PathRoutes),
     NotFound,
 }
 
-/// Classify a method and path against the `/api/system/*` surface. Pure,
-/// so host tests call it.
+/// The longest `Allow` header value an entry of [`ROUTES`] gives. A test
+/// builds the value of every entry, so a longer one fails there.
+const ALLOW_LEN: usize = 16;
+
+/// One path of the `/api/` surface and the methods it answers.
 ///
-/// Every `GET` arm must stay free of side effects: the session cookie is
-/// `SameSite=Lax`, so a cross-site link carries it on a top-level `GET`,
-/// and a `GET` that acted would act for the site that linked. Nothing
-/// checks this.
-///
-/// It is one arm per route, so its length grows with the table and not
-/// with any logic.
-#[allow(clippy::too_many_lines)]
-pub(crate) fn route(method: &str, path: &str) -> DispatchOutcome {
-    let path = path.split_once('?').map_or(path, |(prefix, _)| prefix);
-    match path {
-        "/api/system/info" => match method {
-            "GET" => DispatchOutcome::Handled(Route::SystemInfo),
-            _ => DispatchOutcome::MethodNotAllowed { allowed: "GET" },
-        },
-        "/api/system/asic" => match method {
-            "GET" => DispatchOutcome::Handled(Route::SystemAsic),
-            _ => DispatchOutcome::MethodNotAllowed { allowed: "GET" },
-        },
-        "/api/system/thermal" => match method {
-            "GET" => DispatchOutcome::Handled(Route::SystemThermal),
-            _ => DispatchOutcome::MethodNotAllowed { allowed: "GET" },
-        },
-        "/api/system/temperature" => match method {
-            "GET" => DispatchOutcome::Handled(Route::SystemTemperature),
-            _ => DispatchOutcome::MethodNotAllowed { allowed: "GET" },
-        },
-        "/api/system/cooling" => match method {
-            "GET" => DispatchOutcome::Handled(Route::SystemCooling),
-            _ => DispatchOutcome::MethodNotAllowed { allowed: "GET" },
-        },
-        "/api/system/statistics" => match method {
-            "GET" => DispatchOutcome::Handled(Route::SystemStatistics),
-            _ => DispatchOutcome::MethodNotAllowed { allowed: "GET" },
-        },
-        "/api/system/scoreboard" => match method {
-            "GET" => DispatchOutcome::Handled(Route::SystemScoreboard),
-            _ => DispatchOutcome::MethodNotAllowed { allowed: "GET" },
-        },
-        "/api/system/events/catalog" => match method {
-            "GET" => DispatchOutcome::Handled(Route::SystemEventsCatalog),
-            _ => DispatchOutcome::MethodNotAllowed { allowed: "GET" },
-        },
-        "/api/system/events" => match method {
-            "GET" => DispatchOutcome::Handled(Route::SystemEvents),
-            _ => DispatchOutcome::MethodNotAllowed { allowed: "GET" },
-        },
-        "/api/system/wifi/scan" => match method {
-            "GET" => DispatchOutcome::Handled(Route::SystemWifiScan),
-            _ => DispatchOutcome::MethodNotAllowed { allowed: "GET" },
-        },
-        "/api/system/OTA" => match method {
-            "POST" => DispatchOutcome::Handled(Route::SystemOta),
-            _ => DispatchOutcome::MethodNotAllowed { allowed: "POST" },
-        },
-        "/api/system/OTA/chunk" => match method {
-            "POST" => DispatchOutcome::Handled(Route::SystemOtaChunk),
-            _ => DispatchOutcome::MethodNotAllowed { allowed: "POST" },
-        },
-        "/api/system/OTAWWW" => match method {
-            "POST" => DispatchOutcome::Handled(Route::SystemOtaWww),
-            _ => DispatchOutcome::MethodNotAllowed { allowed: "POST" },
-        },
-        "/api/system/pause" => match method {
-            "POST" => DispatchOutcome::Handled(Route::PauseAck),
-            _ => DispatchOutcome::MethodNotAllowed { allowed: "POST" },
-        },
-        "/api/system/resume" => match method {
-            "POST" => DispatchOutcome::Handled(Route::ResumeAck),
-            _ => DispatchOutcome::MethodNotAllowed { allowed: "POST" },
-        },
-        "/api/system/thermal/clear" => match method {
-            "POST" => DispatchOutcome::Handled(Route::ThermalClearAck),
-            _ => DispatchOutcome::MethodNotAllowed { allowed: "POST" },
-        },
-        "/api/system/restart" => match method {
-            "POST" => DispatchOutcome::Handled(Route::RestartAck),
-            _ => DispatchOutcome::MethodNotAllowed { allowed: "POST" },
-        },
-        "/api/system/identify" => match method {
-            "POST" => DispatchOutcome::Handled(Route::IdentifyAck),
-            _ => DispatchOutcome::MethodNotAllowed { allowed: "POST" },
-        },
-        "/api/system/blockFound/dismiss" => match method {
-            "POST" => DispatchOutcome::Handled(Route::BlockFoundDismissAck),
-            _ => DispatchOutcome::MethodNotAllowed { allowed: "POST" },
-        },
-        "/api/system/factory_reset" => match method {
-            "POST" => DispatchOutcome::Handled(Route::FactoryReset),
-            _ => DispatchOutcome::MethodNotAllowed { allowed: "POST" },
-        },
-        "/api/system" => match method {
-            "PATCH" => DispatchOutcome::Handled(Route::PatchSystem),
-            _ => DispatchOutcome::MethodNotAllowed { allowed: "PATCH" },
-        },
-        "/api/system/network/confirm" => match method {
-            "POST" => DispatchOutcome::Handled(Route::NetworkConfirm),
-            _ => DispatchOutcome::MethodNotAllowed { allowed: "POST" },
-        },
-        "/api/system/network/revert" => match method {
-            "POST" => DispatchOutcome::Handled(Route::NetworkRevert),
-            _ => DispatchOutcome::MethodNotAllowed { allowed: "POST" },
-        },
-        "/api/system/network" => match method {
-            "GET" => DispatchOutcome::Handled(Route::NetworkGet),
-            "POST" => DispatchOutcome::Handled(Route::NetworkPost),
-            _ => DispatchOutcome::MethodNotAllowed {
-                allowed: "GET, POST",
-            },
-        },
-        _ => DispatchOutcome::NotFound,
+/// A path states its methods once, so the router and the `Allow` header
+/// of its 405 read the same entry.
+#[derive(PartialEq, Eq, Debug)]
+pub(crate) struct PathRoutes {
+    /// The path, without a query string.
+    pub(crate) path: &'static str,
+    /// Each method the path answers, with what it reaches.
+    pub(crate) methods: &'static [(&'static str, Endpoint)],
+}
+
+impl PathRoutes {
+    /// The `Allow` header value of a 405 on this path: its methods in
+    /// their order, joined by a comma and a space.
+    pub(crate) fn allow(&self) -> String<ALLOW_LEN> {
+        let mut allow = String::new();
+        for (index, (method, _)) in self.methods.iter().enumerate() {
+            let separator = if index == 0 { "" } else { ", " };
+            write!(allow, "{separator}{method}").expect("BUG: an Allow value exceeds ALLOW_LEN");
+        }
+        allow
     }
 }
 
-/// Dispatch a `/api/system/*` request that `route` classified as
-/// `outcome`. `false` means the path is not on this surface and the
-/// caller falls through. Crate-private because the auth and CSRF gates
-/// live in `RestApiService::handle`.
-#[allow(clippy::too_many_lines)]
+/// Every path of the `/api/` surface, each listed once.
+///
+/// Every `GET` entry must stay free of side effects: the session cookie
+/// is `SameSite=Lax`, so a cross-site link carries it on a top-level
+/// `GET`, and a `GET` that acted would act for the site that linked.
+/// Nothing checks this.
+pub(crate) const ROUTES: &[PathRoutes] = &[
+    PathRoutes {
+        path: "/api/info",
+        methods: &[("GET", Endpoint::Dashboard(Dashboard::Info))],
+    },
+    PathRoutes {
+        path: "/api/config",
+        methods: &[
+            ("GET", Endpoint::Dashboard(Dashboard::Config)),
+            ("POST", Endpoint::Dashboard(Dashboard::ConfigUpdate)),
+        ],
+    },
+    PathRoutes {
+        path: "/api/system/info",
+        methods: &[("GET", Endpoint::System(Route::SystemInfo))],
+    },
+    PathRoutes {
+        path: "/api/system/asic",
+        methods: &[("GET", Endpoint::System(Route::SystemAsic))],
+    },
+    PathRoutes {
+        path: "/api/system/thermal",
+        methods: &[("GET", Endpoint::System(Route::SystemThermal))],
+    },
+    PathRoutes {
+        path: "/api/system/temperature",
+        methods: &[("GET", Endpoint::System(Route::SystemTemperature))],
+    },
+    PathRoutes {
+        path: "/api/system/cooling",
+        methods: &[("GET", Endpoint::System(Route::SystemCooling))],
+    },
+    PathRoutes {
+        path: "/api/system/statistics",
+        methods: &[("GET", Endpoint::System(Route::SystemStatistics))],
+    },
+    PathRoutes {
+        path: "/api/system/scoreboard",
+        methods: &[("GET", Endpoint::System(Route::SystemScoreboard))],
+    },
+    PathRoutes {
+        path: "/api/system/events",
+        methods: &[("GET", Endpoint::System(Route::SystemEvents))],
+    },
+    PathRoutes {
+        path: "/api/system/events/catalog",
+        methods: &[("GET", Endpoint::System(Route::SystemEventsCatalog))],
+    },
+    PathRoutes {
+        path: "/api/system/wifi/scan",
+        methods: &[("GET", Endpoint::System(Route::SystemWifiScan))],
+    },
+    PathRoutes {
+        path: "/api/system/OTA",
+        methods: &[("POST", Endpoint::Upload(Upload::Image))],
+    },
+    PathRoutes {
+        path: "/api/system/OTA/chunk",
+        methods: &[("POST", Endpoint::Upload(Upload::Chunk))],
+    },
+    PathRoutes {
+        path: "/api/system/OTAWWW",
+        methods: &[("POST", Endpoint::System(Route::SystemOtaWww))],
+    },
+    PathRoutes {
+        path: "/api/system/pause",
+        methods: &[("POST", Endpoint::System(Route::PauseAck))],
+    },
+    PathRoutes {
+        path: "/api/system/resume",
+        methods: &[("POST", Endpoint::System(Route::ResumeAck))],
+    },
+    PathRoutes {
+        path: "/api/system/thermal/clear",
+        methods: &[("POST", Endpoint::System(Route::ThermalClearAck))],
+    },
+    PathRoutes {
+        path: "/api/system/restart",
+        methods: &[("POST", Endpoint::System(Route::RestartAck))],
+    },
+    PathRoutes {
+        path: "/api/system/identify",
+        methods: &[("POST", Endpoint::System(Route::IdentifyAck))],
+    },
+    PathRoutes {
+        path: "/api/system/blockFound/dismiss",
+        methods: &[("POST", Endpoint::System(Route::BlockFoundDismissAck))],
+    },
+    PathRoutes {
+        path: "/api/system",
+        methods: &[("PATCH", Endpoint::System(Route::PatchSystem))],
+    },
+    PathRoutes {
+        path: "/api/system/factory_reset",
+        methods: &[("POST", Endpoint::System(Route::FactoryReset))],
+    },
+    PathRoutes {
+        path: "/api/system/network",
+        methods: &[
+            ("GET", Endpoint::System(Route::NetworkGet)),
+            ("POST", Endpoint::System(Route::NetworkPost)),
+        ],
+    },
+    PathRoutes {
+        path: "/api/system/network/confirm",
+        methods: &[("POST", Endpoint::System(Route::NetworkConfirm))],
+    },
+    PathRoutes {
+        path: "/api/system/network/revert",
+        methods: &[("POST", Endpoint::System(Route::NetworkRevert))],
+    },
+];
+
+/// Classify a method and path against [`ROUTES`]. Pure, so host tests
+/// call it.
+pub(crate) fn route(method: &str, path: &str) -> DispatchOutcome {
+    let path = path.split_once('?').map_or(path, |(prefix, _)| prefix);
+    let Some(entry) = ROUTES.iter().find(|entry| entry.path == path) else {
+        return DispatchOutcome::NotFound;
+    };
+    entry
+        .methods
+        .iter()
+        .find(|(allowed, _)| *allowed == method)
+        .map_or(DispatchOutcome::MethodNotAllowed(entry), |(_, endpoint)| {
+            DispatchOutcome::Found(*endpoint)
+        })
+}
+
+/// Serve the `/api/system/*` request that `route` classified as `route`.
+/// Crate-private because the auth and CSRF gates live in
+/// `RestApiService::handle`.
 pub(crate) async fn dispatch<T, const N: usize>(
     connection: &mut Connection<'_, T, N>,
     service: &RestApiService,
-    outcome: DispatchOutcome,
+    route: Route,
     path: &str,
     body: &[u8],
-) -> Result<bool, HttpError<T::Error>>
+) -> Result<(), HttpError<T::Error>>
 where
     T: Read + Write + TcpSplit,
 {
@@ -1537,92 +1539,45 @@ where
     let mut scratch = [0u8; SCRATCH_SIZE];
     let scratch = &mut scratch[..];
 
-    match outcome {
-        DispatchOutcome::NotFound => return Ok(false),
-        DispatchOutcome::MethodNotAllowed { allowed } => {
-            write_method_not_allowed(connection, allowed).await?;
+    match route {
+        Route::SystemInfo => handle_info(connection, scratch, service).await,
+        Route::SystemAsic => handle_asic(connection, scratch, service.mining_info).await,
+        Route::SystemThermal => handle_thermal(connection, scratch).await,
+        Route::SystemTemperature => {
+            handle_temperature(connection, scratch, service.thermal, service.cooling).await
         }
-        DispatchOutcome::Handled(Route::SystemInfo) => {
-            handle_info(connection, scratch, service).await?;
+        Route::SystemCooling => handle_cooling(connection, scratch).await,
+        Route::SystemStatistics => handle_statistics(connection, scratch, service.net).await,
+        Route::SystemScoreboard => handle_scoreboard(connection, scratch).await,
+        Route::SystemEvents => handle_events(connection, path).await,
+        Route::SystemEventsCatalog => handle_events_catalog(connection).await,
+        Route::SystemWifiScan | Route::SystemOtaWww => {
+            handle_not_implemented(connection, "unsupported on this platform").await
         }
-        DispatchOutcome::Handled(Route::SystemAsic) => {
-            handle_asic(connection, scratch, service.mining_info).await?;
-        }
-        DispatchOutcome::Handled(Route::SystemThermal) => {
-            handle_thermal(connection, scratch).await?;
-        }
-        DispatchOutcome::Handled(Route::SystemTemperature) => {
-            handle_temperature(connection, scratch, service.thermal, service.cooling).await?;
-        }
-        DispatchOutcome::Handled(Route::SystemCooling) => {
-            handle_cooling(connection, scratch).await?;
-        }
-        DispatchOutcome::Handled(Route::SystemStatistics) => {
-            handle_statistics(connection, scratch, service.net).await?;
-        }
-        DispatchOutcome::Handled(Route::SystemScoreboard) => {
-            handle_scoreboard(connection, scratch).await?;
-        }
-        DispatchOutcome::Handled(Route::SystemEvents) => {
-            handle_events(connection, path).await?;
-        }
-        DispatchOutcome::Handled(Route::SystemEventsCatalog) => {
-            handle_events_catalog(connection).await?;
-        }
-        DispatchOutcome::Handled(Route::SystemWifiScan | Route::SystemOtaWww) => {
-            handle_not_implemented(connection, "unsupported on this platform").await?;
-        }
-        DispatchOutcome::Handled(Route::SystemOta) => {
-            // Intercepted in rest.rs before the body is pre-read; this arm
-            // only answers if that interception is ever missed.
-            handle_not_implemented(connection, "OTA upload must use the streaming path").await?;
-        }
-        DispatchOutcome::Handled(Route::SystemOtaChunk) => {
-            // As for `SystemOta` above.
-            handle_not_implemented(connection, "OTA chunk upload must use the streaming path")
-                .await?;
-        }
-        DispatchOutcome::Handled(Route::PauseAck) => {
+        Route::PauseAck => {
             crate::events::user_paused();
             service.manager.send(ManagerMessage::Stop).await;
-            handle_action(connection, "pause").await?;
+            handle_action(connection, "pause").await
         }
-        DispatchOutcome::Handled(Route::ResumeAck) => {
-            handle_resume(connection, service.manager, service.thermal).await?;
+        Route::ResumeAck => handle_resume(connection, service.manager, service.thermal).await,
+        Route::ThermalClearAck => {
+            handle_thermal_clear(connection, service.manager, service.thermal).await
         }
-        DispatchOutcome::Handled(Route::ThermalClearAck) => {
-            handle_thermal_clear(connection, service.manager, service.thermal).await?;
-        }
-        DispatchOutcome::Handled(Route::RestartAck) => {
+        Route::RestartAck => {
             crate::events::user_restart();
             handle_action(connection, "restart").await?;
             ubos_core::reboot::request_reboot();
+            Ok(())
         }
-        DispatchOutcome::Handled(Route::IdentifyAck) => {
-            handle_action(connection, "identify").await?;
+        Route::IdentifyAck => handle_action(connection, "identify").await,
+        Route::BlockFoundDismissAck => handle_action(connection, "blockFound/dismiss").await,
+        Route::PatchSystem => handle_patch_system(connection, body.len()).await,
+        Route::FactoryReset => handle_factory_reset(connection, service.config).await,
+        Route::NetworkGet => {
+            handle_network_get(connection, scratch, service.stack, service.config).await
         }
-        DispatchOutcome::Handled(Route::BlockFoundDismissAck) => {
-            handle_action(connection, "blockFound/dismiss").await?;
-        }
-        DispatchOutcome::Handled(Route::PatchSystem) => {
-            handle_patch_system(connection, body.len()).await?;
-        }
-        DispatchOutcome::Handled(Route::FactoryReset) => {
-            handle_factory_reset(connection, service.config).await?;
-        }
-        DispatchOutcome::Handled(Route::NetworkGet) => {
-            handle_network_get(connection, scratch, service.stack, service.config).await?;
-        }
-        DispatchOutcome::Handled(Route::NetworkPost) => {
-            handle_network_post(connection, body, service.config).await?;
-        }
-        DispatchOutcome::Handled(Route::NetworkConfirm) => {
-            handle_network_confirm(connection, service.config).await?;
-        }
-        DispatchOutcome::Handled(Route::NetworkRevert) => {
-            handle_network_revert(connection, service.config).await?;
-        }
+        Route::NetworkPost => handle_network_post(connection, body, service.config).await,
+        Route::NetworkConfirm => handle_network_confirm(connection, service.config).await,
+        Route::NetworkRevert => handle_network_revert(connection, service.config).await,
     }
-
-    Ok(true)
 }

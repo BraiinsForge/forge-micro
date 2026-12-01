@@ -42,7 +42,7 @@ use ubos_http::{
 
 use crate::schema::info::{ApiInfo, ApiInfoChain, ApiInfoOta};
 use crate::schema::state::{ApiMiningState, ApiPauseReason};
-use crate::system::{DispatchOutcome, Route, route};
+use crate::system::{Dashboard, DispatchOutcome, Endpoint, Upload, route};
 
 /// The path prefix every route in this crate lives under; the router and
 /// the mDNS entry both read it.
@@ -358,8 +358,9 @@ impl RestApiService {
 }
 
 impl Service for RestApiService {
-    // A flat dispatch table; a helper per route would thread the generic
-    // `Connection` through every call.
+    // The line count comes from the gates every request passes in order
+    // and from the two uploads, which this function calls itself so their
+    // futures stay out of `dispatch` and its scratch buffer.
     #[allow(clippy::too_many_lines)]
     async fn handle<TcpSocket, const N: usize>(
         &self,
@@ -409,16 +410,11 @@ impl Service for RestApiService {
 
         let is_mutating = matches!(method, "POST" | "PATCH" | "DELETE");
 
-        // A route that streams its body reads the connection itself, because
-        // a firmware image and one chunk of it are both larger than
-        // `body_buffer`. The route states that, so the body stays unread here.
+        // An upload reads the connection itself, because a firmware image
+        // and one chunk of it are both larger than `body_buffer`. The
+        // outcome states that, so the body stays unread here.
         let outcome = route(method, path);
-        let streams_body = matches!(
-            outcome,
-            DispatchOutcome::Handled(route) if route.streams_body()
-        );
-        let is_ota_upload = outcome == DispatchOutcome::Handled(Route::SystemOta);
-        let is_ota_chunk_upload = outcome == DispatchOutcome::Handled(Route::SystemOtaChunk);
+        let streams_body = matches!(outcome, DispatchOutcome::Found(Endpoint::Upload(_)));
 
         // Read mutating request bodies before the CSRF check so an
         // oversized payload returns 413 without consuming the token.
@@ -445,12 +441,13 @@ impl Service for RestApiService {
         // token. A continuation is bound to the in-progress session by the
         // target mutex and the offset check, so a forged one can at most
         // corrupt an upload that then fails validation; it cannot start one.
-        let is_ota_continuation = is_ota_chunk_upload
-            && parts
-                .ota_offset
-                .as_deref()
-                .and_then(|value| value.parse::<u64>().ok())
-                .is_some_and(|offset| offset > 0);
+        let ota_offset = parts
+            .ota_offset
+            .as_deref()
+            .and_then(|value| value.parse::<u64>().ok());
+        let is_ota_continuation = outcome
+            == DispatchOutcome::Found(Endpoint::Upload(Upload::Chunk))
+            && ota_offset.is_some_and(|offset| offset > 0);
 
         // Basic-authenticated requests are exempt: only a session cookie can
         // be forged cross-site. The identity resolved above is reused, so the
@@ -466,75 +463,53 @@ impl Service for RestApiService {
             .await;
         }
 
-        if is_ota_upload {
-            return crate::system::handle_ota(
-                connection,
-                content_length,
-                self.manager,
-                self.mining,
-                self.config,
-            )
-            .await;
-        }
-
-        if is_ota_chunk_upload {
-            let ota_offset: u64 = match parts
-                .ota_offset
-                .as_deref()
-                .and_then(|value| value.parse().ok())
-            {
-                Some(offset) => offset,
-                None => {
+        match outcome {
+            DispatchOutcome::Found(Endpoint::Upload(Upload::Image)) => {
+                crate::system::handle_ota(
+                    connection,
+                    content_length,
+                    self.manager,
+                    self.mining,
+                    self.config,
+                )
+                .await
+            }
+            DispatchOutcome::Found(Endpoint::Upload(Upload::Chunk)) => {
+                let Some(ota_offset) = ota_offset else {
                     return write_message(
                         connection,
                         Status::BAD_REQUEST.with_message("X-OTA-Offset header missing or invalid"),
                     )
                     .await;
-                }
-            };
-            let ota_final = parts.ota_final.as_deref() == Some("1");
-            return crate::system::handle_ota_chunk(
-                connection,
-                content_length,
-                ota_offset,
-                ota_final,
-                self.manager,
-                self.mining,
-                self.config,
-            )
-            .await;
-        }
-
-        if path == "/api/system" || path.starts_with("/api/system/") {
-            let handled = crate::system::dispatch(connection, self, outcome, path, body).await?;
-            if !handled {
-                return write_status_only(
+                };
+                let ota_final = parts.ota_final.as_deref() == Some("1");
+                crate::system::handle_ota_chunk(
                     connection,
-                    Status::NOT_FOUND,
-                    "text/plain",
-                    &[],
-                    b"not found",
-                )
-                .await;
-            }
-            return Ok(());
-        }
-
-        match (method, path) {
-            ("GET", "/api/info") => self.serve_info(connection).await,
-            ("GET", "/api/config") => self.serve_config(connection).await,
-            ("POST", "/api/config") => self.update_config(connection, body).await,
-            (_, "/api/info" | "/api/config") => {
-                write_status_only(
-                    connection,
-                    Status::METHOD_NOT_ALLOWED,
-                    "text/plain",
-                    &[],
-                    b"method not allowed",
+                    content_length,
+                    ota_offset,
+                    ota_final,
+                    self.manager,
+                    self.mining,
+                    self.config,
                 )
                 .await
             }
-            _ => {
+            DispatchOutcome::Found(Endpoint::System(route)) => {
+                crate::system::dispatch(connection, self, route, path, body).await
+            }
+            DispatchOutcome::Found(Endpoint::Dashboard(Dashboard::Info)) => {
+                self.serve_info(connection).await
+            }
+            DispatchOutcome::Found(Endpoint::Dashboard(Dashboard::Config)) => {
+                self.serve_config(connection).await
+            }
+            DispatchOutcome::Found(Endpoint::Dashboard(Dashboard::ConfigUpdate)) => {
+                self.update_config(connection, body).await
+            }
+            DispatchOutcome::MethodNotAllowed(entry) => {
+                crate::system::write_method_not_allowed(connection, entry).await
+            }
+            DispatchOutcome::NotFound => {
                 write_status_only(
                     connection,
                     Status::NOT_FOUND,

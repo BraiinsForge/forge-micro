@@ -95,9 +95,10 @@ own chain, and the two chains differ only where this section says so.
    header matching a token bound to that session. Basic clients are
    exempt. Failure: `403`,
    `{"message":"CSRF token invalid or missing"}`.
-4. **Routing**. `/api/system/*` is dispatched first (`system::dispatch`),
-   then `/api/info` and `/api/config`. Wrong method on a known path →
-   `405`. Unknown path → `404`.
+4. **Routing** (`system::route`). Every path is looked up in one table,
+   `system::ROUTES`. A query string takes no part in the match. Wrong
+   method on a known path → `405` with an `Allow` header that lists the
+   methods of that path. Unknown path → `404`.
 
 Both handlers share the credential store, the session table and the CSRF
 table, so a session started on the login form authenticates an API call

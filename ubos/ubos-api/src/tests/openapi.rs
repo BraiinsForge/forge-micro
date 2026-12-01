@@ -42,7 +42,7 @@ use crate::schema::{
     events::{EventDefJson, EventsResponse},
     info::ApiInfo,
 };
-use crate::system::{DispatchOutcome, NetworkPostRequest, Route, route};
+use crate::system::{DispatchOutcome, Endpoint, NetworkPostRequest, ROUTES, Route, route};
 
 const COMMITTED: &str = include_str!("../../openapi.json");
 
@@ -208,8 +208,22 @@ fn ota_responses(ack: BodyFn) -> Vec<Response> {
     responses
 }
 
+/// The method and path at which the router answers `route`.
+fn endpoint(route: Route) -> (&'static str, &'static str) {
+    ROUTES
+        .iter()
+        .find_map(|entry| {
+            entry
+                .methods
+                .iter()
+                .find(|(_, endpoint)| *endpoint == Endpoint::System(route))
+                .map(|(method, _)| (*method, entry.path))
+        })
+        .expect("BUG: every route is in the table")
+}
+
 /// An operation the router serves, at the method and path its variant
-/// names.
+/// has in the router.
 fn served(
     route: Route,
     summary: &'static str,
@@ -218,7 +232,7 @@ fn served(
     request: Option<RequestBody>,
     responses: Vec<Response>,
 ) -> Operation {
-    let (method, path) = route.endpoint();
+    let (method, path) = endpoint(route);
     Operation {
         method,
         path,
@@ -251,9 +265,9 @@ fn read(route: Route, summary: &'static str, body: BodyFn, description: &'static
     )
 }
 
-/// Every operation the firmware serves under `/api/`. The two routes
-/// `rest.rs` serves outside `route()` name their path here; the rest
-/// take theirs from `Route`.
+/// Every operation the firmware serves under `/api/`. The routes of the
+/// dashboard and the two uploads name their path here; the rest take
+/// theirs from `Route`.
 // One table, read top to bottom against the router; splitting it
 // would hide half the surface behind a call.
 #[allow(clippy::too_many_lines)]
@@ -399,23 +413,25 @@ fn operations() -> Vec<Operation> {
             None,
             std::vec![UNSUPPORTED],
         ),
-        served(
-            Route::SystemOta,
-            "Upload a firmware image in one request",
-            Auth::Csrf,
-            &[],
-            Some(image_body()),
-            ota_responses(schema::<Ack>),
-        ),
-        served(
-            Route::SystemOtaChunk,
-            "Upload one sector of a firmware image; a continuation chunk, offset above 0, needs no CSRF token",
-            Auth::Csrf,
-            &[OTA_OFFSET, OTA_FINAL],
-            Some(image_body()),
+        Operation {
+            method: "POST",
+            path: "/api/system/OTA",
+            summary: "Upload a firmware image in one request",
+            auth: Auth::Csrf,
+            params: &[],
+            request: Some(image_body()),
+            responses: ota_responses(schema::<Ack>),
+        },
+        Operation {
+            method: "POST",
+            path: "/api/system/OTA/chunk",
+            summary: "Upload one sector of a firmware image; a continuation chunk, offset above 0, needs no CSRF token",
+            auth: Auth::Csrf,
+            params: &[OTA_OFFSET, OTA_FINAL],
+            request: Some(image_body()),
             // The final chunk answers without `next`; the schema marks it optional.
-            ota_responses(schema::<OtaChunkAck>),
-        ),
+            responses: ota_responses(schema::<OtaChunkAck>),
+        },
         served(
             Route::SystemOtaWww,
             "Upload a web UI image",
@@ -611,12 +627,9 @@ fn document_is_deterministic() {
 #[test]
 fn every_table_entry_is_served() {
     for operation in operations() {
-        if !operation.path.starts_with("/api/system") {
-            continue;
-        }
         let outcome = route(operation.method, operation.path);
         assert!(
-            matches!(outcome, DispatchOutcome::Handled(_)),
+            matches!(outcome, DispatchOutcome::Found(_)),
             "{} {} is in the table but not in the router",
             operation.method,
             operation.path
@@ -625,19 +638,19 @@ fn every_table_entry_is_served() {
 }
 
 #[test]
-fn every_route_variant_is_in_the_table() {
+fn every_endpoint_of_the_router_is_in_the_table() {
     let table: Vec<(&str, &str)> = operations()
         .iter()
         .map(|operation| (operation.method, operation.path))
         .collect();
-    for variant in Route::ALL {
-        let endpoint = variant.endpoint();
-        assert!(
-            table.contains(&endpoint),
-            "{variant:?} ({} {}) has no table entry",
-            endpoint.0,
-            endpoint.1
-        );
+    for entry in ROUTES {
+        for (method, endpoint) in entry.methods {
+            assert!(
+                table.contains(&(*method, entry.path)),
+                "{endpoint:?} ({method} {}) has no table entry",
+                entry.path
+            );
+        }
     }
 }
 

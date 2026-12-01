@@ -1218,10 +1218,31 @@ rusty_fork_test! {
 
     #[test]
     fn a_wrong_method_is_405_and_an_unknown_path_is_404() {
-        let (info, _) = request(LAN_PEER, "PUT", "/api/info", &[BASIC_ROOT], &[]);
-        let (config, _) = request(LAN_PEER, "DELETE", "/api/config", &[BASIC_ROOT], &[]);
+        let (info, info_response) = request(LAN_PEER, "PUT", "/api/info", &[BASIC_ROOT], &[]);
+        let (config, config_response) =
+            request(LAN_PEER, "DELETE", "/api/config", &[BASIC_ROOT], &[]);
         let (unknown, _) = get("/api/pools");
         assert_eq!((info, config, unknown), (405, 405, 404));
+        assert!(info_response.contains("Allow: GET\r\n"), "{info_response}");
+        assert!(config_response.contains("Allow: GET, POST\r\n"), "{config_response}");
+    }
+
+    // The router drops a query string on every path, so the bare system
+    // path and a dashboard path answer with one as they do without.
+    #[test]
+    fn a_query_string_does_not_change_the_route() {
+        let (unknown, _) = get("/api/system/unknown?verbose=1");
+        let (patch, patch_response) = request(
+            LAN_PEER,
+            "PATCH",
+            "/api/system?verbose=1",
+            &[BASIC_ROOT],
+            b"{}",
+        );
+        let (info, _) = get("/api/info?verbose=1");
+        assert_eq!(unknown, 404);
+        assert_eq!((patch, body(&patch_response)), (200, ACK));
+        assert_eq!(info, 200);
     }
 }
 

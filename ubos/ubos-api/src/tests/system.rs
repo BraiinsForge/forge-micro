@@ -39,7 +39,7 @@ use crate::board::{
 };
 use crate::mock_ota::{MockOtaTarget, register};
 use crate::ota::OtaError;
-use crate::system::{DispatchOutcome, OTA_CHUNK_SIZE, Route, route};
+use crate::system::{Dashboard, DispatchOutcome, Endpoint, OTA_CHUNK_SIZE, ROUTES, Route, route};
 
 // ---------------------------------------------------------------------------
 // Test infrastructure
@@ -128,83 +128,111 @@ fn ota_pause() -> PauseReasons {
 }
 
 // ---------------------------------------------------------------------------
-// Route tests (unchanged)
+// Route tests
 // ---------------------------------------------------------------------------
 
-/// Each row covers the accepted method and the other-method rejection.
-const ROUTES: &[(&str, &str, Route)] = &[
-    ("GET", "/api/system/info", Route::SystemInfo),
-    ("GET", "/api/system/asic", Route::SystemAsic),
-    ("GET", "/api/system/thermal", Route::SystemThermal),
-    ("GET", "/api/system/temperature", Route::SystemTemperature),
-    ("GET", "/api/system/cooling", Route::SystemCooling),
-    ("GET", "/api/system/statistics", Route::SystemStatistics),
-    ("GET", "/api/system/scoreboard", Route::SystemScoreboard),
-    ("GET", "/api/system/events", Route::SystemEvents),
-    (
-        "GET",
-        "/api/system/events/catalog",
-        Route::SystemEventsCatalog,
-    ),
-    ("GET", "/api/system/wifi/scan", Route::SystemWifiScan),
-    ("POST", "/api/system/OTA", Route::SystemOta),
-    ("POST", "/api/system/OTA/chunk", Route::SystemOtaChunk),
-    ("POST", "/api/system/OTAWWW", Route::SystemOtaWww),
-    ("POST", "/api/system/pause", Route::PauseAck),
-    ("POST", "/api/system/resume", Route::ResumeAck),
-    ("POST", "/api/system/thermal/clear", Route::ThermalClearAck),
-    ("POST", "/api/system/restart", Route::RestartAck),
-    ("POST", "/api/system/identify", Route::IdentifyAck),
-    (
-        "POST",
-        "/api/system/blockFound/dismiss",
-        Route::BlockFoundDismissAck,
-    ),
-    ("POST", "/api/system/factory_reset", Route::FactoryReset),
-    ("PATCH", "/api/system", Route::PatchSystem),
-    ("POST", "/api/system/network/confirm", Route::NetworkConfirm),
-    ("POST", "/api/system/network/revert", Route::NetworkRevert),
-];
+/// A method no path of the surface answers, so it is a wrong method on
+/// every one of them.
+const UNSERVED_METHOD: &str = "DELETE";
 
-#[test]
-fn route_table_handles_matching_method_and_rejects_others() {
-    // The alternative verb always differs from the row's, so it exercises
-    // the 405 path.
-    for (allowed, path, expected) in ROUTES {
-        assert_eq!(
-            route(allowed, path),
-            DispatchOutcome::Handled(*expected),
-            "{allowed} {path} should be Handled",
-        );
-        let wrong = match *allowed {
-            "GET" => "POST",
-            "POST" | "PATCH" => "GET",
-            other => panic!("test table needs an alternative for method {other}"),
-        };
-        assert_eq!(
-            route(wrong, path),
-            DispatchOutcome::MethodNotAllowed { allowed },
-            "{wrong} {path} should be MethodNotAllowed (allowed={allowed})",
-        );
+/// The `Allow` value of the 405 that `method` gets on `path`.
+fn allow_of(method: &str, path: &str) -> std::string::String {
+    match route(method, path) {
+        DispatchOutcome::MethodNotAllowed(entry) => entry.allow().as_str().into(),
+        outcome => panic!("{method} {path} should be MethodNotAllowed, and is {outcome:?}"),
     }
 }
 
 #[test]
+fn route_table_handles_each_method_and_rejects_others() {
+    for entry in ROUTES {
+        for (method, endpoint) in entry.methods {
+            assert_eq!(
+                route(method, entry.path),
+                DispatchOutcome::Found(*endpoint),
+                "{method} {} should reach its endpoint",
+                entry.path,
+            );
+        }
+        assert_eq!(
+            route(UNSERVED_METHOD, entry.path),
+            DispatchOutcome::MethodNotAllowed(entry),
+            "{UNSERVED_METHOD} {} should be MethodNotAllowed",
+            entry.path,
+        );
+    }
+}
+
+// A 405 advertises the methods the path answers and no other, and the
+// value of every entry fits the string that carries it.
+#[test]
+fn route_table_allow_lists_the_methods_of_its_entry() {
+    for entry in ROUTES {
+        let methods: std::vec::Vec<&str> =
+            entry.methods.iter().map(|(method, _)| *method).collect();
+        assert!(!methods.is_empty(), "{} answers no method", entry.path);
+        assert_eq!(entry.allow().as_str(), methods.join(", "), "{}", entry.path);
+    }
+}
+
+// The lookup takes the first entry of a path and the first pair of a
+// method, so a second one would never be reached.
+#[test]
+fn route_table_lists_each_path_and_each_endpoint_once() {
+    let mut paths = std::vec::Vec::new();
+    let mut endpoints = std::vec::Vec::new();
+    for entry in ROUTES {
+        assert!(
+            !paths.contains(&entry.path),
+            "{} is listed twice",
+            entry.path
+        );
+        paths.push(entry.path);
+        for (method, endpoint) in entry.methods {
+            assert!(
+                !endpoints.contains(endpoint),
+                "{endpoint:?} is listed twice, at {method} {}",
+                entry.path
+            );
+            endpoints.push(*endpoint);
+        }
+    }
+}
+
+#[test]
+fn route_single_method_path_rejects_the_other_methods() {
+    assert_eq!(allow_of("POST", "/api/system/info"), "GET");
+    assert_eq!(allow_of("GET", "/api/system/pause"), "POST");
+    assert_eq!(allow_of("GET", "/api/system"), "PATCH");
+    assert_eq!(allow_of("POST", "/api/info"), "GET");
+}
+
+#[test]
 fn route_network_dispatches_both_methods() {
-    // Two accepted methods, so it cannot live in the single-method table.
     assert_eq!(
         route("GET", "/api/system/network"),
-        DispatchOutcome::Handled(Route::NetworkGet),
+        DispatchOutcome::Found(Endpoint::System(Route::NetworkGet)),
     );
     assert_eq!(
         route("POST", "/api/system/network"),
-        DispatchOutcome::Handled(Route::NetworkPost),
+        DispatchOutcome::Found(Endpoint::System(Route::NetworkPost)),
+    );
+    assert_eq!(allow_of("PATCH", "/api/system/network"), "GET, POST");
+}
+
+#[test]
+fn route_dashboard_paths_reach_the_dashboard_routes() {
+    assert_eq!(
+        route("GET", "/api/info"),
+        DispatchOutcome::Found(Endpoint::Dashboard(Dashboard::Info)),
     );
     assert_eq!(
-        route("PATCH", "/api/system/network"),
-        DispatchOutcome::MethodNotAllowed {
-            allowed: "GET, POST",
-        },
+        route("GET", "/api/config"),
+        DispatchOutcome::Found(Endpoint::Dashboard(Dashboard::Config)),
+    );
+    assert_eq!(
+        route("POST", "/api/config"),
+        DispatchOutcome::Found(Endpoint::Dashboard(Dashboard::ConfigUpdate)),
     );
 }
 
@@ -227,15 +255,10 @@ fn route_root_not_found() {
 }
 
 #[test]
-fn route_api_info_not_found() {
-    assert_eq!(route("GET", "/api/info"), DispatchOutcome::NotFound);
-}
-
-#[test]
 fn route_query_string_stripped_before_matching() {
     assert_eq!(
         route("GET", "/api/system/events?since=5"),
-        DispatchOutcome::Handled(Route::SystemEvents),
+        DispatchOutcome::Found(Endpoint::System(Route::SystemEvents)),
         "query string must be stripped before matching the events route",
     );
 }
@@ -1125,22 +1148,4 @@ fn streamed_events_body_matches_the_envelope_struct() {
     streamed.extend_from_slice(&one[..one_len]);
     streamed.extend_from_slice(super::EVENTS_CLOSE);
     assert_eq!(&whole[..whole_len], streamed.as_slice());
-}
-
-// --- Route names its own method and path ---
-
-#[test]
-fn every_route_round_trips() {
-    for (i, r) in Route::ALL.iter().enumerate() {
-        let (method, path) = r.endpoint();
-        assert_eq!(
-            route(method, path),
-            DispatchOutcome::Handled(*r),
-            "{method} {path} does not reach {r:?}"
-        );
-        assert!(
-            !Route::ALL[..i].contains(r),
-            "{r:?} is listed twice in Route::ALL"
-        );
-    }
 }
