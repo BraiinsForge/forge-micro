@@ -688,7 +688,6 @@ impl Config {
                 // family's junction ceiling, the temperature its hashboard
                 // may reach, or both.
                 dangerous: defaults.dangerous,
-                sample_interval_ms: thermal::DEFAULT_SAMPLE_INTERVAL_MS,
                 cooldown_temp: thermal::DEFAULT_COOLDOWN_TEMP,
             },
             cooling: CoolingConfig {

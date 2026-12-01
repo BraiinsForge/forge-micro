@@ -30,6 +30,8 @@ use std::task::Wake;
 
 use rusty_fork::rusty_fork_test;
 
+use ubos_core::units::Temperature;
+
 use crate::Handle;
 use crate::tests_fixture::default_config;
 
@@ -57,7 +59,7 @@ rusty_fork_test! {
         assert!(!woken.0.load(Ordering::Relaxed));
 
         let mut published = default_config();
-        published.thermal.sample_interval_ms += 1;
+        published.thermal.cooldown_temp = Temperature::from_celsius(50);
         runner.publish(published.clone());
         assert!(woken.0.load(Ordering::Relaxed));
         assert_eq!(current.as_mut().poll(&mut context), Poll::Ready(published));

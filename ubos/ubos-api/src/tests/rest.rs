@@ -249,7 +249,7 @@ fn filled<const N: usize>() -> heapless::String<N> {
 /// Pinned exactly, so a field addition that still fits the buffer is
 /// noticed here. The probe carries the `fee` entry whatever the build's
 /// switch, so the pin holds in both states.
-const WORST_CASE_BODY_LEN: usize = 2617;
+const WORST_CASE_BODY_LEN: usize = 2585;
 
 #[test]
 fn config_response_body_fits_in_buffer() {
@@ -298,7 +298,6 @@ fn config_response_body_fits_in_buffer() {
         fee: Some(pool_entry),
         fee_permille: Some(ubos_config::MAX_FEE_PERMILLE),
         thermal: Some(ubos_config::ThermalConfig {
-            sample_interval_ms: u32::MAX,
             dangerous: ubos_config::TemperatureDescriptor {
                 chip: Some(Temperature::from_millicelsius(i32::MIN)),
                 hashboard: Some(Temperature::from_millicelsius(i32::MIN)),

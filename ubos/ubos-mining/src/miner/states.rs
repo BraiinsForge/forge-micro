@@ -324,7 +324,7 @@ where
         StepNext::Applied(Pause {
             run,
             until: Instant::now() + plan.delay,
-            unreadable_grace: unreadable_grace(snapshot.thermal.sample_interval_ms),
+            unreadable_grace: unreadable_grace(),
         })
     }
 }

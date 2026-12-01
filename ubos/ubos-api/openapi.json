@@ -1561,25 +1561,6 @@
         ],
         "type": "object"
       },
-      "Range_of_uint32": {
-        "properties": {
-          "end": {
-            "format": "uint32",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "start": {
-            "format": "uint32",
-            "minimum": 0,
-            "type": "integer"
-          }
-        },
-        "required": [
-          "start",
-          "end"
-        ],
-        "type": "object"
-      },
       "Range_of_uint8": {
         "properties": {
           "end": {
@@ -2104,14 +2085,9 @@
           "dangerousHashboardTemp": {
             "$ref": "#/components/schemas/Range_of_Temperature",
             "description": "Accepted range for `dangerous_hashboard_temp`."
-          },
-          "sampleIntervalMs": {
-            "$ref": "#/components/schemas/Range_of_uint32",
-            "description": "Accepted range for `sample_interval_ms` in milliseconds."
           }
         },
         "required": [
-          "sampleIntervalMs",
           "dangerousHashboardTemp",
           "dangerousChipTemp",
           "cooldownTemp"
@@ -2141,16 +2117,9 @@
               "integer",
               "null"
             ]
-          },
-          "sample_interval_ms": {
-            "description": "Poll interval in milliseconds.",
-            "format": "uint32",
-            "minimum": 0,
-            "type": "integer"
           }
         },
         "required": [
-          "sample_interval_ms",
           "dangerous_hashboard_temp",
           "dangerous_chip_temp",
           "cooldown_temp"

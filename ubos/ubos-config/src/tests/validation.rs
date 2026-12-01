@@ -69,7 +69,6 @@ fn hashboard_max(temp: Temperature) -> PidTarget {
 
 fn valid_thermal() -> ThermalConfig {
     ThermalConfig {
-        sample_interval_ms: 1000,
         dangerous: TemperatureDescriptor {
             chip: None,
             hashboard: Some(Temperature::from_celsius(90)),
@@ -257,30 +256,6 @@ fn thermal_valid_passes() {
 }
 
 #[test]
-fn thermal_sample_interval_too_low() {
-    let mut update = empty_update();
-    let mut thermal = valid_thermal();
-    thermal.sample_interval_ms = 99;
-    update.thermal = Some(thermal);
-    assert_eq!(
-        update.validate(&default_config(), &BOUNDS),
-        Err("thermal.sample_interval_ms must be between 100 and 60000")
-    );
-}
-
-#[test]
-fn thermal_sample_interval_too_high() {
-    let mut update = empty_update();
-    let mut thermal = valid_thermal();
-    thermal.sample_interval_ms = 60_001;
-    update.thermal = Some(thermal);
-    assert_eq!(
-        update.validate(&default_config(), &BOUNDS),
-        Err("thermal.sample_interval_ms must be between 100 and 60000")
-    );
-}
-
-#[test]
 fn thermal_dangerous_temp_too_low() {
     let mut update = empty_update();
     let mut thermal = valid_thermal();
@@ -432,8 +407,20 @@ fn thermal_json_carries_a_missing_kind_as_null() {
 }
 
 #[test]
+fn thermal_json_with_the_removed_sample_interval_decodes_without_it() {
+    let with = r#"{"thermal":{"sample_interval_ms":5000,"dangerous_hashboard_temp":90000,"cooldown_temp":45000}}"#;
+    let without = r#"{"thermal":{"dangerous_hashboard_temp":90000,"cooldown_temp":45000}}"#;
+    let (with, _) =
+        serde_json_core::de::from_str::<ConfigUpdate>(with).expect("deserialize succeeds");
+    let (without, _) =
+        serde_json_core::de::from_str::<ConfigUpdate>(without).expect("deserialize succeeds");
+    assert_eq!(with.thermal, without.thermal);
+    assert!(with.thermal.is_some());
+}
+
+#[test]
 fn thermal_json_without_a_dangerous_temperature_rejected() {
-    let json = r#"{"thermal":{"sample_interval_ms":1000,"cooldown_temp":45000}}"#;
+    let json = r#"{"thermal":{"cooldown_temp":45000}}"#;
     assert!(serde_json_core::de::from_str::<ConfigUpdate>(json).is_err());
 }
 

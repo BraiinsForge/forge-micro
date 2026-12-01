@@ -125,7 +125,6 @@ const CONFIG = {
   },
   fee_permille: 25,
   thermal: {
-    sample_interval_ms: 1000,
     dangerous_hashboard_temp: 85000,
     cooldown_temp: 75000,
     dangerous_chip_temp: 105000,

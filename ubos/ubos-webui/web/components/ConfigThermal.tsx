@@ -29,7 +29,6 @@ export interface ConfigThermalProps {
 }
 
 export default function ConfigThermal({ thermal, cooling, thermalBounds, coolingBounds }: ConfigThermalProps) {
-  const [sampleMs] = useState<number | null>(() => (thermal ? thermal.sample_interval_ms : null));
   // A machine has a threshold only for a kind of reading it measures, and
   // the field of a kind it does not read is null and not shown.
   const hasHashboard = thermal?.dangerous_hashboard_temp !== null;
@@ -83,7 +82,6 @@ export default function ConfigThermal({ thermal, cooling, thermalBounds, cooling
     if (fixedFanPwm === '') return toast.err('Fixed fan speed must be set.');
     return saveConfig({
       thermal: {
-        sample_interval_ms: sampleMs,
         dangerous_hashboard_temp: hasHashboard ? Math.round(+hashboardC * MC_PER_C) : null,
         cooldown_temp: Math.round(+cooldownC * MC_PER_C),
         dangerous_chip_temp: hasChip ? Math.round(+chipC * MC_PER_C) : null,

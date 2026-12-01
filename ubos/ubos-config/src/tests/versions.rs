@@ -25,6 +25,7 @@
 //! The real list is tested on the records of its versions.
 
 use serde::{Deserialize, Serialize};
+use ubos_core::units::Temperature;
 
 use crate::network::HOSTNAME_MAX;
 use crate::tests_fixture::default_config;
@@ -107,7 +108,7 @@ fn edited() -> Config {
     let mut config = default_config();
     config.api.username = "operator".try_into().expect("BUG: username fits");
     config.network.hostname = "miner-1".try_into().expect("BUG: hostname fits");
-    config.thermal.sample_interval_ms += 1;
+    config.thermal.cooldown_temp = Temperature::from_celsius(50);
     config
 }
 
@@ -307,10 +308,59 @@ const VERSION_1_RECORD: &[u8] = &[
     0,   // network.hostname = ""
 ];
 
-// The record of version 1 loads as the live config, so an edit to the
-// schema or the hash of version 1 fails here.
-#[test]
-fn version_1_record_loads_as_the_live_config() {
+/// A record of version 2: the same config without the sample interval.
+const VERSION_2_RECORD: &[u8] = &[
+    106, 216, 242, 114, 108, 37, 39, 57, // schema hash of version 2
+    1,  // pool: length 1
+    19, 115, 116, 114, 97, 116, 117, 109, 46, 98, 114, 97, 105, 105, 110, 115, 46, 99, 111,
+    109, // pool[0].host = "stratum.braiins.com"
+    133, 26, // pool[0].port = 3333
+    0,  // pool[0].user = ""
+    1,  // pool[0].protocol = Sv2
+    1,  // pool[0].protocol.pool_pubkey = Some
+    41, 149, 76, 151, 69, 107, 89, 156, 131, 111, 112, 245, 8, 214, 25, 211, 40, 82, 123, 184, 114,
+    41, 215, 215, 210, 230, 126, 109, 205, 24, 235, 207, // the default pool key
+    0,   // pool[0].weight = 0
+    1, 240, 144, 10, // thermal.dangerous_hashboard_temp = Some(83000)
+    0,  // thermal.dangerous_chip_temp = None
+    144, 191, 5, // thermal.cooldown_temp = 45000
+    0, // cooling.mode = Auto
+    0, // cooling.target.source = Hashboard
+    0, // cooling.target.statistic = Max
+    192, 169, 7,  // cooling.target.temp = 60000
+    50, // cooling.fixed_fan_pwm = 50
+    20, // cooling.pid.min_fan_pwm = 20
+    0, 0, 0, 0, 0, 0, 20, 192, // cooling.pid.p_gain = -5.0
+    51, 51, 51, 51, 51, 51, 195, 191, // cooling.pid.i_gain = -0.15
+    0, 0, 0, 0, 0, 0, 89, 192, // cooling.pid.d_gain = -100.0
+    7,   // cooling.pid.smoother_half_decay_secs = 7 (varint)
+    0,   // cooling.pid.input_smoother_half_decay_secs = 0
+    0,   // miner.tuning = Fixed
+    200, 133, 32, // miner.tuning.Fixed.frequency_khz = 525000
+    248, 10, // miner.tuning.Fixed.voltage_mv = 1400
+    4, 114, 111, 111, 116, // api.username = "root"
+    4, 114, 111, 111, 116, // api.password = "root"
+    0,   // network.mode = Dhcp
+    0,   // network.hostname = ""
+];
+
+/// The sample interval of the record of version 1, 1000 ms, which is
+/// where a record of 5000 ms differs from it.
+const VERSION_1_INTERVAL: [u8; 2] = [232, 7];
+
+/// `VERSION_1_RECORD` with a sample interval of 5000 ms.
+fn version_1_record_at_5000_ms() -> std::vec::Vec<u8> {
+    let at = VERSION_1_RECORD
+        .windows(2)
+        .position(|pair| pair == VERSION_1_INTERVAL)
+        .expect("BUG: the record holds the interval");
+    let mut record = VERSION_1_RECORD.to_vec();
+    record[at..at + 2].copy_from_slice(&[136, 39]);
+    record
+}
+
+/// What the records of version 1 and 2 above hold, as the live config.
+fn fixture_config() -> Config {
     assert!(
         option_env!("POOL_HOST").is_none()
             && option_env!("POOL_PORT").is_none()
@@ -319,5 +369,44 @@ fn version_1_record_loads_as_the_live_config() {
     );
     let mut expected = default_config();
     expected.cooling.pid.smoother_half_decay_secs = 7;
-    assert_eq!(decode_blob::<()>(VERSION_1_RECORD).ok(), Some(expected));
+    expected
+}
+
+// The record of version 1 upgrades to the live config, so an edit to
+// the schema or the hash of version 1 fails here.
+#[test]
+fn version_1_record_upgrades_to_the_live_config() {
+    assert_eq!(VERSIONS[0].hash, VERSION_1_RECORD[..8]);
+    assert_eq!(
+        (VERSIONS[0].upgrade)(&VERSION_1_RECORD[8..]),
+        Some(fixture_config())
+    );
+}
+
+// A sample interval that the record stored is not kept.
+#[test]
+fn version_1_record_of_5000_ms_upgrades_without_an_interval() {
+    let record = version_1_record_at_5000_ms();
+    assert_eq!((VERSIONS[0].upgrade)(&record[8..]), Some(fixture_config()));
+}
+
+// The record of version 2 loads as the live config, so an edit to the
+// schema or the hash of version 2 fails here.
+#[test]
+fn version_2_record_loads_as_the_live_config() {
+    assert_eq!(
+        decode_blob::<()>(VERSION_2_RECORD).ok(),
+        Some(fixture_config())
+    );
+}
+
+// A record that the live config goes down to holds 1000 ms, and it
+// upgrades to the original.
+#[test]
+fn live_config_converts_down_to_1000_ms_and_up_again() {
+    let config = fixture_config();
+    let mut buffer = [0u8; LOAD_BUFFER_SIZE];
+    let length = (VERSIONS[0].downgrade)(&config, &mut buffer).expect("BUG: the record fits");
+    assert_eq!(buffer[..length], *VERSION_1_RECORD);
+    assert_eq!((VERSIONS[0].upgrade)(&buffer[8..length]), Some(config));
 }

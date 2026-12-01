@@ -22,7 +22,7 @@
 //! the machine by.
 
 use embassy_time::{Duration, Instant, Timer};
-use ubos_thermal::{Handle, PidTemperatureSubscription};
+use ubos_thermal::{Handle, PidTemperatureSubscription, SAMPLE_INTERVAL};
 
 /// How often the miner asks thermal whether a reading is left.
 const UNREADABLE_POLL_PERIOD: Duration = Duration::from_secs(1);
@@ -31,12 +31,11 @@ const UNREADABLE_POLL_PERIOD: Duration = Duration::from_secs(1);
 /// while mining before the rail is cut.
 const UNREADABLE_MARGIN: Duration = Duration::from_secs(5);
 
-/// How long no reading may be left while mining before the rail is cut,
-/// when thermal samples once in each `sample_interval_ms`. Thermal
-/// publishes once in each interval, so a `None` stands that long before
-/// the next tick can replace it.
-pub(super) fn unreadable_grace(sample_interval_ms: u32) -> Duration {
-    Duration::from_millis(u64::from(sample_interval_ms)) + UNREADABLE_MARGIN
+/// How long no reading may be left while mining before the rail is cut.
+/// Thermal publishes once in each [`SAMPLE_INTERVAL`], so a `None` stands
+/// that long before the next tick can replace it.
+pub(super) fn unreadable_grace() -> Duration {
+    SAMPLE_INTERVAL + UNREADABLE_MARGIN
 }
 
 /// Wait for the dangerous temperature flag to be set.

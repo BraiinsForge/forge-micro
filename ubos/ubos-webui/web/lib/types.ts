@@ -152,7 +152,6 @@ export const MC_PER_C = 1000;
 // reading the machine measures, and null for a kind it does not read. The
 // board judges each kind it reads against its own threshold.
 export interface ThermalConfig {
-  sample_interval_ms: number;
   dangerous_hashboard_temp: number | null;
   cooldown_temp: number;
   dangerous_chip_temp: number | null;

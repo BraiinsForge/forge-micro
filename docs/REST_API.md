@@ -166,7 +166,7 @@ bounds they carry) and are served at `/api/system/asic`,
 `ConfigUpdate` (the `/api/config` GET response and POST body) uses
 serde's default snake_case naming so the wire shape matches the
 ubos-config field names; consumers of `/api/config` decode keys like
-`sample_interval_ms` and `fixed_fan_pwm`. Bodies are
+`cooldown_temp` and `fixed_fan_pwm`. Bodies are
 serialized with `serde-json-core`. The `/api/system/*` handlers share
 one 2 KiB stack scratch buffer (`SCRATCH_SIZE`,
 `ubos-api/src/system.rs`). `/api/config` serializes into its own,

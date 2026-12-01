@@ -94,15 +94,17 @@ use crate::Config;
 use crate::storage::encode_record;
 
 pub(crate) mod v1;
+pub(crate) mod v2;
 
 /// The version whose schema the firmware runs. The domain modules
 /// re-export their types from it, so a new version points this at itself
 /// and nothing else moves.
-pub(crate) use self::v1 as live;
+pub(crate) use self::v2 as live;
 
 /// Every version whose record this build reads, oldest first. The
 /// newest entry is the live version.
-pub(crate) const VERSIONS: &[Version] = &[Version::of::<v1::Config>(1)];
+pub(crate) const VERSIONS: &[Version] =
+    &[Version::of::<v1::Config>(1), Version::of::<v2::Config>(2)];
 
 const _: () = assert!(
     u64::from_ne_bytes(VERSIONS[VERSIONS.len() - 1].hash)

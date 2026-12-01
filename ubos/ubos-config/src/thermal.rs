@@ -61,10 +61,6 @@ impl TemperatureDescriptor {
     }
 }
 
-/// Poll interval in milliseconds a board starts with. It is the same on
-/// every board, so it lives here rather than in the hashboard defaults.
-pub(crate) const DEFAULT_SAMPLE_INTERVAL_MS: u32 = 1000;
-
 /// Resume threshold a board starts with. It is the same on every board,
 /// so it lives here rather than in the hashboard defaults.
 pub(crate) const DEFAULT_COOLDOWN_TEMP: Temperature = Temperature::from_celsius(45);
@@ -75,9 +71,6 @@ impl ThermalConfig {
     /// A field outside [`BOUNDS`], a cooldown not below the highest
     /// dangerous temperature, or a hashboard threshold above the chip one.
     pub fn validate(&self) -> Result<(), &'static str> {
-        if !BOUNDS.sample_interval_ms.contains(&self.sample_interval_ms) {
-            return Err("thermal.sample_interval_ms must be between 100 and 60000");
-        }
         if let Some(hashboard) = self.dangerous.hashboard
             && !BOUNDS.dangerous_hashboard_temp.contains(&hashboard)
         {
@@ -118,8 +111,6 @@ impl ThermalConfig {
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ThermalBounds {
-    /// Accepted range for `sample_interval_ms` in milliseconds.
-    pub sample_interval_ms: RangeInclusive<u32>,
     /// Accepted range for `dangerous_hashboard_temp`.
     pub dangerous_hashboard_temp: RangeInclusive<Temperature>,
     /// Accepted range for `dangerous_chip_temp`.
@@ -129,7 +120,6 @@ pub struct ThermalBounds {
 }
 
 pub const BOUNDS: ThermalBounds = ThermalBounds {
-    sample_interval_ms: 100..=60_000,
     dangerous_hashboard_temp: Temperature::from_celsius(50)..=Temperature::from_celsius(110),
     dangerous_chip_temp: Temperature::from_celsius(50)..=Temperature::from_celsius(115),
     cooldown_temp: Temperature::from_celsius(20)..=Temperature::from_celsius(90),
