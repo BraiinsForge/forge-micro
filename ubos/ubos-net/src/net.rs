@@ -465,15 +465,24 @@ pub async fn run_ntp_sync(stack: Stack<'static>, publisher: Publisher) -> ! {
 /// that constant gives, rather than the steady-state
 /// [`Ntp::SYNC_INTERVAL`]. There is no attempt limit: an unreachable
 /// pool is a condition to keep trying through, not one to give up on.
+/// An outage logs each cause once, so a disconnected cable does not fill
+/// the log.
 async fn sync_clock(stack: Stack<'static>, publisher: Publisher) -> Infallible {
     wait_for_config(stack, publisher).await;
     Timer::after(Ntp::INITIAL_DELAY).await;
 
+    let mut logged = None;
     loop {
         let interval = match fetch_ntp_time(stack, publisher).await {
-            Ok(()) => Ntp::SYNC_INTERVAL,
+            Ok(()) => {
+                logged = None;
+                Ntp::SYNC_INTERVAL
+            }
             Err(error) => {
-                warn!("ntp sync failed: {}", error);
+                if logged != Some(error) {
+                    warn!("ntp sync failed: {}", error);
+                }
+                logged = Some(error);
                 Ntp::RETRY_INTERVAL
             }
         };
