@@ -45,7 +45,7 @@ use super::tests_harness::{
     FakeTach, LastDuty, METRICS_STATICS, RecordingFan, Rig, default_config, drive,
     fill_metrics_channel, moderate_reading, publish_reading, run_config,
 };
-use super::{CONTROL_INTERVAL, run_cooling, stale_timeout};
+use super::{CONTROL_INTERVAL, STALE_TIMEOUT, run_cooling};
 
 rusty_fork_test! {
     #[test]
@@ -60,7 +60,7 @@ rusty_fork_test! {
         drive!(config_task);
 
         let default_config = default_config();
-        let stale = stale_timeout(default_config.thermal.sample_interval_ms);
+        let stale = STALE_TIMEOUT;
         let floor_pwm = FanPwm::from_percent(default_config.cooling.pid.min_fan_pwm);
 
         // The thermal watch holds the last reading and a fresh subscriber
@@ -100,7 +100,7 @@ rusty_fork_test! {
         assert_eq!(
             stalled_state.pwm,
             FanPwm::FULL,
-            "thermal silence past stale_timeout must force the fan to full"
+            "thermal silence past STALE_TIMEOUT must force the fan to full"
         );
 
         publish_reading(&rig, &mut runners.thermal, driver, moderate_reading(false), || drive!(cooling, ingest));
@@ -119,7 +119,7 @@ rusty_fork_test! {
         let short_silence_state = rig.fan.current().expect("published");
         assert_eq!(
             short_silence_state.pwm, floor_pwm,
-            "silence one tick short of stale_timeout must not force the fan to full; \
+            "silence one tick short of STALE_TIMEOUT must not force the fan to full; \
              PID control still holds the PWM at the min_fan_pwm floor"
         );
 
@@ -146,7 +146,7 @@ rusty_fork_test! {
         drive!(config_task);
 
         let default_config = default_config();
-        let stale = stale_timeout(default_config.thermal.sample_interval_ms);
+        let stale = STALE_TIMEOUT;
         let floor_pwm = FanPwm::from_percent(default_config.cooling.pid.min_fan_pwm);
 
         fill_metrics_channel();

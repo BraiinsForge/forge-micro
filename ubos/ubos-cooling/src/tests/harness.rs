@@ -38,7 +38,7 @@ use core::task::{Context, Waker};
 
 use std::format;
 
-use embassy_time::{Duration, MockDriver};
+use embassy_time::MockDriver;
 use ubos_config::{
     Config, DefaultTuning, FileStorage, Handle as ConfigHandle, Message, MiningBounds, MiningInfo,
     Runner as ConfigRunner, TunerInfo,
@@ -46,7 +46,7 @@ use ubos_config::{
 use ubos_core::index::HashboardIndex;
 use ubos_core::units::{FanPwm, FanRpm, Temperature};
 use ubos_metrics::metric;
-use ubos_thermal::{Handle as ThermalHandle, Runner as ThermalRunner, run};
+use ubos_thermal::{Handle as ThermalHandle, Runner as ThermalRunner, SAMPLE_INTERVAL, run};
 use ubos_thermal::{Reading as TempReading, TempSource};
 
 use crate::{FanOutput, Handle, Runner, TachReader};
@@ -159,7 +159,7 @@ pub(crate) static METRICS_STATICS: ubos_metrics::metrics::MetricsStatics<
 > = ubos_metrics::metrics::MetricsStatics::new();
 
 /// Polls per phase. Wider than `run`'s, because a phase here
-/// advances the clock by one `stale_timeout` and the loop then works off
+/// advances the clock by one `STALE_TIMEOUT` and the loop then works off
 /// every catch-up control tick in that window before it parks.
 pub(crate) const POLL_BUDGET: usize = 64;
 
@@ -183,17 +183,12 @@ pub(crate) fn publish_reading(
     reading: Option<TempReading>,
     mut rest: impl FnMut(),
 ) {
-    let interval = u64::from(
-        embassy_futures::block_on(rig.config.current())
-            .thermal
-            .sample_interval_ms,
-    );
     if let Some(reading) = reading {
         rig.thermal.submit(reading);
     }
     let mut thermal = pin!(run(&mut thermal.runner, rig.config));
     settle(&mut thermal);
-    driver.advance(Duration::from_millis(interval));
+    driver.advance(SAMPLE_INTERVAL);
     let mut cx = Context::from_waker(Waker::noop());
     for _ in 0..POLL_BUDGET {
         let _ = thermal.as_mut().poll(&mut cx);

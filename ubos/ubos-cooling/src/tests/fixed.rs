@@ -37,7 +37,7 @@ use super::tests_harness::{
     FakeTach, METRICS_STATICS, RecordingFan, Rig, default_config, drive, moderate_reading,
     publish_config, publish_reading, run_config,
 };
-use super::{CONTROL_INTERVAL, run_cooling, stale_timeout};
+use super::{CONTROL_INTERVAL, STALE_TIMEOUT, run_cooling};
 
 /// Duty the operator picks first. Below the default 20% PID floor, which is
 /// the point: the floor bounds PID output and must not clamp a fixed duty.
@@ -65,7 +65,7 @@ rusty_fork_test! {
         drive!(config_task);
 
         let default_config = default_config();
-        let stale = stale_timeout(default_config.thermal.sample_interval_ms);
+        let stale = STALE_TIMEOUT;
         let floor_pwm = FanPwm::from_percent(default_config.cooling.pid.min_fan_pwm);
 
         // Both are published before the task starts, so it comes up on the
@@ -147,7 +147,7 @@ rusty_fork_test! {
         assert_eq!(
             rig.fan.current().expect("published").pwm,
             FanPwm::FULL,
-            "thermal silence past stale_timeout must force full in fixed mode"
+            "thermal silence past STALE_TIMEOUT must force full in fixed mode"
         );
 
         // The reading that clears the staleness latch is well below target, so

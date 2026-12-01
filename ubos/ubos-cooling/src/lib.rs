@@ -57,10 +57,6 @@ mod tests_harness;
 mod tests_pid;
 
 #[cfg(test)]
-#[path = "tests/stale_timeout.rs"]
-mod tests_stale_timeout;
-
-#[cfg(test)]
 #[path = "tests/failsafe.rs"]
 mod tests_failsafe;
 
@@ -93,7 +89,7 @@ use ubos_metrics::catalog::{STAT_LABEL, TYPE_LABEL};
 use ubos_metrics::metric;
 use ubos_metrics::value::Flag;
 use ubos_thermal::Handle as ThermalHandle;
-use ubos_thermal::PidTemperature;
+use ubos_thermal::{PidTemperature, SAMPLE_INTERVAL};
 
 use crate::pid::TempControl;
 
@@ -246,32 +242,19 @@ fn log_cooling(prefix: &str, config: &CoolingConfig) {
 /// Cadence at which the loop wakes independently of the thermal task:
 /// it reads the tach, republishes telemetry and checks the staleness
 /// failsafe. Short, so it adds little to the detection latency that
-/// [`stale_timeout`] dominates.
+/// [`STALE_TIMEOUT`] dominates.
 const CONTROL_INTERVAL: Duration = Duration::from_secs(1);
 
-/// Multiplier on the thermal sample interval before the thermal subsystem is
-/// judged stalled. A live thermal task publishes on every tick, so the window
-/// only has to outlast a late tick, and a tick is late by as long as its
-/// sample runs: a sensor array waits out a read timeout for each sensor that
-/// does not answer. A false stall runs the fan at full.
-const STALE_INTERVAL_MULTIPLIER: u32 = 7;
-
-/// Floor for the staleness window, so a fast sample rate cannot shrink it into
-/// scheduling jitter.
-const MIN_STALE_TIMEOUT: Duration = Duration::from_secs(3);
-
 /// Thermal silence after which the task is stalled and the fan forced
-/// to full: the larger of the multiplied sample interval and
-/// [`MIN_STALE_TIMEOUT`]. A wedged task runs at most this plus one
-/// [`CONTROL_INTERVAL`], since the check runs on the control tick. Across
-/// that window the fan holds the configured floor or fixed duty, so a
-/// board that configures either to 0 gets no airflow until it closes.
-fn stale_timeout(thermal_sample_interval_ms: u32) -> Duration {
-    let scaled = Duration::from_millis(
-        u64::from(thermal_sample_interval_ms) * u64::from(STALE_INTERVAL_MULTIPLIER),
-    );
-    scaled.max(MIN_STALE_TIMEOUT)
-}
+/// to full: 7 sample intervals. A live thermal task publishes on every
+/// tick, so the window only has to outlast a late tick, and a tick is late
+/// by as long as its sample runs: a sensor array waits out a read timeout
+/// for each sensor that does not answer. A false stall runs the fan at
+/// full. A wedged task runs at most this plus one [`CONTROL_INTERVAL`],
+/// since the check runs on the control tick. Across that window the fan
+/// holds the configured floor or fixed duty, so a board that configures
+/// either to 0 gets no airflow until it closes.
+const STALE_TIMEOUT: Duration = Duration::from_millis(SAMPLE_INTERVAL.as_millis() * 7);
 
 /// Why the fan is held at full. A hold overrides the PID and the fixed
 /// duty alike, so a low fixed duty costs hashrate, not the board.
@@ -320,7 +303,6 @@ struct PidInput {
 struct Cooling {
     config: CoolingConfig,
     control: TempControl,
-    stale: Duration,
     hold: Hold,
     /// Survives between steps: a control tick in auto raises it to the
     /// floor and otherwise leaves it.
@@ -343,7 +325,6 @@ impl Cooling {
         Self {
             control: TempControl::from_config(&cooling, tuning),
             config: cooling,
-            stale: stale_timeout(config.thermal.sample_interval_ms),
             hold: Hold::None,
             pwm,
             last_reading: now,
@@ -366,7 +347,6 @@ impl Cooling {
             self.control.forget_input();
         }
         self.config = updated.cooling.clone();
-        self.stale = stale_timeout(updated.thermal.sample_interval_ms);
     }
 
     /// The temperature the PID follows arrived from thermal at `now`. `None`
@@ -457,7 +437,7 @@ impl Cooling {
     /// the floor stands until that reading.
     fn on_tick(&mut self, now: Instant) -> Step {
         let silence = now.duration_since(self.last_reading);
-        if silence >= self.stale {
+        if silence >= STALE_TIMEOUT {
             let note = (self.hold != Hold::Stalled).then_some(Note::Stalled(silence));
             self.hold = Hold::Stalled;
             self.pwm = FanPwm::FULL;

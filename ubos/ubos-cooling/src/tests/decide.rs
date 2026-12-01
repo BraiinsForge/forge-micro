@@ -29,7 +29,7 @@ use ubos_core::units::{FanPwm, Temperature};
 use ubos_machine::PidTuning;
 
 use super::tests_harness::default_config;
-use super::{Cooling, Hold, Note, PidInput, Step, stale_timeout};
+use super::{Cooling, Hold, Note, PidInput, STALE_TIMEOUT, Step};
 use ubos_thermal::PidTemperature;
 
 /// Well below the default target, so the PID drives the duty toward its
@@ -140,9 +140,15 @@ fn a_measurement_after_a_hold_reaches_the_pid_unsmoothed() {
 }
 
 #[test]
+fn the_stale_timeout_is_seven_seconds() {
+    // A literal, so a wrong constant cannot pass by restating itself.
+    assert_eq!(STALE_TIMEOUT, Duration::from_secs(7));
+}
+
+#[test]
 fn a_stall_forces_full_once_and_a_reading_recovers_it_once() {
     let config = default_config();
-    let stale = stale_timeout(config.thermal.sample_interval_ms);
+    let stale = STALE_TIMEOUT;
     let mut cooling = Cooling::new(&config, PidTuning::FACTORY, START);
 
     // Inside the window nothing happens.
@@ -186,7 +192,7 @@ fn a_stall_forces_full_once_and_a_reading_recovers_it_once() {
 fn fixed_mode_holds_the_duty_and_the_failsafes_still_apply() {
     let config = fixed(30);
     let duty = FanPwm::from_percent(30);
-    let stale = stale_timeout(config.thermal.sample_interval_ms);
+    let stale = STALE_TIMEOUT;
     let mut cooling = Cooling::new(&config, PidTuning::FACTORY, START);
     assert_eq!(cooling.pwm, duty);
 
@@ -339,7 +345,7 @@ fn a_temperature_selected_for_a_replaced_target_steers_nothing() {
 fn a_reading_for_a_replaced_target_ends_a_stall_once() {
     let mut config = default_config();
     let mut cooling = Cooling::new(&config, PidTuning::FACTORY, START);
-    let stale = cooling.stale;
+    let stale = STALE_TIMEOUT;
     let stalled = START + stale;
     assert_eq!(cooling.on_tick(stalled).note, Some(Note::Stalled(stale)));
     let replaced = followed(&cooling, Some(Temperature::from_celsius(40)));
