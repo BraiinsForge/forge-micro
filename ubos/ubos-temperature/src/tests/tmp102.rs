@@ -178,3 +178,26 @@ fn a_fault_is_reported_under_its_source() {
         })]
     );
 }
+
+#[test]
+fn accepts_the_upper_limit_of_the_operating_range() {
+    // 125 °C is 2000 steps, left-justified to 0x7D00.
+    assert_eq!(
+        read(reads([0x7D, 0x00])),
+        Ok(Temperature::from_millicelsius(125_000))
+    );
+}
+
+#[test]
+fn keeps_a_reading_above_the_operating_range() {
+    // One step above the 125 °C the part measures.
+    assert_eq!(
+        read(reads([0x7D, 0x10])),
+        Ok(Temperature::from_millicelsius(125_062))
+    );
+    // The positive full scale of the register.
+    assert_eq!(
+        read(reads([0x7F, 0xF0])),
+        Ok(Temperature::from_millicelsius(127_937))
+    );
+}
