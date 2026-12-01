@@ -206,6 +206,16 @@ fn published(handle: Handle) -> PsuReading {
     handle.current().expect("the poll published a reading")
 }
 
+/// The poll state the PSU task starts from.
+fn fresh_poll() -> Poll {
+    Poll {
+        last_known: None,
+        fault_active: false,
+        live: true,
+        model_settled: false,
+    }
+}
+
 /// An event ring for the calling test, installed so the test can count
 /// the fault events the PSU task records.
 fn install_event_ring() {
@@ -271,6 +281,59 @@ rusty_fork_test! {
         assert_eq!(driver.polls.get(), 2);
         assert!(!published(handle).sensor_fault);
         assert_eq!(recorded_events(), []);
+    }
+
+    #[test]
+    fn reading_without_a_sample_carries_the_last_good_one_as_a_fault() {
+        let (_, handle) = Handle::take();
+        let mut poll = fresh_poll();
+        let sample = Sample {
+            input_power: Power::from_mw(11_000),
+            output_power: Power::from_mw(10_000),
+            output_voltage: Voltage::from_mv(1190),
+        };
+        poll.publish_reading(None);
+        assert!(handle.current().is_none());
+        poll.publish_reading(Some(sample));
+        assert!(!published(handle).sensor_fault);
+        poll.publish_reading(None);
+        let stale = published(handle);
+        assert!(stale.sensor_fault);
+        assert_eq!(
+            (stale.input_power, stale.output_power, stale.output_voltage_measured),
+            (sample.input_power, sample.output_power, sample.output_voltage),
+        );
+        let recovered = Sample {
+            input_power: Power::from_mw(12_000),
+            ..sample
+        };
+        poll.publish_reading(Some(recovered));
+        assert!(!published(handle).sensor_fault);
+        assert_eq!(published(handle).input_power, recovered.input_power);
+    }
+
+    #[test]
+    fn status_records_a_fault_event_on_the_rising_edge_alone() {
+        install_event_ring();
+        let mut poll = fresh_poll();
+        poll.record_status::<Infallible>(Ok(TRIPPED));
+        assert!(poll.fault_active);
+        poll.record_status::<Infallible>(Ok(TRIPPED));
+        assert_eq!(recorded_events(), [PSU_FAULT]);
+        poll.record_status::<Infallible>(Ok(StatusFlags::default()));
+        assert!(!poll.fault_active);
+        assert!(poll.live);
+        poll.record_status::<Infallible>(Ok(TRIPPED));
+        assert_eq!(recorded_events(), [PSU_FAULT, PSU_FAULT]);
+    }
+
+    #[test]
+    fn status_of_a_terminated_supply_alone_ends_the_polls() {
+        let mut poll = fresh_poll();
+        poll.record_status::<Infallible>(Err(Error::Timeout));
+        assert!(poll.live);
+        poll.record_status::<Infallible>(Err(Error::Terminated));
+        assert!(!poll.live);
     }
 
     #[test]

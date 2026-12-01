@@ -37,7 +37,7 @@ use ubos_metrics::catalog::{PSU_POWER, TYPE_LABEL};
 use ubos_metrics::metric;
 use ubos_metrics::value::Flag;
 
-use crate::{CommandError, Error, ModelString, Psu, VoltageSource};
+use crate::{CommandError, Error, ModelString, Psu, StatusFlags, VoltageSource};
 
 #[cfg(test)]
 #[path = "tests/supply.rs"]
@@ -274,11 +274,20 @@ pub struct PowerSupply<P: 'static> {
     driver: &'static P,
 }
 
+/// What a poll measured when its two power reads and its voltage read
+/// all succeeded.
+#[derive(Clone, Copy)]
+struct Sample {
+    input_power: Power,
+    output_power: Power,
+    output_voltage: Voltage,
+}
+
 /// What one poll hands the next.
 struct Poll {
     /// The last fully successful sample, republished with a fault flag
     /// when a later poll fails.
-    last_known: Option<(Power, Power, Voltage)>,
+    last_known: Option<Sample>,
     /// Whether a fault was active on the previous poll, so the event
     /// fires only on the rising edge rather than every poll.
     fault_active: bool,
@@ -444,115 +453,69 @@ impl<P: Psu> PowerSupply<P> {
     /// again publishes once. The status read is the last call, because a
     /// supply can clear its status on read, and a poll that stopped behind
     /// it would lose the flags it read.
-    // The function reads the power, the voltage and the status in a flat
-    // sequence and pushes metrics inline; splitting it would only move the
-    // pushes.
-    #[allow(clippy::too_many_lines)]
     async fn poll(&self, poll: &mut Poll) -> Option<()> {
-        let input_result = self.step(self.driver.read_input_power()).await?;
-        let output_result = self.step(self.driver.read_output_power()).await?;
-        let voltage_result = self.step(self.driver.read_output_voltage()).await?;
-        let secondary_result = self.step(self.driver.read_secondary_voltage()).await?;
+        let input = self.step(self.driver.read_input_power()).await?;
+        let output = self.step(self.driver.read_output_power()).await?;
+        let voltage = self.step(self.driver.read_output_voltage()).await?;
+        let secondary = self.step(self.driver.read_secondary_voltage()).await?;
         // A read that succeeded ran the driver's init, which is where it
         // identifies its part, so its answer on such a poll is final.
         if !poll.model_settled {
-            let initialized =
-                input_result.is_ok() || output_result.is_ok() || voltage_result.is_ok();
+            let initialized = input.is_ok() || output.is_ok() || voltage.is_ok();
             let model = self.step(self.driver.model()).await?;
             poll.model_settled = initialized || model.is_some();
             if let Some(model) = model {
                 STATE.model.sender().send(model);
             }
         }
-        let status_result = self.step(self.driver.read_status()).await?;
-        let setpoint = STATE.setpoint.try_get();
-        let set_voltage = setpoint.map_or(Voltage::from_mv(0), |setpoint| setpoint.landed);
-        let now_ms = embassy_time::Instant::now().as_millis();
+        let status = self.step(self.driver.read_status()).await?;
 
-        match (&input_result, &output_result) {
-            (Ok(input), Ok(output)) => {
-                ubos_logging::info!(
-                    "psu sensors: input={} mW output={} mW",
-                    input.mw(),
-                    output.mw()
-                );
-                metric!(PSU_POWER, *input)
-                    .label(TYPE_LABEL, "input")
-                    .try_push();
-                metric!(PSU_POWER, *output)
-                    .label(TYPE_LABEL, "output")
-                    .try_push();
-            }
-            (Err(error), Ok(_)) | (Ok(_), Err(error)) => {
-                ubos_logging::error!(
-                    "psu sensor read failed: {:?}",
-                    ubos_logging::Debug2Format(error),
-                );
-            }
-            (Err(input_error), Err(output_error)) => {
-                ubos_logging::error!(
-                    "psu sensor read failed: input={:?} output={:?}",
-                    ubos_logging::Debug2Format(input_error),
-                    ubos_logging::Debug2Format(output_error),
-                );
-            }
-        }
+        publish_power(&input, &output);
+        publish_voltage(&voltage, self.driver.voltage_source(), secondary);
+        let sample = match (input, output, voltage) {
+            (Ok(input_power), Ok(output_power), Ok(output_voltage)) => Some(Sample {
+                input_power,
+                output_power,
+                output_voltage,
+            }),
+            _ => None,
+        };
+        poll.publish_reading(sample);
+        poll.record_status(status);
+        Some(())
+    }
+}
 
-        match &voltage_result {
-            Ok(voltage) => publish_measured_voltage(*voltage, self.driver.voltage_source()),
-            Err(error) => {
-                ubos_logging::error!(
-                    "psu voltage read failed: {:?}",
-                    ubos_logging::Debug2Format(error),
-                );
-            }
-        }
-        if let Some(secondary) = secondary_result {
-            match secondary {
-                Ok(voltage) => {
-                    publish_measured_voltage(voltage, VoltageSource::Feedback);
-                }
-                Err(error) => {
-                    ubos_logging::error!(
-                        "psu secondary voltage read failed: {:?}",
-                        ubos_logging::Debug2Format(&error),
-                    );
-                }
-            }
-        }
-        if setpoint.is_some() {
-            // The voltage the rail was last set to, pushed on every poll
-            // once a command has set it.
-            metric!("psu_set_voltage_volts", set_voltage).try_push();
-        }
+impl Poll {
+    /// Publish the reading of a poll from its `sample`. A poll with a
+    /// failed read has no sample and republishes the last good one with
+    /// the fault flag, so a consumer keeps a stable reading beside the
+    /// flag.
+    fn publish_reading(&mut self, sample: Option<Sample>) {
+        let set_voltage = STATE
+            .setpoint
+            .try_get()
+            .map_or(Voltage::from_mv(0), |setpoint| setpoint.landed);
+        let sensor_fault = sample.is_none();
+        self.last_known = sample.or(self.last_known);
+        let Some(sample) = self.last_known else {
+            return;
+        };
+        STATE.reading.sender().send(PsuReading {
+            input_power: sample.input_power,
+            output_power: sample.output_power,
+            output_voltage_set: set_voltage,
+            output_voltage_measured: sample.output_voltage,
+            timestamp_ms: embassy_time::Instant::now().as_millis(),
+            sensor_fault,
+        });
+    }
 
-        match (input_result, output_result, voltage_result) {
-            (Ok(input), Ok(output), Ok(voltage)) => {
-                poll.last_known = Some((input, output, voltage));
-                STATE.reading.sender().send(PsuReading {
-                    input_power: input,
-                    output_power: output,
-                    output_voltage_set: set_voltage,
-                    output_voltage_measured: voltage,
-                    timestamp_ms: now_ms,
-                    sensor_fault: false,
-                });
-            }
-            _ => {
-                if let Some((input, output, voltage)) = poll.last_known {
-                    STATE.reading.sender().send(PsuReading {
-                        input_power: input,
-                        output_power: output,
-                        output_voltage_set: set_voltage,
-                        output_voltage_measured: voltage,
-                        timestamp_ms: now_ms,
-                        sensor_fault: true,
-                    });
-                }
-            }
-        }
-
-        match status_result {
+    /// Record the status a poll read: push its gauges, record the fault
+    /// event on the rising edge of a fault, and end the polls once the
+    /// supply reports itself terminated.
+    fn record_status<E: core::fmt::Debug>(&mut self, status: Result<StatusFlags, Error<E>>) {
+        match status {
             Ok(flags) => {
                 for (flag, raised) in [
                     ("current_limit", flags.current_limit),
@@ -573,7 +536,7 @@ impl<P: Psu> PowerSupply<P> {
                 // Once, on the rising edge: a supply can latch its rail off
                 // in hardware, so a trip must not be silent, but every poll
                 // would spam.
-                if fault_now && !poll.fault_active {
+                if fault_now && !self.fault_active {
                     crate::events::psu_fault();
                     ubos_logging::warn!(
                         "psu FAULT: overvoltage={} current_limit={} undervoltage={} thermal_shutdown={}",
@@ -583,14 +546,14 @@ impl<P: Psu> PowerSupply<P> {
                         flags.thermal_shutdown,
                     );
                 }
-                poll.fault_active = fault_now;
+                self.fault_active = fault_now;
             }
             // A terminated PSU stays terminated, so the polling stops and
             // the log stays quiet. The task goes on answering commands,
             // which the driver refuses.
             Err(Error::Terminated) => {
                 ubos_logging::warn!("psu status: device terminated; polling stops");
-                poll.live = false;
+                self.live = false;
             }
             Err(error) => {
                 ubos_logging::warn!(
@@ -599,7 +562,76 @@ impl<P: Psu> PowerSupply<P> {
                 );
             }
         }
-        Some(())
+    }
+}
+
+/// Push the gauges of the input and the output power a poll read, or log
+/// the read that failed. The pair is pushed whole, so the two series
+/// always describe the same poll.
+fn publish_power<E: core::fmt::Debug>(
+    input: &Result<Power, Error<E>>,
+    output: &Result<Power, Error<E>>,
+) {
+    match (input, output) {
+        (Ok(input), Ok(output)) => {
+            ubos_logging::info!(
+                "psu sensors: input={} mW output={} mW",
+                input.mw(),
+                output.mw()
+            );
+            metric!(PSU_POWER, *input)
+                .label(TYPE_LABEL, "input")
+                .try_push();
+            metric!(PSU_POWER, *output)
+                .label(TYPE_LABEL, "output")
+                .try_push();
+        }
+        (Err(error), Ok(_)) | (Ok(_), Err(error)) => {
+            ubos_logging::error!(
+                "psu sensor read failed: {:?}",
+                ubos_logging::Debug2Format(error),
+            );
+        }
+        (Err(input_error), Err(output_error)) => {
+            ubos_logging::error!(
+                "psu sensor read failed: input={:?} output={:?}",
+                ubos_logging::Debug2Format(input_error),
+                ubos_logging::Debug2Format(output_error),
+            );
+        }
+    }
+}
+
+/// Push the gauge of the rail voltage a poll read, tagged with its
+/// `source`, and the gauge of the `secondary` voltage of a board that
+/// reads one, or log the read that failed. The gauge of the set voltage
+/// follows on every poll once a command has set the rail.
+fn publish_voltage<E: core::fmt::Debug>(
+    voltage: &Result<Voltage, Error<E>>,
+    source: VoltageSource,
+    secondary: Option<Result<Voltage, Error<E>>>,
+) {
+    match voltage {
+        Ok(voltage) => publish_measured_voltage(*voltage, source),
+        Err(error) => {
+            ubos_logging::error!(
+                "psu voltage read failed: {:?}",
+                ubos_logging::Debug2Format(error),
+            );
+        }
+    }
+    match secondary {
+        Some(Ok(voltage)) => publish_measured_voltage(voltage, VoltageSource::Feedback),
+        Some(Err(error)) => {
+            ubos_logging::error!(
+                "psu secondary voltage read failed: {:?}",
+                ubos_logging::Debug2Format(&error),
+            );
+        }
+        None => {}
+    }
+    if let Some(setpoint) = STATE.setpoint.try_get() {
+        metric!("psu_set_voltage_volts", setpoint.landed).try_push();
     }
 }
 
