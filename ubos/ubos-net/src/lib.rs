@@ -57,4 +57,5 @@ macro_rules! assert_stack_sockets {
 
 ubos_events::events! {
     ip_assigned(octet0: u8, octet1: u8, octet2: u8, octet3: u8) info = "IP assigned {}.{}.{}.{}",
+    mac_fallback() warn = "No chip id, the MAC address is not unique",
 }

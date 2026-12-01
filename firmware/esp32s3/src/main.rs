@@ -335,7 +335,7 @@ async fn boot(spawner: Spawner) {
 
     let mac_addr = runners.net.publish_mac(
         config::MACHINE.control_board.mac_family,
-        esp_hal::efuse::base_mac_address().as_bytes(),
+        Some(esp_hal::efuse::base_mac_address().as_bytes()),
     );
     let state = STATE.init(State::<8, 8>::new());
     // A failed init is almost always a transient bus fault, and `new`

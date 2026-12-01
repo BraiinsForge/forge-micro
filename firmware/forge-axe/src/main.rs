@@ -579,7 +579,7 @@ async fn boot(spawner: Spawner) {
         }
         None => runners
             .net
-            .publish_mac(machine.control_board.mac_family, &ubos_rp::boot::chip_id()),
+            .publish_mac(machine.control_board.mac_family, ubos_rp::boot::chip_id()),
     };
     static STATE: StaticCell<State<8, 8>> = StaticCell::new();
     let state = STATE.init(State::<8, 8>::new());

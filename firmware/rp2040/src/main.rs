@@ -233,7 +233,7 @@ async fn boot(spawner: Spawner) {
     let mut flash = Flash::<_, FlashBlocking, { config::Flash::SIZE }>::new_blocking(hw.flash);
     let mac_addr = runners.net.publish_mac(
         config::MACHINE.control_board.mac_family,
-        &ubos_rp::boot::flash_unique_id(&mut flash),
+        ubos_rp::boot::flash_unique_id(&mut flash),
     );
 
     static SHARED_FLASH: StaticCell<ubos_rp::ota::SharedFlashMutex<{ config::Flash::SIZE }>> =

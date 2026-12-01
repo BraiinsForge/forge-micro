@@ -50,6 +50,9 @@ mod tests;
 /// ship.
 pub const DUMMY_OUI: [u8; 3] = *b"JKR";
 
+/// What [`derive_mac`] hashes for a board whose chip id read failed.
+pub(crate) const NO_CHIP_ID: [u8; 8] = [0; 8];
+
 const FNV_OFFSET_BASIS: u32 = 0x811c_9dc5;
 const FNV_PRIME: u32 = 0x0100_0193;
 

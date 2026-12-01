@@ -34,38 +34,28 @@ use ubos_core::entropy::Seeds;
 /// line reaches the probe first.
 const WIZNET_RETRY_DELAY: Duration = Duration::from_millis(500);
 
-/// The RP2350 OTP chip id as big-endian bytes, or zero when the read
-/// fails, so the MAC derived from it is stable rather than absent.
+/// The RP2350 OTP chip id as big-endian bytes, or `None` when the read
+/// fails.
 #[cfg(feature = "rp235x")]
 #[must_use]
-pub fn chip_id() -> [u8; 8] {
-    embassy_rp::otp::get_chipid()
-        .unwrap_or_else(|_| {
-            defmt::warn!("OTP chip id read failed; MAC hash falls back to zero");
-            0
-        })
-        .to_be_bytes()
+pub fn chip_id() -> Option<[u8; 8]> {
+    embassy_rp::otp::get_chipid().ok().map(u64::to_be_bytes)
 }
 
-/// The RP2040 flash unique id, or zero when the read fails, so the MAC
-/// derived from it is stable rather than absent. The id is an inherent
-/// method on `Flash` that the `NorFlash` traits do not expose, so a board
-/// reads it before the driver moves into its shared mutex.
+/// The RP2040 flash unique id, or `None` when the read fails. The id is an
+/// inherent method on `Flash` that the `NorFlash` traits do not expose, so
+/// a board reads it before the driver moves into its shared mutex.
 #[cfg(not(feature = "rp235x"))]
 #[must_use]
 pub fn flash_unique_id<T, M, const SIZE: usize>(
     flash: &mut embassy_rp::flash::Flash<'_, T, M, SIZE>,
-) -> [u8; 8]
+) -> Option<[u8; 8]>
 where
     T: embassy_rp::flash::Instance,
     M: embassy_rp::flash::Mode,
 {
     let mut uid = [0u8; 8];
-    if flash.blocking_unique_id(&mut uid).is_err() {
-        defmt::warn!("flash unique id read failed; MAC hash falls back to zero");
-        return [0u8; 8];
-    }
-    uid
+    flash.blocking_unique_id(&mut uid).ok().map(|()| uid)
 }
 
 /// The bytes of `range` of the flash, read in place through the XIP window,

@@ -75,9 +75,18 @@ rusty_fork_test! {
     fn publish_mac_derives_and_publishes_on_the_handle() {
         let (publisher, net) = crate::net::Handle::take();
 
-        let mac = publisher.publish_mac(0x07, b"chip");
+        let mac = publisher.publish_mac(0x07, Some(b"chip"));
 
         assert_eq!(mac, derive_mac(DUMMY_OUI, 0x07, b"chip"));
         assert_eq!(net.current().and_then(|state| state.mac), Some(mac));
+    }
+
+    #[test]
+    fn publish_mac_with_no_chip_id_takes_the_fallback_address() {
+        let (publisher, _net) = crate::net::Handle::take();
+
+        let mac = publisher.publish_mac(0x07, None::<&[u8]>);
+
+        assert_eq!(mac, derive_mac(DUMMY_OUI, 0x07, &super::NO_CHIP_ID));
     }
 }

@@ -308,9 +308,20 @@ impl Publisher {
     /// a control board that carries no address of its own; `mac_family` is
     /// the descriptor's byte for this control board and `chip_id` is
     /// whatever unique id the chip offers.
+    ///
+    /// A chip whose id read failed passes `None`. The address then derives
+    /// from [`crate::mac::NO_CHIP_ID`], so it is stable and the same on
+    /// every such board, and `mac_fallback` records that.
     #[must_use]
-    pub fn publish_mac(&self, mac_family: u8, chip_id: &[u8]) -> [u8; 6] {
-        let mac = crate::mac::derive_mac(crate::mac::DUMMY_OUI, mac_family, chip_id);
+    pub fn publish_mac(&self, mac_family: u8, chip_id: Option<impl AsRef<[u8]>>) -> [u8; 6] {
+        let derive =
+            |chip_id: &[u8]| crate::mac::derive_mac(crate::mac::DUMMY_OUI, mac_family, chip_id);
+        let mac = if let Some(chip_id) = chip_id {
+            derive(chip_id.as_ref())
+        } else {
+            crate::events::mac_fallback();
+            derive(&crate::mac::NO_CHIP_ID)
+        };
         info!(
             "mac {:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}",
             mac[0], mac[1], mac[2], mac[3], mac[4], mac[5],

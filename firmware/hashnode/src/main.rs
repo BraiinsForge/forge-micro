@@ -433,7 +433,7 @@ async fn boot(spawner: Spawner) {
 
     let mac_addr = runners.net.publish_mac(
         config::MACHINE.control_board.mac_family,
-        &ubos_rp::boot::chip_id(),
+        ubos_rp::boot::chip_id(),
     );
     static STATE: StaticCell<State<8, 8>> = StaticCell::new();
     let state = STATE.init(State::<8, 8>::new());
