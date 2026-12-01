@@ -26,13 +26,17 @@
 //! [`Dashboard`], and `rest.rs` serves those itself: an upload streams its
 //! body straight from the connection, and a dashboard body has a buffer of
 //! its own. A known path with the wrong method answers 405.
+//!
+//! A handler that reads the state of the board is a method of
+//! `RestApiService`. A handler that only writes a response is a free
+//! function, because its one receiver would be the `Connection` of
+//! `edge-http`.
 
 use core::fmt::Write as _;
 
 use edge_http::io::Error as HttpError;
 use edge_http::io::server::Connection;
 use edge_nal::TcpSplit;
-use embassy_net::Stack;
 use embassy_time::{Duration, Instant, Timer};
 use embedded_io_async::{Read, Write};
 use heapless::String;
@@ -40,8 +44,7 @@ use ubos_config::{Source, Statistic};
 use ubos_core::units::{FanPwm, FanRpm, Temperature};
 use ubos_http::{Status, start_response, write_json_response, write_message};
 use ubos_logging::{info, warn};
-use ubos_manager::{Handle as ManagerHandle, Message as ManagerMessage};
-use ubos_thermal::Handle as ThermalHandle;
+use ubos_manager::Message as ManagerMessage;
 
 use crate::ota::{OtaError, OtaTarget, ota_session};
 use crate::rest::RestApiService;
@@ -107,32 +110,6 @@ const OTA_MIN_IMAGE_BYTES: u64 = 512;
 /// manager halts mining within one scheduler round-trip, so the bound only
 /// stops a wedged miner from hanging the request.
 const MINING_STOP_TIMEOUT: Duration = Duration::from_secs(5);
-
-/// Assert the OTA pause and wait for the miner to stop, which an upload does
-/// before it touches flash. Returns `false` if the miner does not stop in
-/// [`MINING_STOP_TIMEOUT`].
-async fn quiesce_mining(manager: ManagerHandle, mining: ubos_mining::Handle) -> bool {
-    manager.send(ManagerMessage::OtaBegin).await;
-    mining.wait_stopped(MINING_STOP_TIMEOUT).await
-}
-
-/// Downgrade the config for the image that `ota` staged, and wait until
-/// the config task has stored the record that the image reads.
-///
-/// Called after `finish` accepted the image and before the reboot, so
-/// the image boots on a record it reads. A target that cannot tell what
-/// the image reads downgrades nothing.
-async fn downgrade_config(ota: &dyn crate::ota::OtaTarget, config: ubos_config::Handle) {
-    let Some(staged) = ota.staged_config() else {
-        info!(
-            "OTA: the config that the image reads is not known, rebooting without the config downgrade"
-        );
-        return;
-    };
-    if !config.downgrade(staged).await {
-        warn!("OTA: the config task did not answer, rebooting without the config downgrade");
-    }
-}
 
 /// Largest image the registered target accepts, or [`OTA_MAX_IMAGE_BYTES`]
 /// when none is registered, which only gates the pre-lock size check.
@@ -240,94 +217,6 @@ where
     }
 }
 
-/// Handle `GET /api/system/info`.
-async fn handle_info<T, const N: usize>(
-    connection: &mut Connection<'_, T, N>,
-    scratch: &mut [u8],
-    service: &RestApiService,
-) -> Result<(), HttpError<T::Error>>
-where
-    T: Read + Write + TcpSplit,
-{
-    let RestApiService {
-        board_name,
-        build,
-        mining_info,
-        ..
-    } = *service;
-    let uptime_seconds = Instant::now().as_secs();
-    let chain_stats = service.mining.chains();
-    let hashrate_hps = chain_stats.machine_hashrate();
-    let fan = service.cooling.current();
-    let fan_speed = fan.map_or_else(FanRpm::default, |f| f.rpm);
-    let fan_pwm = fan.map_or_else(FanPwm::default, |f| f.pwm);
-    let pools_bitmap = service.stratum.pool_alive_bitmap();
-    let shares_accepted = service.stratum.shares_accepted();
-    let shares_rejected = service.stratum.shares_rejected();
-    let shares_total = chain_stats.machine_share_count();
-    // The `Config` snapshot is dropped before the await, so only the
-    // hostname rides the response future.
-    let configured_hostname = service.config.current().await.network.hostname;
-    let hostname = if configured_hostname.is_empty() {
-        board_name
-    } else {
-        configured_hostname.as_str()
-    };
-
-    let ota_info = crate::ota::ota_info();
-
-    let mining_state = service
-        .mining
-        .state()
-        .map(crate::schema::state::ApiMiningState::from);
-    let (paused, pause_reason) = crate::rest::pause_state(
-        service.thermal.is_dangerous(),
-        service.mining.temperature_unreadable(),
-        service.manager.pause_reasons(),
-    );
-
-    let hw_info = HwInfo {
-        brand_name: crate::hw_info::brand_name(),
-        product_name: crate::hw_info::product_name(),
-        nominal_hashrate: crate::hw_info::nominal_hashrate(),
-        bootloader_version: crate::hw_info::bootloader_version(),
-        fan_controller_version: crate::hw_info::fan_controller_version(),
-        psu_model: service.psu.model(),
-        hashboard_ids: crate::hw_info::hashboard_ids(),
-        chains_present: chain_stats.present_chain_count(),
-    };
-
-    let info = SystemInfo {
-        api_variant: API_VARIANT,
-        board_name,
-        build,
-        hostname,
-        hashrate: hashrate_hps,
-        uptime_seconds,
-        fan_speed,
-        fan_pwm,
-        pools_bitmap,
-        ip: build_ip_string(service.net),
-        time: build_time_string(service.net),
-        asic_count: mining_info.asic_count,
-        asic_model: mining_info.asic_model,
-        default_frequency: mining_info.default_frequency,
-        default_voltage: mining_info.default_voltage,
-        shares_accepted,
-        shares_rejected,
-        shares_total,
-        best_nonce_diff: 0,
-        best_session_nonce_diff: 0,
-        ota: ota_info,
-        mining_state,
-        paused,
-        pause_reason,
-        hw_info,
-    };
-
-    serialize_and_respond(connection, scratch, &info).await
-}
-
 /// Handle `GET /api/system/asic`.
 async fn handle_asic<T, const N: usize>(
     connection: &mut Connection<'_, T, N>,
@@ -352,36 +241,6 @@ where
     serialize_and_respond(connection, scratch, &ubos_config::THERMAL_INFO).await
 }
 
-/// Handle `GET /api/system/temperature`.
-///
-/// Returns the temperatures the thermal loop filters over its window,
-/// the ambient reading and the kind the cooling PID follows.
-async fn handle_temperature<T, const N: usize>(
-    connection: &mut Connection<'_, T, N>,
-    scratch: &mut [u8],
-    thermal: ThermalHandle,
-    cooling: ubos_cooling::Handle,
-) -> Result<(), HttpError<T::Error>>
-where
-    T: Read + Write + TcpSplit,
-{
-    let temps = thermal.filtered();
-    let celsius = |source: Source, statistic: Statistic| {
-        temps
-            .and_then(|temps| temps.temp_stats(source))
-            .map(|stats| stats.temp(statistic).celsius_i32())
-    };
-    let body = SystemTemperature {
-        chip_max: celsius(Source::Chip, Statistic::Max),
-        chip_mean: celsius(Source::Chip, Statistic::Mean),
-        hashboard_max: celsius(Source::Hashboard, Statistic::Max),
-        hashboard_mean: celsius(Source::Hashboard, Statistic::Mean),
-        ambient: thermal.ambient().map(Temperature::celsius_i32),
-        pid_source: cooling.current().and_then(|fan| fan.pid_source),
-    };
-    serialize_and_respond(connection, scratch, &body).await
-}
-
 /// Handle `GET /api/system/cooling`; see [`handle_thermal`].
 async fn handle_cooling<T, const N: usize>(
     connection: &mut Connection<'_, T, N>,
@@ -391,28 +250,6 @@ where
     T: Read + Write + TcpSplit,
 {
     serialize_and_respond(connection, scratch, &ubos_config::COOLING_INFO).await
-}
-
-/// Handle `GET /api/system/statistics`: the fixed label set with no rows.
-async fn handle_statistics<T, const N: usize>(
-    connection: &mut Connection<'_, T, N>,
-    scratch: &mut [u8],
-    net: ubos_net::net::Handle,
-) -> Result<(), HttpError<T::Error>>
-where
-    T: Read + Write + TcpSplit,
-{
-    let current_timestamp = net
-        .unix_secs()
-        .map_or(0, |unix_secs| unix_secs.saturating_mul(1_000));
-
-    let statistics = SystemStatistics {
-        current_timestamp,
-        labels: LABELS,
-        statistics: &[],
-    };
-
-    serialize_and_respond(connection, scratch, &statistics).await
 }
 
 /// Handle `GET /api/system/scoreboard`: an empty array.
@@ -456,50 +293,6 @@ where
     write_message(connection, Status::OK.with_message("ack")).await
 }
 
-/// Handle `GET /api/system/network`.
-async fn handle_network_get<T, const N: usize>(
-    connection: &mut Connection<'_, T, N>,
-    scratch: &mut [u8],
-    stack: Stack<'static>,
-    config: ubos_config::Handle,
-) -> Result<(), HttpError<T::Error>>
-where
-    T: Read + Write + TcpSplit,
-{
-    let seconds_remaining = config.pending_seconds_remaining();
-    // While a change is pending the live address already reflects the
-    // preview, so the previewed mode is reported with it.
-    let mode = match config.pending_mode_is_static() {
-        Some(true) => "static",
-        Some(false) => "dhcp",
-        None => match config.current().await.network.mode {
-            ubos_config::NetworkMode::Dhcp => "dhcp",
-            ubos_config::NetworkMode::Static { .. } => "static",
-        },
-    };
-    let live = stack.config_v4();
-    let address = live.as_ref().map(|c| c.address.address().octets());
-    let prefix_len = live.as_ref().map(|c| c.address.prefix_len());
-    let gateway = live.as_ref().and_then(|c| c.gateway.map(|gw| gw.octets()));
-    let mut dns = heapless::Vec::new();
-    if let Some(ref config) = live {
-        for server in &config.dns_servers {
-            // Same capacity as `dns_servers`, so the push cannot fail.
-            let _ = dns.push(server.octets());
-        }
-    }
-    let status = SystemNetwork {
-        mode,
-        pending: seconds_remaining > 0,
-        seconds_remaining,
-        address,
-        prefix_len,
-        gateway,
-        dns,
-    };
-    serialize_and_respond(connection, scratch, &status).await
-}
-
 /// Request body for `POST /api/system/network`.
 ///
 /// Carries the network config fields beside `confirm_after_switch`,
@@ -517,46 +310,6 @@ pub(crate) struct NetworkPostRequest {
     confirm_after_switch: bool,
 }
 
-/// Handle `POST /api/system/network`: validate the body and forward it as
-/// [`ubos_config::Message::ApplyNetwork`].
-async fn handle_network_post<T, const N: usize>(
-    connection: &mut Connection<'_, T, N>,
-    body: &[u8],
-    config: ubos_config::Handle,
-) -> Result<(), HttpError<T::Error>>
-where
-    T: Read + Write + TcpSplit,
-{
-    let Ok((request, _)) = serde_json_core::de::from_slice::<NetworkPostRequest>(body) else {
-        return write_message(connection, Status::BAD_REQUEST.with_message("invalid JSON")).await;
-    };
-    let network = ubos_config::NetworkConfig {
-        mode: request.mode,
-        hostname: request.hostname,
-    };
-    if let Err(message) = network.validate() {
-        return write_message(connection, Status::BAD_REQUEST.with_message(message)).await;
-    }
-    // A static change without the confirm window persists an address a
-    // reboot cannot recover from. DHCP self-heals, so it can opt out.
-    if matches!(network.mode, ubos_config::NetworkMode::Static { .. })
-        && !request.confirm_after_switch
-    {
-        return write_message(
-            connection,
-            Status::BAD_REQUEST.with_message("static address changes require the confirm window"),
-        )
-        .await;
-    }
-    if !config.try_send(ubos_config::Message::ApplyNetwork {
-        network,
-        confirm: request.confirm_after_switch,
-    }) {
-        return write_busy(connection).await;
-    }
-    write_json_response(connection, Status::OK, b"{\"ok\":true}").await
-}
-
 /// Write a 503 when the bounded apply channel is full, so the operator
 /// retries instead of seeing a success that never took effect.
 async fn write_busy<T, const N: usize>(
@@ -572,34 +325,6 @@ where
     .await
 }
 
-/// Handle `POST /api/system/network/confirm`.
-async fn handle_network_confirm<T, const N: usize>(
-    connection: &mut Connection<'_, T, N>,
-    config: ubos_config::Handle,
-) -> Result<(), HttpError<T::Error>>
-where
-    T: Read + Write + TcpSplit,
-{
-    if !config.try_send(ubos_config::Message::ConfirmNetwork) {
-        return write_busy(connection).await;
-    }
-    write_ack_response(connection).await
-}
-
-/// Handle `POST /api/system/network/revert`.
-async fn handle_network_revert<T, const N: usize>(
-    connection: &mut Connection<'_, T, N>,
-    config: ubos_config::Handle,
-) -> Result<(), HttpError<T::Error>>
-where
-    T: Read + Write + TcpSplit,
-{
-    if !config.try_send(ubos_config::Message::RevertNetwork) {
-        return write_busy(connection).await;
-    }
-    write_ack_response(connection).await
-}
-
 /// Handle a POST action endpoint that only logs and acks. Pause, resume
 /// and the overheat clear carry a `Manager` side effect and are
 /// dispatched separately.
@@ -611,64 +336,6 @@ where
     T: Read + Write + TcpSplit,
 {
     info!("api action: {}", action);
-    write_ack_response(connection).await
-}
-
-/// Handle `POST /api/system/resume`. `Start` lifts only the operator's
-/// own pause, so a resume while the dangerous temperature flag is set
-/// answers 409 rather than acking a halt that stands; see "The overheat
-/// halt" in `docs/MINING.md`.
-pub(crate) async fn handle_resume<T, const N: usize>(
-    connection: &mut Connection<'_, T, N>,
-    manager: ManagerHandle,
-    thermal: ThermalHandle,
-) -> Result<(), HttpError<T::Error>>
-where
-    T: Read + Write + TcpSplit,
-{
-    if thermal.is_dangerous() {
-        return write_message(
-            connection,
-            Status::CONFLICT.with_message("an overheat halt stands; clear it to start"),
-        )
-        .await;
-    }
-    crate::events::user_requested_start();
-    manager.send(ManagerMessage::Start).await;
-    handle_action(connection, "resume").await
-}
-
-/// Handle `POST /api/system/thermal/clear`, which clears the halt and
-/// starts mining. It logs the start as `handle_resume` does, because on
-/// either route the operator asked for mining to start.
-pub(crate) async fn handle_thermal_clear<T, const N: usize>(
-    connection: &mut Connection<'_, T, N>,
-    manager: ManagerHandle,
-    thermal: ThermalHandle,
-) -> Result<(), HttpError<T::Error>>
-where
-    T: Read + Write + TcpSplit,
-{
-    crate::events::user_cleared_thermal_halt();
-    crate::events::user_requested_start();
-    thermal.acknowledge();
-    manager.send(ManagerMessage::Start).await;
-    handle_action(connection, "thermal/clear").await
-}
-
-/// Handle `POST /api/system/factory_reset`. The config task wipes the
-/// config and only then requests the reboot, so the erase completes
-/// before the reset. Sessions are cleared up front so the cookie cannot
-/// authenticate in the window before the reset fires.
-async fn handle_factory_reset<T, const N: usize>(
-    connection: &mut Connection<'_, T, N>,
-    config: ubos_config::Handle,
-) -> Result<(), HttpError<T::Error>>
-where
-    T: Read + Write + TcpSplit,
-{
-    ubos_auth::session::clear_all_sessions();
-    config.send(ubos_config::Message::FactoryReset).await;
     write_ack_response(connection).await
 }
 
@@ -719,403 +386,6 @@ where
         }
     }
     Ok(())
-}
-
-/// Ends an upload that failed partway with `error`. It records the error,
-/// aborts the write of the target, resumes mining so the board keeps
-/// hashing, and answers the client, which is what every failure after
-/// `begin` does.
-async fn fail_upload<T, const N: usize>(
-    connection: &mut Connection<'_, T, N>,
-    ota: &mut dyn OtaTarget,
-    manager: ManagerHandle,
-    error: OtaError,
-) -> Result<(), HttpError<T::Error>>
-where
-    T: Read + Write + TcpSplit,
-{
-    ota_session().fail(ota, error);
-    manager.send(ManagerMessage::OtaEnd).await;
-    write_message(connection, error.into()).await
-}
-
-/// Handle `POST /api/system/OTA` — streaming firmware upload.
-///
-/// Streams the request body directly from the TCP connection into the
-/// inactive OTA slot via `ota.write_chunk()`. The read loop consumes
-/// exactly `content_length` bytes in [`OTA_CHUNK_SIZE`]-byte chunks; a
-/// short [`OTA_DRAIN_DELAY_MS`] delay between sector writes lets the
-/// network task drain the chip buffer and feed the watchdog. On success
-/// the handler writes a 200 ack and then calls `ota.reboot_into_new()`,
-/// which never returns.
-///
-/// Error responses:
-/// - 501 — no `OtaTarget` supplied (board not capable).
-/// - 411 — no `Content-Length` header.
-/// - 413 — image larger than the target's max image size.
-/// - 400 — image smaller than [`OTA_MIN_IMAGE_BYTES`].
-/// - 503 — mining failed to stop within the timeout.
-/// - the [`ubos_http::StatusMessage`] of the [`OtaError`] when `begin`, a read of the
-///   body, `write_chunk` or `finish` fails.
-#[allow(clippy::too_many_lines)]
-pub(crate) async fn handle_ota<T, const N: usize>(
-    connection: &mut Connection<'_, T, N>,
-    content_length: Option<u64>,
-    manager: ManagerHandle,
-    mining: ubos_mining::Handle,
-    config: ubos_config::Handle,
-) -> Result<(), HttpError<T::Error>>
-where
-    T: Read + Write + TcpSplit,
-{
-    // Rejected on headers before the mutex, so a bad request never holds
-    // the upload lock.
-    let Some(image_bytes) = content_length else {
-        return write_message(
-            connection,
-            Status::LENGTH_REQUIRED.with_message("Content-Length required for OTA upload"),
-        )
-        .await;
-    };
-
-    if image_bytes > max_image_bytes() {
-        return write_message(
-            connection,
-            Status::PAYLOAD_TOO_LARGE.with_message("image exceeds maximum slot size"),
-        )
-        .await;
-    }
-
-    if image_bytes < OTA_MIN_IMAGE_BYTES {
-        // No session has started, so the phase stays Idle rather than
-        // reporting a client mistake as a device error.
-        return write_message(
-            connection,
-            Status::BAD_REQUEST.with_message("image too small"),
-        )
-        .await;
-    }
-
-    // `try_lock`, so a second upload is rejected rather than queued behind
-    // a write that ends in a reboot.
-    let Ok(mut guard) = crate::ota::target_mutex().try_lock() else {
-        return write_message(
-            connection,
-            Status::CONFLICT.with_message("an update is already in progress"),
-        )
-        .await;
-    };
-    let Some(ota) = guard.as_deref_mut() else {
-        return write_message(
-            connection,
-            Status::NOT_IMPLEMENTED.with_message("OTA not available on this board"),
-        )
-        .await;
-    };
-
-    #[allow(clippy::cast_possible_truncation)]
-    let total_bytes = image_bytes as usize;
-
-    // Mining stops before any flash access: an in-flight UART DMA transfer
-    // on core 1 can race a flash write.
-    if !quiesce_mining(manager, mining).await {
-        warn!("OTA: mining did not stop within timeout; aborting");
-        manager.send(ManagerMessage::OtaEnd).await;
-        return write_message(
-            connection,
-            Status::SERVICE_UNAVAILABLE.with_message("mining did not stop in time; retry"),
-        )
-        .await;
-    }
-
-    match ota.begin() {
-        Ok(()) => {
-            ota_session().begin();
-        }
-        Err(OtaError::NoPartitionTable) => {
-            manager.send(ManagerMessage::OtaEnd).await;
-            return write_message(connection, OtaError::NoPartitionTable.into()).await;
-        }
-        Err(error) => {
-            warn!("OTA begin failed: {:?}", error);
-            ota_session().record_error(error);
-            manager.send(ManagerMessage::OtaEnd).await;
-            return write_message(connection, error.into()).await;
-        }
-    }
-
-    let mut chunk_buffer = [0u8; OTA_CHUNK_SIZE];
-    let mut bytes_written = 0usize;
-
-    while bytes_written < total_bytes {
-        let want = (total_bytes - bytes_written).min(OTA_CHUNK_SIZE);
-
-        match read_chunk(connection, &mut chunk_buffer, want).await {
-            Ok(()) => {}
-            Err(ChunkReadError::Eof { read_so_far }) => {
-                warn!(
-                    "OTA: premature EOF at {}/{} bytes",
-                    bytes_written + read_so_far,
-                    total_bytes,
-                );
-                return fail_upload(connection, ota, manager, OtaError::ShortUpload).await;
-            }
-            Err(ChunkReadError::Io { .. }) => {
-                warn!("OTA: read error after {} bytes", bytes_written);
-                return fail_upload(connection, ota, manager, OtaError::Connection).await;
-            }
-        }
-
-        if let Err(error) = ota.write_chunk(&chunk_buffer[..want]) {
-            warn!("OTA write_chunk failed: {:?}", error);
-            return fail_upload(connection, ota, manager, error).await;
-        }
-        bytes_written += want;
-        #[allow(clippy::cast_possible_truncation)]
-        ota_session().chunk_written(bytes_written as u32);
-        // See `OTA_DRAIN_DELAY_MS` for why this is a delay and not a yield.
-        Timer::after(Duration::from_millis(OTA_DRAIN_DELAY_MS)).await;
-    }
-
-    if let Err(error) = ota.finish() {
-        warn!("OTA finish failed: {:?}", error);
-        return fail_upload(connection, ota, manager, error).await;
-    }
-
-    downgrade_config(ota, config).await;
-    info!(
-        "OTA upload complete ({} bytes); rebooting into new slot",
-        total_bytes
-    );
-    ota_session().rebooting();
-    // `finish()` marked the swap, so the reboot happens whether or not the
-    // ack reaches the client; skipping it would leave mining stopped and
-    // the swap pending.
-    let _ = write_json_response(connection, Status::OK, b"{\"ok\":true}").await;
-
-    ota.reboot_into_new()
-}
-
-/// Handle `POST /api/system/OTA/chunk` — single-chunk firmware upload.
-///
-/// Receives one sector-sized body (at most [`OTA_CHUNK_SIZE`] bytes) and
-/// writes it to the inactive slot. The client sends chunks one at a time,
-/// waiting for the 200 ack before sending the next, so no bytes are
-/// in-flight during the flash write and the W6100's 4 KiB RX buffer
-/// cannot overflow.
-///
-/// Required headers:
-/// - `X-OTA-Offset` — decimal byte offset where this chunk begins.
-/// - `X-OTA-Final` — present and equal to `"1"` on the last chunk only.
-/// - `Content-Length` — body byte count (required, max [`OTA_CHUNK_SIZE`]).
-///
-/// Session management:
-/// - `X-OTA-Offset: 0` starts a new session: mining is stopped and
-///   `begin()` is called. Any in-progress session is implicitly abandoned
-///   (the target's `begin()` re-arms at offset 0).
-/// - Any other offset continues an existing session. The offset must equal
-///   the number of bytes already written; a mismatch returns 409.
-///
-/// Mining stays stopped between chunks and is resumed only on an error or
-/// via the reboot triggered by the final chunk.
-///
-/// Error responses:
-/// - 501 — no `OtaTarget` supplied (board not capable).
-/// - 409 — target locked by a concurrent upload, or offset mismatch.
-/// - 411 — `Content-Length` absent.
-/// - 413 — chunk larger than [`OTA_CHUNK_SIZE`].
-/// - 503 — mining did not stop within the timeout (offset-0 only).
-/// - 400 — non-final chunk shorter than one sector.
-/// - the [`ubos_http::StatusMessage`] of the [`OtaError`] when `begin`, a read of the
-///   chunk, `write_chunk` or `finish` fails, or when the final chunk ends
-///   an image smaller than [`OTA_MIN_IMAGE_BYTES`].
-///
-/// Success responses:
-/// - Mid-stream: 200 `{"ok":true,"next":<offset+n>}`.
-/// - Final chunk: 200 `{"ok":true}` then the board reboots.
-///
-/// `ota_offset` is the parsed value of `X-OTA-Offset`.
-/// `ota_final` is `true` when `X-OTA-Final` equals `"1"`.
-#[allow(clippy::too_many_lines)]
-pub(crate) async fn handle_ota_chunk<T, const N: usize>(
-    connection: &mut Connection<'_, T, N>,
-    content_length: Option<u64>,
-    ota_offset: u64,
-    ota_final: bool,
-    manager: ManagerHandle,
-    mining: ubos_mining::Handle,
-    config: ubos_config::Handle,
-) -> Result<(), HttpError<T::Error>>
-where
-    T: Read + Write + TcpSplit,
-{
-    // Rejected on headers before the mutex, so a bad request never holds
-    // the upload lock.
-    let Some(chunk_bytes) = content_length else {
-        return write_message(
-            connection,
-            Status::LENGTH_REQUIRED.with_message("Content-Length required for OTA chunk"),
-        )
-        .await;
-    };
-
-    if chunk_bytes > OTA_CHUNK_SIZE as u64 {
-        return write_message(
-            connection,
-            Status::PAYLOAD_TOO_LARGE.with_message("chunk exceeds maximum sector size"),
-        )
-        .await;
-    }
-
-    if chunk_bytes == 0 {
-        return write_message(connection, Status::BAD_REQUEST.with_message("empty chunk")).await;
-    }
-
-    if ota_offset.saturating_add(chunk_bytes) > max_image_bytes() {
-        return write_message(
-            connection,
-            Status::PAYLOAD_TOO_LARGE.with_message("image exceeds maximum slot size"),
-        )
-        .await;
-    }
-
-    // `try_lock`, so a second upload is rejected rather than queued behind
-    // a write that ends in a reboot.
-    let Ok(mut guard) = crate::ota::target_mutex().try_lock() else {
-        return write_message(
-            connection,
-            Status::CONFLICT.with_message("an update is already in progress"),
-        )
-        .await;
-    };
-    let Some(ota) = guard.as_deref_mut() else {
-        return write_message(
-            connection,
-            Status::NOT_IMPLEMENTED.with_message("OTA not available on this board"),
-        )
-        .await;
-    };
-
-    #[allow(clippy::cast_possible_truncation)]
-    let chunk_size = chunk_bytes as usize;
-
-    if ota_offset == 0 {
-        // A prior session still active is aborted first, so its core park,
-        // breadcrumb and write offset are reset before the slot re-arms.
-        if ota.bytes_written().is_some() {
-            warn!("OTA chunk: offset 0 with active session; aborting prior session");
-            ota.abort();
-        }
-        if !quiesce_mining(manager, mining).await {
-            warn!("OTA chunk: mining did not stop within timeout; aborting");
-            manager.send(ManagerMessage::OtaEnd).await;
-            return write_message(
-                connection,
-                Status::SERVICE_UNAVAILABLE.with_message("mining did not stop in time; retry"),
-            )
-            .await;
-        }
-
-        match ota.begin() {
-            Ok(()) => {
-                ota_session().begin();
-            }
-            Err(OtaError::NoPartitionTable) => {
-                manager.send(ManagerMessage::OtaEnd).await;
-                return write_message(connection, OtaError::NoPartitionTable.into()).await;
-            }
-            Err(error) => {
-                warn!("OTA chunk begin failed: {:?}", error);
-                ota_session().record_error(error);
-                manager.send(ManagerMessage::OtaEnd).await;
-                return write_message(connection, error.into()).await;
-            }
-        }
-    } else {
-        // A mismatch is an out-of-order or replayed request.
-        let expected = ota.bytes_written().unwrap_or(0);
-        #[allow(clippy::cast_possible_truncation)]
-        let ota_offset_usize = ota_offset as usize;
-        if ota_offset_usize != expected {
-            warn!(
-                "OTA chunk: offset mismatch: got {} expected {}",
-                ota_offset_usize, expected,
-            );
-            return fail_upload(connection, ota, manager, OtaError::OffsetMismatch).await;
-        }
-    }
-
-    // Every chunk but the last must cover exactly one erase sector.
-    // write_chunk rebuilds a fresh updater per call and assumes one chunk
-    // maps to one sector; a short non-final chunk would leave write_offset
-    // off a sector boundary and let the next chunk re-erase a written sector.
-    // The session is armed by this point, so the rejection ends it.
-    if !ota_final && chunk_size != OTA_CHUNK_SIZE {
-        warn!(
-            "OTA chunk: non-final chunk is {} bytes, not a full sector",
-            chunk_size,
-        );
-        return fail_upload(connection, ota, manager, OtaError::ShortChunk).await;
-    }
-
-    let mut chunk_buffer = [0u8; OTA_CHUNK_SIZE];
-
-    match read_chunk(connection, &mut chunk_buffer, chunk_size).await {
-        Ok(()) => {}
-        Err(ChunkReadError::Eof { read_so_far }) => {
-            warn!(
-                "OTA chunk: premature EOF at {}/{} bytes",
-                read_so_far, chunk_size,
-            );
-            return fail_upload(connection, ota, manager, OtaError::ShortUpload).await;
-        }
-        Err(ChunkReadError::Io { read_so_far }) => {
-            warn!("OTA chunk: read error after {} bytes", read_so_far);
-            return fail_upload(connection, ota, manager, OtaError::Connection).await;
-        }
-    }
-
-    if let Err(error) = ota.write_chunk(&chunk_buffer[..chunk_size]) {
-        warn!("OTA chunk write_chunk failed: {:?}", error);
-        return fail_upload(connection, ota, manager, error).await;
-    }
-
-    // Both terms are bounded by the target's max image size.
-    #[allow(clippy::cast_possible_truncation)]
-    ota_session().chunk_written((ota_offset as u32).saturating_add(chunk_size as u32));
-
-    if ota_final {
-        let total_image_bytes = ota_offset.saturating_add(chunk_size as u64);
-        if total_image_bytes < OTA_MIN_IMAGE_BYTES {
-            return fail_upload(connection, ota, manager, OtaError::ShortUpload).await;
-        }
-
-        if let Err(error) = ota.finish() {
-            warn!("OTA chunk finish failed: {:?}", error);
-            return fail_upload(connection, ota, manager, error).await;
-        }
-
-        downgrade_config(ota, config).await;
-        #[allow(clippy::cast_possible_truncation)]
-        let total_bytes = ota_offset as usize + chunk_size;
-        info!(
-            "OTA chunk upload complete ({} bytes); rebooting into new slot",
-            total_bytes,
-        );
-        ota_session().rebooting();
-        // `finish()` marked the swap, so the reboot happens whether or not
-        // the ack reaches the client; see `handle_ota`.
-        let _ = write_json_response(connection, Status::OK, b"{\"ok\":true}").await;
-        ota.reboot_into_new()
-    }
-    #[allow(clippy::cast_possible_truncation)]
-    let next_offset = ota_offset as usize + chunk_size;
-    let mut ack_buf = [0u8; 40];
-    let mut writer = ubos_http::BufferWriter::new(&mut ack_buf);
-    // Plain integer args, so `write!` cannot fail.
-    let _ = core::write!(writer, "{{\"ok\":true,\"next\":{next_offset}}}");
-    let ack_len = writer.len();
-    write_json_response(connection, Status::OK, &ack_buf[..ack_len]).await
 }
 
 /// Begin a JSON response with no `Content-Length`, which edge-http sends
@@ -1259,6 +529,805 @@ const EVENT_JSON_MAX: usize = 128;
 /// of the causes an event may carry.
 const DEF_JSON_MAX: usize = 256 + ubos_events::MAX_CAUSE_JSON;
 
+impl RestApiService {
+    /// Assert the OTA pause and wait for the miner to stop, which an upload does
+    /// before it touches flash. Returns `false` if the miner does not stop in
+    /// [`MINING_STOP_TIMEOUT`].
+    async fn quiesce_mining(&self) -> bool {
+        self.manager.send(ManagerMessage::OtaBegin).await;
+        self.mining.wait_stopped(MINING_STOP_TIMEOUT).await
+    }
+
+    /// Downgrade the config for the image that `ota` staged, and wait until
+    /// the config task has stored the record that the image reads.
+    ///
+    /// Called after `finish` accepted the image and before the reboot, so
+    /// the image boots on a record it reads. A target that cannot tell what
+    /// the image reads downgrades nothing.
+    async fn downgrade_config(&self, ota: &dyn crate::ota::OtaTarget) {
+        let Some(staged) = ota.staged_config() else {
+            info!(
+                "OTA: the config that the image reads is not known, rebooting without the config downgrade"
+            );
+            return;
+        };
+        if !self.config.downgrade(staged).await {
+            warn!("OTA: the config task did not answer, rebooting without the config downgrade");
+        }
+    }
+
+    /// Handle `GET /api/system/info`.
+    async fn handle_info<T, const N: usize>(
+        &self,
+        connection: &mut Connection<'_, T, N>,
+        scratch: &mut [u8],
+    ) -> Result<(), HttpError<T::Error>>
+    where
+        T: Read + Write + TcpSplit,
+    {
+        let Self {
+            board_name,
+            build,
+            mining_info,
+            ..
+        } = *self;
+        let uptime_seconds = Instant::now().as_secs();
+        let chain_stats = self.mining.chains();
+        let hashrate_hps = chain_stats.machine_hashrate();
+        let fan = self.cooling.current();
+        let fan_speed = fan.map_or_else(FanRpm::default, |f| f.rpm);
+        let fan_pwm = fan.map_or_else(FanPwm::default, |f| f.pwm);
+        let pools_bitmap = self.stratum.pool_alive_bitmap();
+        let shares_accepted = self.stratum.shares_accepted();
+        let shares_rejected = self.stratum.shares_rejected();
+        let shares_total = chain_stats.machine_share_count();
+        // The `Config` snapshot is dropped before the await, so only the
+        // hostname rides the response future.
+        let configured_hostname = self.config.current().await.network.hostname;
+        let hostname = if configured_hostname.is_empty() {
+            board_name
+        } else {
+            configured_hostname.as_str()
+        };
+
+        let ota_info = crate::ota::ota_info();
+
+        let mining_state = self
+            .mining
+            .state()
+            .map(crate::schema::state::ApiMiningState::from);
+        let (paused, pause_reason) = crate::rest::pause_state(
+            self.thermal.is_dangerous(),
+            self.mining.temperature_unreadable(),
+            self.manager.pause_reasons(),
+        );
+
+        let hw_info = HwInfo {
+            brand_name: crate::hw_info::brand_name(),
+            product_name: crate::hw_info::product_name(),
+            nominal_hashrate: crate::hw_info::nominal_hashrate(),
+            bootloader_version: crate::hw_info::bootloader_version(),
+            fan_controller_version: crate::hw_info::fan_controller_version(),
+            psu_model: self.psu.model(),
+            hashboard_ids: crate::hw_info::hashboard_ids(),
+            chains_present: chain_stats.present_chain_count(),
+        };
+
+        let info = SystemInfo {
+            api_variant: API_VARIANT,
+            board_name,
+            build,
+            hostname,
+            hashrate: hashrate_hps,
+            uptime_seconds,
+            fan_speed,
+            fan_pwm,
+            pools_bitmap,
+            ip: build_ip_string(self.net),
+            time: build_time_string(self.net),
+            asic_count: mining_info.asic_count,
+            asic_model: mining_info.asic_model,
+            default_frequency: mining_info.default_frequency,
+            default_voltage: mining_info.default_voltage,
+            shares_accepted,
+            shares_rejected,
+            shares_total,
+            best_nonce_diff: 0,
+            best_session_nonce_diff: 0,
+            ota: ota_info,
+            mining_state,
+            paused,
+            pause_reason,
+            hw_info,
+        };
+
+        serialize_and_respond(connection, scratch, &info).await
+    }
+
+    /// Handle `GET /api/system/temperature`.
+    ///
+    /// Returns the temperatures the thermal loop filters over its window,
+    /// the ambient reading and the kind the cooling PID follows.
+    async fn handle_temperature<T, const N: usize>(
+        &self,
+        connection: &mut Connection<'_, T, N>,
+        scratch: &mut [u8],
+    ) -> Result<(), HttpError<T::Error>>
+    where
+        T: Read + Write + TcpSplit,
+    {
+        let temps = self.thermal.filtered();
+        let celsius = |source: Source, statistic: Statistic| {
+            temps
+                .and_then(|temps| temps.temp_stats(source))
+                .map(|stats| stats.temp(statistic).celsius_i32())
+        };
+        let body = SystemTemperature {
+            chip_max: celsius(Source::Chip, Statistic::Max),
+            chip_mean: celsius(Source::Chip, Statistic::Mean),
+            hashboard_max: celsius(Source::Hashboard, Statistic::Max),
+            hashboard_mean: celsius(Source::Hashboard, Statistic::Mean),
+            ambient: self.thermal.ambient().map(Temperature::celsius_i32),
+            pid_source: self.cooling.current().and_then(|fan| fan.pid_source),
+        };
+        serialize_and_respond(connection, scratch, &body).await
+    }
+
+    /// Handle `GET /api/system/statistics`: the fixed label set with no rows.
+    async fn handle_statistics<T, const N: usize>(
+        &self,
+        connection: &mut Connection<'_, T, N>,
+        scratch: &mut [u8],
+    ) -> Result<(), HttpError<T::Error>>
+    where
+        T: Read + Write + TcpSplit,
+    {
+        let current_timestamp = self
+            .net
+            .unix_secs()
+            .map_or(0, |unix_secs| unix_secs.saturating_mul(1_000));
+
+        let statistics = SystemStatistics {
+            current_timestamp,
+            labels: LABELS,
+            statistics: &[],
+        };
+
+        serialize_and_respond(connection, scratch, &statistics).await
+    }
+
+    /// Handle `GET /api/system/network`.
+    async fn handle_network_get<T, const N: usize>(
+        &self,
+        connection: &mut Connection<'_, T, N>,
+        scratch: &mut [u8],
+    ) -> Result<(), HttpError<T::Error>>
+    where
+        T: Read + Write + TcpSplit,
+    {
+        let seconds_remaining = self.config.pending_seconds_remaining();
+        // While a change is pending the live address already reflects the
+        // preview, so the previewed mode is reported with it.
+        let mode = match self.config.pending_mode_is_static() {
+            Some(true) => "static",
+            Some(false) => "dhcp",
+            None => match self.config.current().await.network.mode {
+                ubos_config::NetworkMode::Dhcp => "dhcp",
+                ubos_config::NetworkMode::Static { .. } => "static",
+            },
+        };
+        let live = self.stack.config_v4();
+        let address = live.as_ref().map(|c| c.address.address().octets());
+        let prefix_len = live.as_ref().map(|c| c.address.prefix_len());
+        let gateway = live.as_ref().and_then(|c| c.gateway.map(|gw| gw.octets()));
+        let mut dns = heapless::Vec::new();
+        if let Some(ref config) = live {
+            for server in &config.dns_servers {
+                // Same capacity as `dns_servers`, so the push cannot fail.
+                let _ = dns.push(server.octets());
+            }
+        }
+        let status = SystemNetwork {
+            mode,
+            pending: seconds_remaining > 0,
+            seconds_remaining,
+            address,
+            prefix_len,
+            gateway,
+            dns,
+        };
+        serialize_and_respond(connection, scratch, &status).await
+    }
+
+    /// Handle `POST /api/system/network`: validate the body and forward it as
+    /// [`ubos_config::Message::ApplyNetwork`].
+    async fn handle_network_post<T, const N: usize>(
+        &self,
+        connection: &mut Connection<'_, T, N>,
+        body: &[u8],
+    ) -> Result<(), HttpError<T::Error>>
+    where
+        T: Read + Write + TcpSplit,
+    {
+        let Ok((request, _)) = serde_json_core::de::from_slice::<NetworkPostRequest>(body) else {
+            return write_message(connection, Status::BAD_REQUEST.with_message("invalid JSON"))
+                .await;
+        };
+        let network = ubos_config::NetworkConfig {
+            mode: request.mode,
+            hostname: request.hostname,
+        };
+        if let Err(message) = network.validate() {
+            return write_message(connection, Status::BAD_REQUEST.with_message(message)).await;
+        }
+        // A static change without the confirm window persists an address a
+        // reboot cannot recover from. DHCP self-heals, so it can opt out.
+        if matches!(network.mode, ubos_config::NetworkMode::Static { .. })
+            && !request.confirm_after_switch
+        {
+            return write_message(
+                connection,
+                Status::BAD_REQUEST
+                    .with_message("static address changes require the confirm window"),
+            )
+            .await;
+        }
+        if !self.config.try_send(ubos_config::Message::ApplyNetwork {
+            network,
+            confirm: request.confirm_after_switch,
+        }) {
+            return write_busy(connection).await;
+        }
+        write_json_response(connection, Status::OK, b"{\"ok\":true}").await
+    }
+
+    /// Handle `POST /api/system/network/confirm`.
+    async fn handle_network_confirm<T, const N: usize>(
+        &self,
+        connection: &mut Connection<'_, T, N>,
+    ) -> Result<(), HttpError<T::Error>>
+    where
+        T: Read + Write + TcpSplit,
+    {
+        if !self.config.try_send(ubos_config::Message::ConfirmNetwork) {
+            return write_busy(connection).await;
+        }
+        write_ack_response(connection).await
+    }
+
+    /// Handle `POST /api/system/network/revert`.
+    async fn handle_network_revert<T, const N: usize>(
+        &self,
+        connection: &mut Connection<'_, T, N>,
+    ) -> Result<(), HttpError<T::Error>>
+    where
+        T: Read + Write + TcpSplit,
+    {
+        if !self.config.try_send(ubos_config::Message::RevertNetwork) {
+            return write_busy(connection).await;
+        }
+        write_ack_response(connection).await
+    }
+
+    /// Handle `POST /api/system/resume`. `Start` lifts only the operator's
+    /// own pause, so a resume while the dangerous temperature flag is set
+    /// answers 409 rather than acking a halt that stands; see "The overheat
+    /// halt" in `docs/MINING.md`.
+    async fn handle_resume<T, const N: usize>(
+        &self,
+        connection: &mut Connection<'_, T, N>,
+    ) -> Result<(), HttpError<T::Error>>
+    where
+        T: Read + Write + TcpSplit,
+    {
+        if self.thermal.is_dangerous() {
+            return write_message(
+                connection,
+                Status::CONFLICT.with_message("an overheat halt stands; clear it to start"),
+            )
+            .await;
+        }
+        crate::events::user_requested_start();
+        self.manager.send(ManagerMessage::Start).await;
+        handle_action(connection, "resume").await
+    }
+
+    /// Handle `POST /api/system/thermal/clear`, which clears the halt and
+    /// starts mining. It logs the start as `handle_resume` does, because on
+    /// either route the operator asked for mining to start.
+    async fn handle_thermal_clear<T, const N: usize>(
+        &self,
+        connection: &mut Connection<'_, T, N>,
+    ) -> Result<(), HttpError<T::Error>>
+    where
+        T: Read + Write + TcpSplit,
+    {
+        crate::events::user_cleared_thermal_halt();
+        crate::events::user_requested_start();
+        self.thermal.acknowledge();
+        self.manager.send(ManagerMessage::Start).await;
+        handle_action(connection, "thermal/clear").await
+    }
+
+    /// Handle `POST /api/system/factory_reset`. The config task wipes the
+    /// config and only then requests the reboot, so the erase completes
+    /// before the reset. Sessions are cleared up front so the cookie cannot
+    /// authenticate in the window before the reset fires.
+    async fn handle_factory_reset<T, const N: usize>(
+        &self,
+        connection: &mut Connection<'_, T, N>,
+    ) -> Result<(), HttpError<T::Error>>
+    where
+        T: Read + Write + TcpSplit,
+    {
+        ubos_auth::session::clear_all_sessions();
+        self.config.send(ubos_config::Message::FactoryReset).await;
+        write_ack_response(connection).await
+    }
+
+    /// Ends an upload that failed partway with `error`. It records the error,
+    /// aborts the write of the target, resumes mining so the board keeps
+    /// hashing, and answers the client, which is what every failure after
+    /// `begin` does.
+    async fn fail_upload<T, const N: usize>(
+        &self,
+        connection: &mut Connection<'_, T, N>,
+        ota: &mut dyn OtaTarget,
+        error: OtaError,
+    ) -> Result<(), HttpError<T::Error>>
+    where
+        T: Read + Write + TcpSplit,
+    {
+        ota_session().fail(ota, error);
+        self.manager.send(ManagerMessage::OtaEnd).await;
+        write_message(connection, error.into()).await
+    }
+
+    /// Handle `POST /api/system/OTA` — streaming firmware upload.
+    ///
+    /// Streams the request body directly from the TCP connection into the
+    /// inactive OTA slot via `ota.write_chunk()`. The read loop consumes
+    /// exactly `content_length` bytes in [`OTA_CHUNK_SIZE`]-byte chunks; a
+    /// short [`OTA_DRAIN_DELAY_MS`] delay between sector writes lets the
+    /// network task drain the chip buffer and feed the watchdog. On success
+    /// the handler writes a 200 ack and then calls `ota.reboot_into_new()`,
+    /// which never returns.
+    ///
+    /// Error responses:
+    /// - 501 — no `OtaTarget` supplied (board not capable).
+    /// - 411 — no `Content-Length` header.
+    /// - 413 — image larger than the target's max image size.
+    /// - 400 — image smaller than [`OTA_MIN_IMAGE_BYTES`].
+    /// - 503 — mining failed to stop within the timeout.
+    /// - the [`ubos_http::StatusMessage`] of the [`OtaError`] when `begin`, a read of the
+    ///   body, `write_chunk` or `finish` fails.
+    #[allow(clippy::too_many_lines)]
+    pub(crate) async fn handle_ota<T, const N: usize>(
+        &self,
+        connection: &mut Connection<'_, T, N>,
+        content_length: Option<u64>,
+    ) -> Result<(), HttpError<T::Error>>
+    where
+        T: Read + Write + TcpSplit,
+    {
+        // Rejected on headers before the mutex, so a bad request never holds
+        // the upload lock.
+        let Some(image_bytes) = content_length else {
+            return write_message(
+                connection,
+                Status::LENGTH_REQUIRED.with_message("Content-Length required for OTA upload"),
+            )
+            .await;
+        };
+
+        if image_bytes > max_image_bytes() {
+            return write_message(
+                connection,
+                Status::PAYLOAD_TOO_LARGE.with_message("image exceeds maximum slot size"),
+            )
+            .await;
+        }
+
+        if image_bytes < OTA_MIN_IMAGE_BYTES {
+            // No session has started, so the phase stays Idle rather than
+            // reporting a client mistake as a device error.
+            return write_message(
+                connection,
+                Status::BAD_REQUEST.with_message("image too small"),
+            )
+            .await;
+        }
+
+        // `try_lock`, so a second upload is rejected rather than queued behind
+        // a write that ends in a reboot.
+        let Ok(mut guard) = crate::ota::target_mutex().try_lock() else {
+            return write_message(
+                connection,
+                Status::CONFLICT.with_message("an update is already in progress"),
+            )
+            .await;
+        };
+        let Some(ota) = guard.as_deref_mut() else {
+            return write_message(
+                connection,
+                Status::NOT_IMPLEMENTED.with_message("OTA not available on this board"),
+            )
+            .await;
+        };
+
+        #[allow(clippy::cast_possible_truncation)]
+        let total_bytes = image_bytes as usize;
+
+        // Mining stops before any flash access: an in-flight UART DMA transfer
+        // on core 1 can race a flash write.
+        if !self.quiesce_mining().await {
+            warn!("OTA: mining did not stop within timeout; aborting");
+            self.manager.send(ManagerMessage::OtaEnd).await;
+            return write_message(
+                connection,
+                Status::SERVICE_UNAVAILABLE.with_message("mining did not stop in time; retry"),
+            )
+            .await;
+        }
+
+        match ota.begin() {
+            Ok(()) => {
+                ota_session().begin();
+            }
+            Err(OtaError::NoPartitionTable) => {
+                self.manager.send(ManagerMessage::OtaEnd).await;
+                return write_message(connection, OtaError::NoPartitionTable.into()).await;
+            }
+            Err(error) => {
+                warn!("OTA begin failed: {:?}", error);
+                ota_session().record_error(error);
+                self.manager.send(ManagerMessage::OtaEnd).await;
+                return write_message(connection, error.into()).await;
+            }
+        }
+
+        let mut chunk_buffer = [0u8; OTA_CHUNK_SIZE];
+        let mut bytes_written = 0usize;
+
+        while bytes_written < total_bytes {
+            let want = (total_bytes - bytes_written).min(OTA_CHUNK_SIZE);
+
+            match read_chunk(connection, &mut chunk_buffer, want).await {
+                Ok(()) => {}
+                Err(ChunkReadError::Eof { read_so_far }) => {
+                    warn!(
+                        "OTA: premature EOF at {}/{} bytes",
+                        bytes_written + read_so_far,
+                        total_bytes,
+                    );
+                    return self
+                        .fail_upload(connection, ota, OtaError::ShortUpload)
+                        .await;
+                }
+                Err(ChunkReadError::Io { .. }) => {
+                    warn!("OTA: read error after {} bytes", bytes_written);
+                    return self
+                        .fail_upload(connection, ota, OtaError::Connection)
+                        .await;
+                }
+            }
+
+            if let Err(error) = ota.write_chunk(&chunk_buffer[..want]) {
+                warn!("OTA write_chunk failed: {:?}", error);
+                return self.fail_upload(connection, ota, error).await;
+            }
+            bytes_written += want;
+            #[allow(clippy::cast_possible_truncation)]
+            ota_session().chunk_written(bytes_written as u32);
+            // See `OTA_DRAIN_DELAY_MS` for why this is a delay and not a yield.
+            Timer::after(Duration::from_millis(OTA_DRAIN_DELAY_MS)).await;
+        }
+
+        if let Err(error) = ota.finish() {
+            warn!("OTA finish failed: {:?}", error);
+            return self.fail_upload(connection, ota, error).await;
+        }
+
+        self.downgrade_config(ota).await;
+        info!(
+            "OTA upload complete ({} bytes); rebooting into new slot",
+            total_bytes
+        );
+        ota_session().rebooting();
+        // `finish()` marked the swap, so the reboot happens whether or not the
+        // ack reaches the client; skipping it would leave mining stopped and
+        // the swap pending.
+        let _ = write_json_response(connection, Status::OK, b"{\"ok\":true}").await;
+
+        ota.reboot_into_new()
+    }
+
+    /// Handle `POST /api/system/OTA/chunk` — single-chunk firmware upload.
+    ///
+    /// Receives one sector-sized body (at most [`OTA_CHUNK_SIZE`] bytes) and
+    /// writes it to the inactive slot. The client sends chunks one at a time,
+    /// waiting for the 200 ack before sending the next, so no bytes are
+    /// in-flight during the flash write and the W6100's 4 KiB RX buffer
+    /// cannot overflow.
+    ///
+    /// Required headers:
+    /// - `X-OTA-Offset` — decimal byte offset where this chunk begins.
+    /// - `X-OTA-Final` — present and equal to `"1"` on the last chunk only.
+    /// - `Content-Length` — body byte count (required, max [`OTA_CHUNK_SIZE`]).
+    ///
+    /// Session management:
+    /// - `X-OTA-Offset: 0` starts a new session: mining is stopped and
+    ///   `begin()` is called. Any in-progress session is implicitly abandoned
+    ///   (the target's `begin()` re-arms at offset 0).
+    /// - Any other offset continues an existing session. The offset must equal
+    ///   the number of bytes already written; a mismatch returns 409.
+    ///
+    /// Mining stays stopped between chunks and is resumed only on an error or
+    /// via the reboot triggered by the final chunk.
+    ///
+    /// Error responses:
+    /// - 501 — no `OtaTarget` supplied (board not capable).
+    /// - 409 — target locked by a concurrent upload, or offset mismatch.
+    /// - 411 — `Content-Length` absent.
+    /// - 413 — chunk larger than [`OTA_CHUNK_SIZE`].
+    /// - 503 — mining did not stop within the timeout (offset-0 only).
+    /// - 400 — non-final chunk shorter than one sector.
+    /// - the [`ubos_http::StatusMessage`] of the [`OtaError`] when `begin`, a read of the
+    ///   chunk, `write_chunk` or `finish` fails, or when the final chunk ends
+    ///   an image smaller than [`OTA_MIN_IMAGE_BYTES`].
+    ///
+    /// Success responses:
+    /// - Mid-stream: 200 `{"ok":true,"next":<offset+n>}`.
+    /// - Final chunk: 200 `{"ok":true}` then the board reboots.
+    ///
+    /// `ota_offset` is the parsed value of `X-OTA-Offset`.
+    /// `ota_final` is `true` when `X-OTA-Final` equals `"1"`.
+    #[allow(clippy::too_many_lines)]
+    pub(crate) async fn handle_ota_chunk<T, const N: usize>(
+        &self,
+        connection: &mut Connection<'_, T, N>,
+        content_length: Option<u64>,
+        ota_offset: u64,
+        ota_final: bool,
+    ) -> Result<(), HttpError<T::Error>>
+    where
+        T: Read + Write + TcpSplit,
+    {
+        // Rejected on headers before the mutex, so a bad request never holds
+        // the upload lock.
+        let Some(chunk_bytes) = content_length else {
+            return write_message(
+                connection,
+                Status::LENGTH_REQUIRED.with_message("Content-Length required for OTA chunk"),
+            )
+            .await;
+        };
+
+        if chunk_bytes > OTA_CHUNK_SIZE as u64 {
+            return write_message(
+                connection,
+                Status::PAYLOAD_TOO_LARGE.with_message("chunk exceeds maximum sector size"),
+            )
+            .await;
+        }
+
+        if chunk_bytes == 0 {
+            return write_message(connection, Status::BAD_REQUEST.with_message("empty chunk"))
+                .await;
+        }
+
+        if ota_offset.saturating_add(chunk_bytes) > max_image_bytes() {
+            return write_message(
+                connection,
+                Status::PAYLOAD_TOO_LARGE.with_message("image exceeds maximum slot size"),
+            )
+            .await;
+        }
+
+        // `try_lock`, so a second upload is rejected rather than queued behind
+        // a write that ends in a reboot.
+        let Ok(mut guard) = crate::ota::target_mutex().try_lock() else {
+            return write_message(
+                connection,
+                Status::CONFLICT.with_message("an update is already in progress"),
+            )
+            .await;
+        };
+        let Some(ota) = guard.as_deref_mut() else {
+            return write_message(
+                connection,
+                Status::NOT_IMPLEMENTED.with_message("OTA not available on this board"),
+            )
+            .await;
+        };
+
+        #[allow(clippy::cast_possible_truncation)]
+        let chunk_size = chunk_bytes as usize;
+
+        if ota_offset == 0 {
+            // A prior session still active is aborted first, so its core park,
+            // breadcrumb and write offset are reset before the slot re-arms.
+            if ota.bytes_written().is_some() {
+                warn!("OTA chunk: offset 0 with active session; aborting prior session");
+                ota.abort();
+            }
+            if !self.quiesce_mining().await {
+                warn!("OTA chunk: mining did not stop within timeout; aborting");
+                self.manager.send(ManagerMessage::OtaEnd).await;
+                return write_message(
+                    connection,
+                    Status::SERVICE_UNAVAILABLE.with_message("mining did not stop in time; retry"),
+                )
+                .await;
+            }
+
+            match ota.begin() {
+                Ok(()) => {
+                    ota_session().begin();
+                }
+                Err(OtaError::NoPartitionTable) => {
+                    self.manager.send(ManagerMessage::OtaEnd).await;
+                    return write_message(connection, OtaError::NoPartitionTable.into()).await;
+                }
+                Err(error) => {
+                    warn!("OTA chunk begin failed: {:?}", error);
+                    ota_session().record_error(error);
+                    self.manager.send(ManagerMessage::OtaEnd).await;
+                    return write_message(connection, error.into()).await;
+                }
+            }
+        } else {
+            // A mismatch is an out-of-order or replayed request.
+            let expected = ota.bytes_written().unwrap_or(0);
+            #[allow(clippy::cast_possible_truncation)]
+            let ota_offset_usize = ota_offset as usize;
+            if ota_offset_usize != expected {
+                warn!(
+                    "OTA chunk: offset mismatch: got {} expected {}",
+                    ota_offset_usize, expected,
+                );
+                return self
+                    .fail_upload(connection, ota, OtaError::OffsetMismatch)
+                    .await;
+            }
+        }
+
+        // Every chunk but the last must cover exactly one erase sector.
+        // write_chunk rebuilds a fresh updater per call and assumes one chunk
+        // maps to one sector; a short non-final chunk would leave write_offset
+        // off a sector boundary and let the next chunk re-erase a written sector.
+        // The session is armed by this point, so the rejection ends it.
+        if !ota_final && chunk_size != OTA_CHUNK_SIZE {
+            warn!(
+                "OTA chunk: non-final chunk is {} bytes, not a full sector",
+                chunk_size,
+            );
+            return self
+                .fail_upload(connection, ota, OtaError::ShortChunk)
+                .await;
+        }
+
+        let mut chunk_buffer = [0u8; OTA_CHUNK_SIZE];
+
+        match read_chunk(connection, &mut chunk_buffer, chunk_size).await {
+            Ok(()) => {}
+            Err(ChunkReadError::Eof { read_so_far }) => {
+                warn!(
+                    "OTA chunk: premature EOF at {}/{} bytes",
+                    read_so_far, chunk_size,
+                );
+                return self
+                    .fail_upload(connection, ota, OtaError::ShortUpload)
+                    .await;
+            }
+            Err(ChunkReadError::Io { read_so_far }) => {
+                warn!("OTA chunk: read error after {} bytes", read_so_far);
+                return self
+                    .fail_upload(connection, ota, OtaError::Connection)
+                    .await;
+            }
+        }
+
+        if let Err(error) = ota.write_chunk(&chunk_buffer[..chunk_size]) {
+            warn!("OTA chunk write_chunk failed: {:?}", error);
+            return self.fail_upload(connection, ota, error).await;
+        }
+
+        // Both terms are bounded by the target's max image size.
+        #[allow(clippy::cast_possible_truncation)]
+        ota_session().chunk_written((ota_offset as u32).saturating_add(chunk_size as u32));
+
+        if ota_final {
+            let total_image_bytes = ota_offset.saturating_add(chunk_size as u64);
+            if total_image_bytes < OTA_MIN_IMAGE_BYTES {
+                return self
+                    .fail_upload(connection, ota, OtaError::ShortUpload)
+                    .await;
+            }
+
+            if let Err(error) = ota.finish() {
+                warn!("OTA chunk finish failed: {:?}", error);
+                return self.fail_upload(connection, ota, error).await;
+            }
+
+            self.downgrade_config(ota).await;
+            #[allow(clippy::cast_possible_truncation)]
+            let total_bytes = ota_offset as usize + chunk_size;
+            info!(
+                "OTA chunk upload complete ({} bytes); rebooting into new slot",
+                total_bytes,
+            );
+            ota_session().rebooting();
+            // `finish()` marked the swap, so the reboot happens whether or not
+            // the ack reaches the client; see `handle_ota`.
+            let _ = write_json_response(connection, Status::OK, b"{\"ok\":true}").await;
+            ota.reboot_into_new()
+        }
+        #[allow(clippy::cast_possible_truncation)]
+        let next_offset = ota_offset as usize + chunk_size;
+        let mut ack_buf = [0u8; 40];
+        let mut writer = ubos_http::BufferWriter::new(&mut ack_buf);
+        // Plain integer args, so `write!` cannot fail.
+        let _ = core::write!(writer, "{{\"ok\":true,\"next\":{next_offset}}}");
+        let ack_len = writer.len();
+        write_json_response(connection, Status::OK, &ack_buf[..ack_len]).await
+    }
+
+    /// Serve the `/api/system/*` request that `route` classified as `route`.
+    /// Crate-private because the auth and CSRF gates live in
+    /// `RestApiService::handle`.
+    pub(crate) async fn dispatch<T, const N: usize>(
+        &self,
+        connection: &mut Connection<'_, T, N>,
+        route: Route,
+        path: &str,
+        body: &[u8],
+    ) -> Result<(), HttpError<T::Error>>
+    where
+        T: Read + Write + TcpSplit,
+    {
+        // One scratch per dispatch: the handlers are mutually exclusive.
+        let mut scratch = [0u8; SCRATCH_SIZE];
+        let scratch = &mut scratch[..];
+
+        match route {
+            Route::SystemInfo => self.handle_info(connection, scratch).await,
+            Route::SystemAsic => handle_asic(connection, scratch, self.mining_info).await,
+            Route::SystemThermal => handle_thermal(connection, scratch).await,
+            Route::SystemTemperature => self.handle_temperature(connection, scratch).await,
+            Route::SystemCooling => handle_cooling(connection, scratch).await,
+            Route::SystemStatistics => self.handle_statistics(connection, scratch).await,
+            Route::SystemScoreboard => handle_scoreboard(connection, scratch).await,
+            Route::SystemEvents => handle_events(connection, path).await,
+            Route::SystemEventsCatalog => handle_events_catalog(connection).await,
+            Route::SystemWifiScan | Route::SystemOtaWww => {
+                handle_not_implemented(connection, "unsupported on this platform").await
+            }
+            Route::PauseAck => {
+                crate::events::user_paused();
+                self.manager.send(ManagerMessage::Stop).await;
+                handle_action(connection, "pause").await
+            }
+            Route::ResumeAck => self.handle_resume(connection).await,
+            Route::ThermalClearAck => self.handle_thermal_clear(connection).await,
+            Route::RestartAck => {
+                crate::events::user_restart();
+                handle_action(connection, "restart").await?;
+                ubos_core::reboot::request_reboot();
+                Ok(())
+            }
+            Route::IdentifyAck => handle_action(connection, "identify").await,
+            Route::BlockFoundDismissAck => handle_action(connection, "blockFound/dismiss").await,
+            Route::PatchSystem => handle_patch_system(connection, body.len()).await,
+            Route::FactoryReset => self.handle_factory_reset(connection).await,
+            Route::NetworkGet => self.handle_network_get(connection, scratch).await,
+            Route::NetworkPost => self.handle_network_post(connection, body).await,
+            Route::NetworkConfirm => self.handle_network_confirm(connection).await,
+            Route::NetworkRevert => self.handle_network_revert(connection).await,
+        }
+    }
+}
+
 /// A known route on the `/api/system/*` surface whose body, if it has
 /// one, fits the buffer `RestApiService::handle` reads it into.
 #[derive(PartialEq, Eq, Clone, Copy, Debug)]
@@ -1341,7 +1410,7 @@ pub(crate) enum Dashboard {
 /// What a method of a path reaches, by who serves it.
 #[derive(PartialEq, Eq, Clone, Copy, Debug)]
 pub(crate) enum Endpoint {
-    /// Served by [`dispatch`].
+    /// Served by [`RestApiService::dispatch`].
     System(Route),
     Upload(Upload),
     Dashboard(Dashboard),
@@ -1520,64 +1589,4 @@ pub(crate) fn route(method: &str, path: &str) -> DispatchOutcome {
         .map_or(DispatchOutcome::MethodNotAllowed(entry), |(_, endpoint)| {
             DispatchOutcome::Found(*endpoint)
         })
-}
-
-/// Serve the `/api/system/*` request that `route` classified as `route`.
-/// Crate-private because the auth and CSRF gates live in
-/// `RestApiService::handle`.
-pub(crate) async fn dispatch<T, const N: usize>(
-    connection: &mut Connection<'_, T, N>,
-    service: &RestApiService,
-    route: Route,
-    path: &str,
-    body: &[u8],
-) -> Result<(), HttpError<T::Error>>
-where
-    T: Read + Write + TcpSplit,
-{
-    // One scratch per dispatch: the handlers are mutually exclusive.
-    let mut scratch = [0u8; SCRATCH_SIZE];
-    let scratch = &mut scratch[..];
-
-    match route {
-        Route::SystemInfo => handle_info(connection, scratch, service).await,
-        Route::SystemAsic => handle_asic(connection, scratch, service.mining_info).await,
-        Route::SystemThermal => handle_thermal(connection, scratch).await,
-        Route::SystemTemperature => {
-            handle_temperature(connection, scratch, service.thermal, service.cooling).await
-        }
-        Route::SystemCooling => handle_cooling(connection, scratch).await,
-        Route::SystemStatistics => handle_statistics(connection, scratch, service.net).await,
-        Route::SystemScoreboard => handle_scoreboard(connection, scratch).await,
-        Route::SystemEvents => handle_events(connection, path).await,
-        Route::SystemEventsCatalog => handle_events_catalog(connection).await,
-        Route::SystemWifiScan | Route::SystemOtaWww => {
-            handle_not_implemented(connection, "unsupported on this platform").await
-        }
-        Route::PauseAck => {
-            crate::events::user_paused();
-            service.manager.send(ManagerMessage::Stop).await;
-            handle_action(connection, "pause").await
-        }
-        Route::ResumeAck => handle_resume(connection, service.manager, service.thermal).await,
-        Route::ThermalClearAck => {
-            handle_thermal_clear(connection, service.manager, service.thermal).await
-        }
-        Route::RestartAck => {
-            crate::events::user_restart();
-            handle_action(connection, "restart").await?;
-            ubos_core::reboot::request_reboot();
-            Ok(())
-        }
-        Route::IdentifyAck => handle_action(connection, "identify").await,
-        Route::BlockFoundDismissAck => handle_action(connection, "blockFound/dismiss").await,
-        Route::PatchSystem => handle_patch_system(connection, body.len()).await,
-        Route::FactoryReset => handle_factory_reset(connection, service.config).await,
-        Route::NetworkGet => {
-            handle_network_get(connection, scratch, service.stack, service.config).await
-        }
-        Route::NetworkPost => handle_network_post(connection, body, service.config).await,
-        Route::NetworkConfirm => handle_network_confirm(connection, service.config).await,
-        Route::NetworkRevert => handle_network_revert(connection, service.config).await,
-    }
 }

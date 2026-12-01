@@ -465,14 +465,7 @@ impl Service for RestApiService {
 
         match outcome {
             DispatchOutcome::Found(Endpoint::Upload(Upload::Image)) => {
-                crate::system::handle_ota(
-                    connection,
-                    content_length,
-                    self.manager,
-                    self.mining,
-                    self.config,
-                )
-                .await
+                self.handle_ota(connection, content_length).await
             }
             DispatchOutcome::Found(Endpoint::Upload(Upload::Chunk)) => {
                 let Some(ota_offset) = ota_offset else {
@@ -483,19 +476,11 @@ impl Service for RestApiService {
                     .await;
                 };
                 let ota_final = parts.ota_final.as_deref() == Some("1");
-                crate::system::handle_ota_chunk(
-                    connection,
-                    content_length,
-                    ota_offset,
-                    ota_final,
-                    self.manager,
-                    self.mining,
-                    self.config,
-                )
-                .await
+                self.handle_ota_chunk(connection, content_length, ota_offset, ota_final)
+                    .await
             }
             DispatchOutcome::Found(Endpoint::System(route)) => {
-                crate::system::dispatch(connection, self, route, path, body).await
+                self.dispatch(connection, route, path, body).await
             }
             DispatchOutcome::Found(Endpoint::Dashboard(Dashboard::Info)) => {
                 self.serve_info(connection).await

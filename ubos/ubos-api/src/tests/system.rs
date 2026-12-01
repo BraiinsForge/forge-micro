@@ -69,17 +69,15 @@ fn run_chunk_handler(
     embassy_futures::block_on(async {
         let mut header_buffer = [0u8; HEADER_BUFFER_SIZE];
         let mut connection = connect(&mut header_buffer, &request).await;
-        crate::system::handle_ota_chunk(
-            &mut connection,
-            handler_content_length,
-            ota_offset,
-            ota_final,
-            service.manager,
-            service.mining,
-            service.config,
-        )
-        .await
-        .expect("BUG: handle_ota_chunk returned Err on mock socket");
+        service
+            .handle_ota_chunk(
+                &mut connection,
+                handler_content_length,
+                ota_offset,
+                ota_final,
+            )
+            .await
+            .expect("BUG: handle_ota_chunk returned Err on mock socket");
         answer(connection).0
     })
 }
@@ -836,15 +834,10 @@ fn run_ota_handler(
     let mut handler = pin!(async {
         let mut header_buffer = [0u8; HEADER_BUFFER_SIZE];
         let mut connection = connect(&mut header_buffer, &request).await;
-        crate::system::handle_ota(
-            &mut connection,
-            handler_content_length,
-            service.manager,
-            service.mining,
-            service.config,
-        )
-        .await
-        .expect("BUG: handle_ota returned Err on mock socket");
+        service
+            .handle_ota(&mut connection, handler_content_length)
+            .await
+            .expect("BUG: handle_ota returned Err on mock socket");
         answer(connection).0
     });
     // The mock socket is always ready, so the handler is pending only in
