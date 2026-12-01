@@ -30,15 +30,20 @@ use ubos_core::units::{
     Efficiency, FanPwm, FanRpm, Frequency, Hashrate, Power, Temperature, Voltage,
 };
 
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+
 use crate::board::{
-    BASIC_ROOT, BOARD, LAN_PEER, body, get, pause_reasons, post, request, service, settle,
+    BASIC_ROOT, BOARD, LAN_PEER, Task, body, get, panic_message, pause_reasons, poll, post,
+    request, service, settle,
 };
+use crate::mock_ota::{MockOtaTarget, register};
 use crate::ota::{MAX_BUILD_ID_LEN, OtaPhase, OtaWritePhase, ResetReason};
 use crate::rest::{API_INFO_BODY_BUFFER_SIZE, CONFIG_RESPONSE_BUFFER_SIZE};
 use crate::schema::info::{ApiInfo, ApiInfoChain, ApiInfoOta};
 use crate::schema::state::{ApiChainState, ApiMiningState, ApiPauseReason};
 use rusty_fork::rusty_fork_test;
-use ubos_manager::{PauseReason, PauseReasons};
+use ubos_manager::{Message, PauseReason, PauseReasons};
 use ubos_mining::MiningState;
 use ubos_mining::stats::ChainPresence;
 
@@ -1217,5 +1222,171 @@ rusty_fork_test! {
         let (config, _) = request(LAN_PEER, "DELETE", "/api/config", &[BASIC_ROOT], &[]);
         let (unknown, _) = get("/api/pools");
         assert_eq!((info, config, unknown), (405, 405, 404));
+    }
+}
+
+// --- the uploads and the session watchdog ---
+
+/// One sector of an image, which is larger than the buffer the service
+/// reads a body into.
+const SECTOR: [u8; crate::system::OTA_CHUNK_SIZE] = [0; crate::system::OTA_CHUNK_SIZE];
+
+/// Uploads the first chunk of an image through the service, and lets the
+/// manager handle the pause.
+fn upload_first_chunk(headers: &[&str]) -> (u16, std::string::String) {
+    let mut all = std::vec![BASIC_ROOT, "X-OTA-Offset: 0"];
+    all.extend_from_slice(headers);
+    let answer = request(LAN_PEER, "POST", "/api/system/OTA/chunk", &all, &SECTOR);
+    settle();
+    answer
+}
+
+/// The session watchdog as a board spawns it.
+fn watchdog() -> Task {
+    std::boxed::Box::pin(async {
+        crate::rest::run_ota_session_watchdog(service().manager).await;
+    })
+}
+
+/// Lets `watchdog` run its check at the end of one idle window.
+fn idle_window(watchdog: &mut Task) {
+    poll(watchdog);
+    embassy_time::MockDriver::get().advance(super::OTA_SESSION_IDLE_TIMEOUT);
+    poll(watchdog);
+}
+
+/// The phase of the upload session.
+fn ota_phase() -> OtaPhase {
+    crate::ota::ota_session().snapshot().phase
+}
+
+/// The pause mask of a board that only an upload holds.
+fn ota_pause() -> PauseReasons {
+    PauseReasons::default().assert(PauseReason::OtaUpdate)
+}
+
+rusty_fork_test! {
+    // Both upload routes read the connection themselves. A body the
+    // service read first would be refused as too large for its buffer.
+    #[test]
+    fn a_body_larger_than_the_body_buffer_reaches_the_upload_handlers() {
+        let (image, image_response) = post("/api/system/OTA", &SECTOR);
+        let (chunk, chunk_response) = upload_first_chunk(&[]);
+        assert_eq!(image, 501);
+        assert!(image_response.contains("OTA not available on this board"), "{image_response}");
+        assert_eq!(chunk, 501);
+        assert!(chunk_response.contains("OTA not available on this board"), "{chunk_response}");
+        assert!(pause_reasons().is_empty());
+    }
+
+    #[test]
+    fn a_first_chunk_starts_the_session_and_keeps_mining_stopped() {
+        register(MockOtaTarget::succeeds());
+        let (status, response) = upload_first_chunk(&[]);
+        assert_eq!(status, 200);
+        assert_eq!(
+            body(&response),
+            std::format!("{{\"ok\":true,\"next\":{}}}", SECTOR.len())
+        );
+        assert_eq!(ota_phase(), OtaPhase::Uploading);
+        assert_eq!(pause_reasons(), ota_pause());
+    }
+
+    // The mock's reboot panics, which is how the test sees that the
+    // header reached the handler as the end of the image.
+    #[test]
+    fn a_chunk_with_the_final_header_reboots_into_the_image() {
+        register(MockOtaTarget::succeeds());
+        let reached = std::panic::catch_unwind(|| upload_first_chunk(&["X-OTA-Final: 1"]));
+        let panic = reached.expect_err("the handler returned without a reboot");
+        let message = panic_message(&*panic);
+        assert!(message.contains("reboot_into_new reached"), "{message}");
+        assert_eq!(ota_phase(), OtaPhase::Rebooting);
+    }
+
+    // A client that vanished mid-upload must not leave the board stopped.
+    // The first window sees the chunk that arrived, and the second sees
+    // no progress.
+    #[test]
+    fn the_watchdog_aborts_an_upload_that_stopped_and_resumes_mining() {
+        let mock = MockOtaTarget::succeeds();
+        let aborts = Arc::clone(&mock.aborts);
+        register(mock);
+        upload_first_chunk(&[]);
+        assert_eq!(pause_reasons(), ota_pause());
+        let mut watchdog = watchdog();
+
+        idle_window(&mut watchdog);
+        assert_eq!(aborts.load(Ordering::Relaxed), 0);
+        idle_window(&mut watchdog);
+        settle();
+
+        assert_eq!(aborts.load(Ordering::Relaxed), 1);
+        assert_eq!(ota_phase(), OtaPhase::Idle);
+        assert!(pause_reasons().is_empty());
+    }
+
+    #[test]
+    fn the_watchdog_leaves_an_upload_that_still_gets_chunks() {
+        let mock = MockOtaTarget::succeeds();
+        let aborts = Arc::clone(&mock.aborts);
+        register(mock);
+        upload_first_chunk(&[]);
+        let mut watchdog = watchdog();
+
+        let sector = u32::try_from(SECTOR.len()).expect("a sector length fits u32");
+        for chunk in 2..5 {
+            idle_window(&mut watchdog);
+            crate::ota::ota_session().chunk_written(chunk * sector);
+        }
+        settle();
+
+        assert_eq!(aborts.load(Ordering::Relaxed), 0);
+        assert_eq!(ota_phase(), OtaPhase::Uploading);
+        assert_eq!(pause_reasons(), ota_pause());
+    }
+
+    // A handler that holds the target is writing a chunk and cleans up
+    // after itself, so the watchdog waits for the window after it.
+    #[test]
+    fn the_watchdog_waits_while_a_handler_holds_the_target() {
+        let mock = MockOtaTarget::succeeds();
+        let aborts = Arc::clone(&mock.aborts);
+        register(mock);
+        upload_first_chunk(&[]);
+        let mut watchdog = watchdog();
+        idle_window(&mut watchdog);
+
+        let held = embassy_futures::block_on(crate::ota::target_mutex().lock());
+        idle_window(&mut watchdog);
+        settle();
+        assert_eq!(aborts.load(Ordering::Relaxed), 0);
+        assert_eq!(pause_reasons(), ota_pause());
+        drop(held);
+        poll(&mut watchdog);
+        assert_eq!(
+            aborts.load(Ordering::Relaxed),
+            0,
+            "the watchdog acts at the end of a window and not when the target is free"
+        );
+
+        idle_window(&mut watchdog);
+        settle();
+        assert_eq!(aborts.load(Ordering::Relaxed), 1);
+        assert!(pause_reasons().is_empty());
+    }
+
+    // The one-request upload and a failed session hold the pause with no
+    // chunk session open, and the watchdog must not end it for them.
+    #[test]
+    fn the_watchdog_ends_no_pause_while_no_chunk_session_is_open() {
+        embassy_futures::block_on(service().manager.send(Message::OtaBegin));
+        settle();
+        let mut watchdog = watchdog();
+        idle_window(&mut watchdog);
+        idle_window(&mut watchdog);
+        settle();
+        assert_eq!(ota_phase(), OtaPhase::Idle);
+        assert_eq!(pause_reasons(), ota_pause());
     }
 }

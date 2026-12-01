@@ -332,3 +332,9 @@ pub(crate) fn panic_message(panic: &(dyn core::any::Any + Send)) -> std::string:
 pub(crate) fn pause_reasons() -> ubos_manager::PauseReasons {
     service().manager.pause_reasons()
 }
+
+/// Polls `task` once.
+pub(crate) fn poll(task: &mut Task) {
+    let mut cx = core::task::Context::from_waker(core::task::Waker::noop());
+    let _ = task.as_mut().poll(&mut cx);
+}
