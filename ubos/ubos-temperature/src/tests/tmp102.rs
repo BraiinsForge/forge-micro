@@ -67,3 +67,114 @@ fn negative_half_degree() {
         Temperature::from_millicelsius(-500)
     );
 }
+
+// ---------------------------------------------------------------------------
+// Register reads and fault classification
+// ---------------------------------------------------------------------------
+
+extern crate std;
+
+use embedded_hal_async::i2c::ErrorKind;
+use embedded_hal_mock::eh1::i2c::{Mock, Transaction};
+use std::vec;
+
+use crate::{Reading, ReadingError, SensorFault};
+
+const ADDRESS: u8 = 0x4a;
+
+const SENSOR: Tmp102 = Tmp102 {
+    address: ADDRESS,
+    local: TempSource::Psu,
+};
+
+/// The read of the temperature register that answers `word`.
+fn reads(word: [u8; 2]) -> Transaction {
+    Transaction::write_read(ADDRESS, vec![REG_TEMPERATURE], word.to_vec())
+}
+
+/// Reads the temperature over a bus that expects `transaction`, and
+/// checks that the driver made it.
+fn read(transaction: Transaction) -> Result<Temperature, Error<ErrorKind>> {
+    let mut bus = Mock::new(&[transaction]);
+    let result = embassy_futures::block_on(SENSOR.read_temperature(&mut bus));
+    bus.done();
+    result
+}
+
+fn read_all(transaction: Transaction) -> Readings<ErrorKind> {
+    let mut bus = Mock::new(&[transaction]);
+    let readings = embassy_futures::block_on(SENSOR.read_temperatures(&mut bus));
+    bus.done();
+    readings
+}
+
+#[test]
+fn reads_the_temperature_register_of_its_address() {
+    // 85.5 °C is 1368 steps, left-justified to 0x5580.
+    assert_eq!(
+        read(reads([0x55, 0x80])),
+        Ok(Temperature::from_millicelsius(85_500))
+    );
+}
+
+#[test]
+fn accepts_the_lower_limit_of_the_operating_range() {
+    // -55 °C is -880 steps, left-justified to 0xC900.
+    assert_eq!(
+        read(reads([0xC9, 0x00])),
+        Ok(Temperature::from_millicelsius(-55_000))
+    );
+}
+
+#[test]
+fn refuses_a_reading_below_the_operating_range() {
+    // One step below the -55 °C limit.
+    assert_eq!(
+        read(reads([0xC8, 0xF0])),
+        Err(Error::OutOfRange(Temperature::from_millicelsius(-55_062)))
+    );
+    // The negative full scale of the register.
+    assert_eq!(
+        read(reads([0x80, 0x00])),
+        Err(Error::OutOfRange(Temperature::from_millicelsius(-128_000)))
+    );
+}
+
+#[test]
+fn reports_a_bus_error() {
+    assert_eq!(
+        read(reads([0, 0]).with_error(ErrorKind::Other)),
+        Err(Error::I2c(ErrorKind::Other))
+    );
+}
+
+#[test]
+fn the_reading_is_tagged_with_its_source() {
+    assert_eq!(
+        read_all(reads([0x55, 0x00])).as_slice(),
+        [Ok(Reading {
+            source: TempSource::Psu,
+            value: Temperature::from_millicelsius(85_000),
+        })]
+    );
+}
+
+// A refused value reaches the caller as a fault under the sensor's
+// source, so a broken sensor is never a missing entry.
+#[test]
+fn a_fault_is_reported_under_its_source() {
+    assert_eq!(
+        read_all(reads([0x80, 0x00])).as_slice(),
+        [Err(ReadingError {
+            source: TempSource::Psu,
+            fault: SensorFault::OutOfRange(Temperature::from_millicelsius(-128_000)),
+        })]
+    );
+    assert_eq!(
+        read_all(reads([0, 0]).with_error(ErrorKind::Other)).as_slice(),
+        [Err(ReadingError {
+            source: TempSource::Psu,
+            fault: SensorFault::I2c(ErrorKind::Other),
+        })]
+    );
+}
