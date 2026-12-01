@@ -33,6 +33,10 @@
 #[cfg(test)]
 extern crate std;
 
+#[cfg(test)]
+#[path = "tests/doubles.rs"]
+mod tests_doubles;
+
 pub mod asic_session;
 pub mod connector;
 pub mod extension;

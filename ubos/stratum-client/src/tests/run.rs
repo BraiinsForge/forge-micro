@@ -26,6 +26,7 @@ use rusty_fork::rusty_fork_test;
 use crate::asic_session::AsicSession;
 use crate::extension::{NoExtension, SessionExtension};
 use crate::state::StratumState;
+use crate::tests_doubles::{FailingClient, NullTransport};
 use mining_protocol::{ExtensionFrame, JobId, LazyMerkle, MiningClientVisitor, MiningJob};
 
 const SAMPLE_PREV_HASH: [u8; 32] = [0x11; 32];
@@ -191,52 +192,6 @@ rusty_fork_test! {
     }
 }
 
-/// Client whose handshake always fails, ending the session at once.
-struct FailingClient;
-
-impl MiningClient for FailingClient {
-    async fn connect<T: Read + Write>(&mut self, _transport: &mut T) -> Result<(), Error> {
-        Err(Error::Transport)
-    }
-
-    fn submit(&mut self, _share: &Share<'_>) -> Result<(), Error> {
-        Ok(())
-    }
-
-    fn user(&self) -> &'static str {
-        "failing"
-    }
-
-    async fn drive<T: Read + Write>(&mut self, _transport: &mut T) -> Result<DriveEvent, Error> {
-        Err(Error::Transport)
-    }
-
-    fn accept<V: MiningClientVisitor>(&mut self, _visitor: &mut V) {}
-}
-
-/// Transport the failing client never touches.
-struct NullTransport;
-
-impl embedded_io_async::ErrorType for NullTransport {
-    type Error = core::convert::Infallible;
-}
-
-impl Read for NullTransport {
-    async fn read(&mut self, _buf: &mut [u8]) -> Result<usize, Self::Error> {
-        Ok(0)
-    }
-}
-
-impl Write for NullTransport {
-    async fn write(&mut self, buf: &[u8]) -> Result<usize, Self::Error> {
-        Ok(buf.len())
-    }
-
-    async fn flush(&mut self) -> Result<(), Self::Error> {
-        Ok(())
-    }
-}
-
 rusty_fork_test! {
     // A session that ends empties its slot's work cell, so the dispatcher
     // stops handing the chip a dead pool's job.
@@ -250,7 +205,7 @@ rusty_fork_test! {
         assert!(receiver.contains_value());
 
         let result = embassy_futures::block_on(run_stratum_client(
-            &mut FailingClient,
+            &mut FailingClient::new(Error::Transport),
             &mut NullTransport,
             asic.pool_handle(0),
             &mut state,
