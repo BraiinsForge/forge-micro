@@ -39,12 +39,12 @@ use rusty_fork::rusty_fork_test;
 use ubos_config::{
     DefaultTuning, FileStorage, MiningBounds, MiningInfo, Runner as ConfigRunner, TunerInfo,
 };
-use ubos_core::units::Temperature;
+use ubos_core::units::{Frequency, Temperature, Voltage};
 
 use ubos_temperature::{Handle as Readings, Reading, ReadingSource, TempSource};
 
 use super::run;
-use super::test_support::{clock, default_config};
+use super::test_support::{DEFAULTS, clock, default_config};
 
 /// The directory of the config store of one test, removed when the test
 /// ends.
@@ -69,12 +69,24 @@ impl Drop for StoreDir {
 }
 
 /// The bounds of a machine that offers the fixed tuner alone.
-static BOUNDS: MiningBounds =
-    ubos_machine::BMM101_HASHBOARD.bounds(&[TunerInfo::Fixed { name: "Fixed" }], None);
+static BOUNDS: MiningBounds = ubos_config::bounds(
+    Frequency::from_mhz(400)..=Frequency::from_mhz(600),
+    Voltage::from_mv(1675),
+    &[TunerInfo::Fixed { name: "Fixed" }],
+    None,
+);
 
 /// The mining metadata the config task runs on. The defaults it publishes
 /// are those of [`default_config`].
-static INFO: MiningInfo = ubos_machine::BMM101_HASHBOARD.mining_info(&BOUNDS, DefaultTuning::Fixed);
+static INFO: MiningInfo = ubos_config::mining_info(
+    "BM1362",
+    "miniminer",
+    "blue",
+    4,
+    &DEFAULTS,
+    &BOUNDS,
+    DefaultTuning::Fixed,
+);
 
 /// The real config task over an empty store, which publishes the defaults
 /// on its first poll. `run` waits for that publish before it reads
@@ -84,17 +96,7 @@ fn run_config<'a>(
     runner: &'a mut ConfigRunner,
 ) -> impl Future<Output = core::convert::Infallible> + use<'a> {
     let dir = store.0.clone();
-    async move {
-        ubos_config::run(
-            runner,
-            FileStorage::new(dir),
-            &ubos_machine::BMM101_HASHBOARD.defaults,
-            &INFO,
-            None,
-            None,
-        )
-        .await
-    }
+    async move { ubos_config::run(runner, FileStorage::new(dir), &DEFAULTS, &INFO, None, None).await }
 }
 
 /// Polls per phase. One tick's chain of awaits is a handful of polls, so

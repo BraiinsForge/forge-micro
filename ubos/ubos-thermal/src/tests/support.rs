@@ -22,6 +22,8 @@
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use ubos_core::units::{Efficiency, FanPwm, Frequency, Temperature, Voltage};
+
 /// Serialises every test that reads the mock clock: they share the
 /// clock, the config watch and the global gauge channel.
 static LOOP_MUTEX: Mutex<()> = Mutex::new(());
@@ -31,11 +33,27 @@ pub(crate) fn clock() -> MutexGuard<'static, ()> {
     LOOP_MUTEX.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// The defaults of the hashboard the tests run on.
+pub(crate) static DEFAULTS: ubos_config::HashboardDefaults = ubos_config::HashboardDefaults {
+    frequency: Frequency::from_mhz(525),
+    voltage: Voltage::from_mv(1400),
+    efficiency: Efficiency::from_mj_per_th(
+        core::num::NonZeroU32::new(40_000).expect("BUG: efficiency is zero"),
+    ),
+    dangerous: ubos_config::TemperatureDescriptor {
+        chip: None,
+        hashboard: Some(Temperature::from_celsius(83)),
+    },
+    cooling_target: ubos_config::PidTarget {
+        source: ubos_config::Source::Hashboard,
+        statistic: ubos_config::Statistic::Max,
+        temp: Temperature::from_celsius(60),
+    },
+    min_fan_pwm: FanPwm::from_percent(20),
+};
+
 /// The config that a first boot builds for the hashboard the tests run
 /// on.
 pub(crate) fn default_config() -> ubos_config::Config {
-    ubos_config::Config::for_board(
-        &ubos_machine::BMM101_HASHBOARD.defaults,
-        ubos_config::DefaultTuning::Fixed,
-    )
+    ubos_config::Config::for_board(&DEFAULTS, ubos_config::DefaultTuning::Fixed)
 }

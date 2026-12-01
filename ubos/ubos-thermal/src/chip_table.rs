@@ -29,9 +29,8 @@ use core::num::NonZeroU16;
 
 use embassy_time::Instant;
 use portable_atomic::{AtomicI32, AtomicU64, Ordering};
-use ubos_core::index::ChipAddress;
+use ubos_core::index::{ChipAddress, MAX_CHAINS};
 use ubos_core::units::Temperature;
-use ubos_machine::MAX_CHAINS;
 
 #[cfg(test)]
 #[path = "tests/chip_table.rs"]

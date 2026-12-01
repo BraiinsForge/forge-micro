@@ -23,9 +23,8 @@
 //! read them through [`crate::Handle::chains`].
 
 use portable_atomic::{AtomicI32, Ordering};
-use ubos_core::index::HashboardIndex;
+use ubos_core::index::{HashboardIndex, MAX_CHAINS};
 use ubos_core::units::Temperature;
-use ubos_machine::MAX_CHAINS;
 
 /// Sentinel in `hottest_mc` before any reading lands; no sensor reports
 /// it.

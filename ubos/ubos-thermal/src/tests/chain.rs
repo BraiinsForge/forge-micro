@@ -159,7 +159,7 @@ fn a_submitted_die_is_the_last_die_of_its_chip() {
     thermal.submit_chip(HashboardIndex(1), ChipAddress::One(2), die);
     // A chain beyond the slots of a machine has no table, and its die is
     // ignored.
-    let beyond = HashboardIndex::range(ubos_machine::MAX_CHAINS + 1)
+    let beyond = HashboardIndex::range(ubos_core::index::MAX_CHAINS + 1)
         .last()
         .expect("the range is not empty");
     thermal.submit_chip(beyond, ChipAddress::One(0), die);
