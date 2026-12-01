@@ -35,8 +35,8 @@ use rand_chacha::ChaCha20Rng;
 use rand_chacha::rand_core::{Rng, SeedableRng};
 use static_cell::{ConstStaticCell, StaticCell};
 use stratum_client::{
-    NtimeRoll, PoolConnector, RECONNECT_DELAY, SESSION_REJECTED_DELAY, SOCKET_TIMEOUT,
-    STRATUM_TCP_BUFFER_SIZE, SessionError, SessionExtension, StratumState,
+    NtimeRoll, Outages, PoolConnector, SOCKET_TIMEOUT, STRATUM_TCP_BUFFER_SIZE, SessionEnd,
+    SessionError, SessionExtension, StratumState,
 };
 use ubos_logging::{Debug2Format, info, warn};
 
@@ -213,6 +213,7 @@ pub async fn run_stratum_session<const N: usize>(
     // Set once the slot has had a pool, so a slot whose pool is removed
     // keeps its counter series current instead of leaving a stale sample.
     let mut had_pool = false;
+    let mut outages = Outages::<ubos_config::PoolEntry>::default();
 
     loop {
         // Teardown boundary: the slot's work cell must not offer a
@@ -246,6 +247,12 @@ pub async fn run_stratum_session<const N: usize>(
         had_pool = true;
 
         let one_session = async {
+            // An attempt made before the stack has a link and an address
+            // fails for a pool that is healthy, and would record it as
+            // unreachable. A static address is up with the cable out, so
+            // the link is its own wait.
+            stack.wait_link_up().await;
+            stack.wait_config_up().await;
             handle.record_reconnect_attempt();
             let mut connector = TcpConnector {
                 stack,
@@ -294,30 +301,22 @@ pub async fn run_stratum_session<const N: usize>(
                 }
             };
 
-            let delay = match &result {
-                Err(error) => {
-                    log_session_error(slot, error);
-                    if error.is_rejection() {
-                        SESSION_REJECTED_DELAY
-                    } else {
-                        RECONNECT_DELAY
-                    }
-                }
-                Ok(()) => RECONNECT_DELAY,
-            };
+            if let Err(error) = &result {
+                log_session_error(slot, error);
+            }
+            let end = SessionEnd::of(&result);
             // A session that held a job was serving work, so its end is the
             // pool going down and the chains moving to a backup pool.
-            if state.job_ring.current().is_some()
-                && let Ok(pool) = u8::try_from(slot + 1)
-            {
-                warn!(
-                    "stratum-client: pool {} unreachable: {}",
-                    pool,
-                    entry.host.as_str()
-                );
-                stratum_client::events::pool_unreachable(pool);
+            if state.job_ring.current().is_some() {
+                outages.served();
             }
-            Timer::after(delay).await;
+            if let Ok(pool) = u8::try_from(slot + 1) {
+                outages.record(pool, &entry, end);
+            }
+            // The end is told, so a config change during the delay below
+            // must not read this session as one cut short while serving.
+            state.restart();
+            Timer::after(end.retry_delay()).await;
         };
         if matches!(
             select3(
@@ -328,6 +327,12 @@ pub async fn run_stratum_session<const N: usize>(
             .await,
             Either3::Second(_)
         ) {
+            // A session cut short while it served a job never reached its
+            // own end, and the next failure of this pool is the pool going
+            // down.
+            if state.job_ring.current().is_some() {
+                outages.served();
+            }
             info!("stratum-client: pool {} config changed, reconnecting", slot);
         }
     }
