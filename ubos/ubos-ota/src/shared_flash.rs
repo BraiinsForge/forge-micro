@@ -45,6 +45,10 @@ use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embedded_storage::nor_flash::{ErrorType, NorFlash, ReadNorFlash};
 
+#[cfg(test)]
+#[path = "tests/shared_flash.rs"]
+mod tests;
+
 /// Type of the `'static` mutex guarding the one blocking flash driver `F`.
 ///
 /// Exposed so `main` can declare the backing `static` and so an OTA updater
