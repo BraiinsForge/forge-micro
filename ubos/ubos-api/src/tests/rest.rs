@@ -701,4 +701,78 @@ rusty_fork_test! {
         );
     }
 
+    // Before a board installs its ring there is nothing to report, and
+    // the body is still the whole envelope.
+    #[test]
+    fn events_without_a_ring_are_an_empty_list() {
+        let (status, response) = request(LAN_PEER, "GET", "/api/system/events", &[BASIC_ROOT], &[]);
+        assert_eq!(status, 200);
+        assert_eq!(event_seqs(&response), std::vec::Vec::<u32>::new());
+        assert!(response.contains("{\"events\":["), "{response}");
+        assert!(response.contains("]}"), "{response}");
+    }
+
+    // The handler reads the ring in batches. More records than one batch
+    // holds come out once each, oldest first.
+    #[test]
+    fn events_stream_every_record_across_batches() {
+        record_events(RECORDED_EVENTS);
+        let (status, response) = request(LAN_PEER, "GET", "/api/system/events", &[BASIC_ROOT], &[]);
+        assert_eq!(status, 200);
+        assert_eq!(
+            event_seqs(&response),
+            (1..=RECORDED_EVENTS).collect::<std::vec::Vec<u32>>()
+        );
+    }
+
+    // `since` is the last record the client holds, so the answer starts
+    // after it, and a client that holds everything gets an empty list.
+    #[test]
+    fn events_since_a_sequence_number_start_after_it() {
+        record_events(RECORDED_EVENTS);
+        let since = RECORDED_EVENTS - 2;
+        let (_, newer) = request(
+            LAN_PEER,
+            "GET",
+            &std::format!("/api/system/events?since={since}"),
+            &[BASIC_ROOT],
+            &[],
+        );
+        let (_, none) = request(
+            LAN_PEER,
+            "GET",
+            &std::format!("/api/system/events?since={RECORDED_EVENTS}"),
+            &[BASIC_ROOT],
+            &[],
+        );
+        assert_eq!(event_seqs(&newer), [RECORDED_EVENTS - 1, RECORDED_EVENTS]);
+        assert_eq!(event_seqs(&none), std::vec::Vec::<u32>::new());
+    }
+}
+
+/// More records than the handler reads in one batch, and fewer than the
+/// ring of [`record_events`] holds.
+const RECORDED_EVENTS: u32 = 20;
+
+/// Installs a ring and records `count` events in it. The caller runs in a
+/// process of its own, because the ring is installed once.
+fn record_events(count: u32) {
+    let ring = std::boxed::Box::leak(std::boxed::Box::new(ubos_events::RetainedRing::<32>::new()));
+    ubos_events::init(ring, || 0);
+    for code in 0..count {
+        ubos_events::record(code, ubos_events::Severity::Info, &[]);
+    }
+}
+
+/// The `seq` of each record in a response, in the order the body lists
+/// them. The body is chunked, so it is searched and not parsed.
+fn event_seqs(response: &str) -> std::vec::Vec<u32> {
+    response
+        .split("\"seq\":")
+        .skip(1)
+        .map(|rest| {
+            let digits = rest.split(',').next().expect("BUG: split yields one item");
+            digits.parse().expect("BUG: seq is a decimal number")
+        })
+        .collect()
 }
