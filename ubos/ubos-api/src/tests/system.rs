@@ -26,7 +26,7 @@
 extern crate std;
 
 use core::pin::pin;
-use core::task::{Context, Waker};
+use core::task::{Context, Poll, Waker};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
@@ -786,6 +786,167 @@ fn system_info_hw_info_serializes_unpublished_versions_as_null() {
         "expected null productName, nominalHashrate, bootloaderVersion, fanControllerVersion, \
          and hashboardIds in {json}"
     );
+}
+
+// ---------------------------------------------------------------------------
+// One-request OTA upload tests
+// ---------------------------------------------------------------------------
+
+/// An image of two whole sectors and a part of a third, so an upload
+/// passes the sector loop more than once and ends on a short read.
+const IMAGE: [u8; 2 * OTA_CHUNK_SIZE + 100] = [0; 2 * OTA_CHUNK_SIZE + 100];
+
+/// The length of [`IMAGE`] as the REST layer parses it.
+const IMAGE_LENGTH: Option<u64> = Some(IMAGE.len() as u64);
+
+/// Drive `handle_ota` on the board with `body` under a `Content-Length`
+/// of `content_length_header`, then let the manager of the board handle
+/// what the handler sent. Returns the status and the pause mask.
+///
+/// `handler_content_length` is the length the REST layer parsed, apart from
+/// the header for the reason [`run_chunk_handler`] gives.
+fn run_ota_handler(
+    content_length_header: usize,
+    body: &[u8],
+    handler_content_length: Option<u64>,
+) -> (u16, PauseReasons) {
+    let request = raw_request("POST", "/api/system/OTA", content_length_header, &[], body);
+    let service = service();
+    let mut handler = pin!(async {
+        let mut header_buffer = [0u8; HEADER_BUFFER_SIZE];
+        let mut connection = connect(&mut header_buffer, &request).await;
+        crate::system::handle_ota(
+            &mut connection,
+            handler_content_length,
+            service.manager,
+            service.mining,
+            service.config,
+        )
+        .await
+        .expect("BUG: handle_ota returned Err on mock socket");
+        answer(connection).0
+    });
+    // The mock socket is always ready, so the handler is pending only in
+    // its wait after a sector, and the clock moves past that wait.
+    let mut cx = Context::from_waker(Waker::noop());
+    let status = loop {
+        if let Poll::Ready(status) = handler.as_mut().poll(&mut cx) {
+            break status;
+        }
+        embassy_time::MockDriver::get().advance(embassy_time::Duration::from_millis(
+            super::OTA_DRAIN_DELAY_MS,
+        ));
+    };
+    settle();
+    (status, pause_reasons())
+}
+
+/// Upload the whole [`IMAGE`] and return the status and the pause mask.
+fn upload_image() -> (u16, PauseReasons) {
+    run_ota_handler(IMAGE.len(), &IMAGE, IMAGE_LENGTH)
+}
+
+rusty_fork_test! {
+    // The three checks of the length run before the target is taken, so
+    // they answer on a board with no target and leave mining alone.
+    #[test]
+    fn ota_without_content_length_returns_411() {
+        assert_eq!(run_ota_handler(1, &[0u8], None), (411, PauseReasons::default()));
+    }
+
+    #[test]
+    fn ota_image_over_the_slot_size_returns_413() {
+        let oversize = super::OTA_MAX_IMAGE_BYTES + 1;
+        assert_eq!(
+            run_ota_handler(1, &[0u8], Some(oversize)),
+            (413, PauseReasons::default())
+        );
+    }
+
+    #[test]
+    fn ota_image_under_the_minimum_returns_400() {
+        let undersize = super::OTA_MIN_IMAGE_BYTES - 1;
+        assert_eq!(
+            run_ota_handler(1, &[0u8], Some(undersize)),
+            (400, PauseReasons::default())
+        );
+    }
+
+    #[test]
+    fn ota_without_a_target_returns_501() {
+        assert_eq!(upload_image(), (501, PauseReasons::default()));
+    }
+
+    // A second upload that finds the target locked is refused with 409
+    // and leaves mining alone, because the first upload owns the pause.
+    #[test]
+    fn ota_while_another_upload_holds_the_target_returns_409() {
+        register(MockOtaTarget::succeeds());
+        let _held = embassy_futures::block_on(crate::ota::target_mutex().lock());
+        assert_eq!(upload_image(), (409, PauseReasons::default()));
+    }
+
+    // A board without the OTA partition layout refuses with 409, and
+    // mining resumes.
+    #[test]
+    fn ota_on_an_unprovisioned_board_returns_409_and_resumes_mining() {
+        register(MockOtaTarget::fails_begin(OtaError::NoPartitionTable));
+        assert_eq!(upload_image(), (409, PauseReasons::default()));
+    }
+
+    // Any other `begin` failure answers 500, and mining resumes.
+    #[test]
+    fn ota_begin_failure_returns_500_and_resumes_mining() {
+        register(MockOtaTarget::fails_begin(OtaError::Flash));
+        assert_eq!(upload_image(), (500, PauseReasons::default()));
+    }
+
+    // A body that ends before its `Content-Length` aborts the session with
+    // 400 after the sectors that did arrive, and mining resumes.
+    #[test]
+    fn ota_truncated_body_aborts_the_session_and_resumes_mining() {
+        let mock = MockOtaTarget::succeeds();
+        let aborts = Arc::clone(&mock.aborts);
+        register(mock);
+        assert_eq!(
+            run_ota_handler(IMAGE.len(), &IMAGE[..=OTA_CHUNK_SIZE], IMAGE_LENGTH),
+            (400, PauseReasons::default())
+        );
+        assert_eq!(aborts.load(Ordering::Relaxed), 1);
+    }
+
+    // A failed flash write aborts the session with 500, and mining resumes.
+    #[test]
+    fn ota_write_failure_aborts_the_session_and_resumes_mining() {
+        let mock = MockOtaTarget::fails_writes(OtaError::Flash);
+        let aborts = Arc::clone(&mock.aborts);
+        register(mock);
+        assert_eq!(upload_image(), (500, PauseReasons::default()));
+        assert_eq!(aborts.load(Ordering::Relaxed), 1);
+    }
+
+    // An image whose `finish` fails aborts the session with 500, does not
+    // reboot, and mining resumes on the image that still runs.
+    #[test]
+    fn ota_finish_failure_aborts_without_rebooting_and_resumes_mining() {
+        let mock = MockOtaTarget::fails_finish(OtaError::Flash);
+        let aborts = Arc::clone(&mock.aborts);
+        register(mock);
+        assert_eq!(upload_image(), (500, PauseReasons::default()));
+        assert_eq!(aborts.load(Ordering::Relaxed), 1);
+    }
+
+    // A whole image that finishes reboots into the new slot. The mock's
+    // reboot panics, and the test catches it for the reason the chunk
+    // test of the same exit gives.
+    #[test]
+    fn ota_success_reboots_into_the_new_image() {
+        register(MockOtaTarget::succeeds());
+        let reached = std::panic::catch_unwind(upload_image);
+        let panic = reached.expect_err("the handler returned without a reboot");
+        let message = panic_message(&*panic);
+        assert!(message.contains("reboot_into_new reached"), "{message}");
+    }
 }
 
 // ---------------------------------------------------------------------------
