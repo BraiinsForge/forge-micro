@@ -379,12 +379,10 @@ impl Cooling {
     /// stands until the next reading, because a value of another kind would
     /// reach the PID as its input.
     ///
-    /// A run of readings without a measurement skips the PID update, so the
-    /// first reading after the run computes its derivative against a pre-run
-    /// value. That is safe because the fan parks at full across the whole run,
-    /// so the stale derivative never drives it. The input smoother restarts
-    /// after any hold, because a stale input would drive the fan on every tick
-    /// until the smoother caught up.
+    /// A run of readings without a measurement skips the PID update. The
+    /// input smoother and the derivative restart after any hold, because a
+    /// stale value in either would drive the fan on every tick until its
+    /// smoother caught up.
     fn on_reading(&mut self, reading: PidTemperature, now: Instant) -> Step {
         self.last_reading = now;
         let note = (self.hold == Hold::Stalled).then_some(Note::Recovered);
@@ -439,8 +437,7 @@ impl Cooling {
     }
 
     /// Leave a hold on a reading that measured, restarting the input
-    /// smoother, because a stale input would drive the fan until the
-    /// smoother caught up.
+    /// smoother and the derivative, see [`Self::on_reading`].
     fn leave_hold(&mut self) {
         if self.hold != Hold::None {
             self.control.forget_input();

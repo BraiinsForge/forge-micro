@@ -219,3 +219,21 @@ fn forget_input_takes_the_next_sample_as_it_is() {
     control.forget_input();
     assert_eq!(control.update(degrees(80)), FanPwm::from_percent(80));
 }
+
+#[test]
+fn forget_input_keeps_a_jump_of_the_temperature_out_of_the_derivative() {
+    let derivative_only = PidTuning {
+        proportional: 0,
+        integral: 0,
+        derivative: -100_000,
+        derivative_half_decay_secs: 20,
+        input_half_decay_secs: 0,
+    };
+    let mut control = TempControl::new(derivative_only, FanPwm::ZERO);
+    control.set_target(degrees(0));
+    assert_eq!(control.update(degrees(40)), FanPwm::ZERO);
+    control.forget_input();
+    assert_eq!(control.update(degrees(80)), FanPwm::ZERO);
+    // Without the call the same jump reaches the fan.
+    assert_eq!(control.update(degrees(120)), FanPwm::FULL);
+}

@@ -125,6 +125,14 @@ impl PidController {
         self.err_sum = self.err_sum.clamp(min, max);
     }
 
+    /// Drop the smoothed error, so the derivative starts from the next
+    /// error. An error from before a gap would reach the derivative as a
+    /// step, and the step would drive the fan for the life of the
+    /// smoother.
+    pub const fn forget_error(&mut self) {
+        self.prev_smoothed_error = None;
+    }
+
     /// One PID step over `error`, which is `target - measurement`.
     /// `settled` holds the derivative at its last value and damps the
     /// integral gain.
@@ -248,11 +256,13 @@ impl TempControl {
         self.target = target;
     }
 
-    /// Drop the smoothed temperature, so the next sample is taken as it
-    /// is. A caller that skipped samples uses it, because the board may
-    /// have moved far from the smoothed value in the gap.
+    /// Drop the smoothed temperature and the smoothed error of the
+    /// derivative, so the next sample is taken as it is. A caller that
+    /// skipped samples uses it, because the board may have moved far
+    /// from both in the gap.
     pub fn forget_input(&mut self) {
         self.smoothed_temp_c = None;
+        self.pid.forget_error();
     }
 
     /// The next fan percent from the latest sample. Called once per
