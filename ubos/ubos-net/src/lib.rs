@@ -62,4 +62,5 @@ ubos_events::events! {
     // each retry. The loss is accepted, because the ring has no reader
     // while the board has no network.
     ethernet_init_failed() error = "Ethernet chip init failed, the board resets",
+    ntp_synced(boot_time: u32) info = "Time synced, the boot was at {}",
 }

@@ -332,16 +332,25 @@ impl Publisher {
 
     /// Publish the NTP epoch offset after a successful sync, leaving the
     /// IPv4 and MAC fields untouched.
+    ///
+    /// Records `ntp_synced` for a sync that [`crate::ntp::sync_is_news`]
+    /// names, with the compare under the Watch mutex as in
+    /// [`Self::set_ipv4`]. The record comes after the store, so it takes a
+    /// wall time.
     pub fn set_ntp_offset(&self, offset: u64) {
+        let news = Cell::new(false);
         STATE_WATCH.sender().send_if_modified(|state| {
             let state = state.get_or_insert_with(NetState::default);
-            if state.ntp_offset == Some(offset) {
-                false
-            } else {
-                state.ntp_offset = Some(offset);
-                true
-            }
+            news.set(crate::ntp::sync_is_news(state.ntp_offset, offset));
+            let modified = state.ntp_offset != Some(offset);
+            state.ntp_offset = Some(offset);
+            modified
         });
+        if news.get() {
+            crate::events::ntp_synced(u32::try_from(offset).unwrap_or(u32::MAX));
+        } else {
+            info!("ntp time synced: offset {}s", offset);
+        }
     }
 }
 
@@ -437,7 +446,6 @@ pub async fn fetch_ntp_time(
         crate::ntp::parse_timestamp_secs(&response[..length]).ok_or("ntp parse failed")?;
     let uptime_secs = Instant::now().as_secs();
     let offset = unix_secs.saturating_sub(uptime_secs);
-    info!("ntp time synced: offset {}s", offset);
     publisher.set_ntp_offset(offset);
 
     Ok(())

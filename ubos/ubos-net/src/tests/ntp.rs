@@ -48,6 +48,35 @@ fn parse_ntp_seconds_before_unix_epoch() {
 }
 
 #[test]
+fn the_first_sync_of_a_boot_is_news() {
+    assert!(sync_is_news(None, 1_700_000_000));
+}
+
+#[test]
+fn a_sync_within_the_jump_limit_is_no_news() {
+    assert!(!sync_is_news(
+        Some(1_700_000_000),
+        1_700_000_000 + OFFSET_JUMP_SECS
+    ));
+    assert!(!sync_is_news(
+        Some(1_700_000_000),
+        1_700_000_000 - OFFSET_JUMP_SECS
+    ));
+}
+
+#[test]
+fn a_jump_of_the_clock_is_news_in_both_directions() {
+    assert!(sync_is_news(
+        Some(1_700_000_000),
+        1_700_000_000 + OFFSET_JUMP_SECS + 1
+    ));
+    assert!(sync_is_news(
+        Some(1_700_000_000),
+        1_700_000_000 - OFFSET_JUMP_SECS - 1
+    ));
+}
+
+#[test]
 fn format_midnight() {
     assert_eq!(format_utc_time(0).as_str(), "00:00:00 UTC");
 }

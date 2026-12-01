@@ -54,6 +54,18 @@ impl Ntp {
     pub const PACKET_SIZE: usize = 48;
 }
 
+/// The move of the clock offset, in seconds, above which a later sync is a
+/// jump of the wall clock and not the drift of the oscillator.
+const OFFSET_JUMP_SECS: u64 = 5;
+
+/// Whether a sync that moves the clock offset from `old` to `new` gets an
+/// `ntp_synced` event: the first sync of a boot, or a jump of the clock. A
+/// reader of the ring needs no record for a sync that moves no timestamp.
+#[must_use]
+pub(crate) fn sync_is_news(old: Option<u64>, new: u64) -> bool {
+    old.is_none_or(|old| old.abs_diff(new) > OFFSET_JUMP_SECS)
+}
+
 /// NTP epoch (1900-01-01) to Unix epoch (1970-01-01) offset in seconds.
 const NTP_TO_UNIX_OFFSET: u64 = 2_208_988_800;
 
