@@ -46,6 +46,17 @@ struct FakePsu {
     terminated: Cell<bool>,
     polls: Cell<u32>,
     model_asks: Cell<u32>,
+    /// Makes the two power reads and the voltage read fail, as a supply
+    /// whose sensors stopped answering does.
+    sensors_fail: Cell<bool>,
+    input_power: Cell<Power>,
+    output_power: Cell<Power>,
+    output_voltage: Cell<Voltage>,
+    status: Cell<StatusFlags>,
+    status_fails: Cell<bool>,
+    /// The status reads that ended, one at the end of each poll.
+    status_reads: Cell<u32>,
+    names_model: Cell<bool>,
 }
 
 impl FakePsu {
@@ -55,6 +66,14 @@ impl FakePsu {
         } else {
             Ok(value)
         }
+    }
+
+    /// The answer of a sensor read that would carry `value`.
+    fn sensor<T>(&self, value: T) -> Result<T, Error<Infallible>> {
+        if self.sensors_fail.get() {
+            return Err(Error::Timeout);
+        }
+        self.read(value)
     }
 }
 
@@ -84,24 +103,30 @@ impl Psu for FakePsu {
         while self.reads_hang.get() {
             yield_now().await;
         }
-        self.read(Power::from_mw(0))
+        self.sensor(self.input_power.get())
     }
     async fn read_output_power(&self) -> Result<Power, Error<Infallible>> {
         self.calls.borrow_mut().push("read_output_power");
-        self.read(Power::from_mw(0))
+        self.sensor(self.output_power.get())
     }
     async fn read_output_voltage(&self) -> Result<Voltage, Error<Infallible>> {
-        self.read(Voltage::from_mv(0))
+        self.sensor(self.output_voltage.get())
     }
     fn voltage_source(&self) -> VoltageSource {
         VoltageSource::Psu
     }
     async fn read_status(&self) -> Result<StatusFlags, Error<Infallible>> {
-        self.read(StatusFlags::default())
+        self.status_reads.set(self.status_reads.get() + 1);
+        if self.status_fails.get() {
+            return Err(Error::Timeout);
+        }
+        self.read(self.status.get())
     }
     async fn model(&self) -> Option<ModelString> {
         self.model_asks.set(self.model_asks.get() + 1);
-        None
+        self.names_model
+            .get()
+            .then(|| ModelString::try_from(MODEL).expect("the model fits"))
     }
     async fn heartbeat_interval(&self) -> Option<embassy_time::Duration> {
         self.heartbeat_interval.get()
@@ -115,6 +140,9 @@ impl Psu for FakePsu {
     }
     async fn terminate(&self) {}
 }
+
+/// The model the fake supply names when a test asks it to.
+const MODEL: &str = "fake";
 
 /// The interval the fake supply's heartbeat is sent at, short so a test
 /// sees several heartbeats.
@@ -165,7 +193,111 @@ async fn poll_until(future: impl Future, done: impl Fn() -> bool) {
     .await;
 }
 
+/// Wait until the PSU task has ended `count` polls. The status read is the
+/// last driver call of a poll and nothing awaits behind it, so the poll
+/// has published by the time a caller sees the count.
+async fn polls_ended(driver: &FakePsu, count: u32) {
+    poll_until(pending::<()>(), || driver.status_reads.get() >= count).await;
+}
+
+/// The reading the handle holds, which a test asks for after a poll that
+/// published one.
+fn published(handle: Handle) -> PsuReading {
+    handle.current().expect("the poll published a reading")
+}
+
+/// An event ring for the calling test, installed so the test can count
+/// the fault events the PSU task records.
+fn install_event_ring() {
+    let ring = Box::leak(Box::new(ubos_events::RetainedRing::<8>::new()));
+    ubos_events::init(ring, || 0);
+}
+
+/// The codes of the events recorded so far, oldest first.
+fn recorded_events() -> Vec<u32> {
+    let mut records = [ubos_events::EventRecord::EMPTY; 8];
+    let count = ubos_events::snapshot_after(&mut records, 0);
+    records[..count].iter().map(|record| record.code).collect()
+}
+
+/// The code of the fault event, the one event this crate declares.
+const PSU_FAULT: u32 = crate::events::CATALOG[0].code;
+
+/// A status with the overvoltage flag set, as a supply that tripped its
+/// rail reports.
+const TRIPPED: StatusFlags = StatusFlags {
+    current_limit: false,
+    thermal_shutdown: false,
+    overvoltage: true,
+    undervoltage: false,
+};
+
 rusty_fork_test! {
+    #[test]
+    fn fault_flag_that_stays_set_records_one_fault_event() {
+        let (driver, psu, _, mut runner) = fake_supply();
+        install_event_ring();
+        driver.status.set(TRIPPED);
+        beside(psu, &mut runner, async {
+            polls_ended(driver, 1).await;
+            assert_eq!(recorded_events(), [PSU_FAULT]);
+            polls_ended(driver, 2).await;
+        });
+        assert_eq!(recorded_events(), [PSU_FAULT]);
+    }
+
+    #[test]
+    fn clean_status_records_no_fault_event() {
+        let (driver, psu, _, mut runner) = fake_supply();
+        install_event_ring();
+        beside(psu, &mut runner, polls_ended(driver, 1));
+        assert_eq!(recorded_events(), []);
+    }
+
+    #[test]
+    fn failed_sensor_read_before_a_good_sample_publishes_no_reading() {
+        let (driver, psu, handle, mut runner) = fake_supply();
+        driver.sensors_fail.set(true);
+        beside(psu, &mut runner, polls_ended(driver, 1));
+        assert!(handle.current().is_none());
+    }
+
+    #[test]
+    fn failed_status_read_keeps_the_polls_running_and_records_no_fault() {
+        let (driver, psu, handle, mut runner) = fake_supply();
+        install_event_ring();
+        driver.status_fails.set(true);
+        beside(psu, &mut runner, polls_ended(driver, 2));
+        assert_eq!(driver.polls.get(), 2);
+        assert!(!published(handle).sensor_fault);
+        assert_eq!(recorded_events(), []);
+    }
+
+    #[test]
+    fn model_the_driver_names_is_published_and_asked_once() {
+        let (driver, psu, handle, mut runner) = fake_supply();
+        driver.names_model.set(true);
+        assert_eq!(handle.model(), None);
+        beside(psu, &mut runner, polls_ended(driver, 2));
+        assert_eq!(handle.model().as_deref(), Some(MODEL));
+        assert_eq!(driver.model_asks.get(), 1);
+    }
+
+    #[test]
+    fn driver_whose_reads_all_failed_is_asked_for_its_model_again() {
+        let (driver, psu, handle, mut runner) = fake_supply();
+        driver.sensors_fail.set(true);
+        beside(psu, &mut runner, async {
+            polls_ended(driver, 1).await;
+            assert_eq!(handle.model(), None);
+            driver.sensors_fail.set(false);
+            driver.names_model.set(true);
+            polls_ended(driver, 2).await;
+        });
+        assert_eq!(handle.model().as_deref(), Some(MODEL));
+        assert_eq!(driver.model_asks.get(), 2);
+    }
+
     #[test]
     fn set_voltage_records_the_request_and_the_voltage_the_driver_answered() {
         let (_, psu, handle, mut runner) = fake_supply();
