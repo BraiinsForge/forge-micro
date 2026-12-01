@@ -4207,6 +4207,7 @@ dependencies = [
  "ubos-events",
  "ubos-http",
  "ubos-logging",
+ "ubos-machine",
  "ubos-manager",
  "ubos-mdns",
  "ubos-mining",

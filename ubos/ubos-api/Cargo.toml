@@ -44,6 +44,9 @@ ubos-psu          = { workspace = true, default-features = false }
 ubos-thermal      = { workspace = true, default-features = false }
 
 [dev-dependencies]
+# The config task of the service tests starts on the defaults of a
+# hashboard, and this crate names the descriptor it takes.
+ubos-machine      = { workspace = true }
 serde_json        = { workspace = true }
 critical-section  = { workspace = true, features = ["std"] }
 # Each test that takes handles runs in a process of its own.
@@ -54,5 +57,7 @@ embassy-futures   = { workspace = true }
 # supplies that clock, and `generic-queue-8` gives it the timer queue the
 # wait is on.
 embassy-time      = { workspace = true, features = ["mock-driver", "generic-queue-8"] }
+# The handler tests drive each request over the mock socket.
+ubos-http         = { workspace = true, default-features = false, features = ["mock"] }
 # The resume and clear tests publish the flag of thermal as its task does.
 ubos-thermal = { workspace = true, default-features = false, features = ["test-util"] }
