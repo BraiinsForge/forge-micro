@@ -1132,3 +1132,90 @@ rusty_fork_test! {
         );
     }
 }
+
+// --- /api/config ---
+
+/// `admin:secret` as a Basic authorization value.
+const BASIC_ADMIN: &str = "Authorization: Basic YWRtaW46c2VjcmV0";
+
+rusty_fork_test! {
+    #[test]
+    fn the_served_config_leaves_the_api_password_out() {
+        assert!(!committed().api.password.is_empty());
+        let (status, response) = get("/api/config");
+        assert_eq!(status, 200);
+        assert!(
+            response.contains("\"api\":{\"username\":\"root\",\"password\":\"\"}"),
+            "{response}"
+        );
+    }
+
+    // The dashboard posts the body it was served, with the blank password,
+    // and that must change nothing.
+    #[test]
+    fn the_served_config_is_accepted_back_and_changes_nothing() {
+        let before = committed();
+        let (_, served) = get("/api/config");
+        let (status, response) = post("/api/config", body(&served).as_bytes());
+        settle();
+        assert_eq!((status, body(&response)), (200, OK));
+        assert_eq!(committed(), before);
+    }
+
+    #[test]
+    fn a_config_update_with_a_blank_password_keeps_the_stored_one() {
+        let stored = committed().api.password;
+        let (status, _) = post(
+            "/api/config",
+            b"{\"api\":{\"username\":\"admin\",\"password\":\"\"}}",
+        );
+        settle();
+        assert_eq!(status, 200);
+        assert_eq!(committed().api.username.as_str(), "admin");
+        assert_eq!(committed().api.password, stored);
+    }
+
+    // The credential sync runs beside the config task, so the change
+    // holds from the next request on and the old pair is locked out.
+    #[test]
+    fn a_credential_change_locks_out_the_old_credentials() {
+        let (status, _) = post(
+            "/api/config",
+            b"{\"api\":{\"username\":\"admin\",\"password\":\"secret\"}}",
+        );
+        settle();
+        assert_eq!(status, 200);
+        assert_eq!(get("/api/info").0, 401);
+        assert_eq!(request(LAN_PEER, "GET", "/api/info", &[BASIC_ADMIN], &[]).0, 200);
+    }
+
+    #[test]
+    fn a_config_update_that_does_not_parse_or_validate_is_refused() {
+        let before = committed();
+        let (unparsed, unparsed_response) = post("/api/config", b"{\"api\":");
+        let (invalid, invalid_response) = post(
+            "/api/config",
+            b"{\"api\":{\"username\":\"\",\"password\":\"\"}}",
+        );
+        settle();
+        assert_eq!(unparsed, 400);
+        assert_eq!(
+            body(&unparsed_response),
+            "{\"message\":\"invalid config update JSON\"}"
+        );
+        assert_eq!(invalid, 400);
+        assert_eq!(
+            body(&invalid_response),
+            "{\"message\":\"api.username must not be empty\"}"
+        );
+        assert_eq!(committed(), before);
+    }
+
+    #[test]
+    fn a_wrong_method_is_405_and_an_unknown_path_is_404() {
+        let (info, _) = request(LAN_PEER, "PUT", "/api/info", &[BASIC_ROOT], &[]);
+        let (config, _) = request(LAN_PEER, "DELETE", "/api/config", &[BASIC_ROOT], &[]);
+        let (unknown, _) = get("/api/pools");
+        assert_eq!((info, config, unknown), (405, 405, 404));
+    }
+}
