@@ -49,5 +49,10 @@ critical-section  = { workspace = true, features = ["std"] }
 # Each test that takes handles runs in a process of its own.
 rusty-fork        = { workspace = true }
 embassy-futures   = { workspace = true }
+# The one-request upload waits after each sector for the network task, and
+# its tests move the clock past that wait with no real delay. `mock-driver`
+# supplies that clock, and `generic-queue-8` gives it the timer queue the
+# wait is on.
+embassy-time      = { workspace = true, features = ["mock-driver", "generic-queue-8"] }
 # The resume and clear tests publish the flag of thermal as its task does.
 ubos-thermal = { workspace = true, default-features = false, features = ["test-util"] }

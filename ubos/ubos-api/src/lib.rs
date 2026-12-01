@@ -64,7 +64,3 @@ pub use rest::{
 #[cfg(all(test, feature = "schema"))]
 #[path = "tests/openapi.rs"]
 mod openapi_tests;
-
-#[cfg(test)]
-#[path = "tests/time_stubs.rs"]
-mod test_time_stubs;
