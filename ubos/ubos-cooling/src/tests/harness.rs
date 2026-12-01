@@ -72,6 +72,14 @@ pub(crate) struct Runners {
     pub(crate) config: ConfigRunner,
 }
 
+impl Thermal {
+    /// Publish the dangerous temperature flag, as the thermal task does
+    /// on an edge of it.
+    pub(crate) fn publish_dangerous(&self, set: bool) {
+        self.runner.publish_dangerous(set);
+    }
+}
+
 impl Rig {
     pub(crate) fn take() -> (Self, Runners) {
         let dir = std::env::temp_dir().join(format!(

@@ -17,8 +17,8 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! The fan decision: the duty of each step, the failsafe that holds
-//! the fan at full, and the config the loop runs on.
+//! The fan decision: the duty of each step, the holds that keep the PID
+//! from the fan, and the config the loop runs on.
 
 use embassy_time::Duration;
 use ubos_config::{Config, CoolingConfig, FanMode};
@@ -75,20 +75,25 @@ pub(crate) fn log_cooling(prefix: &str, config: &CoolingConfig) {
 }
 
 /// Cadence at which the loop wakes independently of the thermal task:
-/// it reads the tach, republishes telemetry and takes a new fixed duty.
+/// it reads the tach, republishes telemetry and takes the dangerous
+/// temperature flag and a new fixed duty.
 pub(crate) const CONTROL_INTERVAL: Duration = Duration::from_secs(1);
 
-/// Why the fan is held at full. A hold overrides the PID and the fixed
-/// duty alike, so a low fixed duty costs hashrate, not the board.
+/// Why the PID does not drive the fan. A hold at full overrides the PID
+/// and the fixed duty alike, so a low fixed duty costs hashrate, not the
+/// board.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Hold {
     None,
-    /// The last reading carried no measurement, so the fan parks at full
-    /// rather than following a value never measured. The control tick
-    /// hands nothing back in between, which would cycle it. An idle
-    /// board is in this state, because the window of its thermal filter
-    /// holds no reading.
+    /// The last reading carried no measurement, so the fan keeps the duty
+    /// it has. Mining stops on the missing temperature, so the heat that
+    /// the duty answers decreases. An idle board is in this state, because
+    /// the window of its thermal filter holds no reading.
     NoMeasurement,
+    /// The dangerous temperature flag is set, so the fan runs at full
+    /// until the flag clears and a reading follows. Mining cuts the rail
+    /// on the flag, which stops the readings that the PID would follow.
+    Dangerous,
 }
 
 /// What the PID follows on a reading: a statistic of one kind of
@@ -101,7 +106,7 @@ pub(crate) struct PidInput {
     pub(crate) target: Temperature,
 }
 
-/// The fan decision, apart from the hardware and the clock. Nothing
+/// The fan decision, apart from the hardware. Nothing
 /// here awaits, so every transition is a plain call a test can drive.
 pub(crate) struct Cooling {
     pub(crate) config: CoolingConfig,
@@ -112,6 +117,8 @@ pub(crate) struct Cooling {
     pub(crate) pwm: FanPwm,
     /// What the PID followed on the last measurement.
     pid_input: Option<PidInput>,
+    /// The dangerous temperature flag, as thermal last published it.
+    dangerous: bool,
 }
 
 impl Cooling {
@@ -130,11 +137,18 @@ impl Cooling {
             hold: Hold::None,
             pwm,
             pid_input: None,
+            dangerous: false,
         }
     }
 
+    /// Take the dangerous temperature flag, which the loop reads before
+    /// each step.
+    pub(crate) fn set_dangerous(&mut self, dangerous: bool) {
+        self.dangerous = dangerous;
+    }
+
     /// What the PID follows, for the metrics. `None` under
-    /// [`FanMode::Fixed`] and while a failsafe holds the fan at full.
+    /// [`FanMode::Fixed`] and under a hold.
     pub(crate) fn pid_input(&self) -> Option<PidInput> {
         let driving = self.config.mode == FanMode::Auto && self.hold == Hold::None;
         self.pid_input.filter(|_| driving)
@@ -152,7 +166,9 @@ impl Cooling {
 
     /// The temperature the PID follows arrived from thermal. `None`
     /// means no reading of the target's kind is inside the window of the
-    /// thermal filter, and it holds a fixed duty at full as it holds the PID.
+    /// thermal filter, and the fan keeps its duty. A fixed duty ignores the
+    /// reading. The dangerous temperature flag holds the fan at full over
+    /// both.
     ///
     /// The reading names the kind and the statistic thermal selected it by.
     /// Thermal and this loop take a config change on their own schedules, so a
@@ -170,17 +186,23 @@ impl Cooling {
             statistic,
             temp: target,
         } = self.config.target;
+        if self.dangerous {
+            return self.hold_for_danger();
+        }
         if (reading.source, reading.statistic) != (source, statistic) {
             return self.pwm;
         }
         self.pwm = match (self.config.mode, reading.temp) {
-            (_, None) => self.hold_full(),
             // Fixed ignores the reading and never advances the PID; the
             // mode transition back to auto rebuilds the controller, so no
             // state is carried across.
-            (FanMode::Fixed, Some(_)) => {
+            (FanMode::Fixed, _) => {
                 self.leave_hold();
                 fixed_pwm(&self.config)
+            }
+            (FanMode::Auto, None) => {
+                self.hold = Hold::NoMeasurement;
+                self.pwm
             }
             (FanMode::Auto, Some(temp)) => {
                 self.leave_hold();
@@ -197,10 +219,11 @@ impl Cooling {
         self.pwm
     }
 
-    /// Hold the fan at full on a reading that left nothing to steer by.
-    fn hold_full(&mut self) -> FanPwm {
-        self.hold = Hold::NoMeasurement;
-        FanPwm::FULL
+    /// Hold the fan at full while the dangerous temperature flag is set.
+    fn hold_for_danger(&mut self) -> FanPwm {
+        self.hold = Hold::Dangerous;
+        self.pwm = FanPwm::FULL;
+        self.pwm
     }
 
     /// Leave a hold on a reading that measured, restarting the input
@@ -212,9 +235,11 @@ impl Cooling {
         self.hold = Hold::None;
     }
 
-    /// The control tick, independent of the thermal task.
+    /// The control tick, independent of the thermal task: full while the
+    /// dangerous temperature flag is set, so the fan answers the flag
+    /// within one [`CONTROL_INTERVAL`].
     ///
-    /// This tick is fixed mode's only cadence, so a new fixed
+    /// Otherwise this tick is fixed mode's only cadence, so a new fixed
     /// duty reaches the fan within one [`CONTROL_INTERVAL`]. In auto it
     /// raises the fan to the floor instead, which is what the transition
     /// out of fixed needs: the PID commands nothing until the next
@@ -222,7 +247,13 @@ impl Cooling {
     /// sample interval after the operator left fixed mode. A duty above
     /// the floor stands until that reading.
     pub(crate) fn on_tick(&mut self) -> FanPwm {
-        if self.hold == Hold::None {
+        if self.dangerous {
+            return self.hold_for_danger();
+        }
+        // A hold at full stands until a reading ends it. A fan that keeps
+        // its duty for want of a measurement still takes a new fixed duty
+        // and a raised floor.
+        if self.hold != Hold::Dangerous {
             self.pwm = match self.config.mode {
                 FanMode::Fixed => fixed_pwm(&self.config),
                 FanMode::Auto => self

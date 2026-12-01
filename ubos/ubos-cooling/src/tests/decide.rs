@@ -19,7 +19,7 @@
 
 //! Unit tests for [`super::Cooling`], the fan decision, driven directly:
 //! no fan, no tach, no thermal task and no executor. Each test walks the
-//! holds one transition at a time and asserts the duty each step reports.
+//! holds one transition at a time and asserts the duty of each step.
 
 use ubos_config::{Config, FanMode};
 use ubos_config::{PidTarget, Source, Statistic};
@@ -83,23 +83,70 @@ fn auto_starts_at_the_floor_and_a_measurement_hands_the_fan_to_the_pid() {
 }
 
 #[test]
-fn a_reading_with_no_measurement_parks_the_fan_until_one_arrives() {
-    let config = default_config();
-    let mut cooling = Cooling::new(&config, PidTuning::FACTORY);
+fn a_reading_with_no_measurement_keeps_the_duty_until_one_arrives() {
+    let mut config = default_config();
+    config.cooling.target.temp = Temperature::from_millicelsius(0);
+    config.cooling.pid.min_fan_pwm = 0;
+    let mut cooling = Cooling::new(&config, READS_BACK);
+    let duty = FanPwm::from_percent(40);
 
-    assert_eq!(cooling.on_reading(followed(&cooling, None)), FanPwm::FULL);
+    assert_eq!(
+        cooling.on_reading(followed(&cooling, Some(Temperature::from_celsius(40)))),
+        duty
+    );
+    assert_eq!(cooling.on_reading(followed(&cooling, None)), duty);
     assert_eq!(cooling.hold, Hold::NoMeasurement);
-
-    // The control tick in between two such readings must not hand the
-    // floor back to the fan.
-    assert_eq!(cooling.on_tick(), FanPwm::FULL);
+    assert_eq!(cooling.on_tick(), duty);
 
     // The next measurement releases the hold.
-    assert_eq!(
-        cooling.on_reading(followed(&cooling, Some(COOL))),
-        floor(&config)
-    );
+    cooling.on_reading(followed(&cooling, Some(COOL)));
     assert_eq!(cooling.hold, Hold::None);
+}
+
+#[test]
+fn an_idle_board_keeps_its_starting_duty_and_follows_a_raised_floor() {
+    let mut config = default_config();
+    let mut cooling = Cooling::new(&config, PidTuning::FACTORY);
+    assert_eq!(cooling.on_reading(followed(&cooling, None)), floor(&config));
+
+    config.cooling.pid.min_fan_pwm += 10;
+    cooling.reconfigure(&config);
+    assert_eq!(cooling.on_tick(), floor(&config));
+    assert_eq!(cooling.hold, Hold::NoMeasurement);
+}
+
+#[test]
+fn the_dangerous_flag_holds_full_until_it_clears_and_a_reading_follows() {
+    for config in [default_config(), fixed(30)] {
+        let mut cooling = Cooling::new(&config, PidTuning::FACTORY);
+        let settled = cooling.on_reading(followed(&cooling, Some(COOL)));
+
+        cooling.set_dangerous(true);
+        assert_eq!(cooling.on_tick(), FanPwm::FULL);
+        assert_eq!(cooling.hold, Hold::Dangerous);
+        assert_eq!(
+            cooling.on_reading(followed(&cooling, Some(COOL))),
+            FanPwm::FULL
+        );
+        assert_eq!(cooling.pid_input(), None);
+
+        // The rail is off after the stop, so the fan cools the board
+        // until something measures again.
+        cooling.set_dangerous(false);
+        assert_eq!(cooling.on_tick(), FanPwm::FULL);
+        assert_eq!(cooling.on_reading(followed(&cooling, Some(COOL))), settled);
+        assert_eq!(cooling.hold, Hold::None);
+    }
+}
+
+#[test]
+fn a_reading_with_no_measurement_keeps_the_fan_at_full_after_the_dangerous_flag() {
+    let mut cooling = Cooling::new(&default_config(), PidTuning::FACTORY);
+    cooling.set_dangerous(true);
+    cooling.on_tick();
+    cooling.set_dangerous(false);
+    assert_eq!(cooling.on_reading(followed(&cooling, None)), FanPwm::FULL);
+    assert_eq!(cooling.on_tick(), FanPwm::FULL);
 }
 
 #[test]
@@ -116,7 +163,10 @@ fn a_measurement_after_a_hold_reaches_the_pid_unsmoothed() {
         cooling.on_reading(followed(&cooling, celsius(40))),
         FanPwm::from_percent(40)
     );
-    assert_eq!(cooling.on_reading(followed(&cooling, None)), FanPwm::FULL);
+    assert_eq!(
+        cooling.on_reading(followed(&cooling, None)),
+        FanPwm::from_percent(40)
+    );
     assert_eq!(
         cooling.on_reading(followed(&cooling, celsius(80))),
         FanPwm::from_percent(80)
@@ -124,7 +174,7 @@ fn a_measurement_after_a_hold_reaches_the_pid_unsmoothed() {
 }
 
 #[test]
-fn fixed_mode_holds_the_duty_and_the_failsafe_still_applies() {
+fn fixed_mode_holds_the_duty() {
     let config = fixed(30);
     let duty = FanPwm::from_percent(30);
     let mut cooling = Cooling::new(&config, PidTuning::FACTORY);
@@ -134,11 +184,9 @@ fn fixed_mode_holds_the_duty_and_the_failsafe_still_applies() {
     assert_eq!(cooling.on_reading(followed(&cooling, Some(COOL))), duty);
     assert_eq!(cooling.on_tick(), duty);
 
-    // A reading with no measurement parks the fan in fixed mode too, and
-    // the tick does not hand the fixed duty back.
-    assert_eq!(cooling.on_reading(followed(&cooling, None)), FanPwm::FULL);
-    assert_eq!(cooling.on_tick(), FanPwm::FULL);
-    assert_eq!(cooling.on_reading(followed(&cooling, Some(COOL))), duty);
+    // Nor does a reading with no measurement.
+    assert_eq!(cooling.on_reading(followed(&cooling, None)), duty);
+    assert_eq!(cooling.on_tick(), duty);
 }
 
 #[test]
@@ -183,8 +231,8 @@ fn the_pid_input_names_the_target_beside_the_temperature_it_followed() {
     );
 
     // Thermal published no temperature of the target's kind, so the PID
-    // follows nothing and the fan runs at full.
-    assert_eq!(cooling.on_reading(followed(&cooling, None)), FanPwm::FULL);
+    // follows nothing.
+    cooling.on_reading(followed(&cooling, None));
     assert_eq!(cooling.pid_input(), None);
 
     // Once thermal publishes one again, the PID follows it.
@@ -253,7 +301,7 @@ fn a_temperature_selected_for_a_replaced_target_steers_nothing() {
 }
 
 #[test]
-fn a_fixed_duty_ignores_the_temperature_and_runs_full_without_one() {
+fn a_fixed_duty_ignores_the_temperature_and_the_lack_of_one() {
     let mut cooling = Cooling::new(&fixed(30), PidTuning::FACTORY);
     let hot = Temperature::from_celsius(90);
     assert_eq!(
@@ -261,6 +309,8 @@ fn a_fixed_duty_ignores_the_temperature_and_runs_full_without_one() {
         FanPwm::from_percent(30)
     );
 
-    // No reading of the target's kind still holds the fan at full.
-    assert_eq!(cooling.on_reading(followed(&cooling, None)), FanPwm::FULL);
+    assert_eq!(
+        cooling.on_reading(followed(&cooling, None)),
+        FanPwm::from_percent(30)
+    );
 }

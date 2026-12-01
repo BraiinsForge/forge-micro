@@ -850,7 +850,7 @@
         "type": "object"
       },
       "FanMode": {
-        "description": "How the cooling loop decides the fan duty.\n\n`Auto` runs the PID against `target`; `Fixed` holds the fan at\n`fixed_fan_pwm` and ignores the temperature. Neither mode disables\nthe cooling failsafe: a sensor fault forces the fan to full in both.",
+        "description": "How the cooling loop decides the fan duty.\n\n`Auto` runs the PID against `target`; `Fixed` holds the fan at\n`fixed_fan_pwm` and ignores the temperature. Neither mode disables\nthe dangerous temperature flag, which forces the fan to full in both.",
         "oneOf": [
           {
             "const": "auto",
@@ -2053,7 +2053,7 @@
                 "type": "null"
               }
             ],
-            "description": "The kind of reading the cooling PID follows, or `null` under a\nfixed duty and while a failsafe holds the fan at full."
+            "description": "The kind of reading the cooling PID follows, or `null` under a\nfixed duty and while a hold keeps the PID from the fan."
           }
         },
         "required": [

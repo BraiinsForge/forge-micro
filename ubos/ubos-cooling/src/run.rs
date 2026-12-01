@@ -101,10 +101,11 @@ fn publish_pid(pid: Option<PidInput>) {
 
 /// Run the cooling loop forever.
 ///
-/// The loop runs on its own `CONTROL_INTERVAL` tick and selects between
-/// the next reading and the tick, so a new fixed duty reaches the fan
-/// without a reading. See `Hold` for the failsafe, which applies in both
-/// fan modes.
+/// The loop selects between the next reading of the thermal task and
+/// its own `CONTROL_INTERVAL` tick. The tick is the cadence of a fixed
+/// duty and of the tach, and it is what answers the dangerous
+/// temperature flag: see `Hold` for the holds, which apply in both fan
+/// modes.
 pub async fn run_cooling<F, T, const N: usize>(
     mut fan: F,
     mut tach: T,
@@ -140,6 +141,7 @@ where
         if let Some(updated) = config_subscription.try_changed() {
             cooling.reconfigure(&updated);
         }
+        cooling.set_dangerous(thermal_handle.is_dangerous());
 
         let pwm = match &event {
             Either::First(reading) => cooling.on_reading(*reading),

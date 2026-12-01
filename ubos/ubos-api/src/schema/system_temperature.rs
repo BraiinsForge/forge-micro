@@ -44,6 +44,6 @@ pub struct SystemTemperature {
     /// board measures none or no ambient reading is inside the window.
     pub ambient: Option<i32>,
     /// The kind of reading the cooling PID follows, or `null` under a
-    /// fixed duty and while a failsafe holds the fan at full.
+    /// fixed duty and while a hold keeps the PID from the fan.
     pub pid_source: Option<Source>,
 }

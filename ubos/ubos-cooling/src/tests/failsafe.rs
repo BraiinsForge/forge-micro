@@ -17,7 +17,7 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! Integration test for the failsafe of the fan in [`super::run_cooling`].
+//! Integration test for the holds of the fan in [`super::run_cooling`].
 //!
 //! Drives the real `run_cooling` task against `embassy_time::MockDriver`
 //! so a control tick passes without a real clock, on the shared harness
@@ -45,7 +45,7 @@ use crate::control::CONTROL_INTERVAL;
 
 rusty_fork_test! {
     #[test]
-    fn a_reading_with_no_measurement_forces_and_releases_full_fan() {
+    fn the_dangerous_flag_forces_and_releases_full_fan() {
         let (rig, mut runners) = Rig::take();
         let driver = MockDriver::get();
         driver.reset();
@@ -92,23 +92,33 @@ rusty_fork_test! {
         publish_reading(&rig, &mut runners.thermal, driver, moderate_reading(true), || drive!(cooling, ingest));
         assert_eq!(
             rig.fan.current().expect("published").pwm,
-            FanPwm::FULL,
-            "a reading with no measurement must force the fan to full"
+            floor_pwm,
+            "a reading with no measurement must leave the fan on its duty"
         );
 
+        runners.thermal.publish_dangerous(true);
         driver.advance(CONTROL_INTERVAL);
         drive!(cooling, ingest);
         assert_eq!(
             rig.fan.current().expect("published").pwm,
             FanPwm::FULL,
-            "a control tick must not lift the hold"
+            "the dangerous flag must force the fan to full within one control tick"
+        );
+
+        runners.thermal.publish_dangerous(false);
+        driver.advance(CONTROL_INTERVAL);
+        drive!(cooling, ingest);
+        assert_eq!(
+            rig.fan.current().expect("published").pwm,
+            FanPwm::FULL,
+            "a clear flag must not lift the hold before a reading"
         );
 
         publish_reading(&rig, &mut runners.thermal, driver, moderate_reading(false), || drive!(cooling, ingest));
         assert_eq!(
             rig.fan.current().expect("published").pwm,
             floor_pwm,
-            "a reading well below target must return the fan to the PID"
+            "a reading after the flag must return the fan to the PID"
         );
     }
 
@@ -147,13 +157,15 @@ rusty_fork_test! {
             "the channel was not full, so the test showed nothing"
         );
 
-        // Nothing empties the channel. The failsafe still reaches the fan,
-        // so a stopped metrics ingest leaves the board cooled.
-        publish_reading(&rig, &mut runners.thermal, driver, moderate_reading(true), || drive!(cooling));
+        // Nothing empties the channel. The dangerous flag still reaches
+        // the fan, so a stopped metrics ingest leaves the board cooled.
+        runners.thermal.publish_dangerous(true);
+        driver.advance(CONTROL_INTERVAL);
+        drive!(cooling);
         assert_eq!(
             duty.get(),
             Some(FanPwm::FULL),
-            "a full metrics channel must not keep the failsafe from the fan"
+            "a full metrics channel must not keep the dangerous flag from the fan"
         );
     }
 }

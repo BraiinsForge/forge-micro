@@ -57,7 +57,7 @@ fn fixed_config(duty: u8) -> Config {
 
 rusty_fork_test! {
     #[test]
-    fn fixed_mode_holds_the_duty_under_the_failsafe() {
+    fn fixed_mode_holds_the_duty_under_the_dangerous_flag() {
         let (rig, mut runners) = Rig::take();
         let driver = MockDriver::get();
         driver.reset();
@@ -113,23 +113,31 @@ rusty_fork_test! {
             "a fixed duty change must reach the fan within one control tick"
         );
 
-        // Fixed mode picks the steady-state duty and keeps the failsafes.
         publish_reading(&rig, &mut runners.thermal, driver, moderate_reading(true), || drive!(config_task, cooling, ingest));
         drive!(config_task, cooling, ingest);
         assert_eq!(
             rig.fan.current().expect("published").pwm,
-            FanPwm::FULL,
-            "a reading with no measurement must force the fan to full in fixed mode"
+            FanPwm::from_percent(SECOND_DUTY),
+            "a reading with no measurement must leave the fan on the fixed duty"
         );
 
-        // Ticks interleave with the fault readings, so a tick that reapplied
-        // the duty would cycle the fan.
+        // Fixed mode picks the steady-state duty and keeps the hold.
+        runners.thermal.publish_dangerous(true);
         driver.advance(CONTROL_INTERVAL);
         drive!(config_task, cooling, ingest);
         assert_eq!(
             rig.fan.current().expect("published").pwm,
             FanPwm::FULL,
-            "a control tick must not lift the fault override in fixed mode"
+            "the dangerous flag must force the fan to full in fixed mode"
+        );
+
+        runners.thermal.publish_dangerous(false);
+        driver.advance(CONTROL_INTERVAL);
+        drive!(config_task, cooling, ingest);
+        assert_eq!(
+            rig.fan.current().expect("published").pwm,
+            FanPwm::FULL,
+            "a clear flag must not lift the hold before a reading"
         );
 
         publish_reading(&rig, &mut runners.thermal, driver, moderate_reading(false), || drive!(config_task, cooling, ingest));
@@ -137,7 +145,7 @@ rusty_fork_test! {
         assert_eq!(
             rig.fan.current().expect("published").pwm,
             FanPwm::from_percent(SECOND_DUTY),
-            "clearing the fault must return the fan to the fixed duty"
+            "a reading after the flag must return the fan to the fixed duty"
         );
 
         // The reading is well below target, so the floor shows the rebuilt
