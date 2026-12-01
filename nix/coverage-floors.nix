@@ -48,9 +48,9 @@ in
 
     mining-protocol = targets.logic;
     snapshot = targets.logic;
-    stratum-client = 75;
-    stratum-v1 = 79;
-    stratum-v2 = 77;
+    stratum-client = targets.logic;
+    stratum-v1 = targets.logic;
+    stratum-v2 = targets.logic;
     transitions = targets.logic;
     ubos-api = targets.logic;
     ubos-assets = targets.logic;
