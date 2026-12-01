@@ -33,3 +33,11 @@ ubos-auth         = { workspace = true, default-features = false }
 critical-section = { workspace = true, features = ["std"] }
 # A test that takes the handle runs in a process of its own.
 rusty-fork = { workspace = true }
+# The network control and the stratum connect wait on timers and
+# timeouts, and their tests move the clock past those with no real delay.
+# `mock-driver` supplies that clock, and `generic-queue-8` gives it the
+# timer queue the waits are on.
+embassy-time = { workspace = true, features = ["mock-driver", "generic-queue-8"] }
+# The config task of the network control tests starts on the defaults of
+# a hashboard, and this crate names the descriptor it takes.
+ubos-machine = { workspace = true, features = ["defmt"] }
