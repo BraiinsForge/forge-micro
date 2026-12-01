@@ -19,11 +19,15 @@
 
 //! Thermal task: takes the temperature readings of every source, writes
 //! one metric for each, filters them, and publishes the filtered
-//! temperatures and the dangerous temperature flag. Thermal measures and
-//! publishes, and the one decision it makes is the flag. A consumer
-//! decides what any other value means, and what `None` means.
-//! `ubos-mining` stops the machine while the flag is set, see "The
-//! overheat stop" in `docs/MINING.md`.
+//! temperatures and two flags: the dangerous temperature flag and the
+//! missing PID temperature flag. Thermal measures and publishes, and the
+//! one decision it makes is the dangerous flag. A consumer decides what
+//! any other value means, and what `None` means. `ubos-mining` stops the
+//! machine while the dangerous flag is set, see "The overheat stop" in
+//! `docs/MINING.md`.
+//!
+//! The missing flag is set while the kind that the cooling PID follows
+//! has no reading inside the window of its filter, see `missing`.
 //!
 //! A producer hands each reading over through [`Handle::submit`] when it
 //! measures it and judges none of them: a source of `ubos-temperature`
@@ -64,6 +68,7 @@ mod danger;
 mod filter;
 mod handle;
 mod metrics;
+mod missing;
 mod peak;
 mod reading;
 mod run;

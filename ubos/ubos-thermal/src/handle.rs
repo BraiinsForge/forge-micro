@@ -71,15 +71,16 @@ static WATCHES: Watches = Watches::new();
 
 /// The operator's acknowledge of the dangerous temperature flag, from
 /// [`Handle::acknowledge`]. The loop takes it on a tick. A reading at its
-/// limit that the loop took since the tick before keeps the flag, and one
-/// that still waits in the input channel sets it again.
+/// limit that the loop took since the tick before keeps the dangerous
+/// flag, and one that still waits in the input channel sets it again.
 static ACKNOWLEDGE: Signal<CSMutex, ()> = Signal::new();
 
 /// Per-task subscription returned by
 /// [`Handle::subscribe_pid_temperature`].
 pub type PidTemperatureSubscription = Receiver<'static, CSMutex, PidTemperature, WATCH_CAPACITY>;
 
-/// Per-task subscription returned by [`Handle::subscribe_dangerous`].
+/// Per-task subscription returned by [`Handle::subscribe_dangerous`] and
+/// [`Handle::subscribe_missing_pid`].
 pub type FlagSubscription = Receiver<'static, CSMutex, bool, WATCH_CAPACITY>;
 
 /// Consumer-side handle for the thermal subsystem.
@@ -213,8 +214,29 @@ impl Handle {
             .expect("BUG: Handle receiver slots exhausted; raise WATCH_CAPACITY")
     }
 
-    /// Clear the flag on the operator's word. A reading that reaches its
-    /// limit afterwards sets the flag again.
+    /// Whether the missing PID temperature flag is set. A thermal task
+    /// that has not published yet reads as clear.
+    #[must_use]
+    pub fn is_missing_pid(&self) -> bool {
+        WATCHES.missing_pid.try_get() == Some(true)
+    }
+
+    /// Per-task subscription to the missing PID temperature flag. Call
+    /// once per consumer task before entering its loop.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the watch has no free receiver slots.
+    #[must_use]
+    pub fn subscribe_missing_pid(&self) -> FlagSubscription {
+        WATCHES
+            .missing_pid
+            .receiver()
+            .expect("BUG: Handle receiver slots exhausted; raise WATCH_CAPACITY")
+    }
+
+    /// Clear the dangerous temperature flag on the operator's word. A
+    /// reading that reaches its limit afterwards sets it again.
     pub fn acknowledge(&self) {
         ACKNOWLEDGE.signal(());
     }

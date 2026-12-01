@@ -32,6 +32,11 @@ impl Runner {
         WATCHES.danger.sender().send(set);
     }
 
+    /// Publish the missing PID temperature flag.
+    pub fn publish_missing_pid(&self, set: bool) {
+        WATCHES.missing_pid.sender().send(set);
+    }
+
     /// Publish the chip and hashboard temperatures, or `None` for no
     /// reading inside the window.
     pub fn publish_filtered(&self, filtered: Option<TempSample>) {

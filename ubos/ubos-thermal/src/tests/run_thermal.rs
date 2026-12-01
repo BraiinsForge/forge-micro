@@ -473,6 +473,62 @@ rusty_fork_test! {
     }
 
     #[test]
+    fn a_reading_of_the_pid_kind_clears_the_missing_flag_and_one_of_the_other_kind_does_not() {
+        let _clock = clock();
+        MockDriver::get().reset();
+        let (mut thermal_runner, thermal_handle) = crate::Handle::take();
+        let (mut config_runner, config) = ubos_config::Handle::take();
+        let store = StoreDir::new();
+        let mut config_task = pin!(run_config(&store, &mut config_runner));
+        settle(&mut config_task);
+        let mut thermal = pin!(run(&mut thermal_runner, config));
+        prime(&mut thermal);
+        assert!(thermal_handle.is_missing_pid(), "the flag starts set");
+        // The default target follows the hashboard.
+        thermal_handle.submit(chip_reading(70));
+        tick(&mut thermal);
+        assert!(thermal_handle.is_missing_pid(), "a die is no PID reading");
+        thermal_handle.submit(hashboard_reading(70));
+        tick(&mut thermal);
+        assert!(!thermal_handle.is_missing_pid());
+        for _ in 0..crate::filter::SAMPLES {
+            tick(&mut thermal);
+        }
+        assert!(thermal_handle.is_missing_pid(), "the window ran out");
+    }
+
+    #[test]
+    fn an_acknowledge_leaves_the_missing_flag_to_the_readings() {
+        let _clock = clock();
+        MockDriver::get().reset();
+        let (mut thermal_runner, thermal_handle) = crate::Handle::take();
+        let (mut config_runner, config) = ubos_config::Handle::take();
+        let store = StoreDir::new();
+        let mut config_task = pin!(run_config(&store, &mut config_runner));
+        settle(&mut config_task);
+        let mut thermal = pin!(run(&mut thermal_runner, config));
+        prime(&mut thermal);
+        // The PID follows the hashboard, which reads nothing, and the die
+        // of a chip is at its limit.
+        let mut judged = default_config();
+        judged.thermal.dangerous.chip = Some(Temperature::from_celsius(90));
+        assert!(config.try_send(ubos_config::Message::Update(judged)));
+        settle(&mut config_task);
+        tick(&mut thermal);
+        thermal_handle.submit(chip_reading(95));
+        tick(&mut thermal);
+        assert!(thermal_handle.is_dangerous());
+        assert!(thermal_handle.is_missing_pid());
+        thermal_handle.acknowledge();
+        tick(&mut thermal);
+        assert!(!thermal_handle.is_dangerous());
+        assert!(thermal_handle.is_missing_pid(), "the filter is still empty");
+        thermal_handle.submit(hashboard_reading(70));
+        tick(&mut thermal);
+        assert!(!thermal_handle.is_missing_pid(), "a reading clears it");
+    }
+
+    #[test]
     fn a_subscriber_wakes_once_when_a_reading_crosses_and_not_when_it_cools() {
         let _clock = clock();
         MockDriver::get().reset();

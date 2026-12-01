@@ -85,6 +85,8 @@ pub(crate) struct Watches {
     pub(crate) ambient: TempWatch,
     /// The dangerous temperature flag.
     pub(crate) danger: FlagWatch,
+    /// The missing PID temperature flag.
+    pub(crate) missing_pid: FlagWatch,
 }
 
 impl Watches {
@@ -94,6 +96,7 @@ impl Watches {
             pid: Watch::new(),
             ambient: Watch::new(),
             danger: Watch::new(),
+            missing_pid: Watch::new(),
         }
     }
 }
@@ -207,11 +210,11 @@ impl Temperatures {
     }
 
     /// Publish the temperature that the cooling PID follows into
-    /// `watches`: the statistic of `target` over the readings of its kind,
+    /// `watches`, and return it: the statistic of `target` over the readings of its kind,
     /// or `None` when that kind has no reading inside its window. The
     /// selection is made here because thermal holds every filter, so the
     /// cooling loop wakes on the one value it steers by.
-    pub(crate) fn publish_pid(&self, target: PidTarget, watches: &Watches) {
+    pub(crate) fn publish_pid(&self, target: PidTarget, watches: &Watches) -> PidTemperature {
         let PidTarget {
             source, statistic, ..
         } = target;
@@ -219,10 +222,12 @@ impl Temperatures {
             .filtered()
             .and_then(|filtered| filtered.temp_stats(source))
             .map(|stats| stats.temp(statistic));
-        watches.pid.sender().send(PidTemperature {
+        let pid = PidTemperature {
             source,
             statistic,
             temp,
-        });
+        };
+        watches.pid.sender().send(pid);
+        pid
     }
 }

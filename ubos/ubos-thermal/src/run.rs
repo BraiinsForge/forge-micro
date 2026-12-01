@@ -28,6 +28,7 @@ use crate::chain::ChainTemperature;
 use crate::danger::Danger;
 use crate::handle::Runner;
 use crate::metrics::publish_reading;
+use crate::missing::Missing;
 use crate::temps::Temperatures;
 use crate::{Reading, TempSource};
 
@@ -80,7 +81,7 @@ fn report_dropped(runner: &Runner) {
 
 /// Run the thermal task: take each reading that a producer submits when
 /// it arrives, and on each tick take the dies of the chains, publish the
-/// filtered temperatures and check the dangerous temperature flag. It
+/// filtered temperatures and judge the two flags. It
 /// never returns. The tick is a timer of this task at
 /// [`SAMPLE_INTERVAL`], so a board whose sources all fall silent
 /// still publishes that it has no reading.
@@ -93,6 +94,8 @@ pub async fn run(runner: &mut Runner, config_handle: ConfigHandle) -> ! {
     let watches = runner.watches();
     let mut danger = Danger::new(&watches.danger, current.thermal.dangerous);
     danger.publish();
+    let mut missing = Missing::new(&watches.missing_pid);
+    missing.publish();
     let mut ticker = Ticker::every(SAMPLE_INTERVAL);
 
     info!("thermal: started");
@@ -118,10 +121,13 @@ pub async fn run(runner: &mut Runner, config_handle: ConfigHandle) -> ! {
                 temperatures.sample_hashboards();
                 let config = config_handle.current().await;
                 temperatures.publish(watches);
-                temperatures.publish_pid(config.cooling.target, watches);
+                let pid = temperatures.publish_pid(config.cooling.target, watches);
+                // The acknowledge follows the tick, so it clears a
+                // dangerous flag that this tick set.
                 if runner.acknowledged() {
                     danger.acknowledge();
                 }
+                missing.on_tick(pid.temp.is_some());
                 danger.end_tick();
                 temperatures.end_sample();
             }
