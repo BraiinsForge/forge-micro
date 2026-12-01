@@ -31,6 +31,10 @@ use embassy_time::{Duration, Timer};
 
 use crate::stats::Chains;
 
+#[cfg(test)]
+#[path = "tests/control.rs"]
+mod tests;
+
 type CSMutex = CriticalSectionRawMutex;
 
 /// Capacity for lifecycle subscriptions, including the OTA wait.
