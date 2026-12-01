@@ -45,6 +45,7 @@ ubos_mdns::declare_service!(
     }
 );
 
+pub mod boot;
 pub mod hw_info;
 pub mod ota;
 pub mod rest;
@@ -58,6 +59,7 @@ ubos_events::events! {
     user_cleared_thermal_halt() warn = "User cleared the dangerous-temperature halt",
 }
 
+pub use boot::{Boot, BootReason, Crash};
 pub use hw_info::{
     HW_STRING_LEN, HashboardIds, HwString, publish_bootloader_version, publish_brand_name,
     publish_fan_controller_version, publish_hashboard_id, publish_hashboard_ids,
