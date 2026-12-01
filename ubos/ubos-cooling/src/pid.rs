@@ -80,6 +80,8 @@ pub(crate) struct PidController {
     err_sum: f64,
     prev_smoothed_error: Option<f64>,
     prev_derivative: f64,
+    /// Whether the last step ran settled.
+    settled: bool,
 }
 
 /// The decay factor `lambda` with `lambda^decay_secs == 0.5`, so the
@@ -113,6 +115,7 @@ impl PidController {
             err_sum: 0.0,
             prev_smoothed_error: None,
             prev_derivative: 0.0,
+            settled: false,
         }
     }
 
@@ -123,7 +126,8 @@ impl PidController {
     }
 
     /// One PID step over `error`, which is `target - measurement`.
-    /// `settled` freezes the derivative and damps the integral gain.
+    /// `settled` holds the derivative at its last value and damps the
+    /// integral gain.
     /// Per-tick scaling is implicit: the gains absorb the nominal
     /// one-second tick.
     #[must_use]
@@ -136,7 +140,6 @@ impl PidController {
             self.i_gain
         };
         self.err_sum = (self.err_sum + i_gain * error).clamp(self.out_min, self.out_max);
-        let i_term = self.err_sum;
 
         let derivative = if let Some(prev) = self.prev_smoothed_error {
             let new_smoothed = prev * self.decay_lambda + error * (1.0 - self.decay_lambda);
@@ -150,11 +153,19 @@ impl PidController {
         let derivative = if settled {
             self.prev_derivative
         } else {
+            // The held derivative no longer describes the error, so the
+            // integral takes the difference and the output does not step.
+            if self.settled {
+                self.err_sum = (self.err_sum + self.d_gain * (self.prev_derivative - derivative))
+                    .clamp(self.out_min, self.out_max);
+            }
             derivative
         };
+        let i_term = self.err_sum;
         let d_term = self.d_gain * derivative;
 
         self.prev_derivative = derivative;
+        self.settled = settled;
 
         (p_term + d_term + i_term).clamp(self.out_min, self.out_max)
     }

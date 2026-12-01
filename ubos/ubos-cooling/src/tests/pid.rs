@@ -93,6 +93,28 @@ fn pid_freeze_dampens_integral() {
     assert!(frozen > free, "frozen integral term has smaller magnitude");
 }
 
+#[test]
+fn pid_leaves_the_settled_state_without_a_step() {
+    let mut pid = PidController::new(0.0, 0.0, -200.0, 20.0);
+    pid.set_limits(-1000.0, 1000.0);
+    // A ramp of the error leaves the derivative far from zero.
+    for tick in 0..=10 {
+        let _ = pid.update(f64::from(tick) / 10.0, false);
+    }
+    // The error then stands still, so the derivative that the settled
+    // state holds is stale by the time the loop leaves it.
+    let mut held = 0.0;
+    for _ in 0..200 {
+        held = pid.update(1.0, true);
+    }
+    assert!(held.abs() > 1.0, "the settled state holds a derivative");
+    let left = pid.update(1.0, false);
+    assert!(
+        (left - held).abs() < 0.01,
+        "the output stepped from {held} to {left}"
+    );
+}
+
 use super::pid::{TempControl, exponential_smoother, half_time_decay};
 use ubos_core::units::{FanPwm, Temperature};
 use ubos_machine::PidTuning;
