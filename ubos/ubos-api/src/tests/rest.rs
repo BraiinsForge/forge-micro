@@ -30,10 +30,12 @@ use ubos_core::units::{
     Efficiency, FanPwm, FanRpm, Frequency, Hashrate, Power, Temperature, Voltage,
 };
 
+use crate::board::{BASIC_ROOT, LAN_PEER, request};
 use crate::ota::{MAX_BUILD_ID_LEN, OtaPhase, OtaWritePhase, ResetReason};
 use crate::rest::{API_INFO_BODY_BUFFER_SIZE, CONFIG_RESPONSE_BUFFER_SIZE};
 use crate::schema::info::{ApiInfo, ApiInfoChain, ApiInfoOta};
 use crate::schema::state::{ApiChainState, ApiMiningState, ApiPauseReason};
+use rusty_fork::rusty_fork_test;
 use ubos_manager::PauseReason;
 use ubos_mining::MiningState;
 use ubos_mining::stats::ChainPresence;
@@ -555,4 +557,129 @@ fn no_temperature_reason_leaves_the_pause_state_to_the_manager() {
         crate::rest::pause_state(false, false, held),
         (true, Some(ApiPauseReason::UserRequest))
     );
+}
+
+// ---------------------------------------------------------------------------
+// The gates of `RestApiService::handle`
+// ---------------------------------------------------------------------------
+
+/// A session with a fresh CSRF token, as the cookie and token headers.
+fn session_headers() -> (std::string::String, std::string::String) {
+    // Seeded once, with a key no other module seeds with, so every test
+    // draws tokens of its own. A seed per call would restart the stream,
+    // and two tests running at once could draw the same session.
+    static SEEDED: std::sync::Once = std::sync::Once::new();
+    SEEDED.call_once(|| ubos_auth::csprng::seed_csprng([0x5au8; 32]));
+    let token = ubos_auth::csprng::random_token();
+    ubos_auth::session::create_session(token.clone());
+    let csrf = ubos_auth::csrf::issue_csrf_token(&token);
+    (
+        std::format!("Cookie: session={token}"),
+        std::format!("X-CSRF-Token: {csrf}"),
+    )
+}
+
+rusty_fork_test! {
+    #[test]
+    fn a_peer_outside_the_allow_list_is_refused_before_its_credentials() {
+        let wan = core::net::IpAddr::V4(core::net::Ipv4Addr::new(8, 8, 8, 8));
+        let (status, response) = request(wan, "GET", "/api/info", &[BASIC_ROOT], &[]);
+        assert_eq!(status, 401);
+        assert!(
+            response.contains("not in allowed network range"),
+            "{response}"
+        );
+    }
+
+    #[test]
+    fn a_request_without_credentials_is_challenged() {
+        let (status, response) = request(LAN_PEER, "GET", "/api/info", &[], &[]);
+        assert_eq!(status, 401);
+        assert!(response.contains("WWW-Authenticate: Basic"), "{response}");
+    }
+
+    #[test]
+    fn basic_auth_reaches_the_routes() {
+        let (status, _) = request(LAN_PEER, "GET", "/api/system/none", &[BASIC_ROOT], &[]);
+        assert_eq!(status, 404);
+    }
+
+    #[test]
+    fn a_basic_auth_change_needs_no_csrf_token() {
+        let (status, _) = request(LAN_PEER, "POST", "/api/system/identify", &[BASIC_ROOT], &[]);
+        assert_eq!(status, 200);
+    }
+
+    #[test]
+    fn a_session_change_without_a_csrf_token_is_forbidden() {
+        let (cookie, _) = session_headers();
+        let (status, _) = request(LAN_PEER, "POST", "/api/system/identify", &[&cookie], &[]);
+        assert_eq!(status, 403);
+    }
+
+    #[test]
+    fn a_session_change_with_its_csrf_token_passes_once() {
+        let (cookie, csrf) = session_headers();
+        let headers = [cookie.as_str(), csrf.as_str()];
+        let (first, _) = request(LAN_PEER, "POST", "/api/system/identify", &headers, &[]);
+        let (replay, _) = request(LAN_PEER, "POST", "/api/system/identify", &headers, &[]);
+        assert_eq!(first, 200);
+        assert_eq!(replay, 403, "a CSRF token is good for one change");
+    }
+
+    // An oversized body is refused before the CSRF check, so it does not
+    // use up the session's token.
+    #[test]
+    fn an_oversized_body_is_refused_without_using_the_csrf_token() {
+        let (cookie, csrf) = session_headers();
+        let headers = [cookie.as_str(), csrf.as_str()];
+        let oversized = std::vec![b'x'; CONFIG_RESPONSE_BUFFER_SIZE + 1];
+        let (refused, _) = request(
+            LAN_PEER,
+            "POST",
+            "/api/system/identify",
+            &headers,
+            &oversized,
+        );
+        let (after, _) = request(LAN_PEER, "POST", "/api/system/identify", &headers, &[]);
+        assert_eq!(refused, 413);
+        assert_eq!(after, 200, "the token survives the refused request");
+    }
+
+    // A session starts an upload only with a CSRF token, and continues it
+    // without one. The empty chunk reaches the chunk handler's own 400.
+    #[test]
+    fn only_the_first_ota_chunk_of_a_session_needs_a_csrf_token() {
+        let (cookie, _) = session_headers();
+        let path = "/api/system/OTA/chunk";
+        let (start, _) = request(LAN_PEER, "POST", path, &[&cookie, "X-OTA-Offset: 0"], &[]);
+        let (continuation, response) = request(
+            LAN_PEER,
+            "POST",
+            path,
+            &[&cookie, "X-OTA-Offset: 4096"],
+            &[],
+        );
+        assert_eq!(start, 403);
+        assert_eq!(continuation, 400);
+        assert!(response.contains("empty chunk"), "{response}");
+    }
+
+    #[test]
+    fn an_ota_chunk_without_a_valid_offset_is_refused() {
+        let path = "/api/system/OTA/chunk";
+        let (status, response) = request(
+            LAN_PEER,
+            "POST",
+            path,
+            &[BASIC_ROOT, "X-OTA-Offset: x"],
+            &[1],
+        );
+        assert_eq!(status, 400);
+        assert!(
+            response.contains("X-OTA-Offset header missing or invalid"),
+            "{response}"
+        );
+    }
+
 }

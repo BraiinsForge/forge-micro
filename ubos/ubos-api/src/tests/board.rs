@@ -212,6 +212,13 @@ pub(crate) fn settle() {
     BOARD.with(Board::settle);
 }
 
+/// A LAN address the default allow-list admits.
+pub(crate) const LAN_PEER: core::net::IpAddr =
+    core::net::IpAddr::V4(core::net::Ipv4Addr::new(192, 168, 1, 10));
+
+/// The default credentials, `root:root`, as a Basic authorization value.
+pub(crate) const BASIC_ROOT: &str = "Authorization: Basic cm9vdDpyb290";
+
 /// The size of the buffer a test connection parses its headers into.
 pub(crate) const HEADER_BUFFER_SIZE: usize = 1024;
 
@@ -257,6 +264,37 @@ pub(crate) fn raw_request(
     let mut raw = raw.into_bytes();
     raw.extend_from_slice(body);
     raw
+}
+
+/// Sends `method path` with `headers` and `body` to the service from
+/// `peer`, and returns the status and the whole response.
+pub(crate) fn request(
+    peer: core::net::IpAddr,
+    method: &str,
+    path: &str,
+    headers: &[&str],
+    body: &[u8],
+) -> (u16, std::string::String) {
+    let raw = raw_request(method, path, body.len(), headers, body);
+    ubos_auth::auth::init_credentials();
+    let service = service();
+    embassy_futures::block_on(async {
+        let mut header_buffer = [0u8; HEADER_BUFFER_SIZE];
+        let mut connection = connect(&mut header_buffer, &raw).await;
+        let parts = ubos_http::extract_request_parts(&mut connection)
+            .expect("BUG: the request parts of a mock request");
+        // The service's future holds every route's buffers, so it lives
+        // on the heap rather than on the test thread's stack.
+        std::boxed::Box::pin(ubos_http::Service::handle(
+            service,
+            peer,
+            &parts,
+            &mut connection,
+        ))
+        .await
+        .expect("BUG: the handler returned Err on a mock socket");
+        answer(connection)
+    })
 }
 
 /// The message of the panic that `catch_unwind` caught.
