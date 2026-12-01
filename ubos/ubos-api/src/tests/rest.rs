@@ -682,4 +682,23 @@ rusty_fork_test! {
         );
     }
 
+    // The router drops a query string, and the handler takes the route from
+    // the router. A chunk with a query string therefore reaches the chunk
+    // handler and is not read into the body buffer, which it would overflow.
+    #[test]
+    fn an_ota_chunk_path_with_a_query_string_is_still_a_chunk_upload() {
+        let (status, response) = request(
+            LAN_PEER,
+            "POST",
+            "/api/system/OTA/chunk?attempt=2",
+            &[BASIC_ROOT, "X-OTA-Offset: x"],
+            &[1],
+        );
+        assert_eq!(status, 400);
+        assert!(
+            response.contains("X-OTA-Offset header missing or invalid"),
+            "{response}"
+        );
+    }
+
 }

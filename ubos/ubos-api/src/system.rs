@@ -1311,6 +1311,18 @@ pub(crate) enum Route {
     NetworkRevert,
 }
 
+impl Route {
+    /// Whether the handler of this route reads the request body from the
+    /// connection itself, a sector at a time.
+    ///
+    /// A firmware image and one chunk of it are both larger than the buffer
+    /// `RestApiService::handle` reads a body into, so it leaves the body of
+    /// such a route on the connection.
+    pub(crate) const fn streams_body(self) -> bool {
+        matches!(self, Self::SystemOta | Self::SystemOtaChunk)
+    }
+}
+
 // The host tests read the surface off the enum: the OpenAPI route
 // table takes each operation's method and path from `endpoint`, and
 // `ALL` lets a test walk every variant. The firmware never asks.
@@ -1506,14 +1518,15 @@ pub(crate) fn route(method: &str, path: &str) -> DispatchOutcome {
     }
 }
 
-/// Dispatch a `/api/system/*` request. `false` means the path is not on
-/// this surface and the caller falls through. Crate-private because the
-/// auth and CSRF gates live in `RestApiService::handle`.
+/// Dispatch a `/api/system/*` request that `route` classified as
+/// `outcome`. `false` means the path is not on this surface and the
+/// caller falls through. Crate-private because the auth and CSRF gates
+/// live in `RestApiService::handle`.
 #[allow(clippy::too_many_lines)]
 pub(crate) async fn dispatch<T, const N: usize>(
     connection: &mut Connection<'_, T, N>,
     service: &RestApiService,
-    method: &str,
+    outcome: DispatchOutcome,
     path: &str,
     body: &[u8],
 ) -> Result<bool, HttpError<T::Error>>
@@ -1524,7 +1537,7 @@ where
     let mut scratch = [0u8; SCRATCH_SIZE];
     let scratch = &mut scratch[..];
 
-    match route(method, path) {
+    match outcome {
         DispatchOutcome::NotFound => return Ok(false),
         DispatchOutcome::MethodNotAllowed { allowed } => {
             write_method_not_allowed(connection, allowed).await?;

@@ -42,6 +42,7 @@ use ubos_http::{
 
 use crate::schema::info::{ApiInfo, ApiInfoChain, ApiInfoOta};
 use crate::schema::state::{ApiMiningState, ApiPauseReason};
+use crate::system::{DispatchOutcome, Route, route};
 
 /// The path prefix every route in this crate lives under; the router and
 /// the mDNS entry both read it.
@@ -297,17 +298,21 @@ impl Service for RestApiService {
 
         let is_mutating = matches!(method, "POST" | "PATCH" | "DELETE");
 
-        // Both OTA bodies exceed `body_buffer`; their handlers read the
-        // connection themselves.
-        let is_ota_upload = is_mutating && method == "POST" && path == "/api/system/OTA";
-
-        let is_ota_chunk_upload =
-            is_mutating && method == "POST" && path == "/api/system/OTA/chunk";
+        // A route that streams its body reads the connection itself, because
+        // a firmware image and one chunk of it are both larger than
+        // `body_buffer`. The route states that, so the body stays unread here.
+        let outcome = route(method, path);
+        let streams_body = matches!(
+            outcome,
+            DispatchOutcome::Handled(route) if route.streams_body()
+        );
+        let is_ota_upload = outcome == DispatchOutcome::Handled(Route::SystemOta);
+        let is_ota_chunk_upload = outcome == DispatchOutcome::Handled(Route::SystemOtaChunk);
 
         // Read mutating request bodies before the CSRF check so an
         // oversized payload returns 413 without consuming the token.
         let mut body_buffer = [0u8; BODY_READ_BUFFER_SIZE];
-        let body: &[u8] = if is_mutating && !is_ota_upload && !is_ota_chunk_upload {
+        let body: &[u8] = if is_mutating && !streams_body {
             match read_body(connection, &mut body_buffer, content_length).await {
                 Some(bytes) => bytes,
                 None => {
@@ -390,7 +395,7 @@ impl Service for RestApiService {
         }
 
         if path == "/api/system" || path.starts_with("/api/system/") {
-            let handled = crate::system::dispatch(connection, self, method, path, body).await?;
+            let handled = crate::system::dispatch(connection, self, outcome, path, body).await?;
             if !handled {
                 return write_status_only(
                     connection,
