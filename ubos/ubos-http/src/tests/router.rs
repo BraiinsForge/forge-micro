@@ -31,7 +31,7 @@ use embassy_futures::block_on;
 use embedded_io_async::{Read, Write};
 
 use super::PrefixRouter;
-use crate::mock_socket::{MockSocket, PEER_IP};
+use crate::mock::{MockSocket, PEER_IP};
 use crate::request::{RequestParts, extract_request_parts};
 use crate::response::write_status_only;
 use crate::serve::{MAX_HEADERS, Service};

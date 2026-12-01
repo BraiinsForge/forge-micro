@@ -11,6 +11,9 @@ workspace = true
 [features]
 default = ["defmt"]
 defmt   = ["dep:defmt", "ubos-logging/defmt", "edge-http/defmt", "edge-nal-embassy/defmt", "ubos-metrics/defmt"]
+# Host-only: the mock socket the handler crates drive their routes on in
+# their tests. It links std, so only a dev-dependency turns it on.
+mock    = []
 
 [dependencies]
 edge-http         = { workspace = true, features = ["io"] }

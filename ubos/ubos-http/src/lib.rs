@@ -22,11 +22,14 @@
 
 #![no_std]
 
+// The mock socket keeps its request and response in vectors.
+#[cfg(any(test, feature = "mock"))]
+extern crate std;
+
 pub mod buffer;
 pub mod consts;
-#[cfg(test)]
-#[path = "tests/mock_socket.rs"]
-mod mock_socket;
+#[cfg(any(test, feature = "mock"))]
+pub mod mock;
 pub mod request;
 pub mod requests;
 pub mod response;

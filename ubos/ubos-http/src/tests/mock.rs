@@ -1,0 +1,137 @@
+// Copyright (C) 2026  Braiins Systems s.r.o.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+//
+// Braiins Systems s.r.o. reserves the right to grant any party a license
+// to this program, or any part thereof, under any terms, and such a grant
+// shall be considered distinct from the grant above.
+
+//! Tests for the mock socket the handler crates drive their routes on.
+//!
+//! Every handler test of those crates reads its verdict from this
+//! socket, so a fault here shows as a wrong status or body in all of
+//! them.
+
+use edge_nal::{Readable, TcpSplit};
+use embassy_futures::block_on;
+use embedded_io_async::{Read, Write};
+
+use super::MockSocket;
+
+#[test]
+fn the_request_is_read_in_the_pieces_the_buffer_takes_and_then_ends() {
+    let mut socket = MockSocket::new(b"GET /");
+    let mut buffer = [0u8; 3];
+
+    block_on(async {
+        assert_eq!(
+            socket
+                .read(&mut buffer)
+                .await
+                .expect("the mock socket takes the call"),
+            3
+        );
+        assert_eq!(&buffer, b"GET");
+        assert_eq!(
+            socket
+                .read(&mut buffer)
+                .await
+                .expect("the mock socket takes the call"),
+            2
+        );
+        assert_eq!(&buffer[..2], b" /");
+        assert_eq!(
+            socket
+                .read(&mut buffer)
+                .await
+                .expect("the mock socket takes the call"),
+            0
+        );
+    });
+}
+
+#[test]
+fn the_halves_read_and_write_the_same_streams() {
+    let mut socket = MockSocket::new(b"ab");
+    let mut buffer = [0u8; 2];
+
+    block_on(async {
+        let (mut read, mut write) = socket.split();
+        read.readable()
+            .await
+            .expect("the mock socket takes the call");
+        assert_eq!(
+            read.read(&mut buffer)
+                .await
+                .expect("the mock socket takes the call"),
+            2
+        );
+        write
+            .write_all(b"HTTP/1.1 204 No Content\r\n\r\n")
+            .await
+            .expect("the mock socket takes the call");
+        write.flush().await.expect("the mock socket takes the call");
+    });
+
+    assert_eq!(&buffer, b"ab");
+    assert_eq!(socket.response_status(), 204);
+}
+
+#[test]
+fn each_write_is_added_to_the_response() {
+    let mut socket = MockSocket::new(b"");
+
+    block_on(async {
+        assert_eq!(
+            socket
+                .write(b"HTTP/1.1 404 Not Found\r\n\r\n")
+                .await
+                .expect("the mock socket takes the call"),
+            26
+        );
+        assert_eq!(
+            socket
+                .write(b"{}")
+                .await
+                .expect("the mock socket takes the call"),
+            2
+        );
+        socket
+            .flush()
+            .await
+            .expect("the mock socket takes the call");
+    });
+
+    assert_eq!(socket.response(), b"HTTP/1.1 404 Not Found\r\n\r\n{}");
+    assert_eq!(socket.response_text(), "HTTP/1.1 404 Not Found\r\n\r\n{}");
+    assert_eq!(socket.response_status(), 404);
+}
+
+#[test]
+#[should_panic(expected = "the response is not UTF-8")]
+fn the_text_of_a_response_that_is_no_text_is_a_fault_of_the_test() {
+    let mut socket = MockSocket::new(b"");
+    block_on(socket.write_all(b"\xff")).expect("the mock socket takes the call");
+
+    let _ = socket.response_text();
+}
+
+#[test]
+#[should_panic(expected = "the status code of the response is not a decimal number")]
+fn a_response_with_no_status_line_is_a_fault_of_the_test() {
+    let mut socket = MockSocket::new(b"");
+    block_on(socket.write_all(b"not a status line")).expect("the mock socket takes the call");
+
+    let _ = socket.response_status();
+}

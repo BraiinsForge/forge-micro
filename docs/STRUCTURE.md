@@ -256,7 +256,10 @@ for humans and agents respectively.
   `std`.** The grouping enforces the boundary; a crate's location
   signals which target environment it builds for. A `host/` or `tools/`
   crate must never appear in a firmware crate's dep graph, and a `ubos/`
-  crate must never pull in `std`.
+  crate must never pull in `std` in a firmware build. Only its host
+  tests can link `std`: under `cfg(test)`, or under a feature that only
+  a dev-dependency turns on, as the `mock` feature of `ubos-http` does.
+  A test that can stay `no_std` stays `no_std`.
 
 - **The dependency direction is a gate.** `nix/layers.nix` puts each
   crate in one layer: foundation, drivers, services, platform,

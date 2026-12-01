@@ -29,7 +29,7 @@ use embedded_io_async::{Read, Write};
 
 use super::{BAD_FRAMING_RESPONSE, Ended, Service, serve_one};
 use crate::consts::Http;
-use crate::mock_socket::{MockSocket, PEER_IP};
+use crate::mock::{MockSocket, PEER_IP};
 use crate::request::RequestParts;
 use crate::requests::RequestCounter;
 

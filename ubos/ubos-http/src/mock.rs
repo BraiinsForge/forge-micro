@@ -19,20 +19,27 @@
 
 //! A socket that replays one request out of a byte slice and collects the
 //! response, so a real edge-http `Connection` can be built over it.
-
-extern crate std;
+//!
+//! The handler crates drive their routes over it in their tests. It is
+//! behind the `mock` feature, so only a dev-dependency turns it on and no
+//! firmware build links it.
 
 use core::net::{IpAddr, Ipv4Addr};
+use core::ops::Range;
 
 use edge_nal::{Readable, TcpSplit};
 use embedded_io_async::{ErrorKind, ErrorType, Read, Write};
 
+/// Where the status code sits in a response, which starts with
+/// `HTTP/1.1 NNN`.
+const STATUS_CODE: Range<usize> = 9..12;
+
 /// Peer address handed to the service under test.
-pub(crate) const PEER_IP: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
+pub const PEER_IP: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
 
 /// The error type the socket traits require of the mock.
 #[derive(Debug)]
-pub(crate) struct MockError;
+pub struct MockError;
 
 impl core::fmt::Display for MockError {
     fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
@@ -49,7 +56,7 @@ impl embedded_io_async::Error for MockError {
 }
 
 /// One request replayed out of a slice, with the response collected.
-pub(crate) struct MockSocket<'req> {
+pub struct MockSocket<'req> {
     /// The part of the request not yet read.
     incoming: &'req [u8],
     /// Everything the handler has written back.
@@ -57,21 +64,53 @@ pub(crate) struct MockSocket<'req> {
 }
 
 impl<'req> MockSocket<'req> {
-    pub(crate) fn new(request: &'req [u8]) -> Self {
+    #[must_use]
+    pub fn new(request: &'req [u8]) -> Self {
         Self {
             incoming: request,
             outgoing: std::vec::Vec::new(),
         }
     }
+
+    /// The bytes the handler wrote: the status line, the headers and the
+    /// body. A compressed body is no text, so a test reads it here.
+    #[must_use]
+    pub fn response(&self) -> &[u8] {
+        &self.outgoing
+    }
+
+    /// The whole response as text, for a test that reads a JSON body.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the response is not UTF-8, which is a fault of the test.
+    #[must_use]
+    pub fn response_text(&self) -> &str {
+        core::str::from_utf8(&self.outgoing).expect("BUG: the response is not UTF-8")
+    }
+
+    /// The status code of the response the handler wrote.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the response has no well-formed status line, which is
+    /// a fault of the test.
+    #[must_use]
+    pub fn response_status(&self) -> u16 {
+        core::str::from_utf8(&self.outgoing[STATUS_CODE])
+            .expect("BUG: the status code of the response is not UTF-8")
+            .parse()
+            .expect("BUG: the status code of the response is not a decimal number")
+    }
 }
 
 /// The read half `TcpSplit` hands out.
-pub(crate) struct MockRead<'sock, 'req> {
+pub struct MockRead<'sock, 'req> {
     incoming: &'sock mut &'req [u8],
 }
 
 /// The write half `TcpSplit` hands out.
-pub(crate) struct MockWrite<'sock> {
+pub struct MockWrite<'sock> {
     outgoing: &'sock mut std::vec::Vec<u8>,
 }
 
@@ -153,3 +192,7 @@ impl<'req> TcpSplit for MockSocket<'req> {
         (MockRead { incoming }, MockWrite { outgoing })
     }
 }
+
+#[cfg(test)]
+#[path = "tests/mock.rs"]
+mod tests;
