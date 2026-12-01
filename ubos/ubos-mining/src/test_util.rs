@@ -17,19 +17,24 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! The worker side of the park and of the command queue, for the tests of
-//! the crates that drive mining.
+//! The worker side of the park and of the command queue, and the publisher
+//! of the lifecycle status, for the tests of the crates that drive mining.
 //!
 //! The library keeps both sides to its own tasks, because a second taker
 //! steals the commands of the miner. The `test-util` feature opens them
 //! to a test, which plays that task itself.
 
 use crate::park::WakeReceiver;
-use crate::{Message, Park, Runner};
+use crate::{Message, MiningState, Park, Runner};
 
 /// Takes the next stop or start, as the miner does.
 pub async fn next_message(runner: &Runner) -> Message {
     runner.next_message().await
+}
+
+/// Publishes `state` as the lifecycle status, as the miner does.
+pub fn publish(runner: &Runner, state: MiningState) {
+    runner.publish(state);
 }
 
 /// A stand-in for a serial worker, for the tests of a crate that requests
