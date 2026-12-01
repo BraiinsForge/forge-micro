@@ -17,316 +17,75 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! Tests for `system::route` and for the rejection paths of
-//! `handle_ota_chunk`, driven through an in-memory mock socket.
+//! Tests for `system::route`, for the bodies the system routes
+//! serialize, and for every exit of the two upload handlers, driven on
+//! the board of the service tests.
 
 // The crate is `#![no_std]`; explicitly opt back into std for the
 // test harness so we can allocate buffers and use Vec.
 extern crate std;
 
-use core::future::Future;
 use core::pin::pin;
 use core::task::{Context, Waker};
-use std::vec::Vec;
-
-use edge_nal::Readable;
-use edge_nal::TcpSplit;
-use embedded_io_async::{ErrorType, Read, Write};
 
 use rusty_fork::rusty_fork_test;
 use ubos_core::units::{FanPwm, FanRpm, Frequency, Hashrate, Shares, Voltage};
+
+use crate::board::{HEADER_BUFFER_SIZE, answer, connect, raw_request, service};
+use crate::mock_ota::{MockOtaTarget, register};
+use crate::ota::OtaError;
+use crate::system::{DispatchOutcome, OTA_CHUNK_SIZE, Route, route};
+use ubos_http::mock::MockSocket;
 use ubos_manager::{Message, run_manager};
-
-use crate::ota::{OtaError, StagedConfig};
-use crate::system::{DispatchOutcome, Route, route};
-
-// ---------------------------------------------------------------------------
-// In-memory mock socket
-// ---------------------------------------------------------------------------
-
-/// In-memory socket: the request bytes in, the response bytes out.
-struct MockIo {
-    read_data: Vec<u8>,
-    read_pos: usize,
-    write_buffer: Vec<u8>,
-}
-
-impl MockIo {
-    fn new(request_bytes: Vec<u8>) -> Self {
-        Self {
-            read_data: request_bytes,
-            read_pos: 0,
-            write_buffer: Vec::new(),
-        }
-    }
-
-    /// The status code of the written response.
-    ///
-    /// # Panics
-    ///
-    /// On a malformed status line, which is a fixture bug.
-    fn response_status(&self) -> u16 {
-        let status_str = std::str::from_utf8(&self.write_buffer[9..12])
-            .expect("BUG: response bytes 9-11 are not UTF-8");
-        status_str
-            .parse()
-            .expect("BUG: response bytes 9-11 are not a decimal status code")
-    }
-}
-
-impl ErrorType for MockIo {
-    type Error = core::convert::Infallible;
-}
-
-impl Read for MockIo {
-    async fn read(&mut self, buffer: &mut [u8]) -> Result<usize, Self::Error> {
-        let remaining = self.read_data.len().saturating_sub(self.read_pos);
-        let count = remaining.min(buffer.len());
-        buffer[..count].copy_from_slice(&self.read_data[self.read_pos..self.read_pos + count]);
-        self.read_pos += count;
-        Ok(count)
-    }
-}
-
-impl Write for MockIo {
-    async fn write(&mut self, buffer: &[u8]) -> Result<usize, Self::Error> {
-        self.write_buffer.extend_from_slice(buffer);
-        Ok(buffer.len())
-    }
-
-    async fn flush(&mut self) -> Result<(), Self::Error> {
-        Ok(())
-    }
-}
-
-impl Readable for MockIo {
-    async fn readable(&mut self) -> Result<(), Self::Error> {
-        Ok(())
-    }
-}
-
-/// The handler never calls `split()`, so the halves only satisfy the
-/// associated-type bounds.
-struct NeverRead;
-
-impl ErrorType for NeverRead {
-    type Error = core::convert::Infallible;
-}
-
-impl Read for NeverRead {
-    async fn read(&mut self, _buf: &mut [u8]) -> Result<usize, Self::Error> {
-        unreachable!("BUG: TcpSplit read half reached in test")
-    }
-}
-
-impl Readable for NeverRead {
-    async fn readable(&mut self) -> Result<(), Self::Error> {
-        unreachable!("BUG: TcpSplit readable reached in test")
-    }
-}
-
-struct NeverWrite;
-
-impl ErrorType for NeverWrite {
-    type Error = core::convert::Infallible;
-}
-
-impl Write for NeverWrite {
-    async fn write(&mut self, _buf: &[u8]) -> Result<usize, Self::Error> {
-        unreachable!("BUG: TcpSplit write half reached in test")
-    }
-
-    async fn flush(&mut self) -> Result<(), Self::Error> {
-        unreachable!("BUG: TcpSplit flush half reached in test")
-    }
-}
-
-impl TcpSplit for MockIo {
-    type Read<'a>
-        = NeverRead
-    where
-        Self: 'a;
-    type Write<'a>
-        = NeverWrite
-    where
-        Self: 'a;
-
-    fn split(&mut self) -> (Self::Read<'_>, Self::Write<'_>) {
-        panic!("BUG: TcpSplit::split called in OTA chunk test — unexpected code path");
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Mock OtaTarget
-// ---------------------------------------------------------------------------
-
-/// `OtaTarget` mock with a configurable failure per method.
-/// `initial_bytes_written` simulates a session already in progress.
-struct MockOtaTarget {
-    begin_result: Result<(), OtaError>,
-    write_result: Result<(), OtaError>,
-    finish_result: Result<(), OtaError>,
-    bytes_received: usize,
-    current_bytes_written: Option<usize>,
-}
-
-impl MockOtaTarget {
-    fn succeeds() -> Self {
-        Self {
-            begin_result: Ok(()),
-            write_result: Ok(()),
-            finish_result: Ok(()),
-            bytes_received: 0,
-            current_bytes_written: None,
-        }
-    }
-
-    fn with_bytes_written(written: usize) -> Self {
-        Self {
-            begin_result: Ok(()),
-            write_result: Ok(()),
-            finish_result: Ok(()),
-            bytes_received: 0,
-            current_bytes_written: Some(written),
-        }
-    }
-
-    /// Mock that starts a session and fails every `write_chunk` with `error`.
-    fn fails_writes(error: OtaError) -> Self {
-        Self {
-            write_result: Err(error),
-            ..Self::succeeds()
-        }
-    }
-}
-
-impl crate::ota::OtaTarget for MockOtaTarget {
-    fn bytes_written(&self) -> Option<usize> {
-        self.current_bytes_written
-    }
-
-    fn running_version(&self) -> u32 {
-        0
-    }
-
-    fn running_slot_label(&self) -> &'static str {
-        "MOCK"
-    }
-
-    fn has_previous_image(&self) -> bool {
-        false
-    }
-
-    fn previous_version(&self) -> Option<u32> {
-        None
-    }
-
-    fn begin(&mut self) -> Result<(), OtaError> {
-        if self.begin_result.is_ok() {
-            self.current_bytes_written = Some(0);
-        }
-        self.begin_result
-    }
-
-    fn write_chunk(&mut self, data: &[u8]) -> Result<(), OtaError> {
-        if self.write_result.is_ok() {
-            self.bytes_received += data.len();
-            self.current_bytes_written = Some(self.current_bytes_written.unwrap_or(0) + data.len());
-        }
-        self.write_result
-    }
-
-    fn finish(&mut self) -> Result<(), OtaError> {
-        self.finish_result
-    }
-
-    fn staged_config(&self) -> Option<StagedConfig> {
-        None
-    }
-
-    fn reboot_into_new(&mut self) -> ! {
-        panic!("BUG: reboot_into_new reached in test — final chunk without guard");
-    }
-}
 
 // ---------------------------------------------------------------------------
 // Test infrastructure
 // ---------------------------------------------------------------------------
 
-/// A minimal `POST /api/system/OTA/chunk` request. Each entry of
-/// `extra_headers` is a complete `Name: Value` header.
-fn build_chunk_request(content_length: usize, body: &[u8], extra_headers: &[&str]) -> Vec<u8> {
-    let mut request = Vec::new();
-    request.extend_from_slice(b"POST /api/system/OTA/chunk HTTP/1.1\r\n");
-    let cl_line = std::format!("Content-Length: {content_length}\r\n");
-    request.extend_from_slice(cl_line.as_bytes());
-    for header in extra_headers {
-        request.extend_from_slice(header.as_bytes());
-        request.extend_from_slice(b"\r\n");
-    }
-    request.extend_from_slice(b"\r\n");
-    request.extend_from_slice(body);
-    request
-}
-
-/// Drive `handle_ota_chunk` over a `MockIo` and return the status code.
-/// The two content lengths are separate because the header must parse
-/// for `Connection::new`, while the argument is what the REST layer
-/// passed; `None` drives the absent-header path.
+/// Drive `handle_ota_chunk` on the board and return the status code.
+///
+/// `body` travels under a `Content-Length` of `content_length_header`.
+/// `handler_content_length` is separate, because the header must parse
+/// for the connection while the argument is what the REST layer passed;
+/// `None` drives the absent-header path.
 fn run_chunk_handler(
     content_length_header: usize,
     body: &[u8],
-    extra_headers: &[&str],
     handler_content_length: Option<u64>,
     ota_offset: u64,
     ota_final: bool,
 ) -> u16 {
-    // The test runs in a process of its own, so each handle is taken once.
-    let (_manager_runner, manager) = ubos_manager::Handle::take();
-    let (_mining_runner, mining) = ubos_mining::Handle::take();
-    let (_config_runner, config) = ubos_config::Handle::take();
-
-    let request_bytes = build_chunk_request(content_length_header, body, extra_headers);
-    let io = MockIo::new(request_bytes);
-
+    let request = raw_request(
+        "POST",
+        "/api/system/OTA/chunk",
+        content_length_header,
+        &[],
+        body,
+    );
+    let service = service();
     embassy_futures::block_on(async {
-        let mut header_buf = [0u8; 512];
-        let mut connection = edge_http::io::server::Connection::<_, 16>::new(&mut header_buf, io)
-            .await
-            .expect("BUG: Connection::new failed on mock HTTP request");
-
+        let mut header_buffer = [0u8; HEADER_BUFFER_SIZE];
+        let mut connection = connect(&mut header_buffer, &request).await;
         crate::system::handle_ota_chunk(
             &mut connection,
             handler_content_length,
             ota_offset,
             ota_final,
-            manager,
-            mining,
-            config,
+            service.manager,
+            service.mining,
+            service.config,
         )
         .await
-        .expect("BUG: handle_ota_chunk returned Err on mock socket — Infallible violated");
-
-        connection
-            .unbind()
-            .expect("BUG: Connection::unbind after response")
-            .response_status()
+        .expect("BUG: handle_ota_chunk returned Err on mock socket");
+        answer(connection).0
     })
 }
 
-/// Register `mock` as the OTA target and run `body`. Each test that
-/// registers a target runs in a process of its own, so the static starts
-/// empty and needs no reset. The mock is leaked to satisfy the
-/// `&'static mut` the mutex holds.
-fn with_ota_target<F: FnOnce() -> u16>(mock: MockOtaTarget, body: F) -> u16 {
-    let leaked: &'static mut dyn crate::ota::OtaTarget =
-        std::boxed::Box::leak(std::boxed::Box::new(mock));
-    embassy_futures::block_on(async {
-        *crate::ota::target_mutex().lock().await = Some(leaked);
-    });
+/// One whole sector, which every chunk but the last must be.
+const SECTOR: [u8; OTA_CHUNK_SIZE] = [0; OTA_CHUNK_SIZE];
 
-    body()
-}
+/// The length of [`SECTOR`] as the REST layer parses it.
+const SECTOR_LENGTH: Option<u64> = Some(OTA_CHUNK_SIZE as u64);
 
 // ---------------------------------------------------------------------------
 // Route tests (unchanged)
@@ -484,43 +243,33 @@ fn parse_since_overflow_is_max() {
 }
 
 // ---------------------------------------------------------------------------
-// OTA chunk edge-case tests
+// OTA chunk tests
 // ---------------------------------------------------------------------------
 
 rusty_fork_test! {
     #[test]
     fn ota_chunk_oversize_returns_413() {
-        let oversize: u64 = 4097;
-        let status = run_chunk_handler(1, &[0u8], &[], Some(oversize), 0, false);
+        let oversize = OTA_CHUNK_SIZE as u64 + 1;
+        let status = run_chunk_handler(1, &[0u8], Some(oversize), 0, false);
         assert_eq!(status, 413, "oversize chunk must be rejected with 413");
     }
-}
 
-rusty_fork_test! {
     #[test]
     fn ota_chunk_exceeds_image_max_returns_413() {
-        let offset_at_cap: u64 = 952 * 1024;
-        let status = run_chunk_handler(1, &[0u8], &[], Some(1), offset_at_cap, false);
+        let status = run_chunk_handler(1, &[0u8], Some(1), super::OTA_MAX_IMAGE_BYTES, false);
         assert_eq!(
             status, 413,
             "chunk that would push image past slot cap must be rejected with 413"
         );
     }
-}
 
-rusty_fork_test! {
-    // A continuation chunk whose `X-OTA-Offset` does not match the number of
-    // bytes already written returns 409 Conflict, and the session ends with
-    // that error, so the idle watcher does not abort it a second time.
-    //
-    // Simulated by pre-registering a mock whose `bytes_written()` reports
-    // 4096 (one sector already written), then sending a chunk with
-    // `ota_offset = 512` (neither 0 nor 4096).
+    // A continuation chunk whose offset is not the number of bytes already
+    // written returns 409, and the session ends with that error, so the
+    // idle watcher does not abort it a second time.
     #[test]
     fn ota_chunk_offset_mismatch_returns_409() {
-        let status = with_ota_target(MockOtaTarget::with_bytes_written(4096), || {
-            run_chunk_handler(512, &[0u8; 512], &[], Some(512), 512, false)
-        });
+        register(MockOtaTarget::with_bytes_written(OTA_CHUNK_SIZE));
+        let status = run_chunk_handler(512, &[0u8; 512], Some(512), 512, false);
         assert_eq!(
             status, 409,
             "chunk with mismatched offset must be rejected with 409"
@@ -529,49 +278,36 @@ rusty_fork_test! {
         assert_eq!(session.phase, crate::ota::OtaPhase::Error);
         assert_eq!(session.last_error, OtaError::OffsetMismatch as u8);
     }
-}
 
-rusty_fork_test! {
     #[test]
     fn ota_chunk_replayed_offset_returns_409() {
         // Offset 0 would restart the session, so the replay uses a later one.
-        let status = with_ota_target(MockOtaTarget::with_bytes_written(1024), || {
-            run_chunk_handler(256, &[0u8; 256], &[], Some(256), 256, false)
-        });
+        register(MockOtaTarget::with_bytes_written(1024));
+        let status = run_chunk_handler(256, &[0u8; 256], Some(256), 256, false);
         assert_eq!(
             status, 409,
             "replayed (already-acked) chunk must be rejected with 409"
         );
     }
-}
 
-rusty_fork_test! {
     #[test]
     fn ota_chunk_final_image_too_small_returns_400() {
-        let status = with_ota_target(MockOtaTarget::succeeds(), || {
-            run_chunk_handler(128, &[0u8; 128], &[], Some(128), 0, true)
-        });
+        register(MockOtaTarget::succeeds());
+        let status = run_chunk_handler(128, &[0u8; 128], Some(128), 0, true);
         assert_eq!(
             status, 400,
             "final chunk that would produce a sub-512-byte image must be rejected with 400"
         );
     }
-}
 
-rusty_fork_test! {
-    // A non-final chunk shorter than one erase sector is rejected with 400,
-    // and the session ends with that error.
-    //
-    // `write_chunk` assumes each non-final chunk covers exactly one sector, so
-    // a short body would advance the write offset off a sector boundary. The
-    // guard fires after the offset-continuity check, so the session is armed:
-    // `bytes_written = 4096` with a matching `ota_offset = 4096` reaches it.
+    // `write_chunk` takes each chunk but the last as one whole sector, so a
+    // short one is rejected with 400 and ends the session. The guard runs
+    // after the offset check, so the offset matches the open session.
     #[test]
     fn ota_chunk_non_final_short_returns_400() {
-        // The offset matches, so the guard after the continuity check fires.
-        let status = with_ota_target(MockOtaTarget::with_bytes_written(4096), || {
-            run_chunk_handler(512, &[0u8; 512], &[], Some(512), 4096, false)
-        });
+        register(MockOtaTarget::with_bytes_written(OTA_CHUNK_SIZE));
+        let status =
+            run_chunk_handler(512, &[0u8; 512], Some(512), OTA_CHUNK_SIZE as u64, false);
         assert_eq!(
             status, 400,
             "non-final chunk smaller than one sector must be rejected with 400"
@@ -580,49 +316,37 @@ rusty_fork_test! {
         assert_eq!(session.phase, crate::ota::OtaPhase::Error);
         assert_eq!(session.last_error, OtaError::ShortChunk as u8);
     }
-}
 
-rusty_fork_test! {
     // A first chunk that the target refuses as an image for other hardware
     // is answered with 400, and the session records that error. A client
     // then tells the wrong file apart from a fault of the board.
     #[test]
     fn ota_chunk_wrong_hardware_returns_400() {
-        let chunk = [0u8; crate::system::OTA_CHUNK_SIZE];
-        let status = with_ota_target(MockOtaTarget::fails_writes(OtaError::WrongHardware), || {
-            run_chunk_handler(chunk.len(), &chunk, &[], Some(chunk.len() as u64), 0, false)
-        });
+        register(MockOtaTarget::fails_writes(OtaError::WrongHardware));
+        let status = run_chunk_handler(SECTOR.len(), &SECTOR, SECTOR_LENGTH, 0, false);
         assert_eq!(status, 400, "an image for other hardware must be rejected with 400");
         assert_eq!(
             crate::ota::ota_session().snapshot().last_error,
             OtaError::WrongHardware as u8,
         );
     }
-}
 
-rusty_fork_test! {
     // A chunk that the target refuses because the image overflows its slot
     // is answered with 413, because the client sent a file that the board
     // cannot hold.
     #[test]
     fn ota_chunk_slot_overflow_returns_413() {
-        let chunk = [0u8; crate::system::OTA_CHUNK_SIZE];
-        let status = with_ota_target(MockOtaTarget::fails_writes(OtaError::SlotOverflow), || {
-            run_chunk_handler(chunk.len(), &chunk, &[], Some(chunk.len() as u64), 0, false)
-        });
+        register(MockOtaTarget::fails_writes(OtaError::SlotOverflow));
+        let status = run_chunk_handler(SECTOR.len(), &SECTOR, SECTOR_LENGTH, 0, false);
         assert_eq!(status, 413, "an image too big for the slot must be rejected with 413");
     }
-}
 
-rusty_fork_test! {
     // A flash error from `write_chunk` stays a 500, because it is a fault
     // of the board and not of the image.
     #[test]
     fn ota_chunk_flash_error_returns_500() {
-        let chunk = [0u8; crate::system::OTA_CHUNK_SIZE];
-        let status = with_ota_target(MockOtaTarget::fails_writes(OtaError::Flash), || {
-            run_chunk_handler(chunk.len(), &chunk, &[], Some(chunk.len() as u64), 0, false)
-        });
+        register(MockOtaTarget::fails_writes(OtaError::Flash));
+        let status = run_chunk_handler(SECTOR.len(), &SECTOR, SECTOR_LENGTH, 0, false);
         assert_eq!(status, 500, "a flash error must be answered with 500");
     }
 }
@@ -931,7 +655,7 @@ const SETTLE_POLLS: usize = 16;
 /// The caller gets `manager` from [`with_manager`], so the mask the handler
 /// reads is the one the real manager published.
 fn run_resume_handler(manager: ubos_manager::Handle, thermal: ubos_thermal::Handle) -> u16 {
-    let io = MockIo::new(b"POST /api/system/resume HTTP/1.1\r\nContent-Length: 0\r\n\r\n".to_vec());
+    let io = MockSocket::new(b"POST /api/system/resume HTTP/1.1\r\nContent-Length: 0\r\n\r\n");
 
     embassy_futures::block_on(async {
         let mut header_buf = [0u8; 512];
@@ -941,7 +665,7 @@ fn run_resume_handler(manager: ubos_manager::Handle, thermal: ubos_thermal::Hand
 
         crate::system::handle_resume(&mut connection, manager, thermal)
             .await
-            .expect("BUG: handle_resume returned Err on mock socket — Infallible violated");
+            .expect("BUG: handle_resume returned Err on mock socket");
 
         connection
             .unbind()
@@ -996,9 +720,8 @@ rusty_fork_test! {
 ///
 /// Built the same way as `run_resume_handler`, and for the same reason.
 fn run_thermal_clear_handler(manager: ubos_manager::Handle, thermal: ubos_thermal::Handle) -> u16 {
-    let io = MockIo::new(
-        b"POST /api/system/thermal/clear HTTP/1.1\r\nContent-Length: 0\r\n\r\n".to_vec(),
-    );
+    let io =
+        MockSocket::new(b"POST /api/system/thermal/clear HTTP/1.1\r\nContent-Length: 0\r\n\r\n");
 
     embassy_futures::block_on(async {
         let mut header_buf = [0u8; 512];
@@ -1008,7 +731,7 @@ fn run_thermal_clear_handler(manager: ubos_manager::Handle, thermal: ubos_therma
 
         crate::system::handle_thermal_clear(&mut connection, manager, thermal)
             .await
-            .expect("BUG: handle_thermal_clear returned Err on mock socket — Infallible violated");
+            .expect("BUG: handle_thermal_clear returned Err on mock socket");
 
         connection
             .unbind()
@@ -1069,7 +792,6 @@ rusty_fork_test! {
         });
     }
 }
-
 // The system info schema carries the camelCase keys the device
 // serializes, so a client generated from it reads the live body.
 #[cfg(feature = "schema")]
