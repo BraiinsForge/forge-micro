@@ -12,6 +12,8 @@ workspace = true
 default = []
 defmt   = ["ubos-logging/defmt"]
 std     = []
+# The event ring of a host test, for the tests of the crates that record.
+test-util = []
 
 [dependencies]
 embassy-sync = { workspace = true }

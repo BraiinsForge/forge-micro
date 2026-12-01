@@ -36,3 +36,5 @@ critical-section = { workspace = true, features = ["std"] }
 rusty-fork       = { workspace = true }
 # The tests play the miner, which reads the commands the manager sends.
 ubos-mining      = { workspace = true, default-features = false, features = ["test-support"] }
+# The tests read the events the manager records.
+ubos-events      = { workspace = true, default-features = false, features = ["test-util"] }

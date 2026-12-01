@@ -33,11 +33,10 @@
 use core::future::Future;
 use core::pin::{Pin, pin};
 use core::task::{Context, Poll, Waker};
-use std::boxed::Box;
 use std::vec::Vec;
 
 use rusty_fork::rusty_fork_test;
-use ubos_events::{EventRecord, RetainedRing, const_fnv1a};
+use ubos_events::{const_fnv1a, test_ring};
 
 use super::run_manager;
 use crate::{Handle, Message, PauseReason, PauseReasons, PauseSubscription};
@@ -66,10 +65,6 @@ mod test_logger {
         unsafe fn write(_bytes: &[u8]) {}
     }
 }
-
-/// How many records the ring of a test holds, which is more than any
-/// scenario here records.
-const RING_RECORDS: usize = 32;
 
 /// The code of the event that the `events!` entry `name` records.
 const fn event(name: &str) -> u32 {
@@ -103,22 +98,6 @@ struct Step {
     events: Vec<u32>,
     /// The commands the message sent to mining, oldest first.
     commands: Vec<Command>,
-}
-
-/// Installs the event ring of this process, so that the events of the
-/// manager are kept for the test to read. The caller runs in a process
-/// of its own, because the ring is installed once.
-fn install_ring() {
-    let ring = Box::leak(Box::new(RetainedRing::<RING_RECORDS>::new()));
-    ubos_events::init(ring, || 0);
-}
-
-/// The codes of the events recorded after the record `after_seq`, oldest
-/// first.
-fn events_after(after_seq: u32) -> Vec<u32> {
-    let mut records = [EventRecord::EMPTY; RING_RECORDS];
-    let count = ubos_events::snapshot_after(&mut records, after_seq);
-    records[..count].iter().map(|record| record.code).collect()
 }
 
 /// Polls `task` once, which runs it until it waits for something. The
@@ -166,7 +145,7 @@ fn step<F: Future>(
     settle(task);
     Step {
         published: mask.try_changed(),
-        events: events_after(before),
+        events: test_ring::codes_after(before),
         commands: mining_commands(miner),
     }
 }
@@ -175,7 +154,7 @@ fn step<F: Future>(
 /// each one made visible. It takes the handles a board takes in `main`,
 /// so the caller runs in a process of its own.
 fn run(messages: &[Message]) -> Vec<Step> {
-    install_ring();
+    test_ring::install();
     let (mut runner, manager) = Handle::take();
     let (miner, mining) = ubos_mining::Handle::take();
     let mut mask = manager.subscribe();
