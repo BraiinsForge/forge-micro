@@ -4669,7 +4669,6 @@ dependencies = [
  "heapless 0.9.4",
  "portable-atomic",
  "rusty-fork",
- "ubos-config",
  "ubos-core",
  "ubos-logging",
  "ubos-thermal",

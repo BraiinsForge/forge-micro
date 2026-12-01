@@ -493,8 +493,7 @@ async fn boot(spawner: Spawner) {
         };
         spawner.spawn(unwrap!(temperature_task(
             (hashboard_temp, mcu),
-            runners.temperature,
-            handles.config
+            runners.temperature
         )));
         spawner.spawn(unwrap!(manager_task(runners.manager, handles.mining)));
         spawner.spawn(unwrap!(cooling_task(

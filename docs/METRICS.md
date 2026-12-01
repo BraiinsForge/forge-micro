@@ -352,8 +352,8 @@ writes every series. If the channel is full, a write drops that sample.
 
 A board gives `ubos_temperature::run` one `ReadingSource`, which is a pair
 of sources when the board has two. The task of `ubos-temperature` samples
-the source at its start, on each sample interval and after each change
-of the interval. Every producer submits through
+the source at its start and on each `ubos_thermal::SAMPLE_INTERVAL`.
+Every producer submits through
 `ubos_thermal::Handle::submit`, and thermal writes the series of a
 reading when it takes it. How thermal filters the readings and reduces
 the dies of the chains is the crate doc of

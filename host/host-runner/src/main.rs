@@ -297,9 +297,8 @@ async fn thermal_task(
 async fn temperature_task(
     sensor: temperature::HashboardTemperature,
     mut temperature_runner: ubos_temperature::Runner,
-    config_handle: ubos_config::Handle,
 ) -> ! {
-    ubos_temperature::run(sensor, &mut temperature_runner, config_handle).await
+    ubos_temperature::run(sensor, &mut temperature_runner).await
 }
 
 #[embassy_executor::task]
@@ -639,7 +638,7 @@ fn main() {
                             .expect("BUG: thermal_task token"),
                     );
                     spawner.spawn(
-                        temperature_task(sensor, temperature_runner, config_handle)
+                        temperature_task(sensor, temperature_runner)
                             .expect("BUG: temperature_task token"),
                     );
                     spawner.spawn(

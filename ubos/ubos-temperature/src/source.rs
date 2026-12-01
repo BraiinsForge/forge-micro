@@ -23,15 +23,14 @@
 //! reads once and submits every reading it took through the handle of
 //! `ubos-thermal`, and a
 //! read that fails submits nothing. The task of [`run`] samples the source
-//! at its start and on each sample interval of the config. This crate decides
+//! at its start and on each [`SAMPLE_INTERVAL`]. This crate decides
 //! nothing about a reading, so a board with nothing to measure submits
 //! nothing.
 
-use embassy_futures::select::{Either, select};
-use embassy_time::{Duration, Instant, Timer};
-use ubos_config::{Config, Handle as ConfigHandle};
+use embassy_time::{Instant, Timer};
 use ubos_core::take_once::TakeOnce;
-use ubos_logging::{info, warn};
+use ubos_logging::warn;
+use ubos_thermal::SAMPLE_INTERVAL;
 
 #[cfg(test)]
 #[path = "tests/source.rs"]
@@ -73,21 +72,11 @@ impl Runner {
     }
 }
 
-fn sample_interval(config: &Config) -> Duration {
-    Duration::from_millis(u64::from(config.thermal.sample_interval_ms))
-}
-
-/// Sample `source` at the start, on each sample interval of the config
-/// and after each change of the interval, and never return. `_runner` is
-/// borrowed mutably, so one runner runs one task at a time.
-pub async fn run<S: ReadingSource>(
-    mut source: S,
-    _runner: &mut Runner,
-    config_handle: ConfigHandle,
-) -> ! {
-    let mut subscription = config_handle.subscribe();
-    let mut interval = sample_interval(&config_handle.current().await);
-    let mut deadline = Instant::now() + interval;
+/// Sample `source` at the start and on each [`SAMPLE_INTERVAL`], and never
+/// return. `_runner` is borrowed mutably, so one runner runs one task at a
+/// time.
+pub async fn run<S: ReadingSource>(mut source: S, _runner: &mut Runner) -> ! {
+    let mut deadline = Instant::now() + SAMPLE_INTERVAL;
     loop {
         source.sample().await;
         // A slow sample or a late wake leaves the deadline behind, and the
@@ -99,28 +88,10 @@ pub async fn run<S: ReadingSource>(
                 "temperature: sample ended {} ms after the next was due",
                 (now - deadline).as_millis()
             );
-            deadline = now + interval;
+            deadline = now + SAMPLE_INTERVAL;
         }
-        loop {
-            match select(Timer::at(deadline), subscription.changed()).await {
-                Either::First(()) => {
-                    deadline += interval;
-                    break;
-                }
-                Either::Second(config) => {
-                    let changed = sample_interval(&config);
-                    if changed != interval {
-                        interval = changed;
-                        info!(
-                            "temperature: sample interval updated to {} ms",
-                            interval.as_millis()
-                        );
-                        deadline = Instant::now() + interval;
-                        break;
-                    }
-                }
-            }
-        }
+        Timer::at(deadline).await;
+        deadline += SAMPLE_INTERVAL;
     }
 }
 
@@ -130,12 +101,8 @@ pub async fn run<S: ReadingSource>(
 macro_rules! temperature_task {
     ($source:ty) => {
         #[embassy_executor::task]
-        async fn temperature_task(
-            source: $source,
-            mut runner: ubos_temperature::Runner,
-            config_handle: ubos_config::Handle,
-        ) -> ! {
-            ubos_temperature::run(source, &mut runner, config_handle).await
+        async fn temperature_task(source: $source, mut runner: ubos_temperature::Runner) -> ! {
+            ubos_temperature::run(source, &mut runner).await
         }
     };
 }

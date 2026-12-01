@@ -322,8 +322,7 @@ async fn main(spawner: Spawner) {
         spawner.spawn(unwrap!(thermal_task(runners.thermal, handles.config)));
         spawner.spawn(unwrap!(temperature_task(
             hashboard_temp,
-            runners.temperature,
-            handles.config
+            runners.temperature
         )));
         spawner.spawn(unwrap!(manager_task(runners.manager, handles.mining)));
         spawner.spawn(unwrap!(cooling_task(
