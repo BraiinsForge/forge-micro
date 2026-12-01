@@ -42,8 +42,8 @@ use ubos_core::units::FanPwm;
 use ubos_machine::PidTuning;
 
 use super::tests_harness::{
-    FakeTach, METRICS_STATICS, RecordingFan, Rig, default_config, drive, moderate_reading,
-    publish_reading, run_config,
+    FakeTach, LastDuty, METRICS_STATICS, RecordingFan, Rig, default_config, drive,
+    fill_metrics_channel, moderate_reading, publish_reading, run_config,
 };
 use super::{CONTROL_INTERVAL, run_cooling, stale_timeout};
 
@@ -131,6 +131,54 @@ rusty_fork_test! {
             fault_state.pwm,
             FanPwm::FULL,
             "a reading with no measurement must force the fan to full"
+        );
+    }
+
+    #[test]
+    fn a_full_metrics_channel_does_not_hold_back_the_fan() {
+        let (rig, mut runners) = Rig::take();
+        let driver = MockDriver::get();
+        driver.reset();
+
+        // `run_cooling` waits for the config that this task publishes on
+        // its first poll.
+        let mut config_task = pin!(run_config(&rig, &mut runners.config));
+        drive!(config_task);
+
+        let default_config = default_config();
+        let stale = stale_timeout(default_config.thermal.sample_interval_ms);
+        let floor_pwm = FanPwm::from_percent(default_config.cooling.pid.min_fan_pwm);
+
+        fill_metrics_channel();
+        let dropped = ubos_metrics::metrics::dropped();
+        let duty = Cell::new(None);
+        let mut cooling = pin!(run_cooling(
+            LastDuty(&duty),
+            FakeTach,
+            &mut runners.fan,
+            rig.thermal,
+            rig.config,
+            PidTuning::FACTORY,
+        ));
+
+        // The fan comes up on the floor, and the gauges of the start find
+        // no room in the channel.
+        drive!(cooling);
+        assert_eq!(duty.get(), Some(floor_pwm));
+        assert!(
+            ubos_metrics::metrics::dropped() > dropped,
+            "the channel was not full, so the test showed nothing"
+        );
+
+        // No thermal reading arrives and nothing empties the channel. The
+        // stale failsafe still reaches the fan, so a stopped metrics ingest
+        // leaves the board cooled.
+        driver.advance(stale);
+        drive!(cooling);
+        assert_eq!(
+            duty.get(),
+            Some(FanPwm::FULL),
+            "a full metrics channel must not keep the failsafe from the fan"
         );
     }
 }

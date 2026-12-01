@@ -45,6 +45,7 @@ use ubos_config::{
 };
 use ubos_core::index::HashboardIndex;
 use ubos_core::units::{FanPwm, FanRpm, Temperature};
+use ubos_metrics::metric;
 use ubos_thermal::{Handle as ThermalHandle, Runner as ThermalRunner, run};
 use ubos_thermal::{Reading as TempReading, TempSource};
 
@@ -226,6 +227,27 @@ impl FanOutput for RecordingFan<'_> {
         if self.0.get().is_none() {
             self.0.set(Some(pwm));
         }
+    }
+}
+
+/// Fan that keeps the duty last commanded to it, which is what the fan
+/// runs at. A test of a loop that no ingest serves reads here what the
+/// board is left with, because the fan watch is published apart from the
+/// write.
+pub(crate) struct LastDuty<'a>(pub(crate) &'a Cell<Option<FanPwm>>);
+
+impl FanOutput for LastDuty<'_> {
+    async fn set_pwm(&mut self, pwm: FanPwm) {
+        self.0.set(Some(pwm));
+    }
+}
+
+/// Fill the metrics channel, which the test then leaves with no ingest.
+/// That is how a board stands when its metrics ingest has stopped, and
+/// the loop must go on writing the fan through it.
+pub(crate) fn fill_metrics_channel() {
+    for _ in 0..METRICS_CHANNEL_DEPTH {
+        metric!("fan_speed_control", FanPwm::FULL).try_push();
     }
 }
 
