@@ -66,6 +66,12 @@
 //! magnitude discriminates the two, so there is no synced flag and no
 //! backfill. `seq` carries the total order; `ts` is display-only.
 //!
+//! A reader that needs a wall time for an uptime `ts` takes it from two
+//! events. `boot` of `ubos-firmware` is the first record of each boot, so
+//! it splits the ring into boots. `ntp_synced` of `ubos-net` carries the
+//! Unix time of the boot, and the reader adds it to each uptime `ts` of
+//! the same boot. A boot with no `ntp_synced` has no wall time.
+//!
 //! A cause records why an event fired, as one `u8` that numbers a word.
 //! The catalog serves the words, so the browser shows the word and a
 //! record keeps its 24 bytes. The words of a cause only grow at the end,

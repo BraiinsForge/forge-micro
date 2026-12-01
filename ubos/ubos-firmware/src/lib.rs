@@ -26,6 +26,13 @@
 //! `ubos-manager`, `ubos-api`, `ubos-net` and `stratum-client` cannot live
 //! in the foundational crates without a cycle; it lives here.
 //!
+//! The crate owns the events that open the log of a boot. [`events::install`]
+//! takes the `Boot` that the platform read and records `boot` with its
+//! reset reason as the first record, then `previous_boot_panicked` or
+//! `previous_boot_faulted` when a handler of the run before left a mark.
+//! The install has no form without a `Boot`, so every boot of every board
+//! starts with that record.
+//!
 //! It depends on hardware-coupled crates, so it does not host-build and
 //! carries no unit tests. Anything worth testing stays in the subsystem
 //! crates below.
