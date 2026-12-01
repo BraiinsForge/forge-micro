@@ -207,6 +207,11 @@ impl Board {
     }
 }
 
+/// Lets the tasks of the board handle what the requests sent them.
+pub(crate) fn settle() {
+    BOARD.with(Board::settle);
+}
+
 /// The size of the buffer a test connection parses its headers into.
 pub(crate) const HEADER_BUFFER_SIZE: usize = 1024;
 
@@ -252,4 +257,18 @@ pub(crate) fn raw_request(
     let mut raw = raw.into_bytes();
     raw.extend_from_slice(body);
     raw
+}
+
+/// The message of the panic that `catch_unwind` caught.
+pub(crate) fn panic_message(panic: &(dyn core::any::Any + Send)) -> std::string::String {
+    panic
+        .downcast_ref::<&str>()
+        .map(|message| std::string::String::from(*message))
+        .or_else(|| panic.downcast_ref::<std::string::String>().cloned())
+        .unwrap_or_default()
+}
+
+/// The pause mask the manager of the board published.
+pub(crate) fn pause_reasons() -> ubos_manager::PauseReasons {
+    service().manager.pause_reasons()
 }

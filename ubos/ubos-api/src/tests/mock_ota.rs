@@ -22,6 +22,9 @@
 
 extern crate std;
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use crate::ota::{OtaError, StagedConfig};
 
 /// An `OtaTarget` whose `begin`, `write_chunk` and `finish` answer what
@@ -32,6 +35,9 @@ pub(crate) struct MockOtaTarget {
     pub(crate) finish_result: Result<(), OtaError>,
     /// What `bytes_written` reports: `None` with no session open.
     pub(crate) current_bytes_written: Option<usize>,
+    /// Counts the calls to `abort`. The test keeps a clone, because the
+    /// mock itself is leaked into the target static.
+    pub(crate) aborts: Arc<AtomicUsize>,
 }
 
 impl MockOtaTarget {
@@ -42,6 +48,7 @@ impl MockOtaTarget {
             write_result: Ok(()),
             finish_result: Ok(()),
             current_bytes_written: None,
+            aborts: Arc::default(),
         }
     }
 
@@ -50,6 +57,22 @@ impl MockOtaTarget {
     pub(crate) fn with_bytes_written(written: usize) -> Self {
         Self {
             current_bytes_written: Some(written),
+            ..Self::succeeds()
+        }
+    }
+
+    /// Mock that refuses to start a session with `error`.
+    pub(crate) fn fails_begin(error: OtaError) -> Self {
+        Self {
+            begin_result: Err(error),
+            ..Self::succeeds()
+        }
+    }
+
+    /// Mock that takes the image and fails `finish` with `error`.
+    pub(crate) fn fails_finish(error: OtaError) -> Self {
+        Self {
+            finish_result: Err(error),
             ..Self::succeeds()
         }
     }
@@ -104,6 +127,11 @@ impl crate::ota::OtaTarget for MockOtaTarget {
 
     fn staged_config(&self) -> Option<StagedConfig> {
         None
+    }
+
+    fn abort(&mut self) {
+        self.aborts.fetch_add(1, Ordering::Relaxed);
+        self.current_bytes_written = None;
     }
 
     fn reboot_into_new(&mut self) -> ! {

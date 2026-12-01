@@ -27,11 +27,16 @@ extern crate std;
 
 use core::pin::pin;
 use core::task::{Context, Waker};
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use rusty_fork::rusty_fork_test;
 use ubos_core::units::{FanPwm, FanRpm, Frequency, Hashrate, Shares, Voltage};
+use ubos_manager::{PauseReason, PauseReasons};
 
-use crate::board::{HEADER_BUFFER_SIZE, answer, connect, raw_request, service};
+use crate::board::{
+    HEADER_BUFFER_SIZE, answer, connect, panic_message, pause_reasons, raw_request, service, settle,
+};
 use crate::mock_ota::{MockOtaTarget, register};
 use crate::ota::OtaError;
 use crate::system::{DispatchOutcome, OTA_CHUNK_SIZE, Route, route};
@@ -81,11 +86,48 @@ fn run_chunk_handler(
     })
 }
 
+/// Drive `handle_ota_chunk` at offset 0 as [`run_chunk_handler`] does,
+/// then let the manager of the board handle what the handler sent.
+/// Returns the status and the pause mask, which says whether the handler
+/// left mining stopped.
+fn run_first_chunk_then_manager(
+    content_length_header: usize,
+    body: &[u8],
+    handler_content_length: Option<u64>,
+    ota_final: bool,
+) -> (u16, PauseReasons) {
+    let status = run_chunk_handler(
+        content_length_header,
+        body,
+        handler_content_length,
+        0,
+        ota_final,
+    );
+    settle();
+    (status, pause_reasons())
+}
+
+/// The `bytes_written` the registered OTA target reports.
+fn registered_bytes_written() -> Option<usize> {
+    embassy_futures::block_on(async {
+        crate::ota::target_mutex()
+            .lock()
+            .await
+            .as_deref()
+            .and_then(crate::ota::OtaTarget::bytes_written)
+    })
+}
+
 /// One whole sector, which every chunk but the last must be.
 const SECTOR: [u8; OTA_CHUNK_SIZE] = [0; OTA_CHUNK_SIZE];
 
 /// The length of [`SECTOR`] as the REST layer parses it.
 const SECTOR_LENGTH: Option<u64> = Some(OTA_CHUNK_SIZE as u64);
+
+/// The pause mask of a board that only an upload holds.
+fn ota_pause() -> PauseReasons {
+    PauseReasons::default().assert(PauseReason::OtaUpdate)
+}
 
 // ---------------------------------------------------------------------------
 // Route tests (unchanged)
@@ -341,13 +383,141 @@ rusty_fork_test! {
         assert_eq!(status, 413, "an image too big for the slot must be rejected with 413");
     }
 
-    // A flash error from `write_chunk` stays a 500, because it is a fault
-    // of the board and not of the image.
+    // A chunk the REST layer found no `Content-Length` for is refused with
+    // 411 before the target is touched.
     #[test]
-    fn ota_chunk_flash_error_returns_500() {
-        register(MockOtaTarget::fails_writes(OtaError::Flash));
+    fn ota_chunk_without_content_length_returns_411() {
+        let status = run_chunk_handler(1, &[0u8], None, 0, false);
+        assert_eq!(status, 411);
+    }
+
+    // An empty chunk would write nothing and advance nothing, so it is
+    // refused with 400.
+    #[test]
+    fn ota_chunk_empty_returns_400() {
+        let status = run_chunk_handler(0, &[], Some(0), 0, false);
+        assert_eq!(status, 400);
+    }
+
+    // A board that registered no OTA target answers 501.
+    #[test]
+    fn ota_chunk_without_a_target_returns_501() {
+        let status = run_chunk_handler(1, &[0u8], Some(1), 0, false);
+        assert_eq!(status, 501);
+    }
+
+    // A second upload that finds the target locked is refused with 409
+    // rather than queued behind a write that ends in a reboot.
+    #[test]
+    fn ota_chunk_while_another_upload_holds_the_target_returns_409() {
+        register(MockOtaTarget::succeeds());
+        let _held = embassy_futures::block_on(crate::ota::target_mutex().lock());
+        let (status, reasons) = run_first_chunk_then_manager(1, &[0u8], Some(1), false);
+        assert_eq!(status, 409);
+        assert_eq!(
+            reasons,
+            PauseReasons::default(),
+            "a refused upload leaves mining alone"
+        );
+    }
+
+    // The first sector at offset 0 stops mining, begins the session, writes
+    // the sector, and leaves mining stopped for the next chunk.
+    #[test]
+    fn ota_chunk_at_offset_zero_begins_a_session_and_keeps_mining_stopped() {
+        register(MockOtaTarget::succeeds());
+        let (status, reasons) =
+            run_first_chunk_then_manager(SECTOR.len(), &SECTOR, SECTOR_LENGTH, false);
+        assert_eq!(status, 200);
+        assert_eq!(registered_bytes_written(), Some(OTA_CHUNK_SIZE));
+        assert_eq!(reasons, ota_pause());
+    }
+
+    // Offset 0 on a live session restarts it: the old session is aborted
+    // before the slot writer is armed again.
+    #[test]
+    fn ota_chunk_at_offset_zero_aborts_a_live_session_first() {
+        let mock = MockOtaTarget::with_bytes_written(2 * OTA_CHUNK_SIZE);
+        let aborts = Arc::clone(&mock.aborts);
+        register(mock);
         let status = run_chunk_handler(SECTOR.len(), &SECTOR, SECTOR_LENGTH, 0, false);
-        assert_eq!(status, 500, "a flash error must be answered with 500");
+        assert_eq!(status, 200);
+        assert_eq!(aborts.load(Ordering::Relaxed), 1);
+        assert_eq!(registered_bytes_written(), Some(OTA_CHUNK_SIZE));
+    }
+
+    // A board without the OTA partition layout refuses with 409, and mining
+    // resumes.
+    #[test]
+    fn ota_chunk_on_an_unprovisioned_board_returns_409_and_resumes_mining() {
+        register(MockOtaTarget::fails_begin(OtaError::NoPartitionTable));
+        assert_eq!(
+            run_first_chunk_then_manager(1, &[0u8], Some(1), true),
+            (409, PauseReasons::default())
+        );
+    }
+
+    // Any other `begin` failure answers 500, and mining resumes.
+    #[test]
+    fn ota_chunk_begin_failure_returns_500_and_resumes_mining() {
+        register(MockOtaTarget::fails_begin(OtaError::Flash));
+        assert_eq!(
+            run_first_chunk_then_manager(1, &[0u8], Some(1), true),
+            (500, PauseReasons::default())
+        );
+    }
+
+    // A body that ends before its `Content-Length` aborts the session with
+    // 400, and mining resumes.
+    #[test]
+    fn ota_chunk_truncated_body_aborts_the_session() {
+        let mock = MockOtaTarget::succeeds();
+        let aborts = Arc::clone(&mock.aborts);
+        register(mock);
+        assert_eq!(
+            run_first_chunk_then_manager(SECTOR.len(), &[0u8; 100], SECTOR_LENGTH, false),
+            (400, PauseReasons::default())
+        );
+        assert_eq!(aborts.load(Ordering::Relaxed), 1);
+    }
+
+    // A flash error from `write_chunk` aborts the session with 500, because
+    // it is a fault of the board and not of the image.
+    #[test]
+    fn ota_chunk_write_failure_aborts_the_session() {
+        let mock = MockOtaTarget::fails_writes(OtaError::Flash);
+        let aborts = Arc::clone(&mock.aborts);
+        register(mock);
+        let status = run_chunk_handler(SECTOR.len(), &SECTOR, SECTOR_LENGTH, 0, false);
+        assert_eq!(status, 500);
+        assert_eq!(aborts.load(Ordering::Relaxed), 1);
+    }
+
+    // A final chunk whose `finish` fails aborts the session with 500 and
+    // does not reboot.
+    #[test]
+    fn ota_chunk_finish_failure_aborts_without_rebooting() {
+        let mock = MockOtaTarget::fails_finish(OtaError::Flash);
+        let aborts = Arc::clone(&mock.aborts);
+        register(mock);
+        let status = run_chunk_handler(SECTOR.len(), &SECTOR, SECTOR_LENGTH, 0, true);
+        assert_eq!(status, 500);
+        assert_eq!(aborts.load(Ordering::Relaxed), 1);
+    }
+
+    // A final chunk that finishes the image reboots into it. The mock's
+    // reboot panics, which is how the test sees the handler reach it. The
+    // test catches the panic itself, because the process that runs it
+    // reports a panic to its parent as a plain failure.
+    #[test]
+    fn ota_chunk_final_success_reboots_into_the_new_image() {
+        register(MockOtaTarget::succeeds());
+        let reached = std::panic::catch_unwind(|| {
+            run_chunk_handler(SECTOR.len(), &SECTOR, SECTOR_LENGTH, 0, true)
+        });
+        let panic = reached.expect_err("the handler returned without a reboot");
+        let message = panic_message(&*panic);
+        assert!(message.contains("reboot_into_new reached"), "{message}");
     }
 }
 
