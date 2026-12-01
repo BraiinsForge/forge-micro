@@ -30,3 +30,36 @@ fn error_init_failed_carries_kind() {
         _ => panic!("BUG: variant mismatch"),
     }
 }
+
+// A reduced error keeps its variant, and a bus error keeps its kind.
+#[test]
+fn reduce_keeps_the_variant_and_the_bus_kind() {
+    let flags = StatusFlags {
+        overvoltage: true,
+        ..StatusFlags::default()
+    };
+    assert!(matches!(
+        Error::Bus(ErrorKind::ArbitrationLoss).reduce(),
+        Error::Bus(ErrorKind::ArbitrationLoss)
+    ));
+    assert!(matches!(
+        Error::<ErrorKind>::InitFailed(ErrorKind::Bus).reduce(),
+        Error::InitFailed(ErrorKind::Bus)
+    ));
+    assert!(matches!(
+        Error::<ErrorKind>::OutOfRange.reduce(),
+        Error::OutOfRange
+    ));
+    assert!(matches!(
+        Error::<ErrorKind>::Fault(flags).reduce(),
+        Error::Fault(kept) if kept == flags
+    ));
+    assert!(matches!(
+        Error::<ErrorKind>::Terminated.reduce(),
+        Error::Terminated
+    ));
+    assert!(matches!(
+        Error::<ErrorKind>::Timeout.reduce(),
+        Error::Timeout
+    ));
+}
