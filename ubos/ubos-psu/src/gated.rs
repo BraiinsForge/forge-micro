@@ -98,6 +98,16 @@ where
             inner_gate,
         }
     }
+
+    /// Drop the enable lines in reverse of the order `enable` raises them
+    /// in, so the stage that came up last goes down first.
+    fn drop_lines(&self) {
+        for line in self.enables.iter().rev() {
+            line.lock(|pin| {
+                let _ = pin.borrow_mut().set_low();
+            });
+        }
+    }
 }
 
 impl<D, EN, PG, const N: usize> Psu for GatedPsu<D, EN, PG, N>
@@ -145,11 +155,7 @@ where
         } else {
             Ok(())
         };
-        for line in self.enables.iter().rev() {
-            line.lock(|pin| {
-                let _ = pin.borrow_mut().set_low();
-            });
-        }
+        self.drop_lines();
         result
     }
 
@@ -197,11 +203,7 @@ where
         if self.inner_gate == InnerGate::DriveOperation {
             let _ = self.inner.disable().await;
         }
-        for line in self.enables.iter().rev() {
-            line.lock(|pin| {
-                let _ = pin.borrow_mut().set_low();
-            });
-        }
+        self.drop_lines();
         self.inner.terminate().await;
     }
 }
