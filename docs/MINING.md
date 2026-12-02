@@ -70,17 +70,10 @@ both injected at spawn:
 
 ## Halt/resume edges via `ubos-manager`
 
-`ubos-manager::run_manager` is the sole caller of `MiningHandle::halt`
-and `MiningHandle::resume`. It owns a `PauseReasons` bitmask published
-on `STATE_WATCH` and flips edges on the empty/non-empty boundary. One
-resume is sent without an edge: a `Start` that finds the mask empty,
-which is how an operator restarts a miner that parked itself after a
-bring-up found no chain.
-
-| Producer         | `Message` sent to the manager | `PauseReason` bit asserted |
-|------------------|-------------------------------|----------------------------|
-| OTA (`ubos-api`) | `OtaBegin`                    | `OtaUpdate`                |
-| operator         | `Stop`                        | `UserRequest`              |
+`ubos_manager::run_manager` is the only caller of `MiningHandle::halt`
+and `MiningHandle::resume`. The crate docs of `ubos-manager` hold the
+pause contract: the messages, the reason that each message asserts, and
+the edges that halt and resume mining.
 
 `ubos-thermal` sends no message to the manager. `ubos-mining` halts by
 itself on the dangerous temperature flag of `ubos-thermal`. The manager
@@ -145,11 +138,6 @@ delay in `Recover`. The miner then starts bring-up again. A
 sensor that never answers again is a hardware fault, for example a
 `SensorArray` on a dead I2C bus. The miner then cuts the rail again
 each time the grace ends.
-
-Domain producers raise typed messages; they never name a `PauseReason`.
-Manager translates and serialises the halt/resume sequence so mining
-sees one logical halted-state regardless of how many pause reasons are
-active concurrently.
 
 The mining command channel carries `Message::Halt` and `Message::Resume`.
 The active miner ignores redundant Resume messages.
