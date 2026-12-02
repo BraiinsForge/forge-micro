@@ -44,14 +44,31 @@ commit.
    |----------|------------|---------------------|
    | important | would break behaviour, leak data, or fail the pipeline | fix it |
    | nit | true, small, and not in the way | fix only where the file is already being edited for an important finding; otherwise count it in the report |
-   | pre-existing | real, and not introduced by this branch | drop it, named in the report |
+   | pre-existing | real, and not introduced by this branch | fix it when the fix is small; otherwise it gets a ticket |
 
    The branch is done when no important finding is left, not when a
    round reports nothing. A review always has something to say about
    code it is reading for the second time, so a pass that treats every
    finding as blocking never ends; that is what the severities are for.
-   A pre-existing bug is its own branch, and a nit that survives the
-   branch is a nit the next reader can raise.
+   A nit that survives the branch is a nit the next reader can raise.
+
+   A pre-existing finding is never dropped: a bug that a review found
+   and nobody recorded is found again by the next review, or by a
+   user. It also never blocks the merge. What happens to it is a
+   question of size:
+
+   - **Small** is a fix in one file, of a few lines, that changes no
+     behaviour beyond the finding. Fix it. No branch commit owns
+     those lines, so step 4 leaves the fix staged and it becomes a
+     commit of its own, which the report lists as `standalone`.
+   - **Anything larger** is its own branch and needs a ticket, so that
+     it is not lost. Do not start it here. Write the ticket's title
+     and three lines of description into the report, and create the
+     ticket with the ticket skill of the checkout when it has one,
+     after the user has approved the preview.
+
+   When in doubt about the size, it is the larger one: a fix that
+   grows inside a review branch is the scope the review did not read.
 
    Apply what the table keeps to the working tree, by hand. A finding
    that is wrong is answered in the report below, not with a doc change
@@ -112,7 +129,8 @@ fixup! <target title> -- <what was fixed>
 standalone: <title> -- <why no branch commit owns it>
 rejected: <finding> -- <what the code does instead>
 unverified: <finding> -- <what reading could not settle>
-dropped: <finding> -- pre-existing, not this branch
+standalone: <title> -- pre-existing, small, fixed here
+ticket: <finding> -- pre-existing, <ticket key | title proposed for one>
 nits: <N> not fixed -- <one line naming what they were about>
 ```
 
@@ -121,9 +139,12 @@ nits: <N> not fixed -- <one line naming what they were about>
 - Every finding is checked against the code before it is acted on,
   per step 2.
 - Every finding is accounted for in the report: fixed, rejected,
-  unverified, dropped as pre-existing, or counted among the nits.
+  unverified, given a ticket, or counted among the nits. None is
+  dropped.
 - Severity decides the action, per step 2. Only an important finding
   has to be fixed before the branch merges.
+- A pre-existing finding is fixed when small and given a ticket when
+  not. It never blocks the merge and never grows the branch.
 - A prose finding is rejected by default, per step 2.
 - One finding per fixup commit.
 - A fixup carries nothing beyond its finding.

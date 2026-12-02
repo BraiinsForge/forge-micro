@@ -156,7 +156,9 @@ with it, so the rules it judges by are these:
   fail the pipeline. Everything else is a nit at most. A branch merges
   on zero important findings, never on zero findings.
 - A bug this branch did not introduce is **pre-existing**. Say so and
-  do not count it against the branch; it is its own branch.
+  do not count it against the branch. Report it all the same, with
+  how large its fix looks: `/fix-review` fixes a small one and gives
+  a larger one a ticket.
 - Report at most five nits. Past that, give a count and one line
   each saying what it was about, continuing the numbering.
 - Do not report what a gate already enforces: formatting, commit
