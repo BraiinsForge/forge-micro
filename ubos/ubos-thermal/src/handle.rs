@@ -153,13 +153,6 @@ impl Handle {
         WATCHES.filtered.try_get().flatten()
     }
 
-    /// Whether thermal published that neither kind has a reading inside the
-    /// window. A thermal task that has not published yet reads as `false`.
-    #[must_use]
-    pub fn has_no_reading(&self) -> bool {
-        WATCHES.filtered.try_get() == Some(None)
-    }
-
     /// The hottest die of each chain, as the thermal task last took it.
     #[must_use]
     pub fn chains(&self) -> ChainReadings {

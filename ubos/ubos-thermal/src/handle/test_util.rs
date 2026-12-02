@@ -24,7 +24,7 @@
 //! of the watches.
 
 use super::{ACKNOWLEDGE, INPUT, Runner, WATCHES};
-use crate::{Reading, TempSample};
+use crate::Reading;
 
 impl Runner {
     /// Publish the dangerous temperature flag.
@@ -35,12 +35,6 @@ impl Runner {
     /// Publish the missing PID temperature flag.
     pub fn publish_missing_pid(&self, set: bool) {
         WATCHES.missing_pid.sender().send(set);
-    }
-
-    /// Publish the chip and hashboard temperatures, or `None` for no
-    /// reading inside the window.
-    pub fn publish_filtered(&self, filtered: Option<TempSample>) {
-        WATCHES.filtered.sender().send(filtered);
     }
 
     /// Take the operator's acknowledge as a tick does, and answer whether
