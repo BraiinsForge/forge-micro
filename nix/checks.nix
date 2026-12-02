@@ -1002,6 +1002,17 @@ hostClippyChecks
   # of the pair call.
   test-util-dev-only = import ./test-util.nix { inherit pkgs crateGraph root; };
 
+  # micro-sv2 is a workspace of its own, which the graph above does not
+  # read.
+  micro-sv2-test-util-dev-only = import ./test-util.nix {
+    inherit pkgs;
+    root = root + "/micro-sv2";
+    crateGraph = import ./crate-graph.nix {
+      inherit lib;
+      root = root + "/micro-sv2";
+    };
+  };
+
   # The paths instruction files name; the rule and the reason are in
   # nix/instruction-paths.nix, which both trees of the pair call.
   instruction-paths = import ./instruction-paths.nix {
