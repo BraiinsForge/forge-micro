@@ -217,11 +217,6 @@ let
       crate = "ubos-events";
       features = [ "std" ];
     };
-    clippy-ubos-events-test-util = {
-      crate = "ubos-events";
-      features = [ "test-util" ];
-      tests = false;
-    };
     clippy-host-runner.crate = "host-runner";
   };
 
