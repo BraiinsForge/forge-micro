@@ -430,6 +430,7 @@
         patched-crates = ./nix/patched-crates.nix;
         probe-rs = ./nix/probe-rs.nix;
         source = ./nix/source.nix;
+        test-util = ./nix/test-util.nix;
         toolchains = ./nix/toolchains.nix;
         units = ./nix/units.nix;
       };

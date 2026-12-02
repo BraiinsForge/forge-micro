@@ -1003,6 +1003,10 @@ hostClippyChecks
   # The rows and the reason are in nix/crate-layers.nix.
   crate-layers = import ./crate-layers.nix { inherit pkgs crateGraph; };
 
+  # The rule and the reason are in nix/test-util.nix, which both trees
+  # of the pair call.
+  test-util-dev-only = import ./test-util.nix { inherit pkgs crateGraph; };
+
   # The paths instruction files name; the rule and the reason are in
   # nix/instruction-paths.nix, which both trees of the pair call.
   instruction-paths = import ./instruction-paths.nix {
