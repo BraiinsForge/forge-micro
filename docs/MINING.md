@@ -79,8 +79,6 @@ bring-up found no chain.
 
 | Producer         | `Message` sent to the manager | `PauseReason` bit asserted |
 |------------------|-------------------------------|----------------------------|
-| `ubos-cooling`   | `BrokenFan`                   | `BrokenFan`                |
-| tuner            | `TunerFault`                  | `TunerFault`               |
 | OTA (`ubos-api`) | `OtaBegin`                    | `OtaUpdate`                |
 | operator         | `Stop`                        | `UserRequest`              |
 

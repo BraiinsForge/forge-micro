@@ -120,7 +120,7 @@ map and the dependency direction.
     work delegates inside the module via a sibling `Signal` or worker
     future, never via a second public channel.
 12. **Domain messages, not bit-manipulation.** Senders construct facts
-    or intent, for example `BrokenFan` or `Stop`. The
+    or intent, for example `OtaBegin` or `Stop`. The
     receiving module interprets. No public `Assert(Reason)` or
     `Clear(Reason)` scaffolding crosses a crate boundary.
 13. **Concern separation is by module.** Configuration is a
