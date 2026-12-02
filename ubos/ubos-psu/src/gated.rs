@@ -145,12 +145,12 @@ where
             Timer::after(settle).await;
         }
         if let Some(power_good) = &self.power_good {
-            // A read that fails is reported as low: the warning is the
+            // A read that fails is reported as low: the event is the
             // only thing this sample feeds, and a rail whose readiness
             // cannot be read deserves it.
             let is_low = power_good.lock(|pin| pin.borrow_mut().is_low().unwrap_or(true));
             if is_low {
-                ubos_logging::warn!("psu power-good still low after enable");
+                crate::events::psu_power_good_low();
             }
         }
         Ok(())

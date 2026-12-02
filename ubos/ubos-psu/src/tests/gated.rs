@@ -28,6 +28,7 @@ use embassy_futures::block_on;
 use embedded_hal::digital::{ErrorType, InputPin, OutputPin};
 
 use super::*;
+use rusty_fork::rusty_fork_test;
 
 /// Every call the pins and the inner supply saw, in order.
 type Log = Rc<RefCell<Vec<&'static str>>>;
@@ -243,22 +244,29 @@ fn enable_drops_the_lines_in_reverse_when_the_inner_enable_fails() {
     );
 }
 
-#[test]
-fn enable_succeeds_when_power_good_reads_low() {
-    let (psu, log) = gated(false, Some(false), InnerGate::PinsOnly);
+rusty_fork_test! {
+    #[test]
+    fn enable_succeeds_and_records_an_event_when_power_good_reads_low() {
+        ubos_events::test_util::install();
+        let (psu, log) = gated(false, Some(false), InnerGate::PinsOnly);
 
-    assert!(block_on(psu.enable()).is_ok());
+        assert!(block_on(psu.enable()).is_ok());
 
-    assert_eq!(
-        *log.borrow(),
-        [
-            "status",
-            "heartbeat",
-            "first high",
-            "second high",
-            "power good"
-        ]
-    );
+        assert_eq!(
+            *log.borrow(),
+            [
+                "status",
+                "heartbeat",
+                "first high",
+                "second high",
+                "power good"
+            ]
+        );
+        assert_eq!(
+            ubos_events::test_util::codes_after(0),
+            [ubos_events::const_fnv1a("psu_power_good_low")]
+        );
+    }
 }
 
 #[test]

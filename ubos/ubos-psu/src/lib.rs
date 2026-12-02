@@ -49,6 +49,7 @@ ubos_events::events! {
     psu_heartbeat_failed(cause: PsuFailure) warn = "PSU heartbeat failed: {}",
     psu_heartbeat_restored() info = "The PSU heartbeat works again",
     psu_init_failed(cause: PsuFailure) error = "PSU init failed: {}. The PSU is off until a restart",
+    psu_power_good_low() warn = "The PSU reports no power-good after the enable",
 }
 
 pub mod bfm;
