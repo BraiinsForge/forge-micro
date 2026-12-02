@@ -25,19 +25,34 @@
 //! of the transport needs, and [`MockSocket::in_pieces`] gives its short
 //! reads.
 //!
-//! The handler crates drive their routes over it in their tests. It is
-//! behind the `mock` feature, so only a dev-dependency turns it on and no
-//! firmware build links it.
+//! The handler crates drive their routes over it in their tests, with
+//! [`MockSocket::exchange`] for the request and [`Reply`] for the
+//! answer. It is behind the `mock` feature, so only a dev-dependency
+//! turns it on and no firmware build links it.
 
 use core::net::{IpAddr, Ipv4Addr};
 use core::ops::Range;
 
+use edge_http::io::server::Connection;
 use edge_nal::{Readable, TcpSplit};
 use embedded_io_async::{ErrorKind, ErrorType, Read, Write};
+
+use crate::request::extract_request_parts;
+use crate::serve::Service;
 
 /// Where the status code sits in a response, which starts with
 /// `HTTP/1.1 NNN`.
 const STATUS_CODE: Range<usize> = 9..12;
+
+/// The blank line that ends the headers of a response.
+const HEAD_END: &[u8] = b"\r\n\r\n";
+
+/// The size of the buffer [`MockSocket::exchange`] parses the headers
+/// of its request into.
+const HEADER_BUFFER_SIZE: usize = 1024;
+
+/// The headers [`MockSocket::exchange`] parses per request.
+const MAX_HEADERS: usize = 16;
 
 /// Peer address handed to the service under test.
 pub const PEER_IP: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
@@ -140,6 +155,51 @@ impl<'req> MockSocket<'req> {
         }
     }
 
+    /// Hands the request to `service` as one from `peer`, and returns the
+    /// socket with the response on it.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the request does not parse or the handler fails,
+    /// each of which is a fault of the test.
+    #[must_use]
+    pub async fn exchange<S: Service>(mut self, service: &S, peer: IpAddr) -> Self {
+        let mut header_buffer = [0u8; HEADER_BUFFER_SIZE];
+        let mut connection = Connection::<_, MAX_HEADERS>::new(&mut header_buffer, &mut self)
+            .await
+            .expect("BUG: Connection::new failed on a mock request");
+        let parts = extract_request_parts(&mut connection)
+            .expect("BUG: the request parts of a mock request");
+        // The future of a handler holds the buffers of its routes, so it
+        // lives on the heap and not on the stack of the test thread.
+        std::boxed::Box::pin(service.handle(peer, &parts, &mut connection))
+            .await
+            .expect("BUG: the handler returned Err on a mock socket");
+        self
+    }
+
+    /// The response split into its status, its headers and its body.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the response has no blank line after its headers or
+    /// its head is not UTF-8, each of which is a fault of the test.
+    #[must_use]
+    pub fn reply(&self) -> Reply {
+        let split = self
+            .outgoing
+            .windows(HEAD_END.len())
+            .position(|window| window == HEAD_END)
+            .expect("BUG: the response has no blank line");
+        let head = core::str::from_utf8(&self.outgoing[..split])
+            .expect("BUG: the head of the response is not UTF-8");
+        Reply {
+            status: self.response_status(),
+            head: head.into(),
+            body: self.outgoing[split + HEAD_END.len()..].to_vec(),
+        }
+    }
+
     /// The bytes the handler wrote: the status line, the headers and the
     /// body. A compressed body is no text, so a test reads it here.
     #[must_use]
@@ -169,6 +229,27 @@ impl<'req> MockSocket<'req> {
             .expect("BUG: the status code of the response is not UTF-8")
             .parse()
             .expect("BUG: the status code of the response is not a decimal number")
+    }
+}
+
+/// One response, split at the blank line after its headers.
+#[derive(Debug)]
+pub struct Reply {
+    pub status: u16,
+    /// The status line and the headers.
+    pub head: std::string::String,
+    pub body: std::vec::Vec<u8>,
+}
+
+impl Reply {
+    /// The value of the header `name`, or `None` when the response does
+    /// not carry it.
+    #[must_use]
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.head.lines().skip(1).find_map(|line| {
+            let (key, value) = line.split_once(':')?;
+            key.eq_ignore_ascii_case(name).then(|| value.trim())
+        })
     }
 }
 

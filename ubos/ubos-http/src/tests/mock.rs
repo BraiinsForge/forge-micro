@@ -27,11 +27,17 @@ use core::future::Future;
 use core::pin::pin;
 use core::task::{Context, Waker};
 
+use edge_http::io::Error as HttpError;
+use edge_http::io::server::Connection;
 use edge_nal::{Readable, TcpSplit};
 use embassy_futures::block_on;
 use embedded_io_async::{Read, Write};
 
-use super::MockSocket;
+use super::{MockSocket, PEER_IP};
+use crate::request::RequestParts;
+use crate::response::write_status_only;
+use crate::serve::Service;
+use crate::status::Status;
 
 #[test]
 fn the_request_is_read_in_the_pieces_the_buffer_takes_and_then_ends() {
@@ -219,4 +225,51 @@ fn a_peer_with_failing_reads_sends_its_request_and_then_fails_each_read() {
         let (mut read, _) = socket.split();
         assert!(read.read(&mut buffer).await.is_err());
     });
+}
+
+/// A handler that answers each request with its path as the body.
+struct Echo;
+
+impl Service for Echo {
+    async fn handle<TcpSocket, const N: usize>(
+        &self,
+        _peer_ip: core::net::IpAddr,
+        parts: &RequestParts,
+        connection: &mut Connection<'_, TcpSocket, N>,
+    ) -> Result<(), HttpError<TcpSocket::Error>>
+    where
+        TcpSocket: Read + Write + TcpSplit,
+    {
+        write_status_only(
+            connection,
+            Status::OK,
+            "text/plain",
+            &[],
+            parts.path.as_bytes(),
+        )
+        .await
+    }
+}
+
+#[test]
+fn an_exchange_hands_the_request_to_the_service_and_the_reply_splits_its_answer() {
+    let request = b"GET /status HTTP/1.1\r\n\r\n";
+
+    let socket = block_on(MockSocket::new(request).exchange(&Echo, PEER_IP));
+    let reply = socket.reply();
+
+    assert_eq!(reply.status, 200);
+    assert!(reply.head.starts_with("HTTP/1.1 200 "));
+    assert_eq!(reply.header("content-type"), Some("text/plain"));
+    assert_eq!(reply.header("X-Absent"), None);
+    assert_eq!(reply.body, b"/status");
+}
+
+#[test]
+#[should_panic(expected = "BUG: the response has no blank line")]
+fn a_reply_with_no_blank_line_is_a_fault_of_the_test() {
+    let mut socket = MockSocket::new(b"");
+    block_on(socket.write(b"HTTP/1.1 200 OK\r\n")).expect("the mock socket takes the call");
+
+    let _ = socket.reply();
 }
