@@ -63,13 +63,16 @@ in
     ubos-events = targets.logic;
     ubos-manager = targets.logic;
 
-    embedded-i2c-unix = glue;
-    host-runner = glue;
-    ubos-http = glue;
     ubos-machine = glue;
     ubos-mdns = glue;
     ubos-metrics = glue;
     ubos-net = glue;
-    ubos-webui = glue;
+
+    # Glue rows that have tests of their own. Each one is held to its
+    # present coverage, so its tests cannot go away with no failed check.
+    embedded-i2c-unix = 97;
+    host-runner = 14;
+    ubos-http = 72;
+    ubos-webui = 99;
   };
 }
