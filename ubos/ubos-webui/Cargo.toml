@@ -44,9 +44,18 @@ ubos-mdns         = { workspace = true, default-features = false }
 [dev-dependencies]
 flate2           = "1"
 critical-section = { workspace = true, features = ["std"] }
+# The sessions and the credentials are one for the process, so each
+# handler test runs in a process of its own.
+rusty-fork       = { workspace = true }
+# The handler tests drive the service's future to its end on the test
+# thread, and `block_on` is what does that.
+embassy-futures  = { workspace = true }
+# The handler tests drive the dashboard over the mock socket.
+ubos-http        = { workspace = true, default-features = false, features = ["mock"] }
 
-# defmt is gated behind the defmt feature; ubos-logging is pulled only to
-# wire its defmt feature and provide the global logger, never referenced by
-# name in source. cargo-shear cannot see either use, so both are ignored.
+# ubos-logging is pulled only to wire its defmt feature and provide the
+# global logger, never referenced by name in source. cargo-shear cannot
+# see that use, so it is ignored. The handler tests name defmt for the
+# logger of the test binary, so defmt needs no entry.
 [package.metadata.cargo-shear]
-ignored = ["defmt", "ubos-logging"]
+ignored = ["ubos-logging"]

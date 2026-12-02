@@ -25,6 +25,10 @@
 //! `_http._tcp` via `WEBUI_SERVICE`.
 #![no_std]
 
+// The host test binary links std for the `rusty-fork` macro.
+#[cfg(test)]
+extern crate std;
+
 mod assets;
 pub mod dashboard;
 
