@@ -59,7 +59,7 @@ in
     ubos-config = targets.logic;
     ubos-config-off = targets.logic;
     ubos-config-std = targets.logic;
-    ubos-core = 79;
+    ubos-core = targets.logic;
     ubos-events = targets.logic;
     ubos-manager = targets.logic;
 
