@@ -81,7 +81,9 @@ fn report_dropped(runner: &Runner) {
 
 /// Run the thermal task: take each reading that a producer submits when
 /// it arrives, and on each tick take the dies of the chains, publish the
-/// filtered temperatures and judge the two flags. It
+/// filtered temperatures and judge the two flags. A tick that follows a
+/// rail cut drops the dies first, see
+/// [`Handle::forget_chains`](crate::Handle::forget_chains). It
 /// never returns. The tick is a timer of this task at
 /// [`SAMPLE_INTERVAL`], so a board whose sources all fall silent
 /// still publishes that it has no reading.
@@ -115,6 +117,16 @@ pub async fn run(runner: &mut Runner, config_handle: ConfigHandle) -> ! {
                 // The flag judged each die when it arrived. The peak that
                 // a chain holds is no reading, so it does not hold the flag
                 // against an acknowledge.
+                if runner.chains_forgotten() {
+                    // A die that waits in the input is from before the
+                    // cut, and one taken after the drop would start its
+                    // chain again.
+                    while let Some(reading) = runner.try_receive() {
+                        take_reading(reading, &mut temperatures, &mut chains, &mut danger);
+                    }
+                    chains.forget_all();
+                    temperatures.forget_dies();
+                }
                 if let Some(dies) = chains.sample() {
                     temperatures.update_dies(dies);
                 }

@@ -23,7 +23,7 @@
 //! These are methods of the runner because its holder is the one writer
 //! of the watches.
 
-use super::{ACKNOWLEDGE, INPUT, Runner, WATCHES};
+use super::{ACKNOWLEDGE, FORGET_CHAINS, INPUT, Runner, WATCHES};
 use crate::Reading;
 
 impl Runner {
@@ -41,6 +41,12 @@ impl Runner {
     /// one waited.
     pub fn take_acknowledge(&self) -> bool {
         ACKNOWLEDGE.try_take().is_some()
+    }
+
+    /// Take the word that the rail is cut as a tick does, and answer
+    /// whether one waited.
+    pub fn take_forget_chains(&self) -> bool {
+        FORGET_CHAINS.try_take().is_some()
     }
 
     /// The next reading that a producer submitted, as the loop would take

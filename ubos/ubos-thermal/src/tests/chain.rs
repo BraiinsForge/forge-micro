@@ -221,6 +221,29 @@ fn a_board_that_stops_gives_no_sample_and_starts_clean() {
 }
 
 #[test]
+fn a_rail_cut_forgets_a_stalled_chain_at_once() {
+    let (_clock, mut sensor, readings) = sensor();
+    sensor.record(FIRST, CHIP, celsius(60));
+    sensor.record(SECOND, CHIP, celsius(70));
+    advance(MAX_SILENCE);
+    for _ in 0..SILENT_TICKS_BEFORE_FAULT {
+        assert_eq!(sensor.sample(), None);
+    }
+    assert!(sensor.stalled());
+
+    sensor.forget_all();
+    assert!(!sensor.stalled());
+    assert_eq!(readings.hottest(SECOND), None);
+
+    // Only the first chain comes up again, and the second holds
+    // nothing back.
+    sensor.record(FIRST, CHIP, celsius(30));
+    advance(MAX_SILENCE);
+    sensor.record(FIRST, CHIP, celsius(30));
+    assert_eq!(hottest(&mut sensor), Some(30_000));
+}
+
+#[test]
 fn a_die_after_a_pause_starts_the_peak_anew() {
     let (_clock, mut sensor, _readings) = sensor();
     sensor.record(FIRST, CHIP, celsius(90));

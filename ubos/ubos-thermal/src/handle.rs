@@ -75,6 +75,10 @@ static WATCHES: Watches = Watches::new();
 /// flag, and one that still waits in the input channel sets it again.
 static ACKNOWLEDGE: Signal<CSMutex, ()> = Signal::new();
 
+/// The word of the miner that the rail is cut, from
+/// [`Handle::forget_chains`]. The loop takes it on a tick.
+static FORGET_CHAINS: Signal<CSMutex, ()> = Signal::new();
+
 /// Per-task subscription returned by
 /// [`Handle::subscribe_pid_temperature`].
 pub type PidTemperatureSubscription = Receiver<'static, CSMutex, PidTemperature, WATCH_CAPACITY>;
@@ -133,6 +137,11 @@ impl Runner {
     /// Take the operator's acknowledge, and answer whether one waited.
     pub(crate) fn acknowledged(&self) -> bool {
         ACKNOWLEDGE.try_take().is_some()
+    }
+
+    /// Take the word that the rail is cut, and answer whether one waited.
+    pub(crate) fn chains_forgotten(&self) -> bool {
+        FORGET_CHAINS.try_take().is_some()
     }
 }
 
@@ -231,6 +240,14 @@ impl Handle {
     /// reading that reaches its limit afterwards sets it again.
     pub fn acknowledge(&self) {
         ACKNOWLEDGE.signal(());
+    }
+
+    /// Drop the dies of every chain on the next tick, so the next die of
+    /// a chain starts it again. The miner calls this when it cuts the
+    /// rail, because the bring-up that follows decides anew which chains
+    /// answer.
+    pub fn forget_chains(&self) {
+        FORGET_CHAINS.signal(());
     }
 
     /// Hand `reading` to thermal when it is measured. Every producer

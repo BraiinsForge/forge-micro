@@ -160,6 +160,14 @@ impl ChainTemperature {
         self.silent_ticks[slot] = 0;
     }
 
+    /// Drop everything that is known of every chain. A rail cut ends the
+    /// dies of all of them, and the next bring-up may not start each one.
+    pub(crate) fn forget_all(&mut self) {
+        for chain in HashboardIndex::range(MAX_CHAINS) {
+            self.forget(chain);
+        }
+    }
+
     fn stalled(&self) -> bool {
         self.silent_ticks
             .iter()

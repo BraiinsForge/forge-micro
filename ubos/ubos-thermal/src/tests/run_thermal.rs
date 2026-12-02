@@ -473,6 +473,58 @@ rusty_fork_test! {
     }
 
     #[test]
+    fn a_rail_cut_drops_the_dies_on_the_next_tick() {
+        let _clock = clock();
+        MockDriver::get().reset();
+        let (mut thermal_runner, thermal_handle) = crate::Handle::take();
+        let (mut config_runner, config) = ubos_config::Handle::take();
+        let store = StoreDir::new();
+        let mut config_task = pin!(run_config(&store, &mut config_runner));
+        settle(&mut config_task);
+        let mut thermal = pin!(run(&mut thermal_runner, config));
+        prime(&mut thermal);
+        thermal_handle.submit(chip_reading(70));
+        tick(&mut thermal);
+        assert!(thermal_handle.filtered().is_some());
+        thermal_handle.forget_chains();
+        tick(&mut thermal);
+        assert!(
+            thermal_handle.filtered().is_none(),
+            "no die from before the cut stays in the window"
+        );
+        assert!(
+            thermal_handle
+                .chains()
+                .hottest(ubos_core::index::HashboardIndex(0))
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn a_rail_cut_drops_a_die_that_waits_in_the_input() {
+        let _clock = clock();
+        MockDriver::get().reset();
+        let (mut thermal_runner, thermal_handle) = crate::Handle::take();
+        let (mut config_runner, config) = ubos_config::Handle::take();
+        let store = StoreDir::new();
+        let mut config_task = pin!(run_config(&store, &mut config_runner));
+        settle(&mut config_task);
+        let mut thermal = pin!(run(&mut thermal_runner, config));
+        prime(&mut thermal);
+        // The tick is due before the die arrives, so the loop takes the
+        // tick first.
+        MockDriver::get().advance(SAMPLE_INTERVAL);
+        thermal_handle.submit(chip_reading(70));
+        thermal_handle.forget_chains();
+        settle(&mut thermal);
+        tick(&mut thermal);
+        assert!(
+            thermal_handle.filtered().is_none(),
+            "no die from before the cut starts its chain again"
+        );
+    }
+
+    #[test]
     fn a_reading_of_the_pid_kind_clears_the_missing_flag_and_one_of_the_other_kind_does_not() {
         let _clock = clock();
         MockDriver::get().reset();

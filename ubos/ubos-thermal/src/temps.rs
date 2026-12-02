@@ -179,6 +179,12 @@ impl Temperatures {
         self.chip.update_stats(dies);
     }
 
+    /// Empty the chip filter, so no die from before a rail cut stays in
+    /// its window.
+    pub(crate) fn forget_dies(&mut self) {
+        self.chip = TempFilter::new();
+    }
+
     /// Fold the peak and the mean of each hashboard whose sensors
     /// answered since the last sample into the hashboard filter. Each
     /// hashboard counts once, as each chain does in the chip filter.
