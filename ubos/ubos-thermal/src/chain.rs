@@ -67,8 +67,9 @@ pub(crate) const MAX_SILENCE: Duration = Duration::from_secs(60);
 const FORGET_AFTER: Duration = Duration::from_secs(2 * MAX_SILENCE.as_secs());
 
 /// How many samples the miner needs after the chip filter runs out to
-/// act on the outage: its grace is one sample interval and a margin.
-const MINER_GRACE_TICKS: u8 = 2;
+/// act on the outage: it stops on the tick that sets the missing PID
+/// temperature flag.
+const MINER_GRACE_TICKS: u8 = 1;
 
 /// How many samples in a row a silent chain is kept for, whatever
 /// [`FORGET_AFTER`] says. With a long sample interval the time alone
