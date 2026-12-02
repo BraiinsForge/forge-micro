@@ -1610,6 +1610,26 @@ rusty_fork_test! {
             assert!(stopped);
         });
     }
+
+    #[test]
+    fn a_rail_cut_tells_thermal_to_forget_its_chains() {
+        critical_section::with(|_| {
+            static ACTOR: Serial = Serial::new(HashboardIndex(0), 1);
+            static STATS: ChainStats = ChainStats::new();
+            static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
+            let (psu_driver, psu) = test_psu(TestPsu {
+                mining: mining_handle(),
+                log: &LOG,
+                disable_fails: false,
+                behavior: Cell::new(VoltageWrite::Succeed),
+            });
+            let mut miner = test_miner::<OnePlanTuner, 1>(psu_driver, psu, [&ACTOR], [&STATS]);
+            let thermal = thermal_runner();
+            let _ = thermal.take_forget_chains();
+            block_on_with(psu, miner.cut_rail());
+            assert!(thermal.take_forget_chains());
+        });
+    }
 }
 
 fn one_plan() -> OnePlanTuner {

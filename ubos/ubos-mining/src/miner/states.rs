@@ -243,6 +243,8 @@ where
     /// stays set for [`FIRST_READING_GRACE`] leads to [`Stopped`], so a
     /// sensor that does not answer cannot leave the board powered with no
     /// reading.
+    /// Thermal drops the dies of every chain on a rail cut, so no die
+    /// from before the cut ends this wait.
     async fn run(self, context: &mut Context<'_, R, T, CHAINS>) -> AwaitTemperatureNext {
         let thermal = context.miner.thermal;
         if with_timeout(FIRST_READING_GRACE, temperature_present(thermal))

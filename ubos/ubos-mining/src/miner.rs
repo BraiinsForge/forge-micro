@@ -205,6 +205,10 @@ where
     /// machine is down. The store is a direct write rather than an actor
     /// command, so a cut never waits behind a bring-up command the actor
     /// is still running.
+    ///
+    /// Thermal is told last, so it expects a die from no chain until the
+    /// next bring-up, and a chain that does not come up then is not taken
+    /// for one that fell silent.
     async fn cut_rail(&mut self) {
         for chain in &mut self.chains {
             chain.reset.enter_reset().await;
@@ -223,6 +227,7 @@ where
                 error => crate::events::psu_disable_failed(PsuFailure::from(&error)),
             }
         }
+        self.thermal.forget_chains();
     }
 
     /// Set the open-core rail and start work only on configured chains.
