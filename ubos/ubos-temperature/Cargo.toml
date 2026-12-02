@@ -14,7 +14,9 @@ defmt   = [
     "dep:defmt",
     "embassy-time/defmt",
     "ubos-core/defmt",
+    "ubos-events/defmt",
     "ubos-logging/defmt",
+    "ubos-metrics/defmt",
     "ubos-thermal/defmt",
 ]
 
@@ -24,7 +26,9 @@ embassy-time       = { workspace = true }
 embedded-hal-async = { workspace = true }
 heapless           = { workspace = true }
 ubos-core          = { workspace = true }
+ubos-events        = { workspace = true, default-features = false }
 ubos-logging       = { workspace = true }
+ubos-metrics       = { workspace = true, default-features = false }
 ubos-thermal       = { workspace = true, default-features = false }
 
 [dev-dependencies]
@@ -38,6 +42,10 @@ embassy-time     = { workspace = true, features = ["generic-queue-8", "mock-driv
 # host.
 critical-section = { workspace = true, features = ["std"] }
 portable-atomic  = { workspace = true }
+# The tests of a sensor read the events that it records.
+ubos-events      = { workspace = true, default-features = false, features = ["test-util"] }
+# The tests of a sensor run the ingest task and read the series it stores.
+ubos-metrics     = { workspace = true, default-features = false, features = ["metrics"] }
 # The tests read what a source submits, which `test-util` opens.
 ubos-thermal     = { workspace = true, default-features = false, features = ["test-util"] }
 # The tests take the thermal handle, which a process gives out once, so

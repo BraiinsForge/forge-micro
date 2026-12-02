@@ -17,8 +17,9 @@
 # to this program, or any part thereof, under any terms, and such a grant
 # shall be considered distinct from the grant above.
 
-# The workspace crates that each base crate is allowed to depend on,
-# and the check that holds the manifests to that list.
+# The workspace crates that each base crate, and each driver crate
+# with a row, is allowed to depend on, and the check that holds the
+# manifests to that list.
 #
 # A base crate sits under most of the workspace, so one new edge from
 # it to a crate above it can close a dependency cycle or pull a whole
@@ -68,6 +69,16 @@ let
       "ubos-core"
       "ubos-events"
       "ubos-logging"
+    ];
+    # The sensor drivers submit their readings to thermal, which owns
+    # the reading types. A sensor records when it is down and pushes the
+    # count of its failed samples.
+    ubos-temperature = [
+      "ubos-core"
+      "ubos-events"
+      "ubos-logging"
+      "ubos-metrics"
+      "ubos-thermal"
     ];
   };
 

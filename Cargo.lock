@@ -4678,7 +4678,9 @@ dependencies = [
  "portable-atomic",
  "rusty-fork",
  "ubos-core",
+ "ubos-events",
  "ubos-logging",
+ "ubos-metrics",
  "ubos-thermal",
 ]
 
