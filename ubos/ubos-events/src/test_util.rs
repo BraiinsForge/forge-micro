@@ -40,11 +40,21 @@ pub fn install() {
     crate::init(ring, || 0);
 }
 
+/// The events recorded after the record `after_seq`, oldest first. Zero
+/// reads every event.
+#[must_use]
+pub fn records_after(after_seq: u32) -> Vec<EventRecord> {
+    let mut records = [EventRecord::EMPTY; RECORDS];
+    let count = crate::snapshot_after(&mut records, after_seq);
+    records[..count].to_vec()
+}
+
 /// The codes of the events recorded after the record `after_seq`, oldest
 /// first. Zero reads every event.
 #[must_use]
 pub fn codes_after(after_seq: u32) -> Vec<u32> {
-    let mut records = [EventRecord::EMPTY; RECORDS];
-    let count = crate::snapshot_after(&mut records, after_seq);
-    records[..count].iter().map(|record| record.code).collect()
+    records_after(after_seq)
+        .iter()
+        .map(|record| record.code)
+        .collect()
 }
