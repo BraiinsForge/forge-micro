@@ -32,12 +32,18 @@
 # reaches for is absent from its scoped source.
 #
 # See nix/source.nix for how the closure is turned into a scoped source.
-{ lib, root }:
+{
+  lib,
+  root,
+  # The crates of the tree that its workspace excludes. One that reaches
+  # the members by path can turn their features on as a member can.
+  excluded ? [ ],
+}:
 let
   readManifest = dir: builtins.fromTOML (builtins.readFile (root + "/${dir}/Cargo.toml"));
   rootManifest = builtins.fromTOML (builtins.readFile (root + "/Cargo.toml"));
 
-  memberDirs = rootManifest.workspace.members;
+  memberDirs = rootManifest.workspace.members ++ excluded;
   wsDeps = rootManifest.workspace.dependencies or { };
 
   # Canonicalise a repo-relative directory built from `base` plus a
