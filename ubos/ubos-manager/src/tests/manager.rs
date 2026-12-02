@@ -323,7 +323,6 @@ rusty_fork_test! {
     fn the_mask_reads_empty_before_the_manager_has_published() {
         let (_runner, manager) = Handle::take();
         assert!(manager.pause_reasons().is_empty());
-        assert!(!manager.holds(PauseReason::BrokenFan));
     }
 
     #[test]
@@ -341,8 +340,6 @@ rusty_fork_test! {
             manager.pause_reasons(),
             PauseReasons::default().assert(PauseReason::OtaUpdate)
         );
-        assert!(manager.holds(PauseReason::OtaUpdate));
-        assert!(!manager.holds(PauseReason::TunerFault));
         assert_eq!(
             mining_commands(&miner),
             [Command::Halt],
@@ -357,27 +354,5 @@ rusty_fork_test! {
             assert_eq!(round[0].commands, [Command::Halt]);
             assert_eq!(round[1].commands, [Command::Resume]);
         }
-    }
-
-    #[test]
-    fn a_waiter_for_a_change_wakes_with_the_new_mask() {
-        let (mut runner, manager) = Handle::take();
-        let (miner, mining) = ubos_mining::Handle::take();
-        let mut task = pin!(run_manager(&mut runner, mining));
-        let mut cx = Context::from_waker(Waker::noop());
-        let mut changed = pin!(manager.changed());
-
-        assert!(
-            changed.as_mut().poll(&mut cx).is_pending(),
-            "nothing is published yet, so the waiter must wait"
-        );
-        send(manager, Message::BrokenFan);
-        settle(&mut task);
-
-        assert_eq!(
-            changed.as_mut().poll(&mut cx),
-            Poll::Ready(PauseReasons::default().assert(PauseReason::BrokenFan))
-        );
-        assert_eq!(mining_commands(&miner), [Command::Halt]);
     }
 }

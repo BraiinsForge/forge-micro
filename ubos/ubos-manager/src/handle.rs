@@ -25,12 +25,11 @@ use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::channel::Channel;
 use embassy_sync::watch::{Receiver, Sender, Watch};
 
-use crate::{Message, PauseReason, PauseReasons};
+use crate::{Message, PauseReasons};
 
 /// Subscriber capacity for the pause-reasons watch. A reader that only
-/// calls `pause_reasons`, and a producer that only sends, take no slot;
-/// the slots are for a caller of [`Handle::changed`], which holds one for
-/// the length of the call. [`Handle::subscribe`] panics past the last.
+/// calls `pause_reasons`, and a producer that only sends, take no slot.
+/// [`Handle::subscribe`] panics past the last.
 const WATCH_CAPACITY: usize = 4;
 
 /// Command queue depth. The buffer keeps a caller from blocking while the
@@ -102,12 +101,6 @@ impl Handle {
         STATE_WATCH.try_get().unwrap_or_default()
     }
 
-    /// True while the mask holds `reason`.
-    #[must_use]
-    pub fn holds(&self, reason: PauseReason) -> bool {
-        self.pause_reasons().contains(reason)
-    }
-
     /// Call once per consumer task, before entering its loop.
     ///
     /// # Panics
@@ -118,10 +111,5 @@ impl Handle {
         STATE_WATCH
             .receiver()
             .expect("BUG: Handle receiver slots exhausted; raise WATCH_CAPACITY")
-    }
-
-    pub async fn changed(&self) -> PauseReasons {
-        let mut subscription = self.subscribe();
-        subscription.changed().await
     }
 }
