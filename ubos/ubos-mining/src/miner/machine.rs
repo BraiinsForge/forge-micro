@@ -32,7 +32,7 @@ use ubos_logging::{info, warn};
 
 use super::Miner;
 use super::states::{
-    BringUp, Choose, Enable, ExitReset, Halted, NoTuner, Pause, Recover, Reset, StartWork, Step,
+    BringUp, Choose, Enable, ExitReset, Halted, NoTuner, Recover, Reset, Settle, StartWork, Step,
     WaitForPool,
 };
 use super::temperature::danger_raised;
@@ -221,7 +221,7 @@ machine! {
         BringUp(BringUp),
         StartWork(StartWork),
         Step(Step<T>),
-        Pause(Pause<T>),
+        Settle(Settle<T>),
         Recover(Recover),
         NoTuner(NoTuner),
         Halted(Halted),
@@ -264,7 +264,7 @@ impl<T> MinerState<T> {
             | Self::BringUp(_)
             | Self::StartWork(_)
             | Self::Step(_)
-            | Self::Pause(_) => Rail::Live,
+            | Self::Settle(_) => Rail::Live,
             Self::Choose(_) | Self::Recover(_) => Rail::Off,
             Self::NoTuner(_) | Self::Halted(_) => Rail::Parked,
         }
@@ -295,7 +295,7 @@ impl<T> MinerState<T> {
             Self::Enable(_) | Self::ExitReset(_) | Self::BringUp(_) | Self::StartWork(_) => {
                 MiningState::Starting
             }
-            Self::Step(_) | Self::Pause(_) => MiningState::Running,
+            Self::Step(_) | Self::Settle(_) => MiningState::Running,
             Self::Choose(_) | Self::Recover(_) | Self::NoTuner(_) | Self::Halted(_) => {
                 MiningState::Stopped
             }

@@ -48,7 +48,7 @@ pub(super) const PLAN_FAILURE_BUDGET: u8 = 3;
 /// the bring-up sequence.
 const RESET_HOLD: Duration = Duration::from_secs(5);
 
-/// Pause between a failed bring-up and the next attempt. Long enough
+/// Wait between a failed bring-up and the next attempt. Long enough
 /// for the chip's rail to fully discharge and any transient cable /
 /// board glitch to clear.
 const RETRY_DELAY: Duration = Duration::from_secs(5);
@@ -282,7 +282,7 @@ pub(super) struct Step<T> {
 }
 
 successors! {
-    pub(super) enum StepNext<T> { Superseded(Choose), Faulted(Recover), Applied(Pause<T>) }
+    pub(super) enum StepNext<T> { Superseded(Choose), Faulted(Recover), Applied(Settle<T>) }
 }
 
 impl<R, T, const CHAINS: usize> State<Context<'_, R, T, CHAINS>> for Step<T>
@@ -326,7 +326,7 @@ where
                 }
             }
         }
-        StepNext::Applied(Pause {
+        StepNext::Applied(Settle {
             run,
             until: Instant::now() + plan.delay,
             unreadable_grace: unreadable_grace(),
@@ -335,7 +335,7 @@ where
 }
 
 /// Wait for the delay the last plan asked for.
-pub(super) struct Pause<T> {
+pub(super) struct Settle<T> {
     pub(super) run: Run<T>,
     pub(super) until: Instant,
     /// How long thermal may have no reading before the rail is cut.
@@ -343,7 +343,7 @@ pub(super) struct Pause<T> {
 }
 
 successors! {
-    pub(super) enum PauseNext<T> {
+    pub(super) enum SettleNext<T> {
         Elapsed(Step<T>),
         Superseded(Choose),
         PoolLost(Choose),
@@ -351,18 +351,18 @@ successors! {
     }
 }
 
-impl<R, T, const CHAINS: usize> State<Context<'_, R, T, CHAINS>> for Pause<T>
+impl<R, T, const CHAINS: usize> State<Context<'_, R, T, CHAINS>> for Settle<T>
 where
     R: ResetPin,
     T: MachineTuner<CHAINS>,
 {
-    type Next = PauseNext<T>;
+    type Next = SettleNext<T>;
 
     /// A new target for the running tuner does not end the wait; it
     /// reaches the tuner at the next step. No temperature reading left to
     /// watch the machine by leads to [`Recover`], because a halt that
     /// waited for a reading could never end: the halt stops the readings.
-    async fn run(self, context: &mut Context<'_, R, T, CHAINS>) -> PauseNext<T> {
+    async fn run(self, context: &mut Context<'_, R, T, CHAINS>) -> SettleNext<T> {
         let Self {
             mut run,
             until,
@@ -377,17 +377,17 @@ where
         )
         .await
         {
-            Either4::First(()) => PauseNext::Elapsed(Step { run }),
-            Either4::Second(()) => PauseNext::Superseded(Choose),
+            Either4::First(()) => SettleNext::Elapsed(Step { run }),
+            Either4::Second(()) => SettleNext::Superseded(Choose),
             Either4::Third(()) => {
                 warn!("mining: no pool has held a job for the grace period; cutting rail");
                 crate::events::pool_lost();
-                PauseNext::PoolLost(Choose)
+                SettleNext::PoolLost(Choose)
             }
             Either4::Fourth(()) => {
                 error!("mining: temperature unreadable; rail cut");
                 crate::events::temperature_unreadable();
-                PauseNext::Unreadable(Recover::unreadable())
+                SettleNext::Unreadable(Recover::unreadable())
             }
         }
     }

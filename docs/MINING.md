@@ -125,7 +125,7 @@ is `PRIORITY` in `ubos/ubos-manager/src/pause.rs`, which
 
 Thermal does not halt on a silent sensor. `ubos-mining` watches the
 readings while it mines. If `Handle::has_no_reading()` holds during
-`Pause` for one sample interval of thermal plus `UNREADABLE_MARGIN`,
+`Settle` for one sample interval of thermal plus `UNREADABLE_MARGIN`,
 the miner cuts the rail and goes to `Recover`. It does the same when
 thermal stops ticking for that long, which it reads from the pid
 temperature watch. `has_no_reading` is true when neither the chips nor
@@ -176,7 +176,7 @@ The states are:
 5. `StartWork`: build the tuner from the configuration as it is now, set the open-core voltage,
    and start work on every present chain.
 6. `Step`: read the latest target, feed readings to the tuner, bound its plan, and apply it.
-7. `Pause`: wait for the plan delay, then go to `Step`.
+7. `Settle`: wait for the plan delay, then go to `Step`.
    An algorithm change ends the wait and goes to `Choose`, which starts initialization with the new policy.
    A scheduler with nothing to dispatch for `POOL_LOSS_GRACE` also goes to `Choose`, which waits for a pool again.
    No temperature reading for one sample interval of thermal plus `UNREADABLE_MARGIN` goes to `Recover`.
@@ -208,7 +208,7 @@ PSU and reset commands can still wait for hardware access.
 
 The lifecycle status that the API reads follows from the state: `Reset` and
 `WaitForPool` report `WaitingForPool`; `Enable` through `StartWork` report
-`Starting`; `Step` and `Pause` report `Running`; every state that holds the rail
+`Starting`; `Step` and `Settle` report `Running`; every state that holds the rail
 off reports `Stopped`. The select publishes the status through the mining
 `Handle` after the cut, whenever a transition changes it.
 
@@ -302,7 +302,7 @@ A stop depends on the dies too. A rail cut ends the dies of every
 chain, so a board whose chips are its thermometer becomes silent when
 it stops. That silence is no fault, because a stopped board has
 nothing powered. `ubos-mining` therefore watches for the missing
-readings only in `Pause`, when it mines. A halt that waits for a
+readings only in `Settle`, when it mines. A halt that waits for a
 reading can never end, because the halt is what stops the readings.
 
 ### Tolerance ends at bring-up

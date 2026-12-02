@@ -24,8 +24,8 @@ use super::*;
 use crate::miner::machine::{Context, INTERRUPT_TIMEOUT, MinerState};
 use crate::miner::pool::{POOL_POLL_PERIOD, PoolWatch};
 use crate::miner::states::{
-    BringUp, Choose, Enable, ExitReset, Halted, PLAN_FAILURE_BUDGET, Pause, Recover, Reset, Run,
-    Selected, StartWork, Step, WaitForPool,
+    BringUp, Choose, Enable, ExitReset, Halted, PLAN_FAILURE_BUDGET, Recover, Reset, Run, Selected,
+    Settle, StartWork, Step, WaitForPool,
 };
 use crate::miner::temperature::TemperatureWatch;
 use crate::scheduler::{FeeScheduler, RatioScheduler};
@@ -762,14 +762,14 @@ rusty_fork_test! {
                 })),
             });
             let mut subscription = test_config().0;
-            let paused = block_on_with(psu, miner.advance(state, &mut subscription))
+            let settling = block_on_with(psu, miner.advance(state, &mut subscription))
                 .expect("no stop is signalled");
-            assert!(matches!(paused, MinerState::Pause(_)));
+            assert!(matches!(settling, MinerState::Settle(_)));
             psu_driver.mining.stop();
             let Either::First(outcome) = block_on_with(
                 psu,
                 select(
-                    miner.advance(paused, &mut subscription),
+                    miner.advance(settling, &mut subscription),
                     Timer::after(delay / 2),
                 ),
             ) else {
@@ -802,7 +802,7 @@ rusty_fork_test! {
             let mut miner = test_miner(psu_driver, psu, [&ACTOR], [&STATS]);
             let (mut subscription, publish) = test_config();
             block_on_with(psu, subscription.get());
-            let state = MinerState::Pause(Pause {
+            let state = MinerState::Settle(Settle {
                 run: run(OnePlanTuner(Plan {
                     rail: None,
                     frequencies: [None],
@@ -1384,7 +1384,7 @@ rusty_fork_test! {
     }
 
     #[test]
-    fn a_pause_with_no_reading_left_cuts_the_rail_and_recovers() {
+    fn a_settle_with_no_reading_left_cuts_the_rail_and_recovers() {
         critical_section::with(|_| {
             static ACTOR: Serial = Serial::new(HashboardIndex(0), 1);
             static STATS: ChainStats = ChainStats::new();
@@ -1399,7 +1399,7 @@ rusty_fork_test! {
             let mut miner = test_miner::<OnePlanTuner, 1>(psu_driver, psu, [&ACTOR], [&STATS]);
             let mut subscription = test_config().0;
             thermal_runner().publish_filtered(None);
-            let paused = MinerState::Pause(Pause {
+            let settling = MinerState::Settle(Settle {
                 run: run(OnePlanTuner(Plan {
                     rail: None,
                     frequencies: [None; 1],
@@ -1410,7 +1410,7 @@ rusty_fork_test! {
             });
             let exercise = async {
                 let recover = miner
-                    .advance(paused, &mut subscription)
+                    .advance(settling, &mut subscription)
                     .await
                     .expect("a silent sensor does not stop the machine");
                 assert!(matches!(recover, MinerState::Recover(_)));
