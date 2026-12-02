@@ -152,10 +152,6 @@ pub(crate) enum Edge {
 /// This is the whole of the manager's interpretation.
 pub(crate) const fn effect(message: Message) -> (PauseReason, bool) {
     match message {
-        Message::BrokenFan => (PauseReason::BrokenFan, true),
-        Message::FanRestored => (PauseReason::BrokenFan, false),
-        Message::TunerFault => (PauseReason::TunerFault, true),
-        Message::TunerRecovered => (PauseReason::TunerFault, false),
         Message::OtaBegin => (PauseReason::OtaUpdate, true),
         Message::OtaEnd => (PauseReason::OtaUpdate, false),
         Message::Stop => (PauseReason::UserRequest, true),

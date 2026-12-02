@@ -174,8 +174,6 @@ fn after(messages: &[Message]) -> PauseReasons {
 #[test]
 fn the_first_reason_halts_and_names_itself() {
     let cases = [
-        (Message::BrokenFan, PauseReason::BrokenFan),
-        (Message::TunerFault, PauseReason::TunerFault),
         (Message::OtaBegin, PauseReason::OtaUpdate),
         (Message::Stop, PauseReason::UserRequest),
     ];
@@ -230,15 +228,8 @@ fn a_start_under_another_halt_leaves_mining_halted() {
 }
 
 #[test]
-fn a_clearing_message_with_nothing_paused_changes_nothing() {
-    let clearing = [
-        Message::FanRestored,
-        Message::TunerRecovered,
-        Message::OtaEnd,
-    ];
-    for message in clearing {
-        let (reasons, edge) = PauseReasons::default().step(message);
-        assert_eq!(edge, Edge::Hold, "{message:?}");
-        assert!(reasons.is_empty(), "{message:?}");
-    }
+fn an_update_end_with_nothing_paused_changes_nothing() {
+    let (reasons, edge) = PauseReasons::default().step(Message::OtaEnd);
+    assert_eq!(edge, Edge::Hold);
+    assert!(reasons.is_empty());
 }

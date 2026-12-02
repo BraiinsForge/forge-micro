@@ -72,10 +72,8 @@ const fn event(name: &str) -> u32 {
     const_fnv1a(name)
 }
 
-const HALTED_BROKEN_FAN: u32 = event("mining_halted_broken_fan");
 const HALTED_USER_REQUEST: u32 = event("mining_halted_user_request");
 const HALTED_OTA_UPDATE: u32 = event("mining_halted_ota_update");
-const HALTED_TUNER_FAULT: u32 = event("mining_halted_tuner_fault");
 const RESUMED: u32 = event("mining_resumed");
 
 /// A command that reached mining. It mirrors [`ubos_mining::Message`],
@@ -183,24 +181,6 @@ fn assert_halts_with_cause(message: Message, reason: PauseReason, halted: u32) {
 // Each test takes the handles that a board takes in `main` and installs
 // the event ring, so it runs in a process of its own.
 rusty_fork_test! {
-    #[test]
-    fn a_broken_fan_halts_and_records_its_cause() {
-        assert_halts_with_cause(
-            Message::BrokenFan,
-            PauseReason::BrokenFan,
-            HALTED_BROKEN_FAN,
-        );
-    }
-
-    #[test]
-    fn a_tuner_fault_halts_and_records_its_cause() {
-        assert_halts_with_cause(
-            Message::TunerFault,
-            PauseReason::TunerFault,
-            HALTED_TUNER_FAULT,
-        );
-    }
-
     #[test]
     fn an_ota_update_halts_and_records_its_cause() {
         assert_halts_with_cause(

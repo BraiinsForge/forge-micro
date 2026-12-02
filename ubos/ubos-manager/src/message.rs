@@ -31,14 +31,6 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum Message {
-    /// Cooling: fan tach signal lost or out-of-range.
-    BrokenFan,
-    /// Cooling: fan tach signal recovered.
-    FanRestored,
-    /// Tuner: reported a fault it cannot recover from.
-    TunerFault,
-    /// Tuner: recovered.
-    TunerRecovered,
     /// OTA pre-flight: asserts the OTA-update pause before erasing flash.
     OtaBegin,
     /// OTA pre-flight: clears the OTA-update pause after the update completes
