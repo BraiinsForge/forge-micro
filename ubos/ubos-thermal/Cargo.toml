@@ -20,7 +20,7 @@ defmt   = [
     "ubos-metrics/defmt",
 ]
 # Lets the tests of a consumer publish on the watches as the thermal task
-# does. No firmware enables it.
+# does.
 test-util = []
 
 [dependencies]
