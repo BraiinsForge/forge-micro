@@ -11,7 +11,7 @@ workspace = true
 
 [features]
 default = []
-defmt   = ["dep:defmt", "ubos-core/defmt", "ubos-logging/defmt"]
+defmt   = ["dep:defmt", "ubos-core/defmt", "ubos-events/defmt", "ubos-logging/defmt"]
 
 [dependencies]
 crc                = { workspace = true }
@@ -20,9 +20,16 @@ embedded-hal-async = { workspace = true }
 heapless           = { workspace = true }
 postcard-schema    = { workspace = true }
 ubos-core          = { workspace = true }
+ubos-events        = { workspace = true, default-features = false }
 ubos-logging       = { workspace = true }
 zerocopy           = { workspace = true }
 
 [dev-dependencies]
 embedded-hal-mock = { version = "0.11", default-features = false, features = ["embedded-hal-async", "eh1"] }
 embassy-futures   = { workspace = true }
+# The event ring needs a critical-section backend on the host.
+critical-section  = { workspace = true, features = ["std"] }
+# The tests of the identity read the events that it records.
+ubos-events       = { workspace = true, default-features = false, features = ["test-util"] }
+# A test that installs the event ring runs in a process of its own.
+rusty-fork        = { workspace = true }

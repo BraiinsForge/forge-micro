@@ -70,6 +70,13 @@ let
       "ubos-events"
       "ubos-logging"
     ];
+    # The EEPROM reader holds indexes, logs, and records the events of a
+    # hashboard EEPROM.
+    ubos-eeprom = [
+      "ubos-core"
+      "ubos-events"
+      "ubos-logging"
+    ];
     # The sensor drivers submit their readings to thermal, which owns
     # the reading types. A sensor records when it is down and pushes the
     # count of its failed samples.

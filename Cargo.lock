@@ -4345,13 +4345,16 @@ name = "ubos-eeprom"
 version = "0.1.0"
 dependencies = [
  "crc",
+ "critical-section",
  "defmt 1.2.0",
  "embassy-futures",
  "embedded-hal-async",
  "embedded-hal-mock",
  "heapless 0.9.4",
  "postcard-schema",
+ "rusty-fork",
  "ubos-core",
+ "ubos-events",
  "ubos-logging",
  "zerocopy",
 ]
@@ -4410,6 +4413,7 @@ dependencies = [
  "ubos-api",
  "ubos-config",
  "ubos-cooling",
+ "ubos-eeprom",
  "ubos-events",
  "ubos-http",
  "ubos-logging",
