@@ -17,15 +17,15 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! The fan decision: the duty of each step, the two failsafes that hold
+//! The fan decision: the duty of each step, the failsafe that holds
 //! the fan at full, and the config the loop runs on.
 
-use embassy_time::{Duration, Instant};
+use embassy_time::Duration;
 use ubos_config::{Config, CoolingConfig, FanMode};
 use ubos_config::{PidTarget, Source, Statistic};
 use ubos_core::units::{FanPwm, Temperature};
 use ubos_logging::info;
-use ubos_thermal::{PidTemperature, SAMPLE_INTERVAL};
+use ubos_thermal::PidTemperature;
 
 use crate::PidTuning;
 use crate::pid::TempControl;
@@ -75,21 +75,8 @@ pub(crate) fn log_cooling(prefix: &str, config: &CoolingConfig) {
 }
 
 /// Cadence at which the loop wakes independently of the thermal task:
-/// it reads the tach, republishes telemetry and checks the staleness
-/// failsafe. Short, so it adds little to the detection latency that
-/// [`STALE_TIMEOUT`] dominates.
+/// it reads the tach, republishes telemetry and takes a new fixed duty.
 pub(crate) const CONTROL_INTERVAL: Duration = Duration::from_secs(1);
-
-/// Thermal silence after which the task is stalled and the fan forced
-/// to full: 7 sample intervals. A live thermal task publishes on every
-/// tick, so the window only has to outlast a late tick, and a tick is late
-/// by as long as its sample runs: a sensor array waits out a read timeout
-/// for each sensor that does not answer. A false stall runs the fan at
-/// full. A wedged task runs at most this plus one [`CONTROL_INTERVAL`],
-/// since the check runs on the control tick. Across that window the fan
-/// holds the configured floor or fixed duty, so a board that configures
-/// either to 0 gets no airflow until it closes.
-pub(crate) const STALE_TIMEOUT: Duration = Duration::from_millis(SAMPLE_INTERVAL.as_millis() * 7);
 
 /// Why the fan is held at full. A hold overrides the PID and the fixed
 /// duty alike, so a low fixed duty costs hashrate, not the board.
@@ -102,25 +89,6 @@ enum Hold {
     /// board is in this state, because the window of its thermal filter
     /// holds no reading.
     NoMeasurement,
-    /// No reading inside the stale window, so the PID can no longer be
-    /// trusted.
-    Stalled,
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) struct Step {
-    pub(crate) pwm: FanPwm,
-    pub(crate) note: Option<Note>,
-}
-
-/// A [`Hold::Stalled`] transition, logged once each way.
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Note {
-    /// Carries the silence measured.
-    Stalled(Duration),
-    /// A reading arrived after a stall. One carrying no measurement
-    /// still clears it: the task is alive to have sent it.
-    Recovered,
 }
 
 /// What the PID follows on a reading: a statistic of one kind of
@@ -142,7 +110,6 @@ pub(crate) struct Cooling {
     /// Survives between steps: a control tick in auto raises it to the
     /// floor and otherwise leaves it.
     pub(crate) pwm: FanPwm,
-    last_reading: Instant,
     /// What the PID followed on the last measurement.
     pid_input: Option<PidInput>,
 }
@@ -151,7 +118,7 @@ impl Cooling {
     /// Start at the configured floor, or at the fixed duty. Either
     /// percent flows straight through, so a configured 0 holds the fan
     /// stopped until the first reading.
-    pub(crate) fn new(config: &Config, tuning: PidTuning, now: Instant) -> Self {
+    pub(crate) fn new(config: &Config, tuning: PidTuning) -> Self {
         let cooling = config.cooling.clone();
         let pwm = match cooling.mode {
             FanMode::Auto => FanPwm::from_percent(cooling.pid.min_fan_pwm),
@@ -162,7 +129,6 @@ impl Cooling {
             config: cooling,
             hold: Hold::None,
             pwm,
-            last_reading: now,
             pid_input: None,
         }
     }
@@ -184,7 +150,7 @@ impl Cooling {
         self.config = updated.cooling.clone();
     }
 
-    /// The temperature the PID follows arrived from thermal at `now`. `None`
+    /// The temperature the PID follows arrived from thermal. `None`
     /// means no reading of the target's kind is inside the window of the
     /// thermal filter, and it holds a fixed duty at full as it holds the PID.
     ///
@@ -198,25 +164,14 @@ impl Cooling {
     /// input smoother and the derivative restart after any hold, because a
     /// stale value in either would drive the fan on every tick until its
     /// smoother caught up.
-    pub(crate) fn on_reading(&mut self, reading: PidTemperature, now: Instant) -> Step {
-        self.last_reading = now;
-        let note = (self.hold == Hold::Stalled).then_some(Note::Recovered);
+    pub(crate) fn on_reading(&mut self, reading: PidTemperature) -> FanPwm {
         let PidTarget {
             source,
             statistic,
             temp: target,
         } = self.config.target;
         if (reading.source, reading.statistic) != (source, statistic) {
-            // The stall ends on this reading as on any other, and the
-            // fan stays at full until a reading steers it, so the
-            // recovery is reported once.
-            if self.hold == Hold::Stalled {
-                self.pwm = self.hold_full();
-            }
-            return Step {
-                pwm: self.pwm,
-                note,
-            };
+            return self.pwm;
         }
         self.pwm = match (self.config.mode, reading.temp) {
             (_, None) => self.hold_full(),
@@ -239,10 +194,7 @@ impl Cooling {
                 self.control.update(pid_input.temp)
             }
         };
-        Step {
-            pwm: self.pwm,
-            note,
-        }
+        self.pwm
     }
 
     /// Hold the fan at full on a reading that left nothing to steer by.
@@ -260,27 +212,16 @@ impl Cooling {
         self.hold = Hold::None;
     }
 
-    /// The control tick, independent of the thermal task: full when that
-    /// task has gone silent past the stale window.
+    /// The control tick, independent of the thermal task.
     ///
-    /// Otherwise this tick is fixed mode's only cadence, so a new fixed
+    /// This tick is fixed mode's only cadence, so a new fixed
     /// duty reaches the fan within one [`CONTROL_INTERVAL`]. In auto it
     /// raises the fan to the floor instead, which is what the transition
     /// out of fixed needs: the PID commands nothing until the next
     /// reading, so a low fixed duty would otherwise hold for a whole
     /// sample interval after the operator left fixed mode. A duty above
     /// the floor stands until that reading.
-    pub(crate) fn on_tick(&mut self, now: Instant) -> Step {
-        let silence = now.duration_since(self.last_reading);
-        if silence >= STALE_TIMEOUT {
-            let note = (self.hold != Hold::Stalled).then_some(Note::Stalled(silence));
-            self.hold = Hold::Stalled;
-            self.pwm = FanPwm::FULL;
-            return Step {
-                pwm: self.pwm,
-                note,
-            };
-        }
+    pub(crate) fn on_tick(&mut self) -> FanPwm {
         if self.hold == Hold::None {
             self.pwm = match self.config.mode {
                 FanMode::Fixed => fixed_pwm(&self.config),
@@ -289,9 +230,6 @@ impl Cooling {
                     .max(FanPwm::from_percent(self.config.pid.min_fan_pwm)),
             };
         }
-        Step {
-            pwm: self.pwm,
-            note: None,
-        }
+        self.pwm
     }
 }

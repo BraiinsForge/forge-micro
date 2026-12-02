@@ -171,9 +171,8 @@ impl Handle {
     /// follows: the statistic of the cooling target over the readings of
     /// its kind, or `None` when that kind has no reading inside the
     /// window, beside the kind and the statistic that selected it. The
-    /// loop sends it on every tick, so a subscriber that
-    /// stops waking knows that the loop stopped. Call once per consumer
-    /// task before entering its loop.
+    /// loop sends it on every tick. Call once per consumer task before
+    /// entering its loop.
     ///
     /// # Panics
     ///

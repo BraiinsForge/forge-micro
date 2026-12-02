@@ -27,11 +27,11 @@
 //! here: [`emc2302_1`] drives the EMC2302-1.
 //!
 //! The duty comes from the PID under `FanMode::Auto` and from the
-//! configured constant under `FanMode::Fixed`. The failsafes below are
-//! not part of that choice: a reading with no measurement and a stalled
-//! thermal task force the fan to full in either mode.
+//! configured constant under `FanMode::Fixed`. The failsafe below is
+//! not part of that choice: a reading with no measurement forces the
+//! fan to full in either mode.
 //!
-//! Each rule of the loop is on the item that keeps it: the failsafes on
+//! Each rule of the loop is on the item that keeps it: the failsafe on
 //! `Hold`, the switch between the modes on `Cooling::on_tick`, and the
 //! series the loop publishes on `publish_state` and `publish_pid`.
 

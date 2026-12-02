@@ -54,8 +54,7 @@ pub struct PidTarget {
 ///
 /// `Auto` runs the PID against `target`; `Fixed` holds the fan at
 /// `fixed_fan_pwm` and ignores the temperature. Neither mode disables
-/// the cooling failsafes: a sensor fault and a stalled thermal task force
-/// the fan to full in both.
+/// the cooling failsafe: a sensor fault forces the fan to full in both.
 #[derive(
     Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, postcard_schema::Schema,
 )]

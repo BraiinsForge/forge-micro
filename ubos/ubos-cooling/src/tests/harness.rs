@@ -158,9 +158,8 @@ pub(crate) static METRICS_STATICS: ubos_metrics::metrics::MetricsStatics<
     METRICS_CHANNEL_DEPTH,
 > = ubos_metrics::metrics::MetricsStatics::new();
 
-/// Polls per phase. Wider than `run`'s, because a phase here
-/// advances the clock by one `STALE_TIMEOUT` and the loop then works off
-/// every catch-up control tick in that window before it parks.
+/// Polls per phase, which covers the awaits that one control tick or one
+/// reading triggers in every task of a phase.
 pub(crate) const POLL_BUDGET: usize = 64;
 
 /// Polls `future` far enough for the awaits one phase triggers to settle.

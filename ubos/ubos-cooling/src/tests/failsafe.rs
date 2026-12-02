@@ -17,21 +17,16 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! Integration test for the staleness failsafe in [`super::run_cooling`].
+//! Integration test for the failsafe of the fan in [`super::run_cooling`].
 //!
 //! Drives the real `run_cooling` task against `embassy_time::MockDriver`
-//! so the staleness window can be crossed without a real clock, on the
-//! shared harness in `tests/harness.rs`.
+//! so a control tick passes without a real clock, on the shared harness
+//! in `tests/harness.rs`.
 //!
 //! All phases share one `run_cooling` instance and the process-global
 //! statics it reads and writes: the mock clock, the handles, and the
 //! metrics channel. The test runs as a single function with sequential
 //! phases, and in a process of its own.
-//!
-//! The "log once" behavior on the stall and recovery transitions is the
-//! `Note` that `Cooling` attaches to a `Hold::Stalled` transition, and
-//! is not asserted here: this test runs under `--no-default-features`,
-//! with defmt off and no log sink to count emissions against.
 
 use core::cell::Cell;
 use core::pin::pin;
@@ -46,11 +41,11 @@ use super::tests_harness::{
     FakeTach, LastDuty, METRICS_STATICS, RecordingFan, Rig, default_config, drive,
     fill_metrics_channel, moderate_reading, publish_reading, run_config,
 };
-use crate::control::{CONTROL_INTERVAL, STALE_TIMEOUT};
+use crate::control::CONTROL_INTERVAL;
 
 rusty_fork_test! {
     #[test]
-    fn staleness_failsafe_forces_and_releases_full_fan() {
+    fn a_reading_with_no_measurement_forces_and_releases_full_fan() {
         let (rig, mut runners) = Rig::take();
         let driver = MockDriver::get();
         driver.reset();
@@ -61,7 +56,6 @@ rusty_fork_test! {
         drive!(config_task);
 
         let default_config = default_config();
-        let stale = STALE_TIMEOUT;
         let floor_pwm = FanPwm::from_percent(default_config.cooling.pid.min_fan_pwm);
 
         // The thermal watch holds the last reading and a fresh subscriber
@@ -95,43 +89,26 @@ rusty_fork_test! {
              fan on the min_fan_pwm floor"
         );
 
-        driver.advance(stale);
-        drive!(cooling, ingest);
-        let stalled_state = rig.fan.current().expect("published");
+        publish_reading(&rig, &mut runners.thermal, driver, moderate_reading(true), || drive!(cooling, ingest));
         assert_eq!(
-            stalled_state.pwm,
+            rig.fan.current().expect("published").pwm,
             FanPwm::FULL,
-            "thermal silence past STALE_TIMEOUT must force the fan to full"
+            "a reading with no measurement must force the fan to full"
+        );
+
+        driver.advance(CONTROL_INTERVAL);
+        drive!(cooling, ingest);
+        assert_eq!(
+            rig.fan.current().expect("published").pwm,
+            FanPwm::FULL,
+            "a control tick must not lift the hold"
         );
 
         publish_reading(&rig, &mut runners.thermal, driver, moderate_reading(false), || drive!(cooling, ingest));
-        let recovered_state = rig.fan.current().expect("published");
         assert_eq!(
-            recovered_state.pwm, floor_pwm,
-            "a fresh reading well below target must clear the staleness latch and \
-             resume PID control, which drives the PWM down to the min_fan_pwm floor"
-        );
-
-        // Pins the `silence >= stale` boundary from below, so the failsafe
-        // cannot fire one tick early.
-        let short_silence = stale - CONTROL_INTERVAL;
-        driver.advance(short_silence);
-        drive!(cooling, ingest);
-        let short_silence_state = rig.fan.current().expect("published");
-        assert_eq!(
-            short_silence_state.pwm, floor_pwm,
-            "silence one tick short of STALE_TIMEOUT must not force the fan to full; \
-             PID control still holds the PWM at the min_fan_pwm floor"
-        );
-
-        // The staleness latch is clear here, so the fault reading alone
-        // forces full.
-        publish_reading(&rig, &mut runners.thermal, driver, moderate_reading(true), || drive!(cooling, ingest));
-        let fault_state = rig.fan.current().expect("published");
-        assert_eq!(
-            fault_state.pwm,
-            FanPwm::FULL,
-            "a reading with no measurement must force the fan to full"
+            rig.fan.current().expect("published").pwm,
+            floor_pwm,
+            "a reading well below target must return the fan to the PID"
         );
     }
 
@@ -147,7 +124,6 @@ rusty_fork_test! {
         drive!(config_task);
 
         let default_config = default_config();
-        let stale = STALE_TIMEOUT;
         let floor_pwm = FanPwm::from_percent(default_config.cooling.pid.min_fan_pwm);
 
         fill_metrics_channel();
@@ -171,11 +147,9 @@ rusty_fork_test! {
             "the channel was not full, so the test showed nothing"
         );
 
-        // No thermal reading arrives and nothing empties the channel. The
-        // stale failsafe still reaches the fan, so a stopped metrics ingest
-        // leaves the board cooled.
-        driver.advance(stale);
-        drive!(cooling);
+        // Nothing empties the channel. The failsafe still reaches the fan,
+        // so a stopped metrics ingest leaves the board cooled.
+        publish_reading(&rig, &mut runners.thermal, driver, moderate_reading(true), || drive!(cooling));
         assert_eq!(
             duty.get(),
             Some(FanPwm::FULL),

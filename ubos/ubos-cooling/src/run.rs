@@ -20,17 +20,17 @@
 //! The loop of the cooling task and the series it publishes.
 
 use embassy_futures::select::{Either, select};
-use embassy_time::{Instant, Ticker};
+use embassy_time::Ticker;
 use ubos_config::Handle as ConfigHandle;
 use ubos_config::{Source, Statistic};
 use ubos_core::units::{FanPwm, FanRpm};
-use ubos_logging::{Debug2Format, error, info};
+use ubos_logging::{Debug2Format, info};
 use ubos_metrics::catalog::{STAT_LABEL, TYPE_LABEL};
 use ubos_metrics::metric;
 use ubos_metrics::value::Flag;
 use ubos_thermal::Handle as ThermalHandle;
 
-use crate::control::{CONTROL_INTERVAL, Cooling, Note, PidInput, log_cooling};
+use crate::control::{CONTROL_INTERVAL, Cooling, PidInput, log_cooling};
 use crate::{FanOutput, FanState, PidTuning, Runner, TachReader};
 
 /// Publish the [`FanState`] and the per-fan metrics. The caller passes
@@ -101,12 +101,10 @@ fn publish_pid(pid: Option<PidInput>) {
 
 /// Run the cooling loop forever.
 ///
-/// The loop runs on its own `CONTROL_INTERVAL` tick and treats the
-/// thermal task as an input that may go stale rather than the clock that
-/// drives it, selecting between the next reading and the tick. That is
-/// what keeps a thermal task wedged in a hung bus read from leaving the
-/// board uncooled: see `Hold` for the two failsafes, which apply in
-/// both fan modes.
+/// The loop runs on its own `CONTROL_INTERVAL` tick and selects between
+/// the next reading and the tick, so a new fixed duty reaches the fan
+/// without a reading. See `Hold` for the failsafe, which applies in both
+/// fan modes.
 pub async fn run_cooling<F, T, const N: usize>(
     mut fan: F,
     mut tach: T,
@@ -120,7 +118,7 @@ where
     T: TachReader<N>,
 {
     let mut config_subscription = config_handle.subscribe();
-    let mut cooling = Cooling::new(&config_handle.current().await, tuning, Instant::now());
+    let mut cooling = Cooling::new(&config_handle.current().await, tuning);
 
     let tach_labels = T::LABELS;
 
@@ -143,35 +141,21 @@ where
             cooling.reconfigure(&updated);
         }
 
-        let step = match &event {
-            Either::First(reading) => cooling.on_reading(*reading, Instant::now()),
-            Either::Second(()) => cooling.on_tick(Instant::now()),
+        let pwm = match &event {
+            Either::First(reading) => cooling.on_reading(*reading),
+            Either::Second(()) => cooling.on_tick(),
         };
-        match step.note {
-            Some(Note::Stalled(silence)) => error!(
-                "cooling: no thermal reading for {} ms; forcing fan to 100%",
-                silence.as_millis()
-            ),
-            Some(Note::Recovered) => info!("cooling: thermal task recovered after stall"),
-            None => {}
-        }
         // The fan is commanded first: `read_rpms` can await a transfer
         // that never completes, and the duty must not wait on it.
         // TODO: Is it safe to await this write with no timeout? Currently
         // there is no continuous watchdog.
-        fan.set_pwm(step.pwm).await;
+        fan.set_pwm(pwm).await;
         // Once per control tick, so the edge count has a fixed window;
         // see `TachReader`.
         if let Either::Second(()) = event {
             last_rpms = tach.read_rpms().await;
         }
-        publish_state(
-            runner,
-            step.pwm,
-            cooling.pid_input(),
-            &last_rpms,
-            &tach_labels,
-        );
+        publish_state(runner, pwm, cooling.pid_input(), &last_rpms, &tach_labels);
     }
 }
 

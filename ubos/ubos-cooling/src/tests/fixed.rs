@@ -38,7 +38,7 @@ use super::tests_harness::{
     FakeTach, METRICS_STATICS, RecordingFan, Rig, default_config, drive, moderate_reading,
     publish_config, publish_reading, run_config,
 };
-use crate::control::{CONTROL_INTERVAL, STALE_TIMEOUT};
+use crate::control::CONTROL_INTERVAL;
 
 /// Duty the operator picks first. Below the default 20% PID floor, which is
 /// the point: the floor bounds PID output and must not clamp a fixed duty.
@@ -57,7 +57,7 @@ fn fixed_config(duty: u8) -> Config {
 
 rusty_fork_test! {
     #[test]
-    fn fixed_mode_holds_the_duty_under_the_failsafes() {
+    fn fixed_mode_holds_the_duty_under_the_failsafe() {
         let (rig, mut runners) = Rig::take();
         let driver = MockDriver::get();
         driver.reset();
@@ -66,7 +66,6 @@ rusty_fork_test! {
         drive!(config_task);
 
         let default_config = default_config();
-        let stale = STALE_TIMEOUT;
         let floor_pwm = FanPwm::from_percent(default_config.cooling.pid.min_fan_pwm);
 
         // Both are published before the task starts, so it comes up on the
@@ -141,18 +140,8 @@ rusty_fork_test! {
             "clearing the fault must return the fan to the fixed duty"
         );
 
-        // A wedged thermal task must not leave a board on a low fixed duty
-        // uncooled.
-        driver.advance(stale);
-        drive!(config_task, cooling, ingest);
-        assert_eq!(
-            rig.fan.current().expect("published").pwm,
-            FanPwm::FULL,
-            "thermal silence past STALE_TIMEOUT must force full in fixed mode"
-        );
-
-        // The reading that clears the staleness latch is well below target, so
-        // the floor shows the rebuilt controller is in charge, not the fixed duty.
+        // The reading is well below target, so the floor shows the rebuilt
+        // controller is in charge, not the fixed duty.
         publish_config(&rig, default_config.clone(), || drive!(config_task, cooling, ingest));
         publish_reading(&rig, &mut runners.thermal, driver, moderate_reading(false), || drive!(config_task, cooling, ingest));
         drive!(config_task, cooling, ingest);
