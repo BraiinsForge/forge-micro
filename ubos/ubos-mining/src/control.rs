@@ -108,8 +108,8 @@ impl MiningState {
 /// them through [`Handle`], never by spelling a variant.
 #[derive(Clone)]
 pub enum Message {
-    Halt,
-    Resume,
+    Stop,
+    Start,
 }
 
 /// Per-task subscription returned by [`Handle::subscribe`].
@@ -184,14 +184,14 @@ impl Handle {
         CHAINS_WATCH.try_get().unwrap_or_default()
     }
 
-    /// Queue a halt of the work loop. Idempotent.
-    pub async fn halt(&self) {
-        COMMAND_CHANNEL.send(Message::Halt).await;
+    /// Queue a stop of the work loop. Idempotent.
+    pub async fn stop(&self) {
+        COMMAND_CHANNEL.send(Message::Stop).await;
     }
 
-    /// Queue a resume from a previous halt. Idempotent.
-    pub async fn resume(&self) {
-        COMMAND_CHANNEL.send(Message::Resume).await;
+    /// Queue a start from a previous stop. Idempotent.
+    pub async fn start(&self) {
+        COMMAND_CHANNEL.send(Message::Start).await;
     }
 
     /// Wait until the miner reports `Stopped`, and return `false` if that takes
@@ -241,13 +241,13 @@ impl Runner {
         SHUTDOWN.wait()
     }
 
-    /// Wait for a halt and drop every resume before it, because a miner
-    /// that is not halted has nothing to resume.
-    pub(crate) fn halted(&self) -> impl Future<Output = ()> + use<> {
-        async { while !matches!(COMMAND_CHANNEL.receive().await, Message::Halt) {} }
+    /// Wait for a stop and drop every start before it, because a miner
+    /// that is not stopped has nothing to start.
+    pub(crate) fn stop_requested(&self) -> impl Future<Output = ()> + use<> {
+        async { while !matches!(COMMAND_CHANNEL.receive().await, Message::Stop) {} }
     }
 
-    /// Take the next halt or resume.
+    /// Take the next stop or start.
     pub(crate) async fn next_message(&self) -> Message {
         COMMAND_CHANNEL.receive().await
     }

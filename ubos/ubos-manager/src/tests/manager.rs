@@ -123,8 +123,8 @@ fn mining_commands(miner: &ubos_mining::Runner) -> Vec<Command> {
     let mut commands = Vec::new();
     while let Poll::Ready(message) = pin!(next_message(miner)).poll(&mut cx) {
         commands.push(match message {
-            ubos_mining::Message::Halt => Command::Halt,
-            ubos_mining::Message::Resume => Command::Resume,
+            ubos_mining::Message::Stop => Command::Halt,
+            ubos_mining::Message::Start => Command::Resume,
         });
     }
     commands

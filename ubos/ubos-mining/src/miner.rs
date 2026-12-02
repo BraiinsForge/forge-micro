@@ -26,7 +26,7 @@
 //! a pool again.
 //!
 //! The miner applies bounded policy plans in decrease, rail, increase order.
-//! Live targets take effect at the next step. A shutdown or a halt allows the current
+//! Live targets take effect at the next step. A shutdown or a stop allows the current
 //! plan a bounded wait, then cuts the rail without a shutdown ramp.
 //!
 //! [`Miner::run`] is a state machine on the `transitions` crate: each state
@@ -70,7 +70,7 @@ pub use error::{MinerError, PlanFailure};
 const BRING_UP_CYCLES: u8 = 3;
 
 /// Run the mining module of a deployment that has no chip: publish
-/// [`MiningState::Stopped`] and drain halt and resume.
+/// [`MiningState::Stopped`] and drain stop and start.
 ///
 /// The command channel is bounded, so a deployment that never reads it
 /// blocks every later sender, which is the manager task.
@@ -96,14 +96,14 @@ where
     /// passed to the tuner.
     read_platform: fn() -> T::PlatformReadings,
     /// The mining handle the API reads; the miner publishes its lifecycle
-    /// status and reads halt and resume through it.
+    /// status and reads stop and start through it.
     mining: Runner,
     /// Where the miner reads the dangerous temperature flag and whether a
     /// reading is left.
     thermal: ubos_thermal::Handle,
     /// Bring-up cycles that found no chain since the last one that did.
     /// Counts toward `BRING_UP_CYCLES`, and is cleared by every cycle
-    /// that brings a chain up and by every resume.
+    /// that brings a chain up and by every start.
     empty_cycles: u8,
 }
 
@@ -241,7 +241,7 @@ where
 
     /// Collect each present chain's accounting, the PSU's confirmed voltage,
     /// and `dangerous_chip_temp`: the configured die temperature at which
-    /// mining halts.
+    /// mining stops.
     ///
     /// The setpoint is present by construction. `start_chains` commands
     /// the open-core rail and [`StartWork`] leads to

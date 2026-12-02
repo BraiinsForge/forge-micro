@@ -27,7 +27,7 @@
 use crate::park::WakeReceiver;
 use crate::{Message, Park, Runner};
 
-/// Takes the next halt or resume, as the miner does.
+/// Takes the next stop or start, as the miner does.
 pub async fn next_message(runner: &Runner) -> Message {
     runner.next_message().await
 }

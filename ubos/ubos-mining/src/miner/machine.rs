@@ -32,7 +32,7 @@ use ubos_logging::{info, warn};
 
 use super::Miner;
 use super::states::{
-    BringUp, Choose, Enable, ExitReset, Halted, NoTuner, Recover, Reset, Settle, StartWork, Step,
+    BringUp, Choose, Enable, ExitReset, NoTuner, Recover, Reset, Settle, StartWork, Step, Stopped,
     WaitForPool,
 };
 use super::temperature::danger_raised;
@@ -103,31 +103,31 @@ where
         next
     }
 
-    /// Run `state` against SHUTDOWN and HALT, and return the next state, or
-    /// `None` when SHUTDOWN wins. A HALT is a message from the manager or the
+    /// Run `state` against SHUTDOWN and STOP, and return the next state, or
+    /// `None` when SHUTDOWN wins. A STOP is a message from the manager or the
     /// dangerous temperature flag.
     ///
-    /// This is the only select of the machine. SHUTDOWN and HALT are read here
+    /// This is the only select of the machine. SHUTDOWN and STOP are read here
     /// for every state, and the state's own work decides every other
-    /// transition. SHUTDOWN wins over a HALT that is ready at the same time.
-    /// [`Halted`] waits for the resume itself, so no message is read here
-    /// while the machine is halted.
+    /// transition. SHUTDOWN wins over a STOP that is ready at the same time.
+    /// [`Stopped`] waits for the start itself, so no message is read here
+    /// while the machine is stopped.
     ///
-    /// A SHUTDOWN or HALT that arrives while [`Step`] waits on the hardware
+    /// A SHUTDOWN or STOP that arrives while [`Step`] waits on the hardware
     /// gives the plan [`INTERRUPT_TIMEOUT`] to finish, so a rail write
-    /// already on the bus completes before the cut. A SHUTDOWN or HALT that is
+    /// already on the bus completes before the cut. A SHUTDOWN or STOP that is
     /// ready before [`Step`] starts ends it like any other state, so no new
     /// plan reaches the hardware after it. No message is read during that
-    /// grace, so a later halt or resume stays queued.
+    /// grace, so a later stop or start stays queued.
     async fn race(
         &mut self,
         state: MinerState<T>,
         config: &mut ConfigSubscription,
     ) -> Option<MinerState<T>> {
-        let reads_halt = state.reads_halt();
+        let reads_stop = state.reads_stop();
         let grants_grace = state.grants_grace();
         let shutdown = self.mining.shutdown_requested();
-        let halt = reads_halt.then(|| self.mining.halted());
+        let stop = reads_stop.then(|| self.mining.stop_requested());
         let thermal = self.thermal;
         let mut context = Context {
             miner: self,
@@ -135,9 +135,9 @@ where
         };
         let mut work = pin!(state.run(&mut context));
         let mut shutdown = pin!(shutdown);
-        let mut halt = pin!(async {
-            if let Some(from_manager) = halt {
-                next_halt(from_manager, thermal).await
+        let mut stop = pin!(async {
+            if let Some(from_manager) = stop {
+                next_stop(from_manager, thermal).await
             } else {
                 core::future::pending().await
             }
@@ -149,8 +149,8 @@ where
             if let Poll::Ready(()) = shutdown.as_mut().poll(cx) {
                 return Poll::Ready(Either3::First(()));
             }
-            if let Poll::Ready(halted) = halt.as_mut().poll(cx) {
-                return Poll::Ready(Either3::Second(halted));
+            if let Poll::Ready(stopped) = stop.as_mut().poll(cx) {
+                return Poll::Ready(Either3::Second(stopped));
             }
             let polled = work.as_mut().poll(cx).map(Either3::Third);
             waited |= polled.is_pending();
@@ -162,9 +162,9 @@ where
                 info!("mining: shutdown signalled");
                 (None, true)
             }
-            Either3::Second(halted) => {
-                warn!("mining: halt asserted");
-                (Some(Anywhere::Halt(halted).lift()), true)
+            Either3::Second(stopped) => {
+                warn!("mining: stop asserted");
+                (Some(Anywhere::Stop(stopped).lift()), true)
             }
             Either3::Third(next) => (Some(next), false),
         };
@@ -182,16 +182,16 @@ where
     }
 }
 
-/// Wait for what halts a machine that is not halted, and return the state
-/// it leads to. Only a halt from the manager needs a resume from the
+/// Wait for what stops a machine that is not stopped, and return the state
+/// it leads to. Only a stop from the manager needs a start from the
 /// manager.
-async fn next_halt(
+async fn next_stop(
     from_manager: impl Future<Output = ()>,
     thermal: ubos_thermal::Handle,
-) -> Halted {
+) -> Stopped {
     match select(from_manager, danger_raised(thermal)).await {
-        Either::First(()) => Halted::until_resume(),
-        Either::Second(()) => Halted::while_dangerous(),
+        Either::First(()) => Stopped::until_start(),
+        Either::Second(()) => Stopped::while_dangerous(),
     }
 }
 
@@ -224,14 +224,14 @@ machine! {
         Settle(Settle<T>),
         Recover(Recover),
         NoTuner(NoTuner),
-        Halted(Halted),
+        Stopped(Stopped),
     }
     anywhere = Anywhere;
 }
 
 successors! {
     /// The transitions that interrupt every state.
-    pub(super) enum Anywhere { Halt(Halted) }
+    pub(super) enum Anywhere { Stop(Stopped) }
 }
 
 /// What a state does with the rail.
@@ -239,17 +239,17 @@ successors! {
 pub(super) enum Rail {
     /// The rail is up or about to be raised, so leaving for a state that
     /// holds it off cuts it. [`Reset`] and [`WaitForPool`] are this with
-    /// the rail still off, so a halt or a shutdown during the pool wait cuts
+    /// the rail still off, so a stop or a shutdown during the pool wait cuts
     /// it again.
     Live,
     Off,
     /// The state holds the rail off for as long as it takes, and entering
     /// it cuts the rail whatever state came before.
     ///
-    /// [`NoTuner`] and [`Halted`] can hold indefinitely on the first pass
+    /// [`NoTuner`] and [`Stopped`] can hold indefinitely on the first pass
     /// after boot, where the only cut so far is the one in [`Miner::run`],
     /// and that cut only logs a failed disable. Cutting again on entry
-    /// means a board that boots under an unusable tuning or a queued halt
+    /// means a board that boots under an unusable tuning or a queued stop
     /// never holds with a rail that nobody confirmed down.
     Parked,
 }
@@ -266,17 +266,17 @@ impl<T> MinerState<T> {
             | Self::Step(_)
             | Self::Settle(_) => Rail::Live,
             Self::Choose(_) | Self::Recover(_) => Rail::Off,
-            Self::NoTuner(_) | Self::Halted(_) => Rail::Parked,
+            Self::NoTuner(_) | Self::Stopped(_) => Rail::Parked,
         }
     }
 
-    /// Whether the select reads HALT while this state runs. [`Halted`]
+    /// Whether the select reads STOP while this state runs. [`Stopped`]
     /// reads the messages itself.
-    pub(super) fn reads_halt(&self) -> bool {
-        !matches!(self, Self::Halted(_))
+    pub(super) fn reads_stop(&self) -> bool {
+        !matches!(self, Self::Stopped(_))
     }
 
-    /// Whether a SHUTDOWN or HALT lets this state finish the command it waits
+    /// Whether a SHUTDOWN or STOP lets this state finish the command it waits
     /// on before the cut. Only [`Step`] writes plans to the hardware.
     pub(super) fn grants_grace(&self) -> bool {
         matches!(self, Self::Step(_))
@@ -296,7 +296,7 @@ impl<T> MinerState<T> {
                 MiningState::Starting
             }
             Self::Step(_) | Self::Settle(_) => MiningState::Running,
-            Self::Choose(_) | Self::Recover(_) | Self::NoTuner(_) | Self::Halted(_) => {
+            Self::Choose(_) | Self::Recover(_) | Self::NoTuner(_) | Self::Stopped(_) => {
                 MiningState::Stopped
             }
         }

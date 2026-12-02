@@ -24,8 +24,8 @@ use super::*;
 use crate::miner::machine::{Context, INTERRUPT_TIMEOUT, MinerState};
 use crate::miner::pool::{POOL_POLL_PERIOD, PoolWatch};
 use crate::miner::states::{
-    BringUp, Choose, Enable, ExitReset, Halted, PLAN_FAILURE_BUDGET, Recover, Reset, Run, Selected,
-    Settle, StartWork, Step, WaitForPool,
+    BringUp, Choose, Enable, ExitReset, PLAN_FAILURE_BUDGET, Recover, Reset, Run, Selected, Settle,
+    StartWork, Step, Stopped, WaitForPool,
 };
 use crate::miner::temperature::TemperatureWatch;
 use crate::scheduler::{FeeScheduler, RatioScheduler};
@@ -46,7 +46,7 @@ fn run<M>(tuner: M) -> Run<M> {
 }
 
 /// Run the machine from `state` until SHUTDOWN ends it, which returns `None`,
-/// or until it reaches [`Halted`], which is returned.
+/// or until it reaches [`Stopped`], which is returned.
 async fn drive<M: MachineTuner<CHAINS>, const CHAINS: usize>(
     miner: &mut Miner<LoggingResetPin, M, CHAINS>,
     mut state: MinerState<M>,
@@ -54,7 +54,7 @@ async fn drive<M: MachineTuner<CHAINS>, const CHAINS: usize>(
 ) -> Option<MinerState<M>> {
     loop {
         state = miner.advance(state, subscription).await?;
-        if matches!(state, MinerState::Halted(_)) {
+        if matches!(state, MinerState::Stopped(_)) {
             return Some(state);
         }
     }
@@ -498,7 +498,7 @@ rusty_fork_test! {
                 miner: ubos_config::MinerConfig { tuning: power },
                 ..crate::fixture::default_config()
             });
-            let halted = Cell::new(false);
+            let stopped = Cell::new(false);
             let machine = async {
                 let mut state = MinerState::Choose(Choose);
                 loop {
@@ -506,22 +506,22 @@ rusty_fork_test! {
                         .advance(state, &mut subscription)
                         .await
                         .expect("no shutdown is signalled");
-                    halted.set(matches!(state, MinerState::Halted(_)));
+                    stopped.set(matches!(state, MinerState::Stopped(_)));
                 }
             };
-            // More halt and resume edges than the command channel can hold.
+            // More stop and start edges than the command channel can hold.
             // A hold that never reads them blocks the manager task that
-            // sends them, which is the whole of the pause aggregation.
-            let pause_the_machine = async {
+            // sends them, which is the whole of the stop aggregation.
+            let stop_the_machine = async {
                 for _ in 0..=crate::control::CMD_CHANNEL_DEPTH {
-                    psu_driver.mining.halt().await;
-                    psu_driver.mining.resume().await;
+                    psu_driver.mining.stop().await;
+                    psu_driver.mining.start().await;
                 }
-                // The last edge is a halt, and a usable tuning that arrives
-                // after it must find the machine still halted.
-                psu_driver.mining.halt().await;
+                // The last edge is a stop, and a usable tuning that arrives
+                // after it must find the machine still stopped.
+                psu_driver.mining.stop().await;
                 core::future::poll_fn(|_| {
-                    if crate::control::COMMAND_CHANNEL.is_empty() && halted.get() {
+                    if crate::control::COMMAND_CHANNEL.is_empty() && stopped.get() {
                         core::task::Poll::Ready(())
                     } else {
                         core::task::Poll::Pending
@@ -538,19 +538,19 @@ rusty_fork_test! {
                 psu,
                 select(
                     machine,
-                    select(pause_the_machine, Timer::after(Duration::from_millis(500))),
+                    select(stop_the_machine, Timer::after(Duration::from_millis(500))),
                 ),
             ) else {
                 panic!("the hold stopped reading the command channel")
             };
             assert!(
-                halted.get(),
-                "a halt raised during the hold was read and thrown away"
+                stopped.get(),
+                "a stop raised during the hold was read and thrown away"
             );
             // Entry to the hold cuts the rail rather than trusting that an
             // earlier state left it down.
             LOG.lock(|log| assert!(log.borrow().contains(&Write::Disable)));
-            // The hold is entered with the rail off, and a halted machine
+            // The hold is entered with the rail off, and a stopped machine
             // does not bring it up for a new tuning.
             LOG.lock(|log| assert!(!log.borrow().contains(&Write::Enable)));
             while crate::control::COMMAND_CHANNEL.try_receive().is_ok() {}
@@ -664,7 +664,7 @@ rusty_fork_test! {
 
 rusty_fork_test! {
     #[test]
-    fn settling_ignores_resume_and_preserves_a_resume_queued_after_halt() {
+    fn settling_ignores_start_and_preserves_a_start_queued_after_stop() {
         use core::future::Future;
         use core::task::{Context, Poll, Waker};
         critical_section::with(|_| {
@@ -685,20 +685,20 @@ rusty_fork_test! {
                     miner.advance(MinerState::Enable(Enable), &mut subscription)
                 ));
                 let mut context = Context::from_waker(Waker::noop());
-                assert!(crate::control::COMMAND_CHANNEL.try_send(Message::Resume).is_ok());
+                assert!(crate::control::COMMAND_CHANNEL.try_send(Message::Start).is_ok());
                 assert!(settle.as_mut().poll(&mut context).is_pending());
                 LOG.lock(|log| assert!(log.borrow().is_empty()));
-                assert!(crate::control::COMMAND_CHANNEL.try_send(Message::Halt).is_ok());
-                assert!(crate::control::COMMAND_CHANNEL.try_send(Message::Resume).is_ok());
+                assert!(crate::control::COMMAND_CHANNEL.try_send(Message::Stop).is_ok());
+                assert!(crate::control::COMMAND_CHANNEL.try_send(Message::Start).is_ok());
                 assert!(matches!(
                     poll_settled(settle.as_mut(), &mut context),
-                    Poll::Ready(Some(MinerState::Halted(_)))
+                    Poll::Ready(Some(MinerState::Stopped(_)))
                 ));
             }
             assert!(matches!(
                 block_on_with(
                     psu,
-                    miner.advance(MinerState::Halted(Halted::until_resume()), &mut subscription)
+                    miner.advance(MinerState::Stopped(Stopped::until_start()), &mut subscription)
                 ),
                 Some(MinerState::Choose(_))
             ));
@@ -833,7 +833,7 @@ rusty_fork_test! {
 
 rusty_fork_test! {
     #[test]
-    fn halt_finishes_the_pending_voltage_write_before_cutting_the_rail() {
+    fn stop_finishes_the_pending_voltage_write_before_cutting_the_rail() {
         use core::future::Future;
         use core::task::{Context, Poll, Waker};
         critical_section::with(|_| {
@@ -863,11 +863,11 @@ rusty_fork_test! {
                 let mut context = Context::from_waker(Waker::noop());
                 // The voltage write yields once before it completes.
                 assert!(step.as_mut().poll(&mut context).is_pending());
-                block_on(psu_driver.mining.halt());
-                block_on(psu_driver.mining.resume());
+                block_on(psu_driver.mining.stop());
+                block_on(psu_driver.mining.start());
                 assert!(matches!(
                     poll_settled(step.as_mut(), &mut context),
-                    Poll::Ready(Some(MinerState::Halted(_)))
+                    Poll::Ready(Some(MinerState::Stopped(_)))
                 ));
             }
             assert_eq!(psu.handle.commanded_voltage(), Some(voltage));
@@ -880,7 +880,7 @@ rusty_fork_test! {
             assert!(matches!(
                 block_on_with(
                     psu,
-                    miner.advance(MinerState::Halted(Halted::until_resume()), &mut subscription)
+                    miner.advance(MinerState::Stopped(Stopped::until_start()), &mut subscription)
                 ),
                 Some(MinerState::Choose(_))
             ));
@@ -890,7 +890,7 @@ rusty_fork_test! {
 
 rusty_fork_test! {
     #[test]
-    fn halt_during_shutdown_grace_period_keeps_shutdown_and_queued_resume() {
+    fn stop_during_shutdown_grace_period_keeps_shutdown_and_queued_start() {
         use core::future::Future;
         use core::task::{Context, Waker};
         critical_section::with(|_| {
@@ -921,8 +921,8 @@ rusty_fork_test! {
                 assert!(step.as_mut().poll(&mut context).is_pending());
                 // Consume SHUTDOWN and enter the grace period with the write pending.
                 assert!(step.as_mut().poll(&mut context).is_pending());
-                block_on(psu_driver.mining.halt());
-                block_on(psu_driver.mining.resume());
+                block_on(psu_driver.mining.stop());
+                block_on(psu_driver.mining.start());
                 assert!(step.as_mut().poll(&mut context).is_pending());
                 assert!(matches!(
                     // The PSU task drops the stuck write one grace period
@@ -940,25 +940,25 @@ rusty_fork_test! {
                     &[Write::Voltage(Voltage::from_mv(1100)), Write::Disable,]
                 );
             });
-            // The halt and the resume sent during the grace are still queued.
+            // The stop and the start sent during the grace are still queued.
             assert!(matches!(
                 block_on_with(psu, miner.mining.next_message()),
-                Message::Halt
+                Message::Stop
             ));
             assert!(matches!(
                 block_on_with(psu, miner.mining.next_message()),
-                Message::Resume
+                Message::Start
             ));
         });
     }
 }
 
 rusty_fork_test! {
-    // A halt queued before the first [`Choose`] cuts the rail again, because
-    // the boot cut only logs a failed disable and [`Halted`] holds until a
-    // resume.
+    // A stop queued before the first [`Choose`] cuts the rail again, because
+    // the boot cut only logs a failed disable and [`Stopped`] holds until a
+    // start.
     #[test]
-    fn a_halt_read_in_the_first_choose_cuts_the_rail_again() {
+    fn a_stop_read_in_the_first_choose_cuts_the_rail_again() {
         critical_section::with(|_| {
             static ACTOR: Serial = Serial::new(HashboardIndex(0), 1);
             static STATS: ChainStats = ChainStats::new();
@@ -971,20 +971,20 @@ rusty_fork_test! {
             });
             let mut miner = test_miner(psu_driver, psu, [&ACTOR], [&STATS]);
             let mut subscription = test_config().0;
-            block_on_with(psu, psu_driver.mining.halt());
+            block_on_with(psu, psu_driver.mining.stop());
             let state = MinerState::<OnePlanTuner>::Choose(Choose);
             assert!(matches!(
                 block_on_with(psu, miner.advance(state, &mut subscription)),
-                Some(MinerState::Halted(_))
+                Some(MinerState::Stopped(_))
             ));
             LOG.lock(|log| assert_eq!(log.borrow().as_slice(), &[Write::Disable]));
         });
     }
 }
 
-/// A halt that reaches the miner in [`Reset`] publishes `Stopped` after the
+/// A stop that reaches the miner in [`Reset`] publishes `Stopped` after the
 /// rail cut, whether or not the supply answered the disable.
-fn check_halt_after_reset(disable_fails: bool) {
+fn check_stop_after_reset(disable_fails: bool) {
     use crate::MiningState;
 
     critical_section::with(|_| {
@@ -1002,12 +1002,12 @@ fn check_halt_after_reset(disable_fails: bool) {
         });
         let mut miner = test_miner(psu_driver, psu, [&ACTOR], [&STATS]);
         miner.mining.publish(MiningState::Starting);
-        block_on(mining.halt());
+        block_on(mining.stop());
         assert_eq!(block_on(states.changed()), MiningState::Starting);
         let state = MinerState::<OnePlanTuner>::Reset(Reset);
         assert!(matches!(
             block_on_with(psu, miner.advance(state, &mut subscription)),
-            Some(MinerState::Halted(_))
+            Some(MinerState::Stopped(_))
         ));
         assert_eq!(miner.chains[0].reset.log.as_slice(), &[ResetCall::Enter]);
         LOG.lock(|log| assert_eq!(log.borrow().as_slice(), &[Write::Disable]));
@@ -1017,14 +1017,14 @@ fn check_halt_after_reset(disable_fails: bool) {
 
 rusty_fork_test! {
     #[test]
-    fn halt_publishes_stopped_after_reset_when_psu_disable_succeeds() {
-        check_halt_after_reset(false);
+    fn stop_publishes_stopped_after_reset_when_psu_disable_succeeds() {
+        check_stop_after_reset(false);
     }
 
     #[test]
-    fn halt_publishes_stopped_after_reset_even_if_psu_disable_fails() {
+    fn stop_publishes_stopped_after_reset_even_if_psu_disable_fails() {
         ubos_events::test_util::install();
-        check_halt_after_reset(true);
+        check_stop_after_reset(true);
         let failed = ubos_events::const_fnv1a("psu_disable_failed");
         let causes: std::vec::Vec<u8> = ubos_events::test_util::records_after(0)
             .iter()
@@ -1201,7 +1201,7 @@ rusty_fork_test! {
 
 rusty_fork_test! {
     #[test]
-    fn shutdown_has_priority_over_halt_in_every_state() {
+    fn shutdown_has_priority_over_stop_in_every_state() {
         critical_section::with(|_| {
             static ACTOR: Serial = Serial::new(HashboardIndex(0), 1);
             static STATS: ChainStats = ChainStats::new();
@@ -1225,11 +1225,11 @@ rusty_fork_test! {
             ];
             for state in states {
                 psu_driver.mining.shutdown();
-                block_on_with(psu, psu_driver.mining.halt());
+                block_on_with(psu, psu_driver.mining.stop());
                 assert!(block_on_with(psu, miner.advance(state, &mut subscription)).is_none());
                 assert!(matches!(
                     block_on_with(psu, miner.mining.next_message()),
-                    Message::Halt
+                    Message::Stop
                 ));
             }
         });
@@ -1282,7 +1282,7 @@ rusty_fork_test! {
     }
 
     #[test]
-    fn the_dangerous_flag_halts_a_state_and_its_clearing_alone_starts_over() {
+    fn the_dangerous_flag_stops_a_state_and_its_clearing_alone_starts_over() {
         use core::future::Future;
         use core::task::{Context, Poll, Waker};
         critical_section::with(|_| {
@@ -1299,15 +1299,15 @@ rusty_fork_test! {
             let mut subscription = test_config().0;
             let thermal = thermal_runner();
             thermal.publish_dangerous(true);
-            let halted = block_on_with(
+            let stopped = block_on_with(
                 psu,
                 miner.advance(MinerState::Enable(Enable), &mut subscription),
             )
             .expect("a flag does not stop the machine");
-            assert!(matches!(halted, MinerState::Halted(_)));
+            assert!(matches!(stopped, MinerState::Stopped(_)));
             LOG.lock(|log| assert_eq!(log.borrow().as_slice(), &[Write::Disable]));
 
-            let mut held = core::pin::pin!(miner.advance(halted, &mut subscription));
+            let mut held = core::pin::pin!(miner.advance(stopped, &mut subscription));
             let mut context = Context::from_waker(Waker::noop());
             assert!(held.as_mut().poll(&mut context).is_pending());
             thermal.publish_dangerous(false);
@@ -1319,7 +1319,7 @@ rusty_fork_test! {
     }
 
     #[test]
-    fn the_manager_cannot_resume_a_machine_the_flag_holds() {
+    fn the_manager_cannot_start_a_machine_the_flag_holds() {
         use core::future::Future;
         use core::task::{Context, Poll, Waker};
         critical_section::with(|_| {
@@ -1336,10 +1336,10 @@ rusty_fork_test! {
             let mut subscription = test_config().0;
             let thermal = thermal_runner();
             thermal.publish_dangerous(true);
-            let halted = MinerState::Halted(Halted::until_resume());
-            let mut held = core::pin::pin!(miner.advance(halted, &mut subscription));
+            let stopped = MinerState::Stopped(Stopped::until_start());
+            let mut held = core::pin::pin!(miner.advance(stopped, &mut subscription));
             let mut context = Context::from_waker(Waker::noop());
-            assert!(crate::control::COMMAND_CHANNEL.try_send(Message::Resume).is_ok());
+            assert!(crate::control::COMMAND_CHANNEL.try_send(Message::Start).is_ok());
             assert!(held.as_mut().poll(&mut context).is_pending());
             thermal.publish_dangerous(false);
             assert!(matches!(
@@ -1350,7 +1350,7 @@ rusty_fork_test! {
     }
 
     #[test]
-    fn a_clear_flag_does_not_resume_a_machine_the_manager_holds() {
+    fn a_clear_flag_does_not_start_a_machine_the_manager_holds() {
         use core::future::Future;
         use core::task::{Context, Poll, Waker};
         critical_section::with(|_| {
@@ -1367,15 +1367,15 @@ rusty_fork_test! {
             let mut subscription = test_config().0;
             let thermal = thermal_runner();
             thermal.publish_dangerous(true);
-            let halted = MinerState::Halted(Halted::while_dangerous());
-            let mut held = core::pin::pin!(miner.advance(halted, &mut subscription));
+            let stopped = MinerState::Stopped(Stopped::while_dangerous());
+            let mut held = core::pin::pin!(miner.advance(stopped, &mut subscription));
             let mut context = Context::from_waker(Waker::noop());
-            // The manager halts while only the flag holds the machine.
-            assert!(crate::control::COMMAND_CHANNEL.try_send(Message::Halt).is_ok());
+            // The manager stops while only the flag holds the machine.
+            assert!(crate::control::COMMAND_CHANNEL.try_send(Message::Stop).is_ok());
             assert!(held.as_mut().poll(&mut context).is_pending());
             thermal.publish_dangerous(false);
             assert!(held.as_mut().poll(&mut context).is_pending());
-            assert!(crate::control::COMMAND_CHANNEL.try_send(Message::Resume).is_ok());
+            assert!(crate::control::COMMAND_CHANNEL.try_send(Message::Start).is_ok());
             assert!(matches!(
                 held.as_mut().poll(&mut context),
                 Poll::Ready(Some(MinerState::Choose(_)))
@@ -1464,7 +1464,7 @@ fn a_job() -> stratum_client::WorkAssignment {
 
 rusty_fork_test! {
     #[test]
-    fn the_pool_wait_holds_until_a_slot_holds_a_job_and_cuts_the_rail_on_halt() {
+    fn the_pool_wait_holds_until_a_slot_holds_a_job_and_cuts_the_rail_on_stop() {
         critical_section::with(|_| {
             static ACTOR: Serial = Serial::new(HashboardIndex(0), 1);
             static STATS: ChainStats = ChainStats::new();
@@ -1495,9 +1495,9 @@ rusty_fork_test! {
                 LOG.lock(|log| assert!(log.borrow().is_empty()));
 
                 SESSION.pool_handle(0).clear_work();
-                psu_driver.mining.halt().await;
+                psu_driver.mining.stop().await;
                 let outcome = miner.advance(waiting(), &mut subscription).await;
-                assert!(matches!(outcome, Some(MinerState::Halted(_))));
+                assert!(matches!(outcome, Some(MinerState::Stopped(_))));
                 assert_eq!(miner.chains[0].reset.log.as_slice(), &[ResetCall::Enter]);
                 LOG.lock(|log| assert_eq!(log.borrow().as_slice(), &[Write::Disable]));
 
@@ -1593,7 +1593,7 @@ rusty_fork_test! {
 rusty_fork_test! {
     // The declared edges are sound: every state is reachable from [`Choose`]
     // and has a path of its own edges back to it, so no state is one that
-    // only a halt can leave.
+    // only a stop can leave.
     #[test]
     fn every_state_is_reachable_and_leads_back_to_choose() {
         type TestContext = Context<'static, LoggingResetPin, OnePlanTuner, 1>;

@@ -57,13 +57,13 @@ pub async fn run_manager(runner: &mut Runner, mining: MiningHandle) -> ! {
         match edge {
             Edge::Halt(reason) => {
                 record_halt(reason);
-                mining.halt().await;
+                mining.stop().await;
             }
             Edge::Resume => {
                 crate::events::mining_resumed();
-                mining.resume().await;
+                mining.start().await;
             }
-            Edge::Wake => mining.resume().await,
+            Edge::Wake => mining.start().await,
             Edge::Hold => {}
         }
     }

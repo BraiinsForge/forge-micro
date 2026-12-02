@@ -18,7 +18,7 @@
 // shall be considered distinct from the grant above.
 
 //! Mining-pause manager: aggregates pause reasons and drives
-//! `MiningHandle::halt`/`resume` on the empty/non-empty edge of the
+//! `MiningHandle::stop`/`start` on the empty/non-empty edge of the
 //! pause mask. The manager task is the sole caller of either, and the
 //! sole writer of the mask; senders push a [`Message`] and never spell a
 //! [`PauseReason`].

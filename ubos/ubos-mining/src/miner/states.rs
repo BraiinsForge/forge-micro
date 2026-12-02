@@ -172,7 +172,7 @@ where
 /// Enumerate and configure every chain.
 pub(super) struct BringUp;
 
-successors! { pub(super) enum BringUpNext { Present(StartWork), Retry(Recover), Park(Halted) } }
+successors! { pub(super) enum BringUpNext { Present(StartWork), Retry(Recover), Park(Stopped) } }
 
 impl<R, T, const CHAINS: usize> State<Context<'_, R, T, CHAINS>> for BringUp
 where
@@ -184,8 +184,8 @@ where
     /// Only a bring-up where no chain comes up present cuts the rail; one
     /// chain's verdict is [`ChainHandle::bring_up`]'s. Such a bring-up
     /// counts against `BRING_UP_CYCLES`, and a spent budget parks the
-    /// machine in [`Halted`], which waits for the resume the manager sends
-    /// for a Start that finds nothing paused.
+    /// machine in [`Stopped`], which waits for the start the manager sends
+    /// for a Start that finds nothing stopped.
     async fn run(self, context: &mut Context<'_, R, T, CHAINS>) -> BringUpNext {
         let miner = &mut *context.miner;
         let expected = miner.board.num_chips;
@@ -214,11 +214,11 @@ where
             return BringUpNext::Retry(Recover::after_fault());
         }
         error!(
-            "mining: no chain present in {} cycles; parking until resume",
+            "mining: no chain present in {} cycles; parking until start",
             BRING_UP_CYCLES
         );
         crate::events::chains_parked(BRING_UP_CYCLES);
-        BringUpNext::Park(Halted::until_resume())
+        BringUpNext::Park(Stopped::until_start())
     }
 }
 
@@ -360,8 +360,8 @@ where
 
     /// A new target for the running tuner does not end the wait; it
     /// reaches the tuner at the next step. No temperature reading left to
-    /// watch the machine by leads to [`Recover`], because a halt that
-    /// waited for a reading could never end: the halt stops the readings.
+    /// watch the machine by leads to [`Recover`], because a stop that
+    /// waited for a reading could never end: the stop ends the readings.
     async fn run(self, context: &mut Context<'_, R, T, CHAINS>) -> SettleNext<T> {
         let Self {
             mut run,
@@ -458,59 +458,57 @@ where
     }
 }
 
-/// Hold the rail off until nothing holds the machine: a resume, after a
-/// halt from the manager or after a park, and a clear dangerous temperature
+/// Hold the rail off until nothing holds the machine: a start, after a
+/// stop from the manager or after a park, and a clear dangerous temperature
 /// flag.
-pub(super) struct Halted {
-    /// Whether the manager still owes a resume. The flag of thermal is read
-    /// where it is kept, so the manager cannot resume a machine it holds.
-    awaits_resume: bool,
+pub(super) struct Stopped {
+    /// Whether the manager still owes a start. The flag of thermal is read
+    /// where it is kept, so the manager cannot start a machine it holds.
+    awaits_start: bool,
 }
 
-impl Halted {
-    /// The state after a halt from the manager or after a park.
-    pub(super) const fn until_resume() -> Self {
-        Self {
-            awaits_resume: true,
-        }
+impl Stopped {
+    /// The state after a stop from the manager or after a park.
+    pub(super) const fn until_start() -> Self {
+        Self { awaits_start: true }
     }
 
     /// The state after the dangerous temperature flag was set, with no
-    /// halt from the manager.
+    /// stop from the manager.
     pub(super) const fn while_dangerous() -> Self {
         Self {
-            awaits_resume: false,
+            awaits_start: false,
         }
     }
 }
 
-successors! { pub(super) enum HaltedNext { Resume(Choose) } }
+successors! { pub(super) enum StoppedNext { Start(Choose) } }
 
-impl<R, T, const CHAINS: usize> State<Context<'_, R, T, CHAINS>> for Halted
+impl<R, T, const CHAINS: usize> State<Context<'_, R, T, CHAINS>> for Stopped
 where
     R: ResetPin,
     T: MachineTuner<CHAINS>,
 {
-    type Next = HaltedNext;
+    type Next = StoppedNext;
 
-    /// A resumed machine has been asked for the whole budget of empty
+    /// A started machine has been asked for the whole budget of empty
     /// bring-up cycles again, so the count starts from zero.
-    async fn run(self, context: &mut Context<'_, R, T, CHAINS>) -> HaltedNext {
-        info!("mining: rail down; awaiting resume");
+    async fn run(self, context: &mut Context<'_, R, T, CHAINS>) -> StoppedNext {
+        info!("mining: rail down; awaiting start");
         let thermal = context.miner.thermal;
-        let mut awaits_resume = self.awaits_resume;
-        while awaits_resume || thermal.is_dangerous() {
-            if awaits_resume {
-                awaits_resume = matches!(context.miner.mining.next_message().await, Message::Halt);
+        let mut awaits_start = self.awaits_start;
+        while awaits_start || thermal.is_dangerous() {
+            if awaits_start {
+                awaits_start = matches!(context.miner.mining.next_message().await, Message::Stop);
             } else if let Either::First(message) =
                 select(context.miner.mining.next_message(), danger_cleared(thermal)).await
             {
-                awaits_resume = matches!(message, Message::Halt);
+                awaits_start = matches!(message, Message::Stop);
             }
         }
-        info!("mining: resumed; restarting bring-up");
+        info!("mining: started; restarting bring-up");
         context.miner.empty_cycles = 0;
-        HaltedNext::Resume(Choose)
+        StoppedNext::Start(Choose)
     }
 }
 
