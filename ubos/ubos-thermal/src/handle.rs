@@ -31,6 +31,9 @@ use crate::danger::Dropped;
 use crate::temps::{WATCH_CAPACITY, Watches};
 use crate::{ChainReadings, PidTemperature, Reading, TempSample};
 
+#[cfg(feature = "test-util")]
+mod test_util;
+
 type CSMutex = CriticalSectionRawMutex;
 
 static TAKEN: ubos_core::take_once::TakeOnce = ubos_core::take_once::TakeOnce::new("thermal");
@@ -129,35 +132,6 @@ impl Runner {
     /// Take the operator's acknowledge, and answer whether one waited.
     pub(crate) fn acknowledged(&self) -> bool {
         ACKNOWLEDGE.try_take().is_some()
-    }
-}
-
-/// What the thermal task does to its statics, for a test that drives a
-/// consumer of them with no thermal task of its own. These are methods of
-/// the runner because its holder is the one writer of the watches.
-#[cfg(feature = "test-util")]
-impl Runner {
-    /// Publish the dangerous temperature flag.
-    pub fn publish_dangerous(&self, set: bool) {
-        WATCHES.danger.sender().send(set);
-    }
-
-    /// Publish the chip and hashboard temperatures, or `None` for no
-    /// reading inside the window.
-    pub fn publish_filtered(&self, filtered: Option<TempSample>) {
-        WATCHES.filtered.sender().send(filtered);
-    }
-
-    /// Take the operator's acknowledge as a tick does, and answer whether
-    /// one waited.
-    pub fn take_acknowledge(&self) -> bool {
-        ACKNOWLEDGE.try_take().is_some()
-    }
-
-    /// The next reading that a producer submitted, as the loop would take
-    /// it, or `None` when none waits.
-    pub fn try_take_submitted(&self) -> Option<Reading> {
-        INPUT.try_receive().ok()
     }
 }
 
