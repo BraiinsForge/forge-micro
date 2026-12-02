@@ -28,8 +28,8 @@ use ubos_config::{PidTarget, Source, Statistic};
 use ubos_core::units::{FanPwm, Temperature};
 use ubos_machine::PidTuning;
 
-use super::tests_harness::default_config;
 use super::{Cooling, Hold, Note, PidInput, STALE_TIMEOUT, Step};
+use crate::tests_harness::default_config;
 use ubos_thermal::PidTemperature;
 
 /// Well below the default target, so the PID drives the duty toward its

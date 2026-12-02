@@ -41,11 +41,12 @@ use rusty_fork::rusty_fork_test;
 use ubos_core::units::FanPwm;
 use ubos_machine::PidTuning;
 
+use super::run_cooling;
 use super::tests_harness::{
     FakeTach, LastDuty, METRICS_STATICS, RecordingFan, Rig, default_config, drive,
     fill_metrics_channel, moderate_reading, publish_reading, run_config,
 };
-use super::{CONTROL_INTERVAL, STALE_TIMEOUT, run_cooling};
+use crate::control::{CONTROL_INTERVAL, STALE_TIMEOUT};
 
 rusty_fork_test! {
     #[test]

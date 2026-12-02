@@ -33,11 +33,12 @@ use ubos_config::{Config, FanMode};
 use ubos_core::units::FanPwm;
 use ubos_machine::PidTuning;
 
+use super::run_cooling;
 use super::tests_harness::{
     FakeTach, METRICS_STATICS, RecordingFan, Rig, default_config, drive, moderate_reading,
     publish_config, publish_reading, run_config,
 };
-use super::{CONTROL_INTERVAL, STALE_TIMEOUT, run_cooling};
+use crate::control::{CONTROL_INTERVAL, STALE_TIMEOUT};
 
 /// Duty the operator picks first. Below the default 20% PID floor, which is
 /// the point: the floor bounds PID output and must not clamp a fixed duty.

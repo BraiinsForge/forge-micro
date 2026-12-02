@@ -443,7 +443,7 @@ floating-point to the exposition path.
 
 ## Cooling and fans
 
-Code: `ubos/ubos-cooling/src/lib.rs`.
+Code: `ubos/ubos-cooling/src/run.rs`.
 
 `ubos_cooling::run_cooling` writes `fan_speed_control`, `fan_rpm`,
 `pid_temperature_celsius` and `pid_source` on every step of the cooling
