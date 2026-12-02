@@ -59,9 +59,10 @@ on those three crates and on `transitions`, and it names no board.
 only.
 `ubos-asic` depends on `ubos-core` only. A chip driver names no board.
 `nix/crate-layers.nix` lists the workspace crates that each of these
-base crates can depend on. The `crate-layers` check fails when a
-manifest of a base crate lists a workspace crate that its row does not
-name.
+base crates can depend on. It has a row for `ubos-eeprom` and
+`ubos-temperature` too. The `crate-layers` check fails when the
+manifest of a crate with a row lists a workspace crate that the row
+does not name.
 
 The chain `(core + logging + config) ← ubos-net` runs strictly one-way
 above them. `ubos-net` and `ubos-http` depend on
