@@ -169,6 +169,9 @@
 
 #![cfg_attr(not(feature = "std"), no_std)]
 
+#[cfg(all(feature = "test-util", target_os = "none"))]
+compile_error!("`test-util` makes test helpers public. Do not enable it for a bare-metal target.");
+
 mod catalog;
 mod cause;
 mod macros;

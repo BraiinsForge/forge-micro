@@ -35,6 +35,9 @@
 #[cfg(test)]
 extern crate std;
 
+#[cfg(all(feature = "test-util", target_os = "none"))]
+compile_error!("`test-util` makes test helpers public. Do not enable it for a bare-metal target.");
+
 pub mod chain;
 pub mod consts;
 mod control;
