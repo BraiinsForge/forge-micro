@@ -2,7 +2,7 @@
 
 Preact + Rsbuild frontend for the miner's port-80 web UI. `build.rs`
 runs the Rsbuild build, gzips the two single-file pages with Zopfli, and
-`src/lib.rs` embeds them with `include_bytes!` for the firmware to serve.
+`src/assets.rs` embeds them with `include_bytes!` for the firmware to serve.
 Gzip rather than Brotli: browsers only advertise `br` over HTTPS and on
 `localhost`, and the board is reached over plain HTTP.
 `README.md` covers the dev loops in depth; this file is the working
@@ -39,7 +39,7 @@ What this costs an edit here:
 
 **Every byte of the built bundle ships in firmware flash.** The pages
 are Zopfli-gzipped and baked into the image via `include_bytes!`
-(`src/lib.rs`), so they compete with firmware for a fixed flash budget
+(`src/assets.rs`), so they compete with firmware for a fixed flash budget
 (OTA image cap is ~950 KiB). The number that matters is the **Zopfli
 gzip size of `dist/*.html`**, not the raw or minified size.
 

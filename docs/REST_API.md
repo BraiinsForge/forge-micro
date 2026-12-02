@@ -348,7 +348,7 @@ Today the workspace advertises:
 
 | Service        | Port | Declared in                                  |
 |----------------|------|----------------------------------------------|
-| `_http`        | 80   | `ubos-webui/src/lib.rs`                      |
+| `_http`        | 80   | `ubos-webui/src/dashboard.rs`                |
 | `_ubos`        | 80   | `ubos-api/src/rest.rs`                       |
 | `_prometheus`  | 8081 | `ubos-prometheus/src/lib.rs`, `metrics` only |
 

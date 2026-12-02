@@ -25,50 +25,12 @@
 //! `_http._tcp` via `WEBUI_SERVICE`.
 #![no_std]
 
-/// Gzipped dashboard payload, built by `build.rs` from the Preact
-/// project's `index` entry.
-pub const INDEX_HTML_GZ: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/index.html.gz"));
-
-/// Gzipped login-page payload, built by `build.rs` from the Preact
-/// project's `login` entry.
-pub const LOGIN_HTML_GZ: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/login.html.gz"));
-
-/// Gzipped wordmark SVG of the dashboard, served at
-/// `/dashboard-logo.svg` and taken from the brand directory the tree
-/// declares as `UBOS_BRAND`.
-pub const DASHBOARD_LOGO_SVG_GZ: &[u8] =
-    include_bytes!(concat!(env!("OUT_DIR"), "/dashboard-logo.svg.gz"));
-
-/// Gzipped wordmark SVG of the login page, served at `/login-logo.svg`
-/// and taken from the same brand directory.
-pub const LOGIN_LOGO_SVG_GZ: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/login-logo.svg.gz"));
-
-ubos_mdns::declare_service!(
-    pub WEBUI_SERVICE = ubos_mdns::ServiceEntry {
-        service: "_http",
-        port: ubos_http::consts::Http::PORT,
-        txt_keys: &["path"],
-        txt_values: &["/"],
-    }
-);
-
+mod assets;
 pub mod dashboard;
-pub use dashboard::{DashboardService, seed_webui_credentials};
+
+pub use assets::{DASHBOARD_LOGO_SVG_GZ, INDEX_HTML_GZ, LOGIN_HTML_GZ, LOGIN_LOGO_SVG_GZ};
+pub use dashboard::{DashboardService, WEBUI_SERVICE, seed_webui_credentials};
 
 #[cfg(test)]
-mod test_time_stubs {
-    // `DashboardService::handle` reaches `embassy_time::Instant::now()`
-    // through `ubos_auth`, and no hardware time driver is linked into the
-    // host test binary, so these stubs satisfy the linker.
-    #[allow(clippy::no_mangle_with_rust_abi)]
-    #[unsafe(no_mangle)]
-    fn _embassy_time_now() -> u64 {
-        0
-    }
-
-    #[allow(clippy::no_mangle_with_rust_abi)]
-    #[unsafe(no_mangle)]
-    fn _embassy_time_schedule_wake(_at: u64, _waker: &core::task::Waker) {
-        // No test path blocks on a timer, so there is nothing to wake.
-    }
-}
+#[path = "tests/time_stubs.rs"]
+mod test_time_stubs;

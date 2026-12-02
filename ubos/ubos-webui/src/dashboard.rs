@@ -45,7 +45,7 @@ use edge_nal::TcpSplit;
 use embedded_io_async::{Read, Write};
 use heapless::Vec;
 
-use crate::{DASHBOARD_LOGO_SVG_GZ, INDEX_HTML_GZ, LOGIN_HTML_GZ, LOGIN_LOGO_SVG_GZ};
+use crate::assets::{DASHBOARD_LOGO_SVG_GZ, INDEX_HTML_GZ, LOGIN_HTML_GZ, LOGIN_LOGO_SVG_GZ};
 use ubos_http::consts::Http;
 use ubos_http::{
     MAX_RESPONSE_HEADERS, RequestParts, Service, Status, format_content_length, read_body,
@@ -55,6 +55,15 @@ use ubos_http::{
 #[cfg(test)]
 #[path = "tests/dashboard.rs"]
 mod tests;
+
+ubos_mdns::declare_service!(
+    pub WEBUI_SERVICE = ubos_mdns::ServiceEntry {
+        service: "_http",
+        port: ubos_http::consts::Http::PORT,
+        txt_keys: &["path"],
+        txt_values: &["/"],
+    }
+);
 
 /// Buffer for reading request bodies. A body that does not fit is
 /// answered with 413.
