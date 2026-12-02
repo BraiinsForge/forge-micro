@@ -126,8 +126,7 @@ The web UI reads only the dominant reason. The API reports the flag as
 holds. `UserRequest` is reported only when the flag is clear and
 nothing else holds the mask. The order of the reasons of the manager
 is `PRIORITY` in `ubos/ubos-manager/src/pause.rs`, which
-`PauseReasons::dominant` walks. A const assertion holds it in step
-with `PauseReason::severity`.
+`PauseReasons::dominant` walks.
 
 ### The unreadable temperature
 

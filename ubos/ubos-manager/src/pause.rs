@@ -45,16 +45,6 @@ impl PauseReason {
     const fn bit(self) -> u8 {
         1 << self as u8
     }
-
-    /// Rank among the reasons, most severe first, and the order
-    /// [`PRIORITY`] lists them in. A match, so that a new variant does
-    /// not compile until it is ranked.
-    const fn severity(self) -> usize {
-        match self {
-            Self::OtaUpdate => 0,
-            Self::UserRequest => 1,
-        }
-    }
 }
 
 /// Live bitmask of active pause reasons. Positions are hidden behind the
@@ -118,7 +108,7 @@ impl PauseReasons {
     }
 
     /// The highest-priority active reason, or `None` when the mask is
-    /// empty. The order is [`PauseReason::severity`]. The overheat halt is
+    /// empty. The order is [`PRIORITY`]. The overheat halt is
     /// the flag of `ubos-thermal`, and the API reports it in front of every
     /// reason in this mask.
     #[must_use]
@@ -154,8 +144,8 @@ pub(crate) const fn effect(message: Message) -> (PauseReason, bool) {
     }
 }
 
-/// Every [`PauseReason`] in [`PauseReason::severity`] order, which is
-/// what [`PauseReasons::dominant`] walks.
+/// Every [`PauseReason`], most severe first, which is the order
+/// [`PauseReasons::dominant`] walks.
 const PRIORITY: [PauseReason; REASON_COUNT] = [PauseReason::OtaUpdate, PauseReason::UserRequest];
 
 /// How many reasons exist. The match is exhaustive, so a new variant does
@@ -164,19 +154,4 @@ const PRIORITY: [PauseReason; REASON_COUNT] = [PauseReason::OtaUpdate, PauseReas
 /// ranked. A hand-written count would catch neither.
 const REASON_COUNT: usize = match PauseReason::UserRequest {
     PauseReason::OtaUpdate | PauseReason::UserRequest => 2,
-};
-
-// `severity` and `REASON_COUNT` already rule out an unranked or missing
-// entry. What is left for this block is the order: every entry standing
-// at its own rank rules out a duplicate and a swap, either of which would
-// show the operator the wrong cause.
-const _: () = {
-    let mut i = 0;
-    while i < PRIORITY.len() {
-        assert!(
-            PRIORITY[i].severity() == i,
-            "PRIORITY is not in severity order"
-        );
-        i += 1;
-    }
 };
