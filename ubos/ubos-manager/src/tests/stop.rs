@@ -141,7 +141,7 @@ fn the_first_reason_stops_and_names_itself() {
 #[test]
 fn a_second_reason_does_not_stop_again() {
     let (reasons, edge) = after(&[Message::Stop]).step(Message::OtaBegin);
-    assert_eq!(edge, Edge::Hold);
+    assert_eq!(edge, Edge::Added(StopReason::OtaUpdate));
     assert!(reasons.contains(StopReason::OtaUpdate));
 }
 
@@ -155,10 +155,17 @@ fn a_repeated_reason_does_not_stop_again() {
 fn mining_starts_only_when_the_last_reason_clears() {
     let stopped = after(&[Message::Stop, Message::OtaBegin]);
     let (one_left, edge) = stopped.step(Message::OtaEnd);
-    assert_eq!(edge, Edge::Hold);
+    assert_eq!(edge, Edge::Cleared(StopReason::OtaUpdate));
     let (none_left, edge) = one_left.step(Message::Start);
     assert_eq!(edge, Edge::Start);
     assert!(none_left.is_empty());
+}
+
+#[test]
+fn a_clearing_message_for_a_reason_that_is_not_held_changes_nothing() {
+    let (reasons, edge) = after(&[Message::Stop]).step(Message::OtaEnd);
+    assert_eq!(edge, Edge::Hold);
+    assert_eq!(reasons, after(&[Message::Stop]));
 }
 
 #[test]
@@ -177,7 +184,7 @@ fn a_start_that_ends_the_user_stop_starts() {
 #[test]
 fn a_start_under_another_stop_leaves_mining_stopped() {
     let (reasons, edge) = after(&[Message::Stop, Message::OtaBegin]).step(Message::Start);
-    assert_eq!(edge, Edge::Hold);
+    assert_eq!(edge, Edge::Cleared(StopReason::UserRequest));
     assert_eq!(reasons, after(&[Message::OtaBegin]));
 }
 

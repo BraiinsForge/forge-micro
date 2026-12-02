@@ -50,4 +50,6 @@ ubos_events::events! {
     mining_halted_user_request()           warn = "Mining stopped: user request",
     mining_halted_ota_update()             warn = "Mining stopped: OTA update",
     mining_resumed()                       info = "Mining started",
+    stop_reason_added(reason: StopReason)   info = "Mining stays stopped. New reason: {}",
+    stop_reason_cleared(reason: StopReason) info = "Mining stays stopped. Cleared reason: {}",
 }

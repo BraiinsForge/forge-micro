@@ -75,6 +75,8 @@ const fn event(name: &str) -> u32 {
 const STOPPED_USER_REQUEST: u32 = event("mining_halted_user_request");
 const STOPPED_OTA_UPDATE: u32 = event("mining_halted_ota_update");
 const STARTED: u32 = event("mining_resumed");
+const REASON_ADDED: u32 = event("stop_reason_added");
+const REASON_CLEARED: u32 = event("stop_reason_cleared");
 
 /// A command that reached mining. It mirrors [`ubos_mining::Message`],
 /// which a test cannot compare.
@@ -229,8 +231,9 @@ rusty_fork_test! {
             steps[2].published,
             Some(StopReasons::default().assert(StopReason::UserRequest))
         );
-        assert!(
-            steps[2].events.is_empty(),
+        assert_eq!(
+            steps[2].events,
+            [REASON_CLEARED],
             "one reason still holds mining, so no start is owed"
         );
         assert_eq!(steps[3].published, Some(StopReasons::default()));
@@ -248,7 +251,29 @@ rusty_fork_test! {
     }
 
     #[test]
-    fn a_second_reason_under_a_stop_joins_the_mask_and_records_no_second_cause() {
+    fn a_reason_that_changes_under_a_stop_records_the_change() {
+        let steps = run(&[
+            Message::OtaBegin,
+            Message::Stop,
+            Message::Stop,
+            Message::OtaEnd,
+            Message::Start,
+        ]);
+        let events: Vec<&[u32]> = steps.iter().map(|step| step.events.as_slice()).collect();
+        assert_eq!(
+            events,
+            [
+                &[STOPPED_OTA_UPDATE][..],
+                &[REASON_ADDED],
+                &[],
+                &[REASON_CLEARED],
+                &[STARTED],
+            ]
+        );
+    }
+
+    #[test]
+    fn a_second_reason_under_a_stop_joins_the_mask_and_records_the_new_reason() {
         let steps = run(&[Message::Stop, Message::OtaBegin]);
         assert_eq!(
             steps[1].published,
@@ -258,9 +283,10 @@ rusty_fork_test! {
                     .assert(StopReason::OtaUpdate)
             )
         );
-        assert!(
-            steps[1].events.is_empty(),
-            "mining stopped for the first reason, so the second names no cause"
+        assert_eq!(
+            steps[1].events,
+            [REASON_ADDED],
+            "mining stopped for the first reason, so the second records no stop"
         );
         assert_eq!(steps[0].commands, [Command::Stop]);
         assert!(

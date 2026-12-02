@@ -30,18 +30,20 @@ use crate::message::Message;
 #[path = "tests/stop.rs"]
 mod tests;
 
-/// Every condition that causes the manager to stop mining.
-///
-/// Each variant maps to one bit in [`StopReasons`], and any non-empty
-/// mask means mining must be stopped; there is no observation-only stop
-/// reason.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(feature = "defmt", derive(defmt::Format))]
-pub enum StopReason {
-    /// Operator-requested stop via `POST /api/system/stop`.
-    UserRequest,
-    /// An over-the-air firmware update is in progress and is erasing flash.
-    OtaUpdate,
+ubos_events::cause! {
+    /// Every condition that causes the manager to stop mining.
+    ///
+    /// Each variant maps to one bit in [`StopReasons`], and any non-empty
+    /// mask means mining must be stopped; there is no observation-only stop
+    /// reason. An event shows a reason as its word, and the variants only
+    /// grow at the end, because a record stores the number of its word.
+    #[cfg_attr(feature = "defmt", derive(defmt::Format))]
+    pub enum StopReason {
+        /// Operator-requested stop via `POST /api/system/stop`.
+        UserRequest = "user_request",
+        /// An over-the-air firmware update is in progress and is erasing flash.
+        OtaUpdate = "ota_update",
+    }
 }
 
 impl StopReason {
@@ -78,10 +80,13 @@ impl StopReasons {
     #[must_use]
     pub(crate) fn step(self, message: Message) -> (Self, Edge) {
         let after = self.apply(message);
+        let (reason, asserted) = effect(message);
         let edge = match (self.is_empty(), after.is_empty()) {
-            (true, false) => Edge::Stop(effect(message).0),
+            (true, false) => Edge::Stop(reason),
             (false, true) => Edge::Start,
             (true, true) if message == Message::Start => Edge::Wake,
+            (false, false) if after != self && asserted => Edge::Added(reason),
+            (false, false) if after != self => Edge::Cleared(reason),
             _ => Edge::Hold,
         };
         (after, edge)
@@ -130,7 +135,11 @@ pub(crate) enum Edge {
     /// A `Start` found nothing stopped. It still reaches mining, for a
     /// miner that parked itself after a bring-up found no chain.
     Wake,
-    /// Mining stays as it is.
+    /// Mining stays stopped, and one more reason holds it.
+    Added(StopReason),
+    /// Mining stays stopped, and one reason holds it no longer.
+    Cleared(StopReason),
+    /// Mining and the mask stay as they are.
     Hold,
 }
 

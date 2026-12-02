@@ -64,6 +64,8 @@ pub async fn run_manager(runner: &mut Runner, mining: MiningHandle) -> ! {
                 mining.start().await;
             }
             Edge::Wake => mining.start().await,
+            Edge::Added(reason) => crate::events::stop_reason_added(reason),
+            Edge::Cleared(reason) => crate::events::stop_reason_cleared(reason),
             Edge::Hold => {}
         }
     }
