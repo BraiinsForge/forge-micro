@@ -32,16 +32,5 @@ pub mod session;
 pub use gate::{Policy, Rejection, check_csrf, gate_identity};
 
 #[cfg(test)]
-mod test_time_stubs {
-    // No time driver is linked into the host test binary, so the
-    // `extern "Rust"` hook `embassy-time-driver` declares is stubbed.
-    #[allow(clippy::no_mangle_with_rust_abi)]
-    #[unsafe(no_mangle)]
-    fn _embassy_time_now() -> u64 {
-        0
-    }
-
-    #[allow(clippy::no_mangle_with_rust_abi)]
-    #[unsafe(no_mangle)]
-    fn _embassy_time_schedule_wake(_at: u64, _waker: &core::task::Waker) {}
-}
+#[path = "tests/time_stubs.rs"]
+mod test_time_stubs;
