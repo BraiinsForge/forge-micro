@@ -50,6 +50,10 @@ use std::process::ExitCode;
 use report::Report;
 use snapshot::Snapshot;
 
+#[cfg(test)]
+#[path = "tests/main.rs"]
+mod tests_main;
+
 fn main() -> ExitCode {
     match run(std::env::args_os(), &mut std::io::stdout().lock()) {
         Ok(()) => ExitCode::SUCCESS,
