@@ -27,6 +27,7 @@
 //! work-generation loop. Reconnect policy and pool-config dispatch
 //! stay with the callers — see [`run_stratum_session`].
 
+use embassy_time::Duration;
 use embedded_io_async::{Read, Write};
 use mining_protocol::{Error, MiningClient};
 
@@ -34,6 +35,14 @@ use crate::asic_session::PoolHandle;
 use crate::extension::SessionExtension;
 use crate::run::run_stratum_client;
 use crate::state::StratumState;
+
+/// TCP socket buffer size for the stratum connection. Smaller than
+/// the HTTP/TLS buffers because stratum JSON-RPC messages are short.
+pub const STRATUM_TCP_BUFFER_SIZE: usize = 2048;
+
+/// TCP socket timeout for the stratum connection. Long enough to
+/// survive a few missed pool pings without dropping the session.
+pub const SOCKET_TIMEOUT: Duration = Duration::from_secs(120);
 
 #[cfg(test)]
 #[path = "tests/connector.rs"]

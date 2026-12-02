@@ -24,7 +24,16 @@ use embassy_time::Duration;
 use ubos_logging::warn;
 
 use crate::connector::SessionError;
-use crate::{RECONNECT_DELAY, SESSION_REJECTED_DELAY};
+
+/// Delay between reconnect attempts when the TCP session drops or the
+/// stratum loop returns. Same cadence for every board.
+pub const RECONNECT_DELAY: Duration = Duration::from_secs(5);
+
+/// Delay between reconnect attempts after the pool actively rejected
+/// the session. A rejection such as an unknown user or failed auth
+/// does not fix itself, and each SV2 attempt burns a full noise
+/// handshake, so it retries far less often than a dropped transport.
+pub const SESSION_REJECTED_DELAY: Duration = Duration::from_secs(30);
 
 #[cfg(test)]
 #[path = "tests/outage.rs"]

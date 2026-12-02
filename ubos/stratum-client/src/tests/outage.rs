@@ -24,9 +24,8 @@ use mining_protocol::{Error, SessionRejection};
 use rusty_fork::rusty_fork_test;
 use ubos_events::{const_fnv1a, test_ring};
 
-use super::{Outages, SessionEnd};
+use super::{Outages, RECONNECT_DELAY, SESSION_REJECTED_DELAY, SessionEnd};
 use crate::connector::SessionError;
-use crate::{RECONNECT_DELAY, SESSION_REJECTED_DELAY};
 
 const UNREACHABLE: u32 = const_fnv1a("pool_unreachable");
 const REJECTED: u32 = const_fnv1a("pool_rejected");
