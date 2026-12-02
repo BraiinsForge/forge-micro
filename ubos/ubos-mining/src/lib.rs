@@ -59,7 +59,7 @@ pub mod tuner;
 
 pub use chain::ChainHandle;
 pub use control::{Handle, Message, MiningState, MiningSubscription, Runner};
-pub use miner::{Miner, MinerError, PsuErrorKind};
+pub use miner::{Miner, MinerError};
 pub use park::{Park, ParkRequest};
 
 use ubos_core::units::Frequency;

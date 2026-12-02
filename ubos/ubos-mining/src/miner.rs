@@ -59,7 +59,7 @@ use crate::reset::ResetPin;
 use crate::serial::Serial;
 use crate::tuner::MachineTuner;
 
-pub use error::{MinerError, PsuErrorKind};
+pub use error::MinerError;
 
 /// Bring-up cycles the machine spends while no chain comes up
 /// present, before it parks instead of cutting the rail again. It is the
@@ -232,7 +232,7 @@ where
         self.psu_handle
             .set_voltage(self.board.max_rail_voltage())
             .await
-            .map_err(|error| MinerError::Psu(error.into()))?;
+            .map_err(|error| MinerError::Psu(PsuFailure::from(&error)))?;
         for chain in self.chains.iter().filter(|chain| chain.is_present()) {
             chain.start_sending_work(WORK_PERIOD).await?;
         }
@@ -331,7 +331,7 @@ where
         self.psu_handle
             .set_voltage(voltage)
             .await
-            .map_err(|error| MinerError::Psu(error.into()))?;
+            .map_err(|error| MinerError::Psu(PsuFailure::from(&error)))?;
         Ok(true)
     }
 }

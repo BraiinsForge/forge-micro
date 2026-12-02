@@ -21,7 +21,7 @@
 
 use embedded_io::ErrorKind;
 use ubos_core::units::Frequency;
-use ubos_psu::Error as PsuError;
+use ubos_psu::PsuFailure;
 
 #[cfg(test)]
 #[path = "../tests/error.rs"]
@@ -35,9 +35,9 @@ pub enum MinerError {
     /// The serial actor returned an error on a control operation.
     Serial(ErrorKind),
     /// The PSU rejected a voltage or enable/disable command. The
-    /// payload narrows the failure to a discriminant the caller can
-    /// dispatch on without taking on the PSU's `BusError` generic.
-    Psu(PsuErrorKind),
+    /// payload is the cause without the bus error, so the caller is
+    /// not generic over the bus of the board.
+    Psu(PsuFailure),
     /// The chain driver rejected a frequency outside the chip's range.
     UnsupportedFrequency(Frequency),
 }
@@ -58,32 +58,6 @@ impl From<ubos_asic::ChipError> for MinerError {
 impl From<embedded_io::ErrorKind> for MinerError {
     fn from(kind: embedded_io::ErrorKind) -> Self {
         MinerError::Serial(kind)
-    }
-}
-
-/// Classification of [`ubos_psu::Error`] surfaces stripped of the
-/// generic bus-error payload so [`MinerError`] does not have to be
-/// parameterized over the PSU's `BusError` type.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum PsuErrorKind {
-    Bus,
-    InitFailed,
-    OutOfRange,
-    Fault,
-    Terminated,
-    Timeout,
-}
-
-impl<E> From<PsuError<E>> for PsuErrorKind {
-    fn from(error: PsuError<E>) -> Self {
-        match error {
-            PsuError::Bus(_) => PsuErrorKind::Bus,
-            PsuError::InitFailed(_) => PsuErrorKind::InitFailed,
-            PsuError::OutOfRange => PsuErrorKind::OutOfRange,
-            PsuError::Fault(_) => PsuErrorKind::Fault,
-            PsuError::Terminated => PsuErrorKind::Terminated,
-            PsuError::Timeout => PsuErrorKind::Timeout,
-        }
     }
 }
 

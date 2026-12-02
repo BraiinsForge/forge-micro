@@ -22,27 +22,8 @@
 use embedded_io::ErrorKind;
 use ubos_asic::ChipError;
 use ubos_core::units::Frequency;
-use ubos_psu::{Error as PsuError, StatusFlags};
 
-use super::{MinerError, PsuErrorKind};
-
-#[test]
-fn each_psu_error_keeps_its_kind() {
-    let cases: [(PsuError<()>, PsuErrorKind); 6] = [
-        (PsuError::Bus(()), PsuErrorKind::Bus),
-        (
-            PsuError::InitFailed(embedded_hal::i2c::ErrorKind::Other),
-            PsuErrorKind::InitFailed,
-        ),
-        (PsuError::OutOfRange, PsuErrorKind::OutOfRange),
-        (PsuError::Fault(StatusFlags::default()), PsuErrorKind::Fault),
-        (PsuError::Terminated, PsuErrorKind::Terminated),
-        (PsuError::Timeout, PsuErrorKind::Timeout),
-    ];
-    for (error, kind) in cases {
-        assert_eq!(PsuErrorKind::from(error), kind);
-    }
-}
+use super::MinerError;
 
 #[test]
 fn chip_errors_become_a_frequency_or_a_serial_error() {
