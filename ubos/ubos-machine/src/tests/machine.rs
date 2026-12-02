@@ -26,6 +26,7 @@ use ubos_thermal::TempSource;
 
 use super::*;
 use crate::control_board::CONTROL_BOARD_FORGE_AXE;
+use crate::forge_axe::FORGE_AXE_PSU;
 
 /// What each channel of `sensor` measures.
 fn sources(sensor: &SensorDescriptor) -> [Option<TempSource>; 5] {

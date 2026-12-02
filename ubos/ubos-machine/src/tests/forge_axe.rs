@@ -50,6 +50,8 @@ fn control_board_reserved() -> [u8; 128] {
 
 #[test]
 fn the_boards_that_the_records_name_compose_the_machine() {
+    let psu =
+        forge_axe_psu(&record(HardwareType::Psu, "FAPS0001", &ERASED)).expect("the PSU is known");
     let machine = MachineDescriptor::forge_axe(
         forge_axe_control_board(&record(
             HardwareType::ControlBoard,
@@ -60,7 +62,7 @@ fn the_boards_that_the_records_name_compose_the_machine() {
         .0,
         forge_axe_hashboard(&record(HardwareType::Hashboard, "FAHB0001", &ERASED))
             .expect("the hashboard is known"),
-        forge_axe_psu(&record(HardwareType::Psu, "FAPS0001", &ERASED)).expect("the PSU is known"),
+        psu,
     );
     assert!(machine.sensor_count() <= FORGE_AXE_MAX_SENSORS);
     assert!(

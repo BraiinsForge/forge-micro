@@ -22,10 +22,8 @@
 use crate::HashboardDescriptor;
 use ubos_core::units::{Current, Power, Temperature, Voltage};
 use ubos_psu::sic45x::{LoopScale, Sic45xConfig};
-use ubos_psu::tps53647::{Phases, Tps53647Config};
-use ubos_psu::{BfmPsuDescriptor, BmmPsuDescriptor, ForgeAxePsuDescriptor};
+use ubos_psu::{BfmPsuDescriptor, BmmPsuDescriptor};
 use ubos_temperature::SensorDescriptor;
-use ubos_temperature::tmp102::Tmp102;
 
 use crate::control_board::{
     CONTROL_BOARD_BMM_ADAPTER, CONTROL_BOARD_ESP32S3, CONTROL_BOARD_HASHNODE, CONTROL_BOARD_RP2040,
@@ -89,8 +87,9 @@ pub struct MachineDescriptor<Psu: Copy> {
     /// marked absent.
     pub chains: usize,
     pub psu: Psu,
-    /// The temperature sensors on the PSU. The machine holds them for a
-    /// PSU descriptor that has them, because it is generic over the PSU.
+    /// The temperature sensors on the PSU. The machine holds them,
+    /// because a PSU descriptor is the input of its driver and that
+    /// driver reads no sensor.
     pub psu_temp: &'static [SensorDescriptor],
     /// The tuning the cooling loop runs its PID on. It is a fact of the
     /// whole machine, because the fans, the heatsinks and the airflow
@@ -206,24 +205,6 @@ const _: () = assert!(
     HASHNODE.chains <= MAX_CHAINS,
     "the Hashnode has more chains than MAX_CHAINS"
 );
-
-/// TPS53647 configuration for the Forge Axe 1.2 V rail. The `PMBus`
-/// address is the ADDR-TRISE strap candidate, pending hardware
-/// confirmation.
-const FORGE_AXE_TPS: Tps53647Config = Tps53647Config {
-    // Single-sourced for the reason given in `HASHNODE_SIC`.
-    voltage_max: crate::FORGE_AXE_HASHBOARD.max_psu_voltage,
-    // The board populates three power stages.
-    phases: Some(Phases::Three),
-    ..Tps53647Config::DEFAULT
-};
-
-/// The Forge Axe PSU, with the TMP102 that reads it.
-pub(crate) const FORGE_AXE_PSU: ForgeAxePsuDescriptor = ForgeAxePsuDescriptor {
-    tps: FORGE_AXE_TPS,
-    temp: &[SensorDescriptor::Tmp102(Tmp102::psu(0x49))],
-    ..ForgeAxePsuDescriptor::DEFAULT
-};
 
 #[cfg(test)]
 #[path = "tests/machine.rs"]

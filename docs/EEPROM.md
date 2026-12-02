@@ -101,9 +101,10 @@ The `forge_axe` module of `ubos-machine` has one lookup for each kind of
 board: `forge_axe_hashboard`, `forge_axe_psu`, `forge_axe_control_board`
 and `forge_axe_front_panel`. Each lookup takes the record of its board and
 gives the descriptor that the `hw_version` of the record names. Each
-hashboard descriptor and PSU descriptor lists the temperature sensors on
-that board. `MachineDescriptor::forge_axe` composes the machine of a
-control board, a hashboard and a PSU.
+hashboard descriptor lists the temperature sensors on that board. The
+PSU lookup gives a `ForgeAxePsuBoard`, which holds the descriptor of the
+PSU and the temperature sensors on it. `MachineDescriptor::forge_axe`
+composes the machine of a control board, a hashboard and that PSU.
 
 The `hw_version` strings are placeholders until the boards have product
 codes:
