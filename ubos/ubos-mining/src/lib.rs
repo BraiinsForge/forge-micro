@@ -63,7 +63,7 @@ pub use miner::{Miner, MinerError, PlanFailure};
 pub use park::{Park, ParkRequest};
 
 pub use tuner::power_ramp::RetreatCause;
-use ubos_core::units::{Frequency, Power};
+use ubos_core::units::{Frequency, Power, Voltage};
 use ubos_psu::PsuFailure;
 
 ubos_events::events! {
@@ -95,6 +95,11 @@ ubos_events::events! {
     chain_configure_failed(chain: u8, attempt: u8) error = "Chain {} refused its configuration on attempt {}",
     frequency_ramp_began(frequency: Frequency)    info  = "Frequency ramp started to {} MHz",
     frequency_ramp_finished(frequency: Frequency) info  = "Frequency ramp complete at {} MHz",
+    tuner_target_reached(measured: Power)         info  = "Power target reached at {} W",
+    tuner_target_unreachable(measured: Power, target: Power)
+                                                   warn  = "The ramp ended at {} W, below the target of {} W",
+    tuner_point_restored(frequency: Frequency, voltage: Voltage)
+                                                   warn  = "Power fell after the target. The tuner restored {} MHz, {} V",
     power_cap_exceeded(measured: Power, limit: Power)
                                                    warn  = "Input power {} W is above the limit of {} W",
     tuner_retreated(frequency: Frequency, cause: RetreatCause)

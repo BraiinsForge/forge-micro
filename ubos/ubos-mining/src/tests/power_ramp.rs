@@ -90,6 +90,9 @@ fn is_empty(plan: &Plan<1>) -> bool {
 const RAMP_BEGAN: u32 = const_fnv1a("frequency_ramp_began");
 const RAMP_FINISHED: u32 = const_fnv1a("frequency_ramp_finished");
 const TUNER_RETREATED: u32 = const_fnv1a("tuner_retreated");
+const TARGET_REACHED: u32 = const_fnv1a("tuner_target_reached");
+const TARGET_UNREACHABLE: u32 = const_fnv1a("tuner_target_unreachable");
+const POINT_RESTORED: u32 = const_fnv1a("tuner_point_restored");
 const POWER_CAP_EXCEEDED: u32 = const_fnv1a("power_cap_exceeded");
 
 #[test]
@@ -174,7 +177,7 @@ rusty_fork_test! {
     fn ramp_stops_at_the_efficiency_limit() {
         test_util::install();
         ramp_lowers_the_rail_after_reaching_the_target_and_stops_at(TARGET, EFFICIENCY_LIMIT);
-        assert_eq!(test_util::codes_after(0), [RAMP_BEGAN, RAMP_FINISHED]);
+        assert_eq!(test_util::codes_after(0), [RAMP_BEGAN, TARGET_REACHED, RAMP_FINISHED]);
     }
 
     #[test]
@@ -242,19 +245,42 @@ rusty_fork_test! {
     }
 }
 
-#[test]
-fn power_drop_after_the_target_restores_the_previous_point() {
-    let mut tuner = PowerRampTuner::new(&BMM101_HASHBOARD);
-    let mut readings = safe_boot();
-    let plan = tuner.step(TARGET, &readings, &());
-    apply(&mut readings, &plan, TARGET.input_power.mw());
-    let plan = tuner.step(TARGET, &readings, &());
-    let previous = (frequency(&readings), readings.voltage);
-    apply(&mut readings, &plan, 30_000);
-    let plan = tuner.step(TARGET, &readings, &());
-    apply(&mut readings, &plan, 30_000);
-    assert_eq!((frequency(&readings), readings.voltage), previous);
-    assert!(is_empty(&tuner.step(TARGET, &readings, &())));
+rusty_fork_test! {
+    #[test]
+    fn power_drop_after_the_target_restores_the_previous_point() {
+        test_util::install();
+        let mut tuner = PowerRampTuner::new(&BMM101_HASHBOARD);
+        let mut readings = safe_boot();
+        let plan = tuner.step(TARGET, &readings, &());
+        apply(&mut readings, &plan, TARGET.input_power.mw());
+        let plan = tuner.step(TARGET, &readings, &());
+        let previous = (frequency(&readings), readings.voltage);
+        apply(&mut readings, &plan, 30_000);
+        let plan = tuner.step(TARGET, &readings, &());
+        apply(&mut readings, &plan, 30_000);
+        assert_eq!((frequency(&readings), readings.voltage), previous);
+        assert!(is_empty(&tuner.step(TARGET, &readings, &())));
+        assert_eq!(
+            test_util::codes_after(0),
+            [RAMP_BEGAN, TARGET_REACHED, POINT_RESTORED, RAMP_FINISHED]
+        );
+    }
+
+    #[test]
+    fn ramp_that_ends_below_the_target_records_it() {
+        test_util::install();
+        let mut tuner = PowerRampTuner::new(&BMM101_HASHBOARD);
+        let mut readings = safe_boot();
+        let mut plan = tuner.step(TARGET, &readings, &());
+        while !(is_empty(&plan) && frequency(&readings) == EFFICIENCY_LIMIT) {
+            apply(&mut readings, &plan, 10_000);
+            plan = tuner.step(TARGET, &readings, &());
+        }
+        assert_eq!(
+            test_util::codes_after(0),
+            [RAMP_BEGAN, TARGET_UNREACHABLE, RAMP_FINISHED]
+        );
+    }
 }
 
 #[test]

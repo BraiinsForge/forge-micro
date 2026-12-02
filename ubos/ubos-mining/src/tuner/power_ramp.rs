@@ -365,36 +365,26 @@ impl PowerRampTuner {
 
         let target = progress.target.input_power;
         let limits = self.limits(progress.target, readings);
-        let target_reached = target_reached || psu.input_power >= target;
-        let next = match TuningAction::next(
-            &limits,
-            point.frequency,
-            psu.input_power,
-            target_reached,
-        ) {
+        let reached = target_reached || psu.input_power >= target;
+        let action = TuningAction::next(&limits, point.frequency, psu.input_power, reached);
+        // A sample above the limit ends the ramp, so it reaches no target.
+        let newly_reached = reached && !target_reached;
+        if newly_reached && action != TuningAction::PowerTooHigh {
+            crate::events::tuner_target_reached(psu.input_power);
+        }
+        let next = match action {
             TuningAction::PowerTooHigh => {
                 crate::events::power_cap_exceeded(psu.input_power, limits.max_power);
                 return self.retreat(point, RetreatCause::PowerCap, readings);
             }
             TuningAction::MaxFrequencyBelowTarget => {
-                warn!(
-                    "power-ramp-tuner: stopped at {} kHz below target {} mW (measured {} mW)",
-                    limits.max_frequency.khz(),
-                    target.mw(),
-                    psu.input_power.mw()
-                );
+                crate::events::tuner_target_unreachable(psu.input_power, target);
                 return (Phase::Complete, unchanged);
             }
             TuningAction::MaxFrequencyAtTarget => return (Phase::Complete, unchanged),
             TuningAction::RestoreBetterState => {
                 // TODO: Select a stable fallback when tuning deteriorates. The previous state is not necessarily optimal.
-                warn!(
-                    "power-ramp-tuner: measured {} mW below {} mW after reaching target; restoring {} kHz / {} mV",
-                    psu.input_power.mw(),
-                    limits.min_power_after_target.mw(),
-                    last.frequency.khz(),
-                    last.voltage.mv()
-                );
+                crate::events::tuner_point_restored(last.frequency, last.voltage);
                 return (Phase::Complete, Self::plan_to(last, readings));
             }
             TuningAction::RampUpFrequencyToTarget => {
@@ -421,7 +411,7 @@ impl PowerRampTuner {
         };
         (
             Phase::Ramp {
-                target_reached,
+                target_reached: reached,
                 last: point,
             },
             Self::plan_to(next, readings),
