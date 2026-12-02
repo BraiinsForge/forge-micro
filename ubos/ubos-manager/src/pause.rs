@@ -31,20 +31,21 @@ use crate::message::Message;
 /// Each variant maps to one bit in [`PauseReasons`], and any non-empty
 /// mask means mining must be halted; there is no observation-only pause
 /// reason.
-///
-/// The discriminants are wire-format bit positions, so they must not be
-/// renumbered.
-#[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum PauseReason {
     /// Operator-requested halt via `POST /api/system/pause`.
-    UserRequest = 2,
+    UserRequest,
     /// An over-the-air firmware update is in progress and is erasing flash.
-    OtaUpdate = 4,
+    OtaUpdate,
 }
 
 impl PauseReason {
+    /// The bit of this reason in [`PauseReasons`].
+    const fn bit(self) -> u8 {
+        1 << self as u8
+    }
+
     /// Rank among the reasons, most severe first, and the order
     /// [`PRIORITY`] lists them in. A match, so that a new variant does
     /// not compile until it is ranked.
@@ -61,7 +62,7 @@ impl PauseReason {
 /// manipulates bits directly.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
-pub struct PauseReasons(u16);
+pub struct PauseReasons(u8);
 
 impl PauseReasons {
     /// Apply a `Message` to this mask, returning the new mask.
@@ -97,12 +98,12 @@ impl PauseReasons {
 
     #[must_use]
     pub fn assert(self, reason: PauseReason) -> Self {
-        Self(self.0 | (1u16 << reason as u8))
+        Self(self.0 | reason.bit())
     }
 
     #[must_use]
     pub fn clear(self, reason: PauseReason) -> Self {
-        Self(self.0 & !(1u16 << reason as u8))
+        Self(self.0 & !reason.bit())
     }
 
     /// True when mining may run.
@@ -113,7 +114,7 @@ impl PauseReasons {
 
     #[must_use]
     pub fn contains(self, reason: PauseReason) -> bool {
-        self.0 & (1u16 << reason as u8) != 0
+        self.0 & reason.bit() != 0
     }
 
     /// The highest-priority active reason, or `None` when the mask is
