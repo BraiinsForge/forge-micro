@@ -35,43 +35,7 @@ pub use defmt as __backend;
 #[cfg(not(feature = "defmt"))]
 pub use log as __backend;
 
-/// Adapter that lets a `Debug`-only type appear in a format string under both
-/// backends: a call site writes `{:?}` and passes `Debug2Format(&error)`
-/// whichever backend is selected.
-#[cfg(feature = "defmt")]
-pub use defmt::Debug2Format;
+mod format;
+mod macros;
 
-#[cfg(not(feature = "defmt"))]
-pub struct Debug2Format<'a, T: ?Sized>(pub &'a T);
-
-#[cfg(not(feature = "defmt"))]
-impl<T: core::fmt::Debug + ?Sized> core::fmt::Debug for Debug2Format<'_, T> {
-    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        self.0.fmt(formatter)
-    }
-}
-
-#[macro_export]
-macro_rules! info {
-    ($($arg:tt)*) => { $crate::__backend::info!($($arg)*) };
-}
-
-#[macro_export]
-macro_rules! warn {
-    ($($arg:tt)*) => { $crate::__backend::warn!($($arg)*) };
-}
-
-#[macro_export]
-macro_rules! error {
-    ($($arg:tt)*) => { $crate::__backend::error!($($arg)*) };
-}
-
-#[macro_export]
-macro_rules! debug {
-    ($($arg:tt)*) => { $crate::__backend::debug!($($arg)*) };
-}
-
-#[macro_export]
-macro_rules! trace {
-    ($($arg:tt)*) => { $crate::__backend::trace!($($arg)*) };
-}
+pub use format::Debug2Format;
