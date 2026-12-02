@@ -431,7 +431,7 @@ pub(super) struct NoTuner {
 
 impl NoTuner {
     fn missing(tuning: &Tuning) -> Self {
-        error!("mining: this machine has no tuner for the configured tuning");
+        crate::events::tuner_unavailable();
         Self {
             selected: Selected::of(tuning),
         }

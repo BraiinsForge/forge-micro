@@ -1020,6 +1020,35 @@ rusty_fork_test! {
             .collect();
         assert_eq!(causes, [ubos_events::Cause::code(ubos_psu::PsuFailure::Timeout)]);
     }
+
+    #[test]
+    fn tuning_with_no_tuner_records_one_event_and_holds() {
+        ubos_events::test_util::install();
+        critical_section::with(|_| {
+            static ACTOR: Serial = Serial::new(HashboardIndex(0), 1);
+            static STATS: ChainStats = ChainStats::new();
+            static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
+            let (psu_driver, psu) = test_psu(TestPsu {
+                mining: mining_handle(),
+                log: &LOG,
+                behavior: Cell::new(VoltageWrite::Succeed),
+                disable_fails: false,
+            });
+            let mut miner = test_miner(psu_driver, psu, [&ACTOR], [&STATS]);
+            // The default configuration has the fixed tuning, which the
+            // power ramp does not serve.
+            let mut subscription = test_config().0;
+            let state = MinerState::<crate::tuner::power_ramp::PowerRampTuner>::Choose(Choose);
+            assert!(matches!(
+                block_on_with(psu, miner.advance(state, &mut subscription)),
+                Some(MinerState::NoTuner(_))
+            ));
+        });
+        assert_eq!(
+            ubos_events::test_util::codes_after(0),
+            [ubos_events::const_fnv1a("tuner_unavailable")]
+        );
+    }
 }
 
 /// Exercise the production policy with a shorter delay between steps.

@@ -76,6 +76,7 @@ ubos_events::events! {
     work_initialized()                            info  = "Work initialized",
     work_initialization_failed()                  error = "Work initialization failed",
     tuner_fault()                                 error = "Tuner fault",
+    tuner_unavailable()                           error = "This machine has no tuner for the configured tuning",
     chain_enumerated_chips(chain: u8, found: u8, expected: u8)
                                                    info  = "Chain {} enumerated {} of {} chips",
     chain_chip_count_mismatch(chain: u8, found: u8, expected: u8)
