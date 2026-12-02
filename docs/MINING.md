@@ -40,12 +40,12 @@ a PMBus register, so there is no separate PSU-heartbeat task; only
 the PSU handle: high during bring-up, and low when mining halts.
 
 `serial_task` and `miner_task` never return under normal operation.
-`Miner::run` responds to `Handle::stop` with a rail cut.
-HALT and STOP interrupt the state machine, as the section on it says.
-After HALT, the machine waits for the end of the halt or for `Handle::stop`.
+`Miner::run` responds to `Handle::shutdown` with a rail cut.
+HALT and SHUTDOWN interrupt the state machine, as the section on it says.
+After HALT, the machine waits for the end of the halt or for `Handle::shutdown`.
 `Halted` below says what ends each halt.
-The end of the halt restarts bring-up, while STOP ends the machine. On
-bare metal there is no `Handle::stop`, so if either task ever returns the
+The end of the halt restarts bring-up, while SHUTDOWN ends the machine. On
+bare metal there is no `Handle::shutdown`, so if either task ever returns the
 task idles for 60 s between log lines, keeping the rest of the firmware
 (network, metrics, watchdog) alive so logs can be pulled.
 
@@ -141,7 +141,7 @@ each time the grace ends.
 
 The mining command channel carries `Message::Halt` and `Message::Resume`.
 The active miner ignores redundant Resume messages.
-After Halt, the miner waits for Resume or `Handle::stop`, and for the
+After Halt, the miner waits for Resume or `Handle::shutdown`, and for the
 dangerous temperature flag to clear if it is set.
 A Resume queued after Halt remains available to that wait.
 
@@ -184,21 +184,21 @@ The states are:
 9. `Halted`: hold the rail off, then go to `Choose`. A halt from the manager or a park holds until `Message::Resume`.
    A set dangerous temperature flag holds every halt until it clears.
 
-One select runs every state. It reads STOP and HALT and waits for the state's work.
+One select runs every state. It reads SHUTDOWN and HALT and waits for the state's work.
 HALT is `Message::Halt` or a set dangerous temperature flag.
-On HALT, go to `Halted`. On STOP, return from `Miner::run`.
-In `Halted`, the select reads only STOP, and `Halted` reads the resume and the flag itself.
-STOP or HALT during `Step` allows up to 100 ms for the current plan.
-In every other state, STOP or HALT ends the state's work immediately.
+On HALT, go to `Halted`. On SHUTDOWN, return from `Miner::run`.
+In `Halted`, the select reads only SHUTDOWN, and `Halted` reads the resume and the flag itself.
+SHUTDOWN or HALT during `Step` allows up to 100 ms for the current plan.
+In every other state, SHUTDOWN or HALT ends the state's work immediately.
 Either one cuts the rail without a shutdown ramp or a voltage write.
-If requests arrive together, STOP takes priority over HALT.
+If requests arrive together, SHUTDOWN takes priority over HALT.
 An algorithm change during bring-up takes effect at `StartWork`, without another rail cut.
 An algorithm change during `Step` takes effect when the plan completes.
 
 `Choose`, `NoTuner`, `Recover` and `Halted` hold the rail off.
 `Reset` and `WaitForPool` also keep the rail off, because `Enable` is the first
 state that raises it. The select treats every state except the first four as
-powered. When the machine goes from a powered state to one of those four, or STOP
+powered. When the machine goes from a powered state to one of those four, or SHUTDOWN
 ends it, the select cuts the rail after the state's work ends.
 Entry to `NoTuner` or `Halted` also cuts the rail, from any state. The boot cut
 only logs a failed disable, and these two states can hold for an unlimited time.
@@ -219,7 +219,7 @@ initialization.
 A plan that writes to the hardware clears the count.
 A plan that writes nothing, such as one naming a value the chain or the PSU already
 holds, leaves it.
-STOP and HALT can interrupt the retry delay without another rail cut,
+SHUTDOWN and HALT can interrupt the retry delay without another rail cut,
 because `Recover` holds the rail off.
 
 A persistent chip-count mismatch parks the affected chain.

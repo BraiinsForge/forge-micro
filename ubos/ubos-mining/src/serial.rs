@@ -495,7 +495,7 @@ impl Serial {
     /// sequence number, and await the reply tagged with that same number.
     /// The mutex guarantees the reply slot belongs to this caller; the
     /// tag guards against cancellation. The miner races serial commands
-    /// against STOP and halt, so a caller can be dropped between `send`
+    /// against SHUTDOWN and halt, so a caller can be dropped between `send`
     /// and its reply, leaving its command in flight; the server still
     /// answers it exactly once, and the next caller must discard that
     /// orphan rather than consume it as its own.

@@ -197,7 +197,7 @@ impl ChainDriver for BringUpDriver {
             });
         }
         if let Some((mining, delay)) = self.stop_during_frequency.take() {
-            mining.stop();
+            mining.shutdown();
             Timer::after(delay).await;
         }
         if self.refused_frequency == Some(freq) {
@@ -818,7 +818,7 @@ impl Psu for TestPsu {
             }
             VoltageWrite::Interrupt => {
                 self.behavior.set(VoltageWrite::Succeed);
-                self.mining.stop();
+                self.mining.shutdown();
                 core::future::pending::<()>().await;
             }
             VoltageWrite::YieldThenSucceed => {
@@ -826,7 +826,7 @@ impl Psu for TestPsu {
             }
             VoltageWrite::StopThenSucceed => {
                 self.behavior.set(VoltageWrite::Succeed);
-                self.mining.stop();
+                self.mining.shutdown();
                 embassy_futures::yield_now().await;
             }
         }

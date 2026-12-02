@@ -45,7 +45,7 @@ fn run<M>(tuner: M) -> Run<M> {
     }
 }
 
-/// Run the machine from `state` until STOP ends it, which returns `None`,
+/// Run the machine from `state` until SHUTDOWN ends it, which returns `None`,
 /// or until it reaches [`Halted`], which is returned.
 async fn drive<M: MachineTuner<CHAINS>, const CHAINS: usize>(
     miner: &mut Miner<LoggingResetPin, M, CHAINS>,
@@ -125,7 +125,7 @@ impl MachineTuner<1> for OnePlanTuner {
 
 rusty_fork_test! {
     #[test]
-    fn stop_finishes_the_pending_voltage_write_without_a_shutdown_ramp() {
+    fn shutdown_finishes_the_pending_voltage_write_without_a_shutdown_ramp() {
         critical_section::with(|_| {
             static ACTOR: Serial = Serial::new(HashboardIndex(0), 1);
             static STATS: ChainStats = ChainStats::new();
@@ -354,7 +354,7 @@ rusty_fork_test! {
                     }
                 })
                 .await;
-                psu_driver.mining.stop();
+                psu_driver.mining.shutdown();
             };
             let Either::First((outcome, ())) = block_on_with(
                 psu,
@@ -431,7 +431,7 @@ rusty_fork_test! {
                     }
                 })
                 .await;
-                psu_driver.mining.stop();
+                psu_driver.mining.shutdown();
             };
             let Either::First((outcome, ())) = block_on_with(
                 psu,
@@ -451,7 +451,7 @@ rusty_fork_test! {
                 let cut = writes
                     .iter()
                     .position(|write| *write == Write::Disable)
-                    .expect("the stop cuts the rail");
+                    .expect("the shutdown cuts the rail");
                 // Every scripted write, and then one more, must reach the
                 // PSU before the rail goes: a cut at or before the script's
                 // last entry is the failure budget counting across the plan
@@ -505,7 +505,7 @@ rusty_fork_test! {
                     state = miner
                         .advance(state, &mut subscription)
                         .await
-                        .expect("no stop is signalled");
+                        .expect("no shutdown is signalled");
                     halted.set(matches!(state, MinerState::Halted(_)));
                 }
             };
@@ -560,7 +560,7 @@ rusty_fork_test! {
 
 rusty_fork_test! {
     #[test]
-    fn empty_plans_wait_before_retrying_and_stop_during_a_write_cuts_the_rail() {
+    fn empty_plans_wait_before_retrying_and_shutdown_during_a_write_cuts_the_rail() {
         critical_section::with(|_| {
             static ACTOR: Serial = Serial::new(HashboardIndex(0), 1);
             static STATS: ChainStats = ChainStats::new();
@@ -591,7 +591,7 @@ rusty_fork_test! {
                     }
                 })
                 .await;
-                psu_driver.mining.stop();
+                psu_driver.mining.shutdown();
             };
             let (outcome, ()) = block_on_with(
                 psu,
@@ -604,7 +604,7 @@ rusty_fork_test! {
             // Two empty plans, then a rail write on every call until the
             // budget of failures runs out.
             assert_eq!(CALLS.load(Ordering::Relaxed), 2 + PLAN_FAILURE_BUDGET);
-            // The stop arrives after the fault has cut the rail, so the rail
+            // The shutdown arrives after the fault has cut the rail, so the rail
             // is cut once.
             LOG.lock(|log| {
                 assert_eq!(
@@ -641,7 +641,7 @@ rusty_fork_test! {
 
 rusty_fork_test! {
     #[test]
-    fn stop_before_work_initialization_prevents_voltage_commands() {
+    fn shutdown_before_work_initialization_prevents_voltage_commands() {
         critical_section::with(|_| {
             static ACTOR: Serial = Serial::new(HashboardIndex(0), 1);
             static STATS: ChainStats = ChainStats::new();
@@ -654,7 +654,7 @@ rusty_fork_test! {
             });
             let mut miner = test_miner(psu_driver, psu, [&ACTOR], [&STATS]);
             let mut subscription = test_config().0;
-            psu_driver.mining.stop();
+            psu_driver.mining.shutdown();
             let state = MinerState::<OnePlanTuner>::StartWork(StartWork);
             assert!(block_on_with(psu, miner.advance(state, &mut subscription)).is_none());
             LOG.lock(|log| assert_eq!(log.borrow().as_slice(), &[Write::Disable]));
@@ -709,7 +709,7 @@ rusty_fork_test! {
 
 rusty_fork_test! {
     #[test]
-    fn stop_ready_before_a_step_cuts_the_rail_without_a_plan() {
+    fn shutdown_ready_before_a_step_cuts_the_rail_without_a_plan() {
         critical_section::with(|_| {
             static ACTOR: Serial = Serial::new(HashboardIndex(0), 1);
             static STATS: ChainStats = ChainStats::new();
@@ -730,7 +730,7 @@ rusty_fork_test! {
                 })),
             });
             let mut subscription = test_config().0;
-            psu_driver.mining.stop();
+            psu_driver.mining.shutdown();
             assert!(block_on_with(psu, miner.advance(state, &mut subscription)).is_none());
             LOG.lock(|log| assert_eq!(log.borrow().as_slice(), &[Write::Disable]));
         });
@@ -739,7 +739,7 @@ rusty_fork_test! {
 
 rusty_fork_test! {
     #[test]
-    fn stop_during_plan_delay_does_not_wait_or_issue_another_plan() {
+    fn shutdown_during_plan_delay_does_not_wait_or_issue_another_plan() {
         critical_section::with(|_| {
             static ACTOR: Serial = Serial::new(HashboardIndex(0), 1);
             static STATS: ChainStats = ChainStats::new();
@@ -763,9 +763,9 @@ rusty_fork_test! {
             });
             let mut subscription = test_config().0;
             let settling = block_on_with(psu, miner.advance(state, &mut subscription))
-                .expect("no stop is signalled");
+                .expect("no shutdown is signalled");
             assert!(matches!(settling, MinerState::Settle(_)));
-            psu_driver.mining.stop();
+            psu_driver.mining.shutdown();
             let Either::First(outcome) = block_on_with(
                 psu,
                 select(
@@ -773,7 +773,7 @@ rusty_fork_test! {
                     Timer::after(delay / 2),
                 ),
             ) else {
-                panic!("the stop waited for the plan delay")
+                panic!("the shutdown waited for the plan delay")
             };
             assert!(outcome.is_none());
             LOG.lock(|log| {
@@ -890,7 +890,7 @@ rusty_fork_test! {
 
 rusty_fork_test! {
     #[test]
-    fn halt_during_stop_grace_period_keeps_stop_and_queued_resume() {
+    fn halt_during_shutdown_grace_period_keeps_shutdown_and_queued_resume() {
         use core::future::Future;
         use core::task::{Context, Waker};
         critical_section::with(|_| {
@@ -917,9 +917,9 @@ rusty_fork_test! {
             {
                 let mut step =
                     core::pin::pin!(beside_psu(psu, miner.advance(state, &mut subscription)));
-                // The voltage write signals STOP and never completes.
+                // The voltage write signals SHUTDOWN and never completes.
                 assert!(step.as_mut().poll(&mut context).is_pending());
-                // Consume STOP and enter the grace period with the write pending.
+                // Consume SHUTDOWN and enter the grace period with the write pending.
                 assert!(step.as_mut().poll(&mut context).is_pending());
                 block_on(psu_driver.mining.halt());
                 block_on(psu_driver.mining.resume());
@@ -1160,7 +1160,7 @@ rusty_fork_test! {
                 })
                 .await;
                 LOG.lock(|log| assert!(!log.borrow().contains(&Write::Disable)));
-                psu_driver.mining.stop();
+                psu_driver.mining.shutdown();
             };
             let driver = BringUpDriver {
                 plan_log: Some((0, &LOG)),
@@ -1201,7 +1201,7 @@ rusty_fork_test! {
 
 rusty_fork_test! {
     #[test]
-    fn stop_has_priority_over_halt_in_every_state() {
+    fn shutdown_has_priority_over_halt_in_every_state() {
         critical_section::with(|_| {
             static ACTOR: Serial = Serial::new(HashboardIndex(0), 1);
             static STATS: ChainStats = ChainStats::new();
@@ -1224,7 +1224,7 @@ rusty_fork_test! {
                 MinerState::Recover(Recover::after_fault()),
             ];
             for state in states {
-                psu_driver.mining.stop();
+                psu_driver.mining.shutdown();
                 block_on_with(psu, psu_driver.mining.halt());
                 assert!(block_on_with(psu, miner.advance(state, &mut subscription)).is_none());
                 assert!(matches!(
@@ -1419,8 +1419,8 @@ rusty_fork_test! {
                     psu_driver.mining.temperature_unreadable(),
                     "the API reads the reason of the cut"
                 );
-                // A stop leaves the state without the retry delay.
-                psu_driver.mining.stop();
+                // A shutdown leaves the state without the retry delay.
+                psu_driver.mining.shutdown();
                 assert!(miner.advance(recover, &mut subscription).await.is_none());
                 assert!(
                     !psu_driver.mining.temperature_unreadable(),

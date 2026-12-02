@@ -462,13 +462,13 @@ fn main() {
     let (config_runner, config_handle) = ubos_config::Handle::take();
     let stratum_handle = stratum_client::PoolCountersHandle::take();
 
-    // Only the miner watches `ubos_mining::Handle::stop`, so without the
+    // Only the miner watches `ubos_mining::Handle::shutdown`, so without the
     // explicit exit the executor would keep running the network, stratum
     // and CPU-mock tasks forever. The teardown and the exit race on
     // purpose: this is a developer tool, not a production controller.
     ctrlc::set_handler(move || {
-        info!("host-runner: SIGINT received, signalling miner stop");
-        mining_handle.stop();
+        info!("host-runner: SIGINT received, signalling miner shutdown");
+        mining_handle.shutdown();
         std::process::exit(130);
     })
     .expect("BUG: ctrlc handler already installed");

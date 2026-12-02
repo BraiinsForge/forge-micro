@@ -49,7 +49,7 @@ type StateWatch = Watch<CSMutex, MiningState, WATCH_CAPACITY>;
 
 type CommandChannel = Channel<CSMutex, Message, CMD_CHANNEL_DEPTH>;
 
-type StopSignal = Signal<CSMutex, ()>;
+type ShutdownSignal = Signal<CSMutex, ()>;
 
 static STATE_WATCH: StateWatch = Watch::new();
 
@@ -65,7 +65,7 @@ static UNREADABLE_WATCH: Watch<CSMutex, bool, 1> = Watch::new();
 
 pub(crate) static COMMAND_CHANNEL: CommandChannel = Channel::new();
 
-static STOP: StopSignal = Signal::new();
+static SHUTDOWN: ShutdownSignal = Signal::new();
 
 /// Mining lifecycle status, separate from hardware readings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -214,8 +214,8 @@ impl Handle {
 
     /// Request shutdown of the mining state machine from any state. The
     /// miner cuts the rail before [`Miner::run`](crate::Miner::run) returns.
-    pub fn stop(&self) {
-        STOP.signal(());
+    pub fn shutdown(&self) {
+        SHUTDOWN.signal(());
     }
 }
 
@@ -235,10 +235,10 @@ impl Runner {
         UNREADABLE_WATCH.sender().send(unreadable);
     }
 
-    /// Wait for a stop request. The future holds nothing of the runner, so
+    /// Wait for a shutdown request. The future holds nothing of the runner, so
     /// the miner can wait on it while it borrows itself.
-    pub(crate) fn stopped(&self) -> impl Future<Output = ()> + use<> {
-        STOP.wait()
+    pub(crate) fn shutdown_requested(&self) -> impl Future<Output = ()> + use<> {
+        SHUTDOWN.wait()
     }
 
     /// Wait for a halt and drop every resume before it, because a miner

@@ -51,7 +51,7 @@ where
     T: MachineTuner<CHAINS>,
 {
     /// Drive the mining state machine from [`Choose`] until
-    /// [`Handle::stop`](crate::Handle::stop) fires, which on bare metal is
+    /// [`Handle::shutdown`](crate::Handle::shutdown) fires, which on bare metal is
     /// never. The cut before the first state means each board begins
     /// bring-up from a known-off supply, whatever the previous boot left
     /// it in.
@@ -71,7 +71,7 @@ where
     }
 
     /// Run `state` to its transition and return the next state, or `None`
-    /// when [`Handle::stop`](crate::Handle::stop) ends the machine. The
+    /// when [`Handle::shutdown`](crate::Handle::shutdown) ends the machine. The
     /// race runs first and the cut and the status publication follow it,
     /// so nothing cancels the cut halfway.
     pub(super) async fn advance(
@@ -103,19 +103,19 @@ where
         next
     }
 
-    /// Run `state` against STOP and HALT, and return the next state, or
-    /// `None` when STOP wins. A HALT is a message from the manager or the
+    /// Run `state` against SHUTDOWN and HALT, and return the next state, or
+    /// `None` when SHUTDOWN wins. A HALT is a message from the manager or the
     /// dangerous temperature flag.
     ///
-    /// This is the only select of the machine. STOP and HALT are read here
+    /// This is the only select of the machine. SHUTDOWN and HALT are read here
     /// for every state, and the state's own work decides every other
-    /// transition. STOP wins over a HALT that is ready at the same time.
+    /// transition. SHUTDOWN wins over a HALT that is ready at the same time.
     /// [`Halted`] waits for the resume itself, so no message is read here
     /// while the machine is halted.
     ///
-    /// A STOP or HALT that arrives while [`Step`] waits on the hardware
+    /// A SHUTDOWN or HALT that arrives while [`Step`] waits on the hardware
     /// gives the plan [`INTERRUPT_TIMEOUT`] to finish, so a rail write
-    /// already on the bus completes before the cut. A STOP or HALT that is
+    /// already on the bus completes before the cut. A SHUTDOWN or HALT that is
     /// ready before [`Step`] starts ends it like any other state, so no new
     /// plan reaches the hardware after it. No message is read during that
     /// grace, so a later halt or resume stays queued.
@@ -126,7 +126,7 @@ where
     ) -> Option<MinerState<T>> {
         let reads_halt = state.reads_halt();
         let grants_grace = state.grants_grace();
-        let stop = self.mining.stopped();
+        let shutdown = self.mining.shutdown_requested();
         let halt = reads_halt.then(|| self.mining.halted());
         let thermal = self.thermal;
         let mut context = Context {
@@ -134,7 +134,7 @@ where
             config,
         };
         let mut work = pin!(state.run(&mut context));
-        let mut stop = pin!(stop);
+        let mut shutdown = pin!(shutdown);
         let mut halt = pin!(async {
             if let Some(from_manager) = halt {
                 next_halt(from_manager, thermal).await
@@ -146,7 +146,7 @@ where
         // writes to the hardware does from its first command on.
         let mut waited = false;
         let outcome = poll_fn(|cx| {
-            if let Poll::Ready(()) = stop.as_mut().poll(cx) {
+            if let Poll::Ready(()) = shutdown.as_mut().poll(cx) {
                 return Poll::Ready(Either3::First(()));
             }
             if let Poll::Ready(halted) = halt.as_mut().poll(cx) {
@@ -159,7 +159,7 @@ where
         .await;
         let (next, interrupted) = match outcome {
             Either3::First(()) => {
-                info!("mining: stop signalled");
+                info!("mining: shutdown signalled");
                 (None, true)
             }
             Either3::Second(halted) => {
@@ -239,7 +239,7 @@ successors! {
 pub(super) enum Rail {
     /// The rail is up or about to be raised, so leaving for a state that
     /// holds it off cuts it. [`Reset`] and [`WaitForPool`] are this with
-    /// the rail still off, so a halt or a stop during the pool wait cuts
+    /// the rail still off, so a halt or a shutdown during the pool wait cuts
     /// it again.
     Live,
     Off,
@@ -276,7 +276,7 @@ impl<T> MinerState<T> {
         !matches!(self, Self::Halted(_))
     }
 
-    /// Whether a STOP or HALT lets this state finish the command it waits
+    /// Whether a SHUTDOWN or HALT lets this state finish the command it waits
     /// on before the cut. Only [`Step`] writes plans to the hardware.
     pub(super) fn grants_grace(&self) -> bool {
         matches!(self, Self::Step(_))

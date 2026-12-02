@@ -26,7 +26,7 @@
 //! a pool again.
 //!
 //! The miner applies bounded policy plans in decrease, rail, increase order.
-//! Live targets take effect at the next step. A stop or a halt allows the current
+//! Live targets take effect at the next step. A shutdown or a halt allows the current
 //! plan a bounded wait, then cuts the rail without a shutdown ramp.
 //!
 //! [`Miner::run`] is a state machine on the `transitions` crate: each state
@@ -338,7 +338,7 @@ where
 /// Task shell that runs the [`Miner`], over the board's types, because a
 /// task cannot be generic.
 ///
-/// [`Miner::run`] returns only when [`Handle::stop`] fires, which on bare
+/// [`Miner::run`] returns only when [`Handle::shutdown`] fires, which on bare
 /// metal never happens. The shell parks afterwards for the same reason
 /// `ubos_mining::serial_task` does.
 #[macro_export]
