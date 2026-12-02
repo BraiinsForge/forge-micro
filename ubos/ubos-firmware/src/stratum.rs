@@ -28,7 +28,6 @@
 //! The boot-time singletons are initialised once by [`init_stratum`] and
 //! fanned out to the per-slot tasks as a [`StratumShared`] value.
 
-use crate::AsicSession;
 use embassy_futures::select::{Either3, select, select3};
 use embassy_time::Timer;
 use rand_chacha::ChaCha20Rng;
@@ -39,6 +38,13 @@ use stratum_client::{
     SessionError, SessionExtension, StratumState,
 };
 use ubos_logging::{Debug2Format, info, warn};
+
+/// The session a board allocates, named `AsicSession<POOL_SLOTS>`
+/// without a direct `stratum-client` dependency. The alias fills in the
+/// work receiver budget, one per chain up to the machine ceiling, so the
+/// protocol crate never reads the hardware descriptor.
+pub type AsicSession<const N: usize> =
+    stratum_client::AsicSession<N, { ubos_mining::stats::MAX_CHAINS }>;
 
 /// The default for each board's `POOL_SLOTS`. A RAM-constrained board
 /// chooses fewer, and a board with a fee pool `ubos_config::POOL_SLOTS`,

@@ -46,16 +46,10 @@ pub mod stratum;
 pub mod tasks;
 
 pub use handles::{Handles, Runners};
-pub use stratum::{MAX_POOLS, StratumShared, init_stratum, run_stratum_session};
+pub use stratum::{AsicSession, MAX_POOLS, StratumShared, init_stratum, run_stratum_session};
 /// Re-exported so a board names the protocol its sessions carry, or
 /// `NoExtension`, without a direct `stratum-client` dependency.
 pub use stratum_client::{NoExtension, SessionExtension};
-/// The session a board allocates, named `AsicSession<POOL_SLOTS>`
-/// without a direct `stratum-client` dependency. The alias fills in the
-/// work receiver budget, one per chain up to the machine ceiling, so the
-/// protocol crate never reads the hardware descriptor.
-pub type AsicSession<const N: usize> =
-    stratum_client::AsicSession<N, { ubos_mining::stats::MAX_CHAINS }>;
 /// Re-exported for the same reason: `serve_all` names the merged
 /// listener's port, buffer sizes and timeouts through this path.
 pub use ubos_http::consts as http_consts;
