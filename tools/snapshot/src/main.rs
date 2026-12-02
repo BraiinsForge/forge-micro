@@ -40,8 +40,10 @@ mod report;
 mod snapshot;
 
 use std::error::Error;
+use std::ffi::OsString;
 use std::fmt;
 use std::fs;
+use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -49,7 +51,7 @@ use report::Report;
 use snapshot::Snapshot;
 
 fn main() -> ExitCode {
-    match run() {
+    match run(std::env::args_os(), &mut std::io::stdout().lock()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             eprintln!("error: {err}");
@@ -58,17 +60,24 @@ fn main() -> ExitCode {
     }
 }
 
-/// Parses arguments, builds the report, and writes it to stdout or the
-/// requested output file.
+/// Parses `arguments`, builds the report, and writes it to `stdout` or
+/// the requested output file.
+///
+/// The arguments are those of the process, program name first. They and
+/// `stdout` are parameters so that a test drives the command line in its
+/// own process and reads the report it prints.
 ///
 /// # Errors
 ///
 /// Returns an error if arguments are missing or the output path has an
 /// unrecognised extension, if the input file cannot be read, if it is
 /// not a valid version-1 snapshot, or if writing the output fails.
-fn run() -> Result<(), Box<dyn Error>> {
+fn run(
+    arguments: impl IntoIterator<Item = OsString>,
+    stdout: &mut impl Write,
+) -> Result<(), Box<dyn Error>> {
     let mut args = Vec::new();
-    for arg in std::env::args_os() {
+    for arg in arguments {
         args.push(arg.into_string().map_err(|_| NonUtf8ArgError)?);
     }
     let Some(input_path) = args.get(1) else {
@@ -80,7 +89,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     let report = Report::from_snapshot(&snapshot);
 
     match args.get(2) {
-        None => print!("{}", report.to_markdown()),
+        None => stdout.write_all(report.to_markdown().as_bytes())?,
         Some(path) if has_extension(path, "md") => fs::write(path, report.to_markdown())?,
         Some(path) if has_extension(path, "html") => fs::write(path, report.to_html())?,
         Some(_) => return Err(Box::new(UsageError)),
