@@ -91,8 +91,8 @@ fn index_payload_contains_api_surface() {
         "missing /api/system/events path"
     );
     assert!(
-        html.contains("/api/system/resume"),
-        "missing /api/system/resume action path"
+        html.contains("/api/system/start"),
+        "missing /api/system/start action path"
     );
 }
 

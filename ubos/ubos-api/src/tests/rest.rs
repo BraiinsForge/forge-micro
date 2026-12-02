@@ -41,7 +41,7 @@ use crate::mock_ota::{MockOtaTarget, register};
 use crate::ota::{MAX_BUILD_ID_LEN, OtaPhase, OtaWritePhase, ResetReason};
 use crate::rest::{API_INFO_BODY_BUFFER_SIZE, CONFIG_RESPONSE_BUFFER_SIZE};
 use crate::schema::info::{ApiInfo, ApiInfoChain, ApiInfoOta};
-use crate::schema::state::{ApiChainState, ApiMiningState, ApiPauseReason};
+use crate::schema::state::{ApiChainState, ApiMiningState, ApiStopReason};
 use rusty_fork::rusty_fork_test;
 use ubos_http::Method;
 use ubos_manager::{Message, StopReason, StopReasons};
@@ -91,8 +91,8 @@ fn api_info_body_fits_in_buffer() {
         net_confirm_seconds: u64::MAX,
         running: true,
         mining_state: Some(ApiMiningState::WaitingForPool),
-        paused: true,
-        pause_reason: Some(ApiPauseReason::TemperatureUnreadable),
+        stopped: true,
+        stop_reason: Some(ApiStopReason::TemperatureUnreadable),
         chains,
         ip: "255.255.255.255".parse().expect("BUG: an IPv4 fits ip"),
         mac: "ff:ff:ff:ff:ff:ff".parse().expect("BUG: a MAC fits mac"),
@@ -145,8 +145,8 @@ fn api_info_body_fits_in_buffer() {
          \"net_confirm_seconds\":{max_u64},\
          \"running\":true,\
          \"mining_state\":\"waitingForPool\",\
-         \"paused\":true,\
-         \"pause_reason\":\"temperatureUnreadable\",\
+         \"stopped\":true,\
+         \"stop_reason\":\"temperatureUnreadable\",\
          \"chains\":["
     );
     for chain in 0..ubos_mining::stats::MAX_CHAINS {
@@ -224,8 +224,8 @@ fn api_info_without_ota_leaves_the_key_out() {
         net_confirm_seconds: 0,
         running: false,
         mining_state: None,
-        paused: false,
-        pause_reason: None,
+        stopped: false,
+        stop_reason: None,
         chains: heapless::Vec::new(),
         ip: heapless::String::new(),
         mac: heapless::String::new(),
@@ -473,16 +473,16 @@ fn mining_state_serializes_as_api_str() {
     }
 }
 
-// The pause reason serializes to the strings the dashboard treats as
+// The stop reason serializes to the strings the dashboard treats as
 // an enum, spelled here as literals so the test outlives their source.
 #[test]
-fn pause_reason_serializes_as_before() {
+fn stop_reason_serializes_as_before() {
     let mut buf = [0u8; 32];
     for (reason, expected) in [
         (StopReason::UserRequest, "\"userRequest\""),
         (StopReason::OtaUpdate, "\"otaUpdate\""),
     ] {
-        let n = serde_json_core::to_slice(&ApiPauseReason::from(reason), &mut buf).expect("fits");
+        let n = serde_json_core::to_slice(&ApiStopReason::from(reason), &mut buf).expect("fits");
         assert_eq!(core::str::from_utf8(&buf[..n]).expect("utf8"), expected);
     }
 }
@@ -542,26 +542,26 @@ fn ota_chunk_ack_schema_marks_next_optional() {
 }
 
 #[test]
-fn the_temperature_reasons_lead_the_pause_state_of_both_info_bodies() {
+fn the_temperature_reasons_lead_the_stop_state_of_both_info_bodies() {
     let held = ubos_manager::StopReasons::default().assert(ubos_manager::StopReason::UserRequest);
     assert_eq!(
-        crate::rest::pause_state(true, true, held),
-        (true, Some(ApiPauseReason::DangerousTemperature))
+        crate::rest::stop_state(true, true, held),
+        (true, Some(ApiStopReason::DangerousTemperature))
     );
     assert_eq!(
-        crate::rest::pause_state(false, true, held),
-        (true, Some(ApiPauseReason::TemperatureUnreadable))
+        crate::rest::stop_state(false, true, held),
+        (true, Some(ApiStopReason::TemperatureUnreadable))
     );
 }
 
 #[test]
-fn no_temperature_reason_leaves_the_pause_state_to_the_manager() {
+fn no_temperature_reason_leaves_the_stop_state_to_the_manager() {
     let none = ubos_manager::StopReasons::default();
-    assert_eq!(crate::rest::pause_state(false, false, none), (false, None));
+    assert_eq!(crate::rest::stop_state(false, false, none), (false, None));
     let held = none.assert(ubos_manager::StopReason::UserRequest);
     assert_eq!(
-        crate::rest::pause_state(false, false, held),
-        (true, Some(ApiPauseReason::UserRequest))
+        crate::rest::stop_state(false, false, held),
+        (true, Some(ApiStopReason::UserRequest))
     );
 }
 
@@ -799,9 +799,9 @@ fn publish_dangerous(set: bool) {
     BOARD.with(|board| board.thermal.publish_dangerous(set));
 }
 
-/// Whether the operator acknowledged the overheat halt since the last
+/// Whether the operator acknowledged the overheat stop since the last
 /// call, as the thermal task of the board reads it.
-fn halt_acknowledged() -> bool {
+fn overheat_acknowledged() -> bool {
     BOARD.with(|board| board.thermal.take_acknowledge())
 }
 
@@ -823,8 +823,8 @@ fn reboot_requested() -> bool {
 
 rusty_fork_test! {
     #[test]
-    fn pause_halts_mining_on_the_request_of_the_operator() {
-        let (status, response) = post("/api/system/pause", &[]);
+    fn the_stop_route_stops_mining_on_the_request_of_the_operator() {
+        let (status, response) = post("/api/system/stop", &[]);
         settle();
         assert_eq!((status, body(&response)), (200, ACK));
         assert_eq!(
@@ -834,40 +834,40 @@ rusty_fork_test! {
     }
 
     #[test]
-    fn resume_lifts_the_pause_of_the_operator() {
-        post("/api/system/pause", &[]);
+    fn start_lifts_the_stop_of_the_operator() {
+        post("/api/system/stop", &[]);
         settle();
-        let (status, response) = post("/api/system/resume", &[]);
+        let (status, response) = post("/api/system/start", &[]);
         settle();
         assert_eq!((status, body(&response)), (200, ACK));
         assert!(stop_reasons().is_empty());
     }
 
     #[test]
-    fn resume_during_an_overheat_halt_is_refused_and_the_pause_stands() {
+    fn start_during_an_overheat_stop_is_refused_and_the_stop_stands() {
         publish_dangerous(true);
-        post("/api/system/pause", &[]);
+        post("/api/system/stop", &[]);
         settle();
-        let (status, response) = post("/api/system/resume", &[]);
+        let (status, response) = post("/api/system/start", &[]);
         settle();
         assert_eq!(status, 409);
-        assert!(response.contains("an overheat halt stands"), "{response}");
+        assert!(response.contains("an overheat stop stands"), "{response}");
         assert_eq!(
             stop_reasons(),
             StopReasons::default().assert(StopReason::UserRequest)
         );
-        assert!(!halt_acknowledged());
+        assert!(!overheat_acknowledged());
     }
 
     #[test]
-    fn thermal_clear_acknowledges_the_overheat_halt_and_lifts_the_pause_of_the_operator() {
+    fn thermal_clear_acknowledges_the_overheat_stop_and_lifts_the_stop_of_the_operator() {
         publish_dangerous(true);
-        post("/api/system/pause", &[]);
+        post("/api/system/stop", &[]);
         settle();
         let (status, response) = post("/api/system/thermal/clear", &[]);
         settle();
         assert_eq!((status, body(&response)), (200, ACK));
-        assert!(halt_acknowledged());
+        assert!(overheat_acknowledged());
         assert!(stop_reasons().is_empty());
     }
 
@@ -875,12 +875,12 @@ rusty_fork_test! {
     // on an action route must refuse and name the method the route takes.
     #[test]
     fn an_action_route_refuses_a_get_and_does_not_act() {
-        let (pause, pause_response) = get("/api/system/pause");
+        let (stop, stop_response) = get("/api/system/stop");
         let (restart, _) = get("/api/system/restart");
         let (reset, _) = get("/api/system/factory_reset");
         settle();
-        assert_eq!((pause, restart, reset), (405, 405, 405));
-        assert!(pause_response.contains("Allow: POST\r\n"), "{pause_response}");
+        assert_eq!((stop, restart, reset), (405, 405, 405));
+        assert!(stop_response.contains("Allow: POST\r\n"), "{stop_response}");
         assert!(stop_reasons().is_empty());
         assert!(!reboot_requested());
     }
@@ -1252,7 +1252,7 @@ rusty_fork_test! {
 const SECTOR: [u8; crate::system::OTA_CHUNK_SIZE] = [0; crate::system::OTA_CHUNK_SIZE];
 
 /// Uploads the first chunk of an image through the service, and lets the
-/// manager handle the pause.
+/// manager handle the stop.
 fn upload_first_chunk(headers: &[&str]) -> (u16, std::string::String) {
     let mut all = std::vec![BASIC_ROOT, "X-OTA-Offset: 0"];
     all.extend_from_slice(headers);
@@ -1286,8 +1286,8 @@ fn ota_phase() -> OtaPhase {
     crate::ota::ota_session().snapshot().phase
 }
 
-/// The pause mask of a board that only an upload holds.
-fn ota_pause() -> StopReasons {
+/// The stop mask of a board that only an upload holds.
+fn ota_stop() -> StopReasons {
     StopReasons::default().assert(StopReason::OtaUpdate)
 }
 
@@ -1315,7 +1315,7 @@ rusty_fork_test! {
             std::format!("{{\"ok\":true,\"next\":{}}}", SECTOR.len())
         );
         assert_eq!(ota_phase(), OtaPhase::Uploading);
-        assert_eq!(stop_reasons(), ota_pause());
+        assert_eq!(stop_reasons(), ota_stop());
     }
 
     // The mock's reboot panics, which is how the test sees that the
@@ -1334,12 +1334,12 @@ rusty_fork_test! {
     // The first window sees the chunk that arrived, and the second sees
     // no progress.
     #[test]
-    fn the_watchdog_aborts_an_upload_that_stopped_and_resumes_mining() {
+    fn the_watchdog_aborts_an_upload_that_stopped_and_starts_mining() {
         let mock = MockOtaTarget::succeeds();
         let aborts = Arc::clone(&mock.aborts);
         register(mock);
         upload_first_chunk(&[]);
-        assert_eq!(stop_reasons(), ota_pause());
+        assert_eq!(stop_reasons(), ota_stop());
         let mut watchdog = watchdog();
 
         idle_window(&mut watchdog);
@@ -1369,7 +1369,7 @@ rusty_fork_test! {
 
         assert_eq!(aborts.load(Ordering::Relaxed), 0);
         assert_eq!(ota_phase(), OtaPhase::Uploading);
-        assert_eq!(stop_reasons(), ota_pause());
+        assert_eq!(stop_reasons(), ota_stop());
     }
 
     // A handler that holds the target is writing a chunk and cleans up
@@ -1387,7 +1387,7 @@ rusty_fork_test! {
         idle_window(&mut watchdog);
         settle();
         assert_eq!(aborts.load(Ordering::Relaxed), 0);
-        assert_eq!(stop_reasons(), ota_pause());
+        assert_eq!(stop_reasons(), ota_stop());
         drop(held);
         poll(&mut watchdog);
         assert_eq!(
@@ -1402,10 +1402,10 @@ rusty_fork_test! {
         assert!(stop_reasons().is_empty());
     }
 
-    // The one-request upload and a failed session hold the pause with no
+    // The one-request upload and a failed session hold the stop with no
     // chunk session open, and the watchdog must not end it for them.
     #[test]
-    fn the_watchdog_ends_no_pause_while_no_chunk_session_is_open() {
+    fn the_watchdog_ends_no_stop_while_no_chunk_session_is_open() {
         embassy_futures::block_on(service().manager.send(Message::OtaBegin));
         settle();
         let mut watchdog = watchdog();
@@ -1413,7 +1413,7 @@ rusty_fork_test! {
         idle_window(&mut watchdog);
         settle();
         assert_eq!(ota_phase(), OtaPhase::Idle);
-        assert_eq!(stop_reasons(), ota_pause());
+        assert_eq!(stop_reasons(), ota_stop());
     }
 }
 
@@ -1466,12 +1466,12 @@ rusty_fork_test! {
         for field in [
             "\"boardName\":\"test\",\"build\":\"test\",\"hostname\":\"test\",",
             "\"ip\":\"\",\"time\":\"\",\"asicCount\":1,\"asicModel\":\"TEST\",",
-            "\"ota\":null,\"miningState\":null,\"paused\":false,\"pauseReason\":null,",
+            "\"ota\":null,\"miningState\":null,\"stopped\":false,\"stopReason\":null,",
         ] {
             assert!(idle.contains(field), "{field} is not in {idle}");
         }
 
-        post("/api/system/pause", &[]);
+        post("/api/system/stop", &[]);
         post("/api/system/network", &network_body(&ubos_config::NetworkMode::Dhcp, "rig", false));
         settle();
         BOARD.with(|board| {
@@ -1480,17 +1480,17 @@ rusty_fork_test! {
             board.net.set_ntp_offset(NTP_OFFSET);
         });
 
-        let (_, paused) = get("/api/system/info");
+        let (_, stopped) = get("/api/system/info");
         for field in [
             "\"hostname\":\"rig\",",
             "\"ip\":\"10.0.0.2\",\"time\":\"01:01:01 UTC\",",
-            "\"paused\":true,\"pauseReason\":\"userRequest\",",
+            "\"stopped\":true,\"stopReason\":\"userRequest\",",
         ] {
-            assert!(paused.contains(field), "{field} is not in {paused}");
+            assert!(stopped.contains(field), "{field} is not in {stopped}");
         }
         let (_, dashboard) = get("/api/info");
         for field in [
-            "\"paused\":true,\"pause_reason\":\"userRequest\",",
+            "\"stopped\":true,\"stop_reason\":\"userRequest\",",
             "\"ip\":\"10.0.0.2\",\"mac\":\"02:00:00:00:00:ab\",\"time\":\"01:01:01 UTC\",",
         ] {
             assert!(dashboard.contains(field), "{field} is not in {dashboard}");

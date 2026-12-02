@@ -128,7 +128,7 @@ impl Section {
         ("voltage", "Voltage"),
         ("psu_fault", "PSU fault"),
         ("running", "Running"),
-        ("paused", "Paused"),
+        ("stopped", "Stopped"),
     ];
 
     /// Builds a section whose single item is [`Section::flattened_items`].

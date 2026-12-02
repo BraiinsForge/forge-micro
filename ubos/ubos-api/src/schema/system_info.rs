@@ -24,7 +24,7 @@ use serde::Serialize;
 use ubos_core::units::{FanPwm, FanRpm, Frequency, Hashrate, Shares, Voltage};
 
 use crate::hw_info::{HashboardIds, HwString};
-use crate::schema::state::{ApiMiningState, ApiPauseReason};
+use crate::schema::state::{ApiMiningState, ApiStopReason};
 
 /// OTA-related fields embedded in the system-info response.
 ///
@@ -180,12 +180,12 @@ pub struct SystemInfo<'response> {
     pub ota: Option<OtaInfo>,
     /// The miner's lifecycle state, or `null` before its first publish.
     pub mining_state: Option<ApiMiningState>,
-    /// `true` when mining is halted because at least one pause reason is
+    /// `true` when mining is stopped because at least one stop reason is
     /// active; `false` when mining is running normally.
-    pub paused: bool,
-    /// The highest-priority active pause reason, or `null` when `paused`
+    pub stopped: bool,
+    /// The highest-priority active stop reason, or `null` when `stopped`
     /// is `false`.
-    pub pause_reason: Option<ApiPauseReason>,
+    pub stop_reason: Option<ApiStopReason>,
     /// Hardware-identification fields: PSU model and the
     /// boot-time-captured version strings a board may publish.
     pub hw_info: HwInfo,

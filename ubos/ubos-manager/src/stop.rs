@@ -38,7 +38,7 @@ mod tests;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum StopReason {
-    /// Operator-requested stop via `POST /api/system/pause`.
+    /// Operator-requested stop via `POST /api/system/stop`.
     UserRequest,
     /// An over-the-air firmware update is in progress and is erasing flash.
     OtaUpdate,

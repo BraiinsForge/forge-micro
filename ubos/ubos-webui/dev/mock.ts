@@ -5,7 +5,7 @@
 // board. It is registered through Rsbuild's `dev.setupMiddlewares`.
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { ChainInfo, PauseReason } from '../web/lib/types';
+import type { ChainInfo, StopReason } from '../web/lib/types';
 
 type Middleware = (req: IncomingMessage, res: ServerResponse, next: () => void) => void;
 
@@ -18,8 +18,8 @@ let tick = 0;
 // re-arms it.
 let authed = true;
 
-// The halt states `info()` cycles through, `null` (running) included.
-const PAUSE_CYCLE: Array<PauseReason | null> = [null, 'dangerousTemperature', 'temperatureUnreadable'];
+// The stop states `info()` cycles through, `null` (running) included.
+const STOP_CYCLE: Array<StopReason | null> = [null, 'dangerousTemperature', 'temperatureUnreadable'];
 
 // A plausible /api/info body with light jitter so the chart animates.
 function info() {
@@ -30,7 +30,7 @@ function info() {
   // never disagree.
   const hashrate = CHAINS.reduce((sum, chain) => sum + chain.hashrate, 0);
   const powerIn = 3200 + Math.round(Math.sin(tick / 7) * 120);
-  const pauseReason = pauseAt(tick);
+  const stopReason = stopAt(tick);
   return {
     // The board name the API reports, not the brand: the brand reaches
     // the page from the declared brand directory, and a fixture that
@@ -47,9 +47,9 @@ function info() {
     psu_fault: false,
     pools: 0b001, // slot 0 alive
     net_confirm_seconds: 0,
-    running: pauseReason === null,
-    paused: pauseReason !== null,
-    pause_reason: pauseReason,
+    running: stopReason === null,
+    stopped: stopReason !== null,
+    stop_reason: stopReason,
     ip: '192.168.1.50',
     mac: 'de:ad:be:ef:00:01',
     time: new Date().toISOString().slice(0, 19).replace('T', ' '),
@@ -61,20 +61,20 @@ function info() {
   };
 }
 
-// Cycles the halt so the thermal clear control and the
+// Cycles the stop so the thermal clear control and the
 // temperatureUnreadable label stay reachable against the mock, the same
 // way the temperatures cycle without a live board.
-function pauseAt(at: number): PauseReason | null {
-  return PAUSE_CYCLE[Math.floor(at / 20) % PAUSE_CYCLE.length];
+function stopAt(at: number): StopReason | null {
+  return STOP_CYCLE[Math.floor(at / 20) % STOP_CYCLE.length];
 }
 
 // The temperatures of the tick `info()` last counted. No kind reads
-// while a halt stands, and the chip, the kind the mock's target names,
+// while a stop stands, and the chip, the kind the mock's target names,
 // also goes quiet for a stretch, so the hold while the PID has no reading
 // stays reachable.
 function temperatures() {
   const temperature = 62 + Math.round(Math.sin(tick / 9) * 3);
-  const stale = pauseAt(tick) !== null;
+  const stale = stopAt(tick) !== null;
   const chipQuiet = stale || Math.floor(tick / 15) % 3 === 2;
   return {
     chipMax: chipQuiet ? null : temperature + 8,

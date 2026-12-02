@@ -32,7 +32,7 @@ use ubos_mining::stats::{ChainSnapshot, MAX_CHAINS};
 
 use crate::hw_info::HwString;
 use crate::ota::{OtaPhase, OtaSessionSnapshot, OtaWritePhase, ResetDiag, ResetReason};
-use crate::schema::state::{ApiChainState, ApiMiningState, ApiPauseReason};
+use crate::schema::state::{ApiChainState, ApiMiningState, ApiStopReason};
 use crate::schema::system_info::OtaInfo;
 
 /// Full snapshot for `GET /api/info`.
@@ -81,11 +81,11 @@ pub struct ApiInfo {
     pub running: bool,
     /// The miner's lifecycle state, or `null` before its first publish.
     pub mining_state: Option<ApiMiningState>,
-    /// `true` while at least one pause reason is active.
-    pub paused: bool,
-    /// The highest-priority active pause reason, or `null` when `paused`
+    /// `true` while at least one stop reason is active.
+    pub stopped: bool,
+    /// The highest-priority active stop reason, or `null` when `stopped`
     /// is `false`.
-    pub pause_reason: Option<ApiPauseReason>,
+    pub stop_reason: Option<ApiStopReason>,
     /// One entry per chain the board wired up, in chain order.
     #[cfg_attr(feature = "schema", schemars(with = "&[ApiInfoChain]"))]
     pub chains: Vec<ApiInfoChain, MAX_CHAINS>,

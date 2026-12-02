@@ -192,7 +192,7 @@ values: under each mode, at a switch between the modes, and while a
 failsafe holds the fan at full. The crate documentation in
 `ubos/ubos-cooling/src/lib.rs` names the item that holds each rule.
 
-`API_VARIANT = "ubos-0.3"` (`ubos-api/src/schema/mod.rs`) ships on
+`API_VARIANT = "ubos-0.4"` (`ubos-api/src/schema/mod.rs`) ships on
 every versioned response. Clients dispatch on this string rather than
 treating ubos as a reference-device; the minor bumps on each schema-breaking
 change while pre-1.0.

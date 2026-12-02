@@ -107,7 +107,7 @@ pub(crate) const OTA_MAX_IMAGE_BYTES: u64 = 952 * 1024;
 const OTA_MIN_IMAGE_BYTES: u64 = 512;
 
 /// How long an upload waits for the miner to confirm that it stopped. The
-/// manager halts mining within one scheduler round-trip, so the bound only
+/// manager stops mining within one scheduler round-trip, so the bound only
 /// stops a wedged miner from hanging the request.
 const MINING_STOP_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -325,7 +325,7 @@ where
     .await
 }
 
-/// Handle a POST action endpoint that only logs and acks. Pause, resume
+/// Handle a POST action endpoint that only logs and acks. Stop, start
 /// and the overheat clear carry a `Manager` side effect and are
 /// dispatched separately.
 async fn handle_action<T, const N: usize>(
@@ -530,7 +530,7 @@ const EVENT_JSON_MAX: usize = 128;
 const DEF_JSON_MAX: usize = 256 + ubos_events::MAX_CAUSE_JSON;
 
 impl RestApiService {
-    /// Assert the OTA pause and wait for the miner to stop, which an upload does
+    /// Assert the OTA stop and wait for the miner to stop, which an upload does
     /// before it touches flash. Returns `false` if the miner does not stop in
     /// [`MINING_STOP_TIMEOUT`].
     async fn quiesce_mining(&self) -> bool {
@@ -596,7 +596,7 @@ impl RestApiService {
             .mining
             .state()
             .map(crate::schema::state::ApiMiningState::from);
-        let (paused, pause_reason) = crate::rest::pause_state(
+        let (stopped, stop_reason) = crate::rest::stop_state(
             self.thermal.is_dangerous(),
             self.mining.temperature_unreadable(),
             self.manager.stop_reasons(),
@@ -636,8 +636,8 @@ impl RestApiService {
             best_session_nonce_diff: 0,
             ota: ota_info,
             mining_state,
-            paused,
-            pause_reason,
+            stopped,
+            stop_reason,
             hw_info,
         };
 
@@ -809,11 +809,11 @@ impl RestApiService {
         write_ack_response(connection).await
     }
 
-    /// Handle `POST /api/system/resume`. `Start` lifts only the operator's
-    /// own pause, so a resume while the dangerous temperature flag is set
-    /// answers 409 rather than acking a halt that stands; see "The overheat
-    /// halt" in `docs/MINING.md`.
-    async fn handle_resume<T, const N: usize>(
+    /// Handle `POST /api/system/start`. `Start` lifts only the operator's
+    /// own stop, so a start while the dangerous temperature flag is set
+    /// answers 409 rather than acking a stop that stands; see "The overheat
+    /// stop" in `docs/MINING.md`.
+    async fn handle_start<T, const N: usize>(
         &self,
         connection: &mut Connection<'_, T, N>,
     ) -> Result<(), HttpError<T::Error>>
@@ -823,17 +823,17 @@ impl RestApiService {
         if self.thermal.is_dangerous() {
             return write_message(
                 connection,
-                Status::CONFLICT.with_message("an overheat halt stands; clear it to start"),
+                Status::CONFLICT.with_message("an overheat stop stands; clear it to start"),
             )
             .await;
         }
         crate::events::user_requested_start();
         self.manager.send(ManagerMessage::Start).await;
-        handle_action(connection, "resume").await
+        handle_action(connection, "start").await
     }
 
-    /// Handle `POST /api/system/thermal/clear`, which clears the halt and
-    /// starts mining. It logs the start as `handle_resume` does, because on
+    /// Handle `POST /api/system/thermal/clear`, which clears the stop and
+    /// starts mining. It logs the start as `handle_start` does, because on
     /// either route the operator asked for mining to start.
     async fn handle_thermal_clear<T, const N: usize>(
         &self,
@@ -866,7 +866,7 @@ impl RestApiService {
     }
 
     /// Ends an upload that failed partway with `error`. It records the error,
-    /// aborts the write of the target, resumes mining so the board keeps
+    /// aborts the write of the target, starts mining so the board keeps
     /// hashing, and answers the client, which is what every failure after
     /// `begin` does.
     async fn fail_upload<T, const N: usize>(
@@ -1062,7 +1062,7 @@ impl RestApiService {
     /// - Any other offset continues an existing session. The offset must equal
     ///   the number of bytes already written; a mismatch returns 409.
     ///
-    /// Mining stays stopped between chunks and is resumed only on an error or
+    /// Mining stays stopped between chunks and is started only on an error or
     /// via the reboot triggered by the final chunk.
     ///
     /// Error responses:
@@ -1303,12 +1303,12 @@ impl RestApiService {
             Route::SystemWifiScan | Route::SystemOtaWww => {
                 handle_not_implemented(connection, "unsupported on this platform").await
             }
-            Route::PauseAck => {
+            Route::StopAck => {
                 crate::events::user_paused();
                 self.manager.send(ManagerMessage::Stop).await;
-                handle_action(connection, "pause").await
+                handle_action(connection, "stop").await
             }
-            Route::ResumeAck => self.handle_resume(connection).await,
+            Route::StartAck => self.handle_start(connection).await,
             Route::ThermalClearAck => self.handle_thermal_clear(connection).await,
             Route::RestartAck => {
                 crate::events::user_restart();
@@ -1354,10 +1354,10 @@ pub(crate) enum Route {
     SystemWifiScan,
     /// `POST /api/system/OTAWWW`
     SystemOtaWww,
-    /// `POST /api/system/pause`
-    PauseAck,
-    /// `POST /api/system/resume`
-    ResumeAck,
+    /// `POST /api/system/stop`
+    StopAck,
+    /// `POST /api/system/start`
+    StartAck,
     /// `POST /api/system/thermal/clear`
     ThermalClearAck,
     /// `POST /api/system/restart`
@@ -1527,12 +1527,12 @@ pub(crate) const ROUTES: &[PathRoutes] = &[
         methods: &[(Method::Post, Endpoint::System(Route::SystemOtaWww))],
     },
     PathRoutes {
-        path: "/api/system/pause",
-        methods: &[(Method::Post, Endpoint::System(Route::PauseAck))],
+        path: "/api/system/stop",
+        methods: &[(Method::Post, Endpoint::System(Route::StopAck))],
     },
     PathRoutes {
-        path: "/api/system/resume",
-        methods: &[(Method::Post, Endpoint::System(Route::ResumeAck))],
+        path: "/api/system/start",
+        methods: &[(Method::Post, Endpoint::System(Route::StartAck))],
     },
     PathRoutes {
         path: "/api/system/thermal/clear",

@@ -35,8 +35,8 @@ pub enum Message {
     /// OTA pre-flight: clears the OTA-update stop after the update completes
     /// or is aborted.
     OtaEnd,
-    /// API: operator-issued start via `POST /api/system/resume`.
+    /// API: operator-issued start via `POST /api/system/start`.
     Start,
-    /// API: operator-issued stop via `POST /api/system/pause`.
+    /// API: operator-issued stop via `POST /api/system/stop`.
     Stop,
 }

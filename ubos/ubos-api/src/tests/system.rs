@@ -85,7 +85,7 @@ fn run_chunk_handler(
 
 /// Drive `handle_ota_chunk` at offset 0 as [`run_chunk_handler`] does,
 /// then let the manager of the board handle what the handler sent.
-/// Returns the status and the pause mask, which says whether the handler
+/// Returns the status and the stop mask, which says whether the handler
 /// left mining stopped.
 fn run_first_chunk_then_manager(
     content_length_header: usize,
@@ -121,8 +121,8 @@ const SECTOR: [u8; OTA_CHUNK_SIZE] = [0; OTA_CHUNK_SIZE];
 /// The length of [`SECTOR`] as the REST layer parses it.
 const SECTOR_LENGTH: Option<u64> = Some(OTA_CHUNK_SIZE as u64);
 
-/// The pause mask of a board that only an upload holds.
-fn ota_pause() -> StopReasons {
+/// The stop mask of a board that only an upload holds.
+fn ota_stop() -> StopReasons {
     StopReasons::default().assert(StopReason::OtaUpdate)
 }
 
@@ -204,7 +204,7 @@ fn route_table_lists_each_path_and_each_endpoint_once() {
 #[test]
 fn route_single_method_path_rejects_the_other_methods() {
     assert_eq!(allow_of(Method::Post, "/api/system/info"), "GET");
-    assert_eq!(allow_of(Method::Get, "/api/system/pause"), "POST");
+    assert_eq!(allow_of(Method::Get, "/api/system/stop"), "POST");
     assert_eq!(allow_of(Method::Get, "/api/system"), "PATCH");
     assert_eq!(allow_of(Method::Post, "/api/info"), "GET");
 }
@@ -456,7 +456,7 @@ rusty_fork_test! {
             run_first_chunk_then_manager(SECTOR.len(), &SECTOR, SECTOR_LENGTH, false);
         assert_eq!(status, 200);
         assert_eq!(registered_bytes_written(), Some(OTA_CHUNK_SIZE));
-        assert_eq!(reasons, ota_pause());
+        assert_eq!(reasons, ota_stop());
     }
 
     // Offset 0 on a live session restarts it: the old session is aborted
@@ -473,9 +473,9 @@ rusty_fork_test! {
     }
 
     // A board without the OTA partition layout refuses with 409, and mining
-    // resumes.
+    // starts.
     #[test]
-    fn ota_chunk_on_an_unprovisioned_board_returns_409_and_resumes_mining() {
+    fn ota_chunk_on_an_unprovisioned_board_returns_409_and_starts_mining() {
         register(MockOtaTarget::fails_begin(OtaError::NoPartitionTable));
         assert_eq!(
             run_first_chunk_then_manager(1, &[0u8], Some(1), true),
@@ -483,9 +483,9 @@ rusty_fork_test! {
         );
     }
 
-    // Any other `begin` failure answers 500, and mining resumes.
+    // Any other `begin` failure answers 500, and mining starts.
     #[test]
-    fn ota_chunk_begin_failure_returns_500_and_resumes_mining() {
+    fn ota_chunk_begin_failure_returns_500_and_starts_mining() {
         register(MockOtaTarget::fails_begin(OtaError::Flash));
         assert_eq!(
             run_first_chunk_then_manager(1, &[0u8], Some(1), true),
@@ -494,7 +494,7 @@ rusty_fork_test! {
     }
 
     // A body that ends before its `Content-Length` aborts the session with
-    // 400, and mining resumes.
+    // 400, and mining starts.
     #[test]
     fn ota_chunk_truncated_body_aborts_the_session() {
         let mock = MockOtaTarget::succeeds();
@@ -548,7 +548,7 @@ rusty_fork_test! {
 }
 
 // ---------------------------------------------------------------------------
-// SystemInfo paused / pause_reason serialization
+// SystemInfo stopped / stop_reason serialization
 // ---------------------------------------------------------------------------
 
 /// Build a default `HwInfo` for tests that do not exercise hardware
@@ -569,16 +569,16 @@ fn default_hw_info() -> crate::schema::system_info::HwInfo {
 
 /// A minimal `SystemInfo`, serialized.
 fn serialize_system_info(
-    paused: bool,
-    pause_reason: Option<crate::schema::state::ApiPauseReason>,
+    stopped: bool,
+    stop_reason: Option<crate::schema::state::ApiStopReason>,
     hw_info: crate::schema::system_info::HwInfo,
 ) -> std::string::String {
-    serialize_system_info_with_ota(paused, pause_reason, hw_info, "test", None)
+    serialize_system_info_with_ota(stopped, stop_reason, hw_info, "test", None)
 }
 
 fn serialize_system_info_with_ota(
-    paused: bool,
-    pause_reason: Option<crate::schema::state::ApiPauseReason>,
+    stopped: bool,
+    stop_reason: Option<crate::schema::state::ApiStopReason>,
     hw_info: crate::schema::system_info::HwInfo,
     build: &'static str,
     ota: Option<crate::schema::system_info::OtaInfo>,
@@ -608,8 +608,8 @@ fn serialize_system_info_with_ota(
         // The widest state string, so the worst-case measurement below
         // covers it.
         mining_state: Some(crate::schema::state::ApiMiningState::WaitingForPool),
-        paused,
-        pause_reason,
+        stopped,
+        stop_reason,
         hw_info,
     };
     let mut buf = [0u8; super::SCRATCH_SIZE];
@@ -619,15 +619,15 @@ fn serialize_system_info_with_ota(
 }
 
 #[test]
-fn system_info_running_serializes_paused_false_and_null_reason() {
+fn system_info_running_serializes_stopped_false_and_null_reason() {
     let json = serialize_system_info(false, None, default_hw_info());
     assert!(
-        json.contains("\"paused\":false"),
-        "expected paused:false in {json}"
+        json.contains("\"stopped\":false"),
+        "expected stopped:false in {json}"
     );
     assert!(
-        json.contains("\"pauseReason\":null"),
-        "expected pauseReason:null in {json}"
+        json.contains("\"stopReason\":null"),
+        "expected stopReason:null in {json}"
     );
 }
 
@@ -645,19 +645,19 @@ fn system_info_units_serialize_as_integers_under_their_names() {
 }
 
 #[test]
-fn system_info_user_request_serializes_paused_true_and_reason() {
+fn system_info_user_request_serializes_stopped_true_and_reason() {
     let json = serialize_system_info(
         true,
-        Some(crate::schema::state::ApiPauseReason::UserRequest),
+        Some(crate::schema::state::ApiStopReason::UserRequest),
         default_hw_info(),
     );
     assert!(
-        json.contains("\"paused\":true"),
-        "expected paused:true in {json}"
+        json.contains("\"stopped\":true"),
+        "expected stopped:true in {json}"
     );
     assert!(
-        json.contains("\"pauseReason\":\"userRequest\""),
-        "expected pauseReason:\"userRequest\" in {json}"
+        json.contains("\"stopReason\":\"userRequest\""),
+        "expected stopReason:\"userRequest\" in {json}"
     );
 }
 
@@ -764,7 +764,7 @@ fn worst_case_system_info_fits_the_scratch_buffer() {
 
     let json = serialize_system_info_with_ota(
         true,
-        Some(crate::schema::state::ApiPauseReason::TemperatureUnreadable),
+        Some(crate::schema::state::ApiStopReason::TemperatureUnreadable),
         hw_info,
         leaked(b'"', MAX_BUILD_ID_LEN),
         Some(ota),
@@ -827,7 +827,7 @@ const IMAGE_LENGTH: Option<u64> = Some(IMAGE.len() as u64);
 
 /// Drive `handle_ota` on the board with `body` under a `Content-Length`
 /// of `content_length_header`, then let the manager of the board handle
-/// what the handler sent. Returns the status and the pause mask.
+/// what the handler sent. Returns the status and the stop mask.
 ///
 /// `handler_content_length` is the length the REST layer parsed, apart from
 /// the header for the reason [`run_chunk_handler`] gives.
@@ -868,7 +868,7 @@ fn run_ota_handler(
     (status, stop_reasons())
 }
 
-/// Upload the whole [`IMAGE`] and return the status and the pause mask.
+/// Upload the whole [`IMAGE`] and return the status and the stop mask.
 fn upload_image() -> (u16, StopReasons) {
     run_ota_handler(IMAGE.len(), &IMAGE, IMAGE_LENGTH)
 }
@@ -905,7 +905,7 @@ rusty_fork_test! {
     }
 
     // A second upload that finds the target locked is refused with 409
-    // and leaves mining alone, because the first upload owns the pause.
+    // and leaves mining alone, because the first upload owns the stop.
     #[test]
     fn ota_while_another_upload_holds_the_target_returns_409() {
         register(MockOtaTarget::succeeds());
@@ -914,24 +914,24 @@ rusty_fork_test! {
     }
 
     // A board without the OTA partition layout refuses with 409, and
-    // mining resumes.
+    // mining starts.
     #[test]
-    fn ota_on_an_unprovisioned_board_returns_409_and_resumes_mining() {
+    fn ota_on_an_unprovisioned_board_returns_409_and_starts_mining() {
         register(MockOtaTarget::fails_begin(OtaError::NoPartitionTable));
         assert_eq!(upload_image(), (409, StopReasons::default()));
     }
 
-    // Any other `begin` failure answers 500, and mining resumes.
+    // Any other `begin` failure answers 500, and mining starts.
     #[test]
-    fn ota_begin_failure_returns_500_and_resumes_mining() {
+    fn ota_begin_failure_returns_500_and_starts_mining() {
         register(MockOtaTarget::fails_begin(OtaError::Flash));
         assert_eq!(upload_image(), (500, StopReasons::default()));
     }
 
     // A body that ends before its `Content-Length` aborts the session with
-    // 400 after the sectors that did arrive, and mining resumes.
+    // 400 after the sectors that did arrive, and mining starts.
     #[test]
-    fn ota_truncated_body_aborts_the_session_and_resumes_mining() {
+    fn ota_truncated_body_aborts_the_session_and_starts_mining() {
         let mock = MockOtaTarget::succeeds();
         let aborts = Arc::clone(&mock.aborts);
         register(mock);
@@ -942,9 +942,9 @@ rusty_fork_test! {
         assert_eq!(aborts.load(Ordering::Relaxed), 1);
     }
 
-    // A failed flash write aborts the session with 500, and mining resumes.
+    // A failed flash write aborts the session with 500, and mining starts.
     #[test]
-    fn ota_write_failure_aborts_the_session_and_resumes_mining() {
+    fn ota_write_failure_aborts_the_session_and_starts_mining() {
         let mock = MockOtaTarget::fails_writes(OtaError::Flash);
         let aborts = Arc::clone(&mock.aborts);
         register(mock);
@@ -953,9 +953,9 @@ rusty_fork_test! {
     }
 
     // An image whose `finish` fails aborts the session with 500, does not
-    // reboot, and mining resumes on the image that still runs.
+    // reboot, and mining starts on the image that still runs.
     #[test]
-    fn ota_finish_failure_aborts_without_rebooting_and_resumes_mining() {
+    fn ota_finish_failure_aborts_without_rebooting_and_starts_mining() {
         let mock = MockOtaTarget::fails_finish(OtaError::Flash);
         let aborts = Arc::clone(&mock.aborts);
         register(mock);
@@ -984,7 +984,7 @@ fn system_info_schema_uses_camel_case() {
     let schema = schemars::schema_for!(crate::schema::SystemInfo);
     let value = serde_json::to_value(&schema).expect("schema is JSON");
     let properties = value["properties"].as_object().expect("root is an object");
-    for key in ["apiVariant", "hwInfo", "uptimeSeconds", "pauseReason"] {
+    for key in ["apiVariant", "hwInfo", "uptimeSeconds", "stopReason"] {
         assert!(properties.contains_key(key), "missing key {key}");
     }
     let hw = &value["$defs"]["HwInfo"]["properties"]["hashboardIds"];

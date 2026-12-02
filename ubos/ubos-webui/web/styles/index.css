@@ -702,7 +702,7 @@ main > * {
 }
 
 /* Status card value: colored to match the mining state. Green while
-   running, orange for a safety pause, muted for an operator stop. */
+   running, orange for a safety stop, muted for an operator stop. */
 /* Only the reading takes the colour, so the target beside it reads as
    plain text. */
 .v .temp-ok {

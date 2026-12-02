@@ -332,7 +332,7 @@ pub(crate) fn panic_message(panic: &(dyn core::any::Any + Send)) -> std::string:
         .unwrap_or_default()
 }
 
-/// The pause mask the manager of the board published.
+/// The stop mask the manager of the board published.
 pub(crate) fn stop_reasons() -> ubos_manager::StopReasons {
     service().manager.stop_reasons()
 }

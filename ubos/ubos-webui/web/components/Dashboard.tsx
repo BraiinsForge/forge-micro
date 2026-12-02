@@ -4,7 +4,7 @@ import Chart from './Chart';
 import { tempKey, useDash } from '../lib/store';
 import { getConfig } from '../lib/api';
 import { fmtHr, fmtUp, fmtPower, fmtVolts } from '../lib/format';
-import { MC_PER_C, MINING_STATE_CLASS, MINING_STATE_LABEL, PAUSE_LABEL, SOURCE_LABEL, SOURCES } from '../lib/types';
+import { MC_PER_C, MINING_STATE_CLASS, MINING_STATE_LABEL, STOP_LABEL, SOURCE_LABEL, SOURCES } from '../lib/types';
 import type { ChainInfo, CoolingConfig, Info, Source, Statistic } from '../lib/types';
 
 // The colour of each kind's temperature line. The temperature card puts
@@ -32,20 +32,20 @@ interface Status {
 }
 
 function statusOf(info: Info | null): Status {
-  if (!info || info.paused == null) return { text: '–', cls: '', dot: false };
-  if (info.paused) {
+  if (!info || info.stopped == null) return { text: '–', cls: '', dot: false };
+  if (info.stopped) {
     return {
       // The union covers the reasons this page knows. The string comes
       // from the board, and a firmware ahead of its bundled dashboard
       // sends one the map lacks, so that reads as a plain stop rather
       // than an empty status.
-      text: info.pause_reason ? (PAUSE_LABEL[info.pause_reason] ?? 'Stopped') : 'Stopped',
-      cls: info.pause_reason === 'userRequest' ? 'stopped' : 'warn',
+      text: info.stop_reason ? (STOP_LABEL[info.stop_reason] ?? 'Stopped') : 'Stopped',
+      cls: info.stop_reason === 'userRequest' ? 'stopped' : 'warn',
     };
   }
-  // The pause axis above is the operator's and the safety loops'; the
+  // The stop axis above is the operator's and the safety loops'; the
   // miner's own lifecycle below says where bring-up stands. A state
-  // this page lacks reads as a plain stop, as `PAUSE_LABEL` does.
+  // this page lacks reads as a plain stop, as `STOP_LABEL` does.
   const state = info.mining_state ?? 'stopped';
   return {
     text: MINING_STATE_LABEL[state] ?? MINING_STATE_LABEL.stopped,
@@ -88,7 +88,7 @@ function StatCard({ label, value, cls, wide }: StatCardProps) {
   );
 }
 
-// The board's halt thresholds, one for each kind of reading it measures.
+// The board's stop thresholds, one for each kind of reading it measures.
 // The temperature card turns red when the hottest reading of a kind
 // reaches the threshold of that kind.
 interface TempThresholds {
@@ -158,7 +158,7 @@ export default function Dashboard({ shown }: DashboardProps) {
   }, [shown]);
 
   // The target's kind at its statistic, and the other kind at its
-  // hottest, which the halt judges. So the card's reading sits on the line
+  // hottest, which the stop judges. So the card's reading sits on the line
   // of its dot's colour.
   const pidTarget = cooling?.target;
   const statisticOf = (kind: Source): Statistic => (pidTarget?.source === kind ? pidTarget.statistic : 'max');

@@ -42,4 +42,4 @@ pub use system_temperature::SystemTemperature;
 
 /// Schema discriminator on every versioned response, so a machine client
 /// knows it is talking to a ubos device.
-pub const API_VARIANT: &str = "ubos-0.3";
+pub const API_VARIANT: &str = "ubos-0.4";

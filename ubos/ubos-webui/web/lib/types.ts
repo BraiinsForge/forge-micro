@@ -49,9 +49,9 @@ export interface Info {
   running?: boolean;
   /** The miner's lifecycle state; `null` before its first publish. */
   mining_state?: MiningState | null;
-  paused?: boolean;
-  /** The manager's dominant reason for the halt; `null` when running. */
-  pause_reason?: PauseReason | null;
+  stopped?: boolean;
+  /** The manager's dominant reason for the stop; `null` when running. */
+  stop_reason?: StopReason | null;
   ip?: string;
   mac?: string;
   time?: string;
@@ -80,22 +80,22 @@ export interface Temperature {
   pidSource: Source | null;
 }
 
-// The reasons the board halts mining for, as the API spells them. The
-// board treats these strings as an enum and `ApiPauseReason` in
+// The reasons the board stops mining for, as the API spells them. The
+// board treats these strings as an enum and `ApiStopReason` in
 // `ubos-api/src/schema/state.rs` is their source; a rename there is a
-// schema change. Every reader of `pause_reason` types against this union and
+// schema change. Every reader of `stop_reason` types against this union and
 // takes its label from the map below, so a misspelling on this page is
 // a type error rather than a control that silently never enables. The
 // guard is one-sided: it covers what this page writes, not what the
 // board sends, so a reader that displays a reason still falls back for
 // one the map lacks.
-export type PauseReason =
+export type StopReason =
   | 'dangerousTemperature'
   | 'temperatureUnreadable'
   | 'otaUpdate'
   | 'userRequest';
 
-export const PAUSE_LABEL: Record<PauseReason, string> = {
+export const STOP_LABEL: Record<StopReason, string> = {
   dangerousTemperature: 'Stopped - Overheating',
   temperatureUnreadable: 'Stopped - No temperature reading',
   otaUpdate: 'Stopped - Updating',
@@ -105,7 +105,7 @@ export const PAUSE_LABEL: Record<PauseReason, string> = {
 // The miner's lifecycle states, as the API spells them. `ApiMiningState`
 // in `ubos-api/src/schema/state.rs` is their source, so a rename there
 // is a schema change. The fallback for a state this page lacks is a plain
-// stop, the same way `PAUSE_LABEL` falls back.
+// stop, the same way `STOP_LABEL` falls back.
 export type MiningState = 'waitingForPool' | 'starting' | 'running' | 'stopped';
 
 export const MINING_STATE_LABEL: Record<MiningState, string> = {
@@ -144,7 +144,7 @@ export interface PoolConfig {
 /** Millicelsius in one degree. The API carries every config temperature in millicelsius. */
 export const MC_PER_C = 1000;
 
-// The dangerous thresholds are halt thresholds, one for each kind of
+// The dangerous thresholds are stop thresholds, one for each kind of
 // reading the machine measures, and null for a kind it does not read. The
 // board judges each kind it reads against its own threshold.
 export interface ThermalConfig {

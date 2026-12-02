@@ -72,16 +72,16 @@ impl From<MiningState> for ApiMiningState {
     }
 }
 
-/// Why mining is paused, as the `pause_reason` string of both info
+/// Why mining is stopped, as the `stop_reason` string of both info
 /// bodies. The dashboard reads these strings as an enum, so a rename
 /// is a schema change.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
-pub enum ApiPauseReason {
+pub enum ApiStopReason {
     /// Chip temperature at or above the dangerous threshold.
     DangerousTemperature,
-    /// An operator asked for the halt.
+    /// An operator asked for the stop.
     UserRequest,
     /// A firmware update is erasing flash.
     OtaUpdate,
@@ -89,7 +89,7 @@ pub enum ApiPauseReason {
     TemperatureUnreadable,
 }
 
-impl From<StopReason> for ApiPauseReason {
+impl From<StopReason> for ApiStopReason {
     fn from(reason: StopReason) -> Self {
         match reason {
             StopReason::UserRequest => Self::UserRequest,

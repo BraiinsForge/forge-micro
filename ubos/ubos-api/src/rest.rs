@@ -42,7 +42,7 @@ use ubos_http::{
 };
 
 use crate::schema::info::{ApiInfo, ApiInfoChain, ApiInfoOta};
-use crate::schema::state::{ApiMiningState, ApiPauseReason};
+use crate::schema::state::{ApiMiningState, ApiStopReason};
 use crate::system::{Dashboard, DispatchOutcome, Endpoint, Upload, route};
 
 /// The path prefix every route in this crate lives under; the router and
@@ -58,25 +58,25 @@ ubos_mdns::declare_service!(
     }
 );
 
-/// Whether the board is paused and the reason it gives, for both info
+/// Whether the board is stopped and the reason it gives, for both info
 /// bodies. `dangerous` is the flag of thermal and `unreadable` is the
 /// rail cut that mining makes when no temperature reading is left. The
 /// two lead every reason the manager holds, because the manager holds
 /// neither, and a board reads the same on either route.
-pub(crate) fn pause_state(
+pub(crate) fn stop_state(
     dangerous: bool,
     unreadable: bool,
     reasons: ubos_manager::StopReasons,
-) -> (bool, Option<ApiPauseReason>) {
+) -> (bool, Option<ApiStopReason>) {
     if dangerous {
-        return (true, Some(ApiPauseReason::DangerousTemperature));
+        return (true, Some(ApiStopReason::DangerousTemperature));
     }
     if unreadable {
-        return (true, Some(ApiPauseReason::TemperatureUnreadable));
+        return (true, Some(ApiStopReason::TemperatureUnreadable));
     }
     (
         !reasons.is_empty(),
-        reasons.dominant().map(ApiPauseReason::from),
+        reasons.dominant().map(ApiStopReason::from),
     )
 }
 
@@ -194,7 +194,7 @@ impl RestApiService {
         let chain_readings = self.thermal.chains();
         let fan = self.cooling.current();
         let psu_reading = self.psu.current();
-        let (paused, pause_reason) = pause_state(
+        let (stopped, stop_reason) = stop_state(
             self.thermal.is_dangerous(),
             self.mining.temperature_unreadable(),
             self.manager.stop_reasons(),
@@ -223,8 +223,8 @@ impl RestApiService {
             net_confirm_seconds: self.config.pending_seconds_remaining(),
             running: matches!(mining_state, Some(ubos_mining::MiningState::Running)),
             mining_state: mining_state.map(ApiMiningState::from),
-            paused,
-            pause_reason,
+            stopped,
+            stop_reason,
             // One entry per chain the board wired up. The snapshot holds
             // at most `MAX_CHAINS` of them, so `collect` cannot overflow
             // the vector.
@@ -544,7 +544,7 @@ macro_rules! sync_credentials_task {
 }
 
 /// A chunk-ack upload that makes no progress for this long is abandoned:
-/// the watcher aborts it and resumes mining, so a vanished client does
+/// the watcher aborts it and starts mining, so a vanished client does
 /// not strand the board stopped.
 const OTA_SESSION_IDLE_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -577,12 +577,12 @@ pub async fn run_ota_session_watchdog(manager: ManagerHandle) -> ! {
             }
             crate::ota::ota_session().timeout();
             // Sent under the target mutex, so a fresh offset-0 chunk cannot
-            // stop mining between this abort and the resume and then be
-            // resumed by it.
+            // stop mining between this abort and the start and then be
+            // started by it.
             manager.send(ManagerMessage::OtaEnd).await;
             drop(guard);
             warn!(
-                "OTA: chunk session idle for {}s; aborting and resuming mining",
+                "OTA: chunk session idle for {}s; aborting and starting mining",
                 OTA_SESSION_IDLE_TIMEOUT.as_secs(),
             );
         }

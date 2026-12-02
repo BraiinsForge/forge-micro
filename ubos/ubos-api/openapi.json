@@ -219,21 +219,6 @@
             ],
             "description": "OTA slot and session state. The key is left out on a board with no\nOTA target, and the dashboard renders its firmware card only when\nthe key is present."
           },
-          "pause_reason": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ApiPauseReason"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The highest-priority active pause reason, or `null` when `paused`\nis `false`."
-          },
-          "paused": {
-            "description": "`true` while at least one pause reason is active.",
-            "type": "boolean"
-          },
           "pools": {
             "description": "Bitmask of live pool slots: bit N is set when pool N is alive.",
             "format": "uint8",
@@ -281,6 +266,21 @@
             "description": "`true` while the miner is in its running state.",
             "type": "boolean"
           },
+          "stop_reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApiStopReason"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The highest-priority active stop reason, or `null` when `stopped`\nis `false`."
+          },
+          "stopped": {
+            "description": "`true` while at least one stop reason is active.",
+            "type": "boolean"
+          },
           "time": {
             "description": "UTC wall-clock time as `HH:MM:SS UTC`, or empty before NTP\nsynchronizes.",
             "maxLength": 24,
@@ -308,8 +308,8 @@
           "net_confirm_seconds",
           "running",
           "mining_state",
-          "paused",
-          "pause_reason",
+          "stopped",
+          "stop_reason",
           "chains",
           "ip",
           "mac",
@@ -499,31 +499,6 @@
           }
         ]
       },
-      "ApiPauseReason": {
-        "description": "Why mining is paused, as the `pause_reason` string of both info\nbodies. The dashboard reads these strings as an enum, so a rename\nis a schema change.",
-        "oneOf": [
-          {
-            "const": "dangerousTemperature",
-            "description": "Chip temperature at or above the dangerous threshold.",
-            "type": "string"
-          },
-          {
-            "const": "userRequest",
-            "description": "An operator asked for the halt.",
-            "type": "string"
-          },
-          {
-            "const": "otaUpdate",
-            "description": "A firmware update is erasing flash.",
-            "type": "string"
-          },
-          {
-            "const": "temperatureUnreadable",
-            "description": "A temperature sensor that owes a reading is not giving one.",
-            "type": "string"
-          }
-        ]
-      },
       "ApiSeverity": {
         "description": "Severity of an event as the `sev` string.",
         "oneOf": [
@@ -540,6 +515,31 @@
           {
             "const": "error",
             "description": "A condition that stopped mining or caused a fault.",
+            "type": "string"
+          }
+        ]
+      },
+      "ApiStopReason": {
+        "description": "Why mining is stopped, as the `stop_reason` string of both info\nbodies. The dashboard reads these strings as an enum, so a rename\nis a schema change.",
+        "oneOf": [
+          {
+            "const": "dangerousTemperature",
+            "description": "Chip temperature at or above the dangerous threshold.",
+            "type": "string"
+          },
+          {
+            "const": "userRequest",
+            "description": "An operator asked for the stop.",
+            "type": "string"
+          },
+          {
+            "const": "otaUpdate",
+            "description": "A firmware update is erasing flash.",
+            "type": "string"
+          },
+          {
+            "const": "temperatureUnreadable",
+            "description": "A temperature sensor that owes a reading is not giving one.",
             "type": "string"
           }
         ]
@@ -1731,21 +1731,6 @@
             ],
             "description": "OTA slot information, or `null` on a board without a dual-slot\nlayout."
           },
-          "pauseReason": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ApiPauseReason"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The highest-priority active pause reason, or `null` when `paused`\nis `false`."
-          },
-          "paused": {
-            "description": "`true` when mining is halted because at least one pause reason is\nactive; `false` when mining is running normally.",
-            "type": "boolean"
-          },
           "poolsBitmap": {
             "description": "Bitmask of connected pool slots; bit N is set when pool N is\nalive.",
             "format": "uint8",
@@ -1770,6 +1755,21 @@
             "format": "uint64",
             "minimum": 0,
             "type": "integer"
+          },
+          "stopReason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApiStopReason"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The highest-priority active stop reason, or `null` when `stopped`\nis `false`."
+          },
+          "stopped": {
+            "description": "`true` when mining is stopped because at least one stop reason is\nactive; `false` when mining is running normally.",
+            "type": "boolean"
           },
           "time": {
             "description": "UTC wall-clock time as an `HH:MM:SS UTC` string, or empty if NTP\nhas not yet synchronized.",
@@ -1806,8 +1806,8 @@
           "bestSessionNonceDiff",
           "ota",
           "miningState",
-          "paused",
-          "pauseReason",
+          "stopped",
+          "stopReason",
           "hwInfo"
         ],
         "type": "object"
@@ -2227,7 +2227,7 @@
   "info": {
     "description": "The /api/* surface of the ubos firmware. Generated from the Rust wire types by the ubos-api host tests.",
     "title": "ubos REST API",
-    "version": "ubos-0.3"
+    "version": "ubos-0.4"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -3354,60 +3354,6 @@
         "summary": "Revert a pending network preview"
       }
     },
-    "/api/system/pause": {
-      "post": {
-        "parameters": [
-          {
-            "description": "Required for a session client; a Basic client is exempt.",
-            "in": "header",
-            "name": "X-CSRF-Token",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GenericResponse"
-                }
-              }
-            },
-            "description": "Acknowledged"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GenericResponse"
-                }
-              }
-            },
-            "description": "Not on the allow-list or not authenticated"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GenericResponse"
-                }
-              }
-            },
-            "description": "CSRF token invalid or missing"
-          },
-          "405": {
-            "description": "Method not allowed on this path"
-          },
-          "413": {
-            "description": "Body exceeds the request buffer"
-          }
-        },
-        "summary": "Stop mining"
-      }
-    },
     "/api/system/restart": {
       "post": {
         "parameters": [
@@ -3462,7 +3408,41 @@
         "summary": "Reboot once the response is sent"
       }
     },
-    "/api/system/resume": {
+    "/api/system/scoreboard": {
+      "get": {
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SystemScoreboardEntry"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Scoreboard entries"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenericResponse"
+                }
+              }
+            },
+            "description": "Not on the allow-list or not authenticated"
+          },
+          "405": {
+            "description": "Method not allowed on this path"
+          }
+        },
+        "summary": "Best shares"
+      }
+    },
+    "/api/system/start": {
       "post": {
         "parameters": [
           {
@@ -3517,47 +3497,13 @@
                 }
               }
             },
-            "description": "An overheat halt stands; clear it first"
+            "description": "An overheat stop stands; clear it first"
           },
           "413": {
             "description": "Body exceeds the request buffer"
           }
         },
         "summary": "Start mining"
-      }
-    },
-    "/api/system/scoreboard": {
-      "get": {
-        "parameters": [],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/SystemScoreboardEntry"
-                  },
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Scoreboard entries"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GenericResponse"
-                }
-              }
-            },
-            "description": "Not on the allow-list or not authenticated"
-          },
-          "405": {
-            "description": "Method not allowed on this path"
-          }
-        },
-        "summary": "Best shares"
       }
     },
     "/api/system/statistics": {
@@ -3589,6 +3535,60 @@
           }
         },
         "summary": "Time series ring"
+      }
+    },
+    "/api/system/stop": {
+      "post": {
+        "parameters": [
+          {
+            "description": "Required for a session client; a Basic client is exempt.",
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenericResponse"
+                }
+              }
+            },
+            "description": "Acknowledged"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenericResponse"
+                }
+              }
+            },
+            "description": "Not on the allow-list or not authenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenericResponse"
+                }
+              }
+            },
+            "description": "CSRF token invalid or missing"
+          },
+          "405": {
+            "description": "Method not allowed on this path"
+          },
+          "413": {
+            "description": "Body exceeds the request buffer"
+          }
+        },
+        "summary": "Stop mining"
       }
     },
     "/api/system/temperature": {
@@ -3704,7 +3704,7 @@
             "description": "Body exceeds the request buffer"
           }
         },
-        "summary": "Clear an overheat halt and start mining"
+        "summary": "Clear an overheat stop and start mining"
       }
     },
     "/api/system/wifi/scan": {

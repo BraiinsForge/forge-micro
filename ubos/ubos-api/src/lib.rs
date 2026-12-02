@@ -66,9 +66,12 @@ mod board;
 #[path = "tests/mock_ota.rs"]
 mod mock_ota;
 
+// `user_paused` and `user_cleared_thermal_halt` keep their names: the code
+// of an event is the hash of its name, so a new name would leave the
+// records of an older firmware without a text.
 ubos_events::events! {
-    user_paused()               info = "User paused mining",
+    user_paused()               info = "User stopped mining",
     user_requested_start()      info = "User requested mining start",
     user_restart()              warn = "User-requested restart",
-    user_cleared_thermal_halt() warn = "User cleared the dangerous-temperature halt",
+    user_cleared_thermal_halt() warn = "User cleared the dangerous-temperature stop",
 }

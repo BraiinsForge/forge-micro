@@ -18,21 +18,21 @@ export default function ActionMenu({ boardNotice }: ActionMenuProps) {
   const wrapRef = useRef<HTMLDivElement>(null); // menu wrapper, for outside-click detection
 
   // Start/Stop disabled states. Both buttons stay live until the info
-  // endpoint answers; an OTA pause locks both.
-  const paused = dash.info?.paused;
+  // endpoint answers; an OTA stop locks both.
+  const stopped = dash.info?.stopped;
   const running = dash.info?.running;
-  const reason = dash.info?.pause_reason;
-  // While the miner waits for a pool, nothing is paused and nothing
-  // runs, so Start would resume a manager that is not halted. The
+  const reason = dash.info?.stop_reason;
+  // While the miner waits for a pool, nothing is stopped and nothing
+  // runs, so Start would start a manager that is not stopped. The
   // miner leaves that state by itself once a pool holds a job.
   const waitingForPool = dash.info?.mining_state === 'waitingForPool';
   // The last sample read neither kind, so the chip temperature stopped
   // with the board.
   const temperature = dash.temperature;
   const noReading = temperature?.chipMax == null && temperature?.hashboardMax == null;
-  // See "The overheat halt" in docs/MINING.md. An
-  // overheat stop does not answer to a bare resume, so Start opens
-  // the confirm step below and the confirm clears the halt and starts.
+  // See "The overheat stop" in docs/MINING.md. An
+  // overheat stop does not answer to a bare start, so Start opens
+  // the confirm step below and the confirm clears the stop and starts.
   const overheated = reason === 'dangerousTemperature';
   // Start is inert against an unreadable-sensor stop, and "The
   // unreadable temperature" in docs/MINING.md says why this menu
@@ -46,14 +46,14 @@ export default function ActionMenu({ boardNotice }: ActionMenuProps) {
   // leaves it disabled. The severity order both tests rest on is in
   // the MINING.md section named above.
   function startIsDisabled(): boolean | undefined {
-    if (paused == null) return false;
-    if (!paused) return running || waitingForPool;
+    if (stopped == null) return false;
+    if (!stopped) return running || waitingForPool;
     return reason !== 'userRequest' && !overheated;
   }
   const startDisabled = startIsDisabled();
-  // Stop does not consult running: it asserts the operator pause, which
+  // Stop does not consult running: it asserts the operator stop, which
   // also interrupts bring-up and the automatic retries before mining starts.
-  const stopDisabled = paused ?? false;
+  const stopDisabled = stopped ?? false;
 
   function close() {
     setOpen(false);
@@ -156,7 +156,7 @@ export default function ActionMenu({ boardNotice }: ActionMenuProps) {
               setMsg('');
               return;
             }
-            act('/api/system/resume', 'Start', () => setConfirming('thermal'));
+            act('/api/system/start', 'Start', () => setConfirming('thermal'));
           }}
         >
           <svg class="navIcon" aria-hidden="true">
@@ -168,7 +168,7 @@ export default function ActionMenu({ boardNotice }: ActionMenuProps) {
           type="button"
           class={'actItem' + (confirming ? ' hide' : '')}
           disabled={stopDisabled}
-          onClick={() => act('/api/system/pause', 'Stop')}
+          onClick={() => act('/api/system/stop', 'Stop')}
         >
           <svg class="navIcon" aria-hidden="true">
             <use href="#iPause" />

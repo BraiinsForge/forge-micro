@@ -125,7 +125,7 @@ export default function ConfigSystem({ api, boardNotice }: ConfigSystemProps) {
           }
           if (attempt === MAX_RETRIES) {
             return otaFail(
-              'Upload failed because of a network error. The board will resume mining shortly.'
+              'Upload failed because of a network error. The board will start mining shortly.'
             );
           }
         }

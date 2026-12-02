@@ -110,7 +110,7 @@ The operator acknowledges the flag with
 and then sends `Start` to the manager, so a pause that the operator
 holds ends with the halt.
 
-A bare `POST /api/system/resume` while the flag is set is refused with
+A bare `POST /api/system/start` while the flag is set is refused with
 409, because `Start` alone clears only the pause of the operator and
 leaves mining halted.
 

@@ -442,18 +442,18 @@ fn operations() -> Vec<Operation> {
             None,
             std::vec![UNSUPPORTED],
         ),
-        action(Route::PauseAck, "Stop mining"),
+        action(Route::StopAck, "Stop mining"),
         served(
-            Route::ResumeAck,
+            Route::StartAck,
             "Start mining",
             Auth::Csrf,
             &[],
             None,
-            std::vec![ACK, error(409, "An overheat halt stands; clear it first")],
+            std::vec![ACK, error(409, "An overheat stop stands; clear it first")],
         ),
         action(
             Route::ThermalClearAck,
-            "Clear an overheat halt and start mining"
+            "Clear an overheat stop and start mining"
         ),
         action(Route::RestartAck, "Reboot once the response is sent"),
         action(Route::FactoryReset, "Wipe persisted config and reboot"),
@@ -690,7 +690,7 @@ fn bodies_follow_the_serialize_contract() {
     let required = schemas["ApiInfo"]["required"]
         .as_array()
         .expect("ApiInfo lists its required keys");
-    assert!(required.contains(&json!("pause_reason")), "{required:?}");
+    assert!(required.contains(&json!("stop_reason")), "{required:?}");
 }
 
 // A bounded array states its capacity, so a client learns why a

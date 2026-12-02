@@ -16,7 +16,7 @@
     "voltage": 12.1,
     "psu_fault": false,
     "running": true,
-    "paused": false,
+    "stopped": false,
     "ip": "10.0.0.5",
     "mac": "aa:bb:cc:dd:ee:ff",
     "build": "abc123def456-260710100000",
