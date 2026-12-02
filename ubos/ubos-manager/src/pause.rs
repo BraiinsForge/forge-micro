@@ -19,10 +19,10 @@
 
 //! Pause reason types and bitmask type.
 //!
-//! Both are manager-private vocabulary: only `run_manager` constructs
-//! them, from the [`Message`]s it receives. The dangerous temperature
-//! flag of `ubos-thermal` and the unreadable temperature rail cut of
-//! `ubos-mining` halt mining without passing through here.
+//! Only `run_manager` writes the published mask, from the [`Message`]s
+//! it receives, and every other task reads a copy. The dangerous
+//! temperature flag of `ubos-thermal` and the unreadable temperature
+//! rail cut of `ubos-mining` halt mining without passing through here.
 
 use crate::message::Message;
 
@@ -56,11 +56,8 @@ pub struct PauseReasons(u8);
 
 impl PauseReasons {
     /// Apply a `Message` to this mask, returning the new mask.
-    ///
-    /// Public so that a host test in a consuming crate can stand in for
-    /// the manager without a second copy of [`effect`].
     #[must_use]
-    pub fn apply(self, message: Message) -> Self {
+    pub(crate) fn apply(self, message: Message) -> Self {
         let (reason, asserted) = effect(message);
         if asserted {
             self.assert(reason)

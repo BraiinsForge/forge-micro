@@ -20,9 +20,8 @@
 //! Wire-level command type for the manager.
 //!
 //! A [`Message`] is the only thing senders construct, and each variant is
-//! a fact or an intent. A sender never spells a `PauseReason`, which is
-//! manager-private vocabulary: see `docs/ARCHITECTURE.md` ("Domain
-//! messages, not bit-manipulation").
+//! a fact or an intent. A sender never constructs a `PauseReason`: see
+//! `docs/ARCHITECTURE.md` ("Domain messages, not bit-manipulation").
 
 /// Wire-level command sent to the manager via `Handle::send`.
 ///

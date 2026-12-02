@@ -36,7 +36,7 @@ extern crate std;
 mod handle;
 pub(crate) mod manager;
 pub(crate) mod message;
-pub mod pause;
+pub(crate) mod pause;
 
 pub use handle::{Handle, PauseSubscription, Runner};
 pub use manager::run_manager;
