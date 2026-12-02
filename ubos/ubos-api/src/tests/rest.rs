@@ -43,6 +43,7 @@ use crate::rest::{API_INFO_BODY_BUFFER_SIZE, CONFIG_RESPONSE_BUFFER_SIZE};
 use crate::schema::info::{ApiInfo, ApiInfoChain, ApiInfoOta};
 use crate::schema::state::{ApiChainState, ApiMiningState, ApiPauseReason};
 use rusty_fork::rusty_fork_test;
+use ubos_http::Method;
 use ubos_manager::{Message, PauseReason, PauseReasons};
 use ubos_mining::MiningState;
 use ubos_mining::stats::ChainPresence;
@@ -590,7 +591,7 @@ rusty_fork_test! {
     #[test]
     fn a_peer_outside_the_allow_list_is_refused_before_its_credentials() {
         let wan = core::net::IpAddr::V4(core::net::Ipv4Addr::new(8, 8, 8, 8));
-        let (status, response) = request(wan, "GET", "/api/info", &[BASIC_ROOT], &[]);
+        let (status, response) = request(wan, Method::Get, "/api/info", &[BASIC_ROOT], &[]);
         assert_eq!(status, 401);
         assert!(
             response.contains("not in allowed network range"),
@@ -600,27 +601,27 @@ rusty_fork_test! {
 
     #[test]
     fn a_request_without_credentials_is_challenged() {
-        let (status, response) = request(LAN_PEER, "GET", "/api/info", &[], &[]);
+        let (status, response) = request(LAN_PEER, Method::Get, "/api/info", &[], &[]);
         assert_eq!(status, 401);
         assert!(response.contains("WWW-Authenticate: Basic"), "{response}");
     }
 
     #[test]
     fn basic_auth_reaches_the_routes() {
-        let (status, _) = request(LAN_PEER, "GET", "/api/system/none", &[BASIC_ROOT], &[]);
+        let (status, _) = request(LAN_PEER, Method::Get, "/api/system/none", &[BASIC_ROOT], &[]);
         assert_eq!(status, 404);
     }
 
     #[test]
     fn a_basic_auth_change_needs_no_csrf_token() {
-        let (status, _) = request(LAN_PEER, "POST", "/api/system/identify", &[BASIC_ROOT], &[]);
+        let (status, _) = request(LAN_PEER, Method::Post, "/api/system/identify", &[BASIC_ROOT], &[]);
         assert_eq!(status, 200);
     }
 
     #[test]
     fn a_session_change_without_a_csrf_token_is_forbidden() {
         let (cookie, _) = session_headers();
-        let (status, _) = request(LAN_PEER, "POST", "/api/system/identify", &[&cookie], &[]);
+        let (status, _) = request(LAN_PEER, Method::Post, "/api/system/identify", &[&cookie], &[]);
         assert_eq!(status, 403);
     }
 
@@ -628,8 +629,8 @@ rusty_fork_test! {
     fn a_session_change_with_its_csrf_token_passes_once() {
         let (cookie, csrf) = session_headers();
         let headers = [cookie.as_str(), csrf.as_str()];
-        let (first, _) = request(LAN_PEER, "POST", "/api/system/identify", &headers, &[]);
-        let (replay, _) = request(LAN_PEER, "POST", "/api/system/identify", &headers, &[]);
+        let (first, _) = request(LAN_PEER, Method::Post, "/api/system/identify", &headers, &[]);
+        let (replay, _) = request(LAN_PEER, Method::Post, "/api/system/identify", &headers, &[]);
         assert_eq!(first, 200);
         assert_eq!(replay, 403, "a CSRF token is good for one change");
     }
@@ -643,12 +644,12 @@ rusty_fork_test! {
         let oversized = std::vec![b'x'; CONFIG_RESPONSE_BUFFER_SIZE + 1];
         let (refused, _) = request(
             LAN_PEER,
-            "POST",
+            Method::Post,
             "/api/system/identify",
             &headers,
             &oversized,
         );
-        let (after, _) = request(LAN_PEER, "POST", "/api/system/identify", &headers, &[]);
+        let (after, _) = request(LAN_PEER, Method::Post, "/api/system/identify", &headers, &[]);
         assert_eq!(refused, 413);
         assert_eq!(after, 200, "the token survives the refused request");
     }
@@ -659,10 +660,10 @@ rusty_fork_test! {
     fn only_the_first_ota_chunk_of_a_session_needs_a_csrf_token() {
         let (cookie, _) = session_headers();
         let path = "/api/system/OTA/chunk";
-        let (start, _) = request(LAN_PEER, "POST", path, &[&cookie, "X-OTA-Offset: 0"], &[]);
+        let (start, _) = request(LAN_PEER, Method::Post, path, &[&cookie, "X-OTA-Offset: 0"], &[]);
         let (continuation, response) = request(
             LAN_PEER,
-            "POST",
+            Method::Post,
             path,
             &[&cookie, "X-OTA-Offset: 4096"],
             &[],
@@ -677,7 +678,7 @@ rusty_fork_test! {
         let path = "/api/system/OTA/chunk";
         let (status, response) = request(
             LAN_PEER,
-            "POST",
+            Method::Post,
             path,
             &[BASIC_ROOT, "X-OTA-Offset: x"],
             &[1],
@@ -696,7 +697,7 @@ rusty_fork_test! {
     fn an_ota_chunk_path_with_a_query_string_is_still_a_chunk_upload() {
         let (status, response) = request(
             LAN_PEER,
-            "POST",
+            Method::Post,
             "/api/system/OTA/chunk?attempt=2",
             &[BASIC_ROOT, "X-OTA-Offset: x"],
             &[1],
@@ -712,7 +713,7 @@ rusty_fork_test! {
     // the body is still the whole envelope.
     #[test]
     fn events_without_a_ring_are_an_empty_list() {
-        let (status, response) = request(LAN_PEER, "GET", "/api/system/events", &[BASIC_ROOT], &[]);
+        let (status, response) = request(LAN_PEER, Method::Get, "/api/system/events", &[BASIC_ROOT], &[]);
         assert_eq!(status, 200);
         assert_eq!(event_seqs(&response), std::vec::Vec::<u32>::new());
         assert!(response.contains("{\"events\":["), "{response}");
@@ -724,7 +725,7 @@ rusty_fork_test! {
     #[test]
     fn events_stream_every_record_across_batches() {
         record_events(RECORDED_EVENTS);
-        let (status, response) = request(LAN_PEER, "GET", "/api/system/events", &[BASIC_ROOT], &[]);
+        let (status, response) = request(LAN_PEER, Method::Get, "/api/system/events", &[BASIC_ROOT], &[]);
         assert_eq!(status, 200);
         assert_eq!(
             event_seqs(&response),
@@ -740,14 +741,14 @@ rusty_fork_test! {
         let since = RECORDED_EVENTS - 2;
         let (_, newer) = request(
             LAN_PEER,
-            "GET",
+            Method::Get,
             &std::format!("/api/system/events?since={since}"),
             &[BASIC_ROOT],
             &[],
         );
         let (_, none) = request(
             LAN_PEER,
-            "GET",
+            Method::Get,
             &std::format!("/api/system/events?since={RECORDED_EVENTS}"),
             &[BASIC_ROOT],
             &[],
@@ -889,7 +890,7 @@ rusty_fork_test! {
     #[test]
     fn a_route_with_two_methods_names_both_when_it_refuses_a_third() {
         let (status, response) =
-            request(LAN_PEER, "DELETE", "/api/system/network", &[BASIC_ROOT], &[]);
+            request(LAN_PEER, Method::Delete, "/api/system/network", &[BASIC_ROOT], &[]);
         assert_eq!(status, 405);
         assert!(response.contains("Allow: GET, POST\r\n"), "{response}");
     }
@@ -910,7 +911,7 @@ rusty_fork_test! {
         let (dismiss, dismiss_response) = post("/api/system/blockFound/dismiss", &[]);
         let (patch, patch_response) = request(
             LAN_PEER,
-            "PATCH",
+            Method::Patch,
             "/api/system",
             &[BASIC_ROOT],
             b"{\"hostname\":\"rig\"}",
@@ -933,12 +934,12 @@ rusty_fork_test! {
         settle();
         assert_eq!(committed().network.hostname.as_str(), "rig");
         let (cookie, csrf) = session_headers();
-        let (before, _) = request(LAN_PEER, "GET", "/api/info", &[&cookie], &[]);
+        let (before, _) = request(LAN_PEER, Method::Get, "/api/info", &[&cookie], &[]);
         assert_eq!(before, 200);
 
         let (status, response) = request(
             LAN_PEER,
-            "POST",
+            Method::Post,
             "/api/system/factory_reset",
             &[&cookie, &csrf],
             &[],
@@ -948,7 +949,7 @@ rusty_fork_test! {
         assert_eq!((status, body(&response)), (200, ACK));
         assert_eq!(committed(), defaults);
         assert!(reboot_requested());
-        let (after, _) = request(LAN_PEER, "GET", "/api/info", &[&cookie], &[]);
+        let (after, _) = request(LAN_PEER, Method::Get, "/api/info", &[&cookie], &[]);
         assert_eq!(after, 401, "the session outlived the reset");
     }
 }
@@ -1191,7 +1192,7 @@ rusty_fork_test! {
         settle();
         assert_eq!(status, 200);
         assert_eq!(get("/api/info").0, 401);
-        assert_eq!(request(LAN_PEER, "GET", "/api/info", &[BASIC_ADMIN], &[]).0, 200);
+        assert_eq!(request(LAN_PEER, Method::Get, "/api/info", &[BASIC_ADMIN], &[]).0, 200);
     }
 
     #[test]
@@ -1218,9 +1219,9 @@ rusty_fork_test! {
 
     #[test]
     fn a_wrong_method_is_405_and_an_unknown_path_is_404() {
-        let (info, info_response) = request(LAN_PEER, "PUT", "/api/info", &[BASIC_ROOT], &[]);
+        let (info, info_response) = request(LAN_PEER, Method::Put, "/api/info", &[BASIC_ROOT], &[]);
         let (config, config_response) =
-            request(LAN_PEER, "DELETE", "/api/config", &[BASIC_ROOT], &[]);
+            request(LAN_PEER, Method::Delete, "/api/config", &[BASIC_ROOT], &[]);
         let (unknown, _) = get("/api/pools");
         assert_eq!((info, config, unknown), (405, 405, 404));
         assert!(info_response.contains("Allow: GET\r\n"), "{info_response}");
@@ -1234,7 +1235,7 @@ rusty_fork_test! {
         let (unknown, _) = get("/api/system/unknown?verbose=1");
         let (patch, patch_response) = request(
             LAN_PEER,
-            "PATCH",
+            Method::Patch,
             "/api/system?verbose=1",
             &[BASIC_ROOT],
             b"{}",
@@ -1257,7 +1258,13 @@ const SECTOR: [u8; crate::system::OTA_CHUNK_SIZE] = [0; crate::system::OTA_CHUNK
 fn upload_first_chunk(headers: &[&str]) -> (u16, std::string::String) {
     let mut all = std::vec![BASIC_ROOT, "X-OTA-Offset: 0"];
     all.extend_from_slice(headers);
-    let answer = request(LAN_PEER, "POST", "/api/system/OTA/chunk", &all, &SECTOR);
+    let answer = request(
+        LAN_PEER,
+        Method::Post,
+        "/api/system/OTA/chunk",
+        &all,
+        &SECTOR,
+    );
     settle();
     answer
 }

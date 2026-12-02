@@ -21,8 +21,7 @@
 //! connection, so a handler copies out what it needs before it reads
 //! the body or writes.
 
-use core::fmt::Write as _;
-
+use edge_http::Method;
 use edge_http::io::Error as HttpError;
 use edge_http::io::server::Connection;
 use edge_nal::TcpSplit;
@@ -34,7 +33,7 @@ use ubos_logging::warn;
 /// oversize credential header reads as `None`, so the route falls
 /// through to its unauthenticated branch.
 pub struct RequestParts {
-    pub method: String<16>,
+    pub method: Method,
     pub path: String<128>,
     pub authorization: Option<String<128>>,
     pub cookie: Option<String<256>>,
@@ -62,10 +61,7 @@ where
         .headers()
         .map_err(|_| edge_http::io::Error::InvalidState)?;
 
-    // `Method::as_str` is private upstream; see
-    // `docs/upstream-prs/edge-http-method-as-str-public.md`.
-    let mut method = String::<16>::new();
-    let _ = core::write!(method, "{}", headers.method);
+    let method = headers.method;
 
     let mut path = String::<128>::new();
     if headers.path.len() <= 128 {

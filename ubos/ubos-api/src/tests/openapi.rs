@@ -42,6 +42,8 @@ use crate::schema::{
     events::{EventDefJson, EventsResponse},
     info::ApiInfo,
 };
+use ubos_http::Method;
+
 use crate::system::{DispatchOutcome, Endpoint, NetworkPostRequest, ROUTES, Route, route};
 
 const COMMITTED: &str = include_str!("../../openapi.json");
@@ -102,7 +104,7 @@ struct RequestBody {
 }
 
 struct Operation {
-    method: &'static str,
+    method: Method,
     path: &'static str,
     summary: &'static str,
     auth: Auth,
@@ -209,7 +211,7 @@ fn ota_responses(ack: BodyFn) -> Vec<Response> {
 }
 
 /// The method and path at which the router answers `route`.
-fn endpoint(route: Route) -> (&'static str, &'static str) {
+fn endpoint(route: Route) -> (Method, &'static str) {
     ROUTES
         .iter()
         .find_map(|entry| {
@@ -274,7 +276,7 @@ fn read(route: Route, summary: &'static str, body: BodyFn, description: &'static
 fn operations() -> Vec<Operation> {
     std::vec![
         Operation {
-            method: "GET",
+            method: Method::Get,
             path: "/api/info",
             summary: "Dashboard telemetry poll",
             auth: Auth::Any,
@@ -286,7 +288,7 @@ fn operations() -> Vec<Operation> {
             ],
         },
         Operation {
-            method: "GET",
+            method: Method::Get,
             path: "/api/config",
             summary: "Configuration snapshot",
             auth: Auth::Any,
@@ -301,7 +303,7 @@ fn operations() -> Vec<Operation> {
             ],
         },
         Operation {
-            method: "POST",
+            method: Method::Post,
             path: "/api/config",
             summary: "Partial configuration update",
             auth: Auth::Csrf,
@@ -414,7 +416,7 @@ fn operations() -> Vec<Operation> {
             std::vec![UNSUPPORTED],
         ),
         Operation {
-            method: "POST",
+            method: Method::Post,
             path: "/api/system/OTA",
             summary: "Upload a firmware image in one request",
             auth: Auth::Csrf,
@@ -423,7 +425,7 @@ fn operations() -> Vec<Operation> {
             responses: ota_responses(schema::<Ack>),
         },
         Operation {
-            method: "POST",
+            method: Method::Post,
             path: "/api/system/OTA/chunk",
             summary: "Upload one sector of a firmware image; a continuation chunk, offset above 0, needs no CSRF token",
             auth: Auth::Csrf,
@@ -492,7 +494,7 @@ fn parameter(param: &Param) -> Value {
 /// mutating route is pre-read into a bounded buffer and answers 413
 /// when the body does not fit.
 fn is_pre_read(operation: &Operation) -> bool {
-    operation.method != "GET" && !operation.path.starts_with("/api/system/OTA")
+    operation.method != Method::Get && !operation.path.starts_with("/api/system/OTA")
 }
 
 fn render(operation: &Operation, generator: &mut SchemaGenerator) -> Value {
@@ -555,7 +557,8 @@ fn document() -> Value {
     let mut paths = Map::new();
     for operation in operations() {
         let entry = paths.entry(operation.path).or_insert_with(|| json!({}));
-        entry[operation.method.to_lowercase()] = render(&operation, &mut generator);
+        entry[std::format!("{}", operation.method).to_lowercase()] =
+            render(&operation, &mut generator);
     }
     json!({
         "openapi": "3.1.0",
@@ -639,7 +642,7 @@ fn every_table_entry_is_served() {
 
 #[test]
 fn every_endpoint_of_the_router_is_in_the_table() {
-    let table: Vec<(&str, &str)> = operations()
+    let table: Vec<(Method, &str)> = operations()
         .iter()
         .map(|operation| (operation.method, operation.path))
         .collect();

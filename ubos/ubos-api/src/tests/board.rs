@@ -257,7 +257,7 @@ pub(crate) fn answer(mut connection: Connection<'_>) -> (u16, std::string::Strin
 /// under a `Content-Length` of `content_length`. A test of a handler
 /// states a length that differs from the body it sends.
 pub(crate) fn raw_request(
-    method: &str,
+    method: ubos_http::Method,
     path: &str,
     content_length: usize,
     headers: &[&str],
@@ -278,7 +278,7 @@ pub(crate) fn raw_request(
 /// `peer`, and returns the status and the whole response.
 pub(crate) fn request(
     peer: core::net::IpAddr,
-    method: &str,
+    method: ubos_http::Method,
     path: &str,
     headers: &[&str],
     body: &[u8],
@@ -307,12 +307,12 @@ pub(crate) fn request(
 
 /// Sends a `GET` for `path` with the default credentials.
 pub(crate) fn get(path: &str) -> (u16, std::string::String) {
-    request(LAN_PEER, "GET", path, &[BASIC_ROOT], &[])
+    request(LAN_PEER, ubos_http::Method::Get, path, &[BASIC_ROOT], &[])
 }
 
 /// Sends a `POST` of `body` to `path` with the default credentials.
 pub(crate) fn post(path: &str, body: &[u8]) -> (u16, std::string::String) {
-    request(LAN_PEER, "POST", path, &[BASIC_ROOT], body)
+    request(LAN_PEER, ubos_http::Method::Post, path, &[BASIC_ROOT], body)
 }
 
 /// The body of a response that states its length.

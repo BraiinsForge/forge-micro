@@ -42,7 +42,7 @@ use embedded_io_async::{Read, Write};
 use heapless::String;
 use ubos_config::{Source, Statistic};
 use ubos_core::units::{FanPwm, FanRpm, Temperature};
-use ubos_http::{Status, start_response, write_json_response, write_message};
+use ubos_http::{Method, Status, start_response, write_json_response, write_message};
 use ubos_logging::{info, warn};
 use ubos_manager::Message as ManagerMessage;
 
@@ -1440,7 +1440,7 @@ pub(crate) struct PathRoutes {
     /// The path, without a query string.
     pub(crate) path: &'static str,
     /// Each method the path answers, with what it reaches.
-    pub(crate) methods: &'static [(&'static str, Endpoint)],
+    pub(crate) methods: &'static [(Method, Endpoint)],
 }
 
 impl PathRoutes {
@@ -1465,119 +1465,119 @@ impl PathRoutes {
 pub(crate) const ROUTES: &[PathRoutes] = &[
     PathRoutes {
         path: "/api/info",
-        methods: &[("GET", Endpoint::Dashboard(Dashboard::Info))],
+        methods: &[(Method::Get, Endpoint::Dashboard(Dashboard::Info))],
     },
     PathRoutes {
         path: "/api/config",
         methods: &[
-            ("GET", Endpoint::Dashboard(Dashboard::Config)),
-            ("POST", Endpoint::Dashboard(Dashboard::ConfigUpdate)),
+            (Method::Get, Endpoint::Dashboard(Dashboard::Config)),
+            (Method::Post, Endpoint::Dashboard(Dashboard::ConfigUpdate)),
         ],
     },
     PathRoutes {
         path: "/api/system/info",
-        methods: &[("GET", Endpoint::System(Route::SystemInfo))],
+        methods: &[(Method::Get, Endpoint::System(Route::SystemInfo))],
     },
     PathRoutes {
         path: "/api/system/asic",
-        methods: &[("GET", Endpoint::System(Route::SystemAsic))],
+        methods: &[(Method::Get, Endpoint::System(Route::SystemAsic))],
     },
     PathRoutes {
         path: "/api/system/thermal",
-        methods: &[("GET", Endpoint::System(Route::SystemThermal))],
+        methods: &[(Method::Get, Endpoint::System(Route::SystemThermal))],
     },
     PathRoutes {
         path: "/api/system/temperature",
-        methods: &[("GET", Endpoint::System(Route::SystemTemperature))],
+        methods: &[(Method::Get, Endpoint::System(Route::SystemTemperature))],
     },
     PathRoutes {
         path: "/api/system/cooling",
-        methods: &[("GET", Endpoint::System(Route::SystemCooling))],
+        methods: &[(Method::Get, Endpoint::System(Route::SystemCooling))],
     },
     PathRoutes {
         path: "/api/system/statistics",
-        methods: &[("GET", Endpoint::System(Route::SystemStatistics))],
+        methods: &[(Method::Get, Endpoint::System(Route::SystemStatistics))],
     },
     PathRoutes {
         path: "/api/system/scoreboard",
-        methods: &[("GET", Endpoint::System(Route::SystemScoreboard))],
+        methods: &[(Method::Get, Endpoint::System(Route::SystemScoreboard))],
     },
     PathRoutes {
         path: "/api/system/events",
-        methods: &[("GET", Endpoint::System(Route::SystemEvents))],
+        methods: &[(Method::Get, Endpoint::System(Route::SystemEvents))],
     },
     PathRoutes {
         path: "/api/system/events/catalog",
-        methods: &[("GET", Endpoint::System(Route::SystemEventsCatalog))],
+        methods: &[(Method::Get, Endpoint::System(Route::SystemEventsCatalog))],
     },
     PathRoutes {
         path: "/api/system/wifi/scan",
-        methods: &[("GET", Endpoint::System(Route::SystemWifiScan))],
+        methods: &[(Method::Get, Endpoint::System(Route::SystemWifiScan))],
     },
     PathRoutes {
         path: "/api/system/OTA",
-        methods: &[("POST", Endpoint::Upload(Upload::Image))],
+        methods: &[(Method::Post, Endpoint::Upload(Upload::Image))],
     },
     PathRoutes {
         path: "/api/system/OTA/chunk",
-        methods: &[("POST", Endpoint::Upload(Upload::Chunk))],
+        methods: &[(Method::Post, Endpoint::Upload(Upload::Chunk))],
     },
     PathRoutes {
         path: "/api/system/OTAWWW",
-        methods: &[("POST", Endpoint::System(Route::SystemOtaWww))],
+        methods: &[(Method::Post, Endpoint::System(Route::SystemOtaWww))],
     },
     PathRoutes {
         path: "/api/system/pause",
-        methods: &[("POST", Endpoint::System(Route::PauseAck))],
+        methods: &[(Method::Post, Endpoint::System(Route::PauseAck))],
     },
     PathRoutes {
         path: "/api/system/resume",
-        methods: &[("POST", Endpoint::System(Route::ResumeAck))],
+        methods: &[(Method::Post, Endpoint::System(Route::ResumeAck))],
     },
     PathRoutes {
         path: "/api/system/thermal/clear",
-        methods: &[("POST", Endpoint::System(Route::ThermalClearAck))],
+        methods: &[(Method::Post, Endpoint::System(Route::ThermalClearAck))],
     },
     PathRoutes {
         path: "/api/system/restart",
-        methods: &[("POST", Endpoint::System(Route::RestartAck))],
+        methods: &[(Method::Post, Endpoint::System(Route::RestartAck))],
     },
     PathRoutes {
         path: "/api/system/identify",
-        methods: &[("POST", Endpoint::System(Route::IdentifyAck))],
+        methods: &[(Method::Post, Endpoint::System(Route::IdentifyAck))],
     },
     PathRoutes {
         path: "/api/system/blockFound/dismiss",
-        methods: &[("POST", Endpoint::System(Route::BlockFoundDismissAck))],
+        methods: &[(Method::Post, Endpoint::System(Route::BlockFoundDismissAck))],
     },
     PathRoutes {
         path: "/api/system",
-        methods: &[("PATCH", Endpoint::System(Route::PatchSystem))],
+        methods: &[(Method::Patch, Endpoint::System(Route::PatchSystem))],
     },
     PathRoutes {
         path: "/api/system/factory_reset",
-        methods: &[("POST", Endpoint::System(Route::FactoryReset))],
+        methods: &[(Method::Post, Endpoint::System(Route::FactoryReset))],
     },
     PathRoutes {
         path: "/api/system/network",
         methods: &[
-            ("GET", Endpoint::System(Route::NetworkGet)),
-            ("POST", Endpoint::System(Route::NetworkPost)),
+            (Method::Get, Endpoint::System(Route::NetworkGet)),
+            (Method::Post, Endpoint::System(Route::NetworkPost)),
         ],
     },
     PathRoutes {
         path: "/api/system/network/confirm",
-        methods: &[("POST", Endpoint::System(Route::NetworkConfirm))],
+        methods: &[(Method::Post, Endpoint::System(Route::NetworkConfirm))],
     },
     PathRoutes {
         path: "/api/system/network/revert",
-        methods: &[("POST", Endpoint::System(Route::NetworkRevert))],
+        methods: &[(Method::Post, Endpoint::System(Route::NetworkRevert))],
     },
 ];
 
 /// Classify a method and path against [`ROUTES`]. Pure, so host tests
 /// call it.
-pub(crate) fn route(method: &str, path: &str) -> DispatchOutcome {
+pub(crate) fn route(method: Method, path: &str) -> DispatchOutcome {
     let path = path.split_once('?').map_or(path, |(prefix, _)| prefix);
     let Some(entry) = ROUTES.iter().find(|entry| entry.path == path) else {
         return DispatchOutcome::NotFound;

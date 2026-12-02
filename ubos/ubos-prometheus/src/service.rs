@@ -25,7 +25,7 @@ use edge_http::io::Error as HttpError;
 use edge_http::io::server::Connection;
 use edge_nal::TcpSplit;
 use embedded_io_async::{Read, Write};
-use ubos_http::{RequestParts, Service, Status, format_content_length, start_response};
+use ubos_http::{Method, RequestParts, Service, Status, format_content_length, start_response};
 use ubos_metrics::metrics::MetricsStatics;
 
 /// Prometheus `/metrics` exposition handler.
@@ -61,7 +61,7 @@ impl<const MAX: usize, const BODY: usize, const DEPTH: usize> Service
         TcpSocket: Read + Write + TcpSplit,
     {
         // A path over the cap arrives empty and falls through the match.
-        let is_get = parts.method.as_str() == "GET";
+        let is_get = parts.method == Method::Get;
 
         match (is_get, parts.path.as_str()) {
             (true, "/metrics") => serve_metrics(self.statics, self.net, connection).await,

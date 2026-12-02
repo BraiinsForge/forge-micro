@@ -48,7 +48,7 @@ use heapless::Vec;
 use crate::assets::{DASHBOARD_LOGO_SVG_GZ, INDEX_HTML_GZ, LOGIN_HTML_GZ, LOGIN_LOGO_SVG_GZ};
 use ubos_http::consts::Http;
 use ubos_http::{
-    MAX_RESPONSE_HEADERS, RequestParts, Service, Status, format_content_length, read_body,
+    MAX_RESPONSE_HEADERS, Method, RequestParts, Service, Status, format_content_length, read_body,
     start_response, write_message, write_response, write_status_only,
 };
 
@@ -294,7 +294,7 @@ impl Service for DashboardService {
     where
         TcpSocket: Read + Write + TcpSplit,
     {
-        let method = parts.method.as_str();
+        let method = parts.method;
         let path = parts.path.as_str();
         let authorization = parts.authorization.as_deref();
         let cookie = parts.cookie.as_deref();
@@ -317,7 +317,7 @@ impl Service for DashboardService {
             .await;
         };
 
-        let is_mutating = matches!(method, "POST" | "PATCH" | "DELETE");
+        let is_mutating = matches!(method, Method::Post | Method::Patch | Method::Delete);
 
         // The body is drained here so that edge-http reaches the
         // response-write state before `initiate_response`, and into a
@@ -366,7 +366,7 @@ impl Service for DashboardService {
         }
 
         match (method, path) {
-            ("GET", "/") => {
+            (Method::Get, "/") => {
                 match auth_ctx {
                     ubos_auth::auth::AuthCtx::Anonymous => {
                         write_redirect(connection, "/login").await
@@ -398,7 +398,7 @@ impl Service for DashboardService {
                     }
                 }
             }
-            ("HEAD", "/") => match auth_ctx {
+            (Method::Head, "/") => match auth_ctx {
                 ubos_auth::auth::AuthCtx::Anonymous => write_redirect(connection, "/login").await,
                 ubos_auth::auth::AuthCtx::Session(ref session_id) => {
                     let csrf_token = ubos_auth::csrf::issue_csrf_token(session_id.as_str());
@@ -406,7 +406,7 @@ impl Service for DashboardService {
                 }
                 ubos_auth::auth::AuthCtx::Basic => write_head_ok(connection, &[]).await,
             },
-            ("GET", "/login") => {
+            (Method::Get, "/login") => {
                 // A live session has nothing to sign in to, and the form
                 // it would post is CSRF-gated with no way to carry the
                 // token. Send it to the dashboard instead.
@@ -423,7 +423,7 @@ impl Service for DashboardService {
                 )
                 .await
             }
-            ("POST", "/login") => {
+            (Method::Post, "/login") => {
                 // An empty string stands in for a missing or malformed
                 // field, so the constant-time compare below still runs.
                 let body_str = core::str::from_utf8(body).unwrap_or("");
@@ -468,7 +468,7 @@ impl Service for DashboardService {
                     write_redirect(connection, "/login?err=1").await
                 }
             }
-            ("POST", "/logout") => {
+            (Method::Post, "/logout") => {
                 // Logout is not gated on auth: a navigation form cannot
                 // carry the CSRF header, and answering an anonymous logout
                 // with 401 plus `WWW-Authenticate: Basic` would raise the
@@ -480,7 +480,7 @@ impl Service for DashboardService {
                 }
                 write_logout_redirect(connection).await
             }
-            ("GET", "/dashboard-logo.svg") => {
+            (Method::Get, "/dashboard-logo.svg") => {
                 write_asset(
                     connection,
                     "image/svg+xml",
@@ -491,7 +491,7 @@ impl Service for DashboardService {
                 )
                 .await
             }
-            ("GET", "/login-logo.svg") => {
+            (Method::Get, "/login-logo.svg") => {
                 write_asset(
                     connection,
                     "image/svg+xml",

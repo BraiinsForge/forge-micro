@@ -32,6 +32,7 @@ use std::sync::atomic::Ordering;
 
 use rusty_fork::rusty_fork_test;
 use ubos_core::units::{FanPwm, FanRpm, Frequency, Hashrate, Shares, Voltage};
+use ubos_http::Method;
 use ubos_manager::{PauseReason, PauseReasons};
 
 use crate::board::{
@@ -59,7 +60,7 @@ fn run_chunk_handler(
     ota_final: bool,
 ) -> u16 {
     let request = raw_request(
-        "POST",
+        Method::Post,
         "/api/system/OTA/chunk",
         content_length_header,
         &[],
@@ -131,10 +132,10 @@ fn ota_pause() -> PauseReasons {
 
 /// A method no path of the surface answers, so it is a wrong method on
 /// every one of them.
-const UNSERVED_METHOD: &str = "DELETE";
+const UNSERVED_METHOD: Method = Method::Delete;
 
 /// The `Allow` value of the 405 that `method` gets on `path`.
-fn allow_of(method: &str, path: &str) -> std::string::String {
+fn allow_of(method: Method, path: &str) -> std::string::String {
     match route(method, path) {
         DispatchOutcome::MethodNotAllowed(entry) => entry.allow().as_str().into(),
         outcome => panic!("{method} {path} should be MethodNotAllowed, and is {outcome:?}"),
@@ -146,7 +147,7 @@ fn route_table_handles_each_method_and_rejects_others() {
     for entry in ROUTES {
         for (method, endpoint) in entry.methods {
             assert_eq!(
-                route(method, entry.path),
+                route(*method, entry.path),
                 DispatchOutcome::Found(*endpoint),
                 "{method} {} should reach its endpoint",
                 entry.path,
@@ -166,8 +167,11 @@ fn route_table_handles_each_method_and_rejects_others() {
 #[test]
 fn route_table_allow_lists_the_methods_of_its_entry() {
     for entry in ROUTES {
-        let methods: std::vec::Vec<&str> =
-            entry.methods.iter().map(|(method, _)| *method).collect();
+        let methods: std::vec::Vec<std::string::String> = entry
+            .methods
+            .iter()
+            .map(|(method, _)| std::format!("{method}"))
+            .collect();
         assert!(!methods.is_empty(), "{} answers no method", entry.path);
         assert_eq!(entry.allow().as_str(), methods.join(", "), "{}", entry.path);
     }
@@ -199,37 +203,37 @@ fn route_table_lists_each_path_and_each_endpoint_once() {
 
 #[test]
 fn route_single_method_path_rejects_the_other_methods() {
-    assert_eq!(allow_of("POST", "/api/system/info"), "GET");
-    assert_eq!(allow_of("GET", "/api/system/pause"), "POST");
-    assert_eq!(allow_of("GET", "/api/system"), "PATCH");
-    assert_eq!(allow_of("POST", "/api/info"), "GET");
+    assert_eq!(allow_of(Method::Post, "/api/system/info"), "GET");
+    assert_eq!(allow_of(Method::Get, "/api/system/pause"), "POST");
+    assert_eq!(allow_of(Method::Get, "/api/system"), "PATCH");
+    assert_eq!(allow_of(Method::Post, "/api/info"), "GET");
 }
 
 #[test]
 fn route_network_dispatches_both_methods() {
     assert_eq!(
-        route("GET", "/api/system/network"),
+        route(Method::Get, "/api/system/network"),
         DispatchOutcome::Found(Endpoint::System(Route::NetworkGet)),
     );
     assert_eq!(
-        route("POST", "/api/system/network"),
+        route(Method::Post, "/api/system/network"),
         DispatchOutcome::Found(Endpoint::System(Route::NetworkPost)),
     );
-    assert_eq!(allow_of("PATCH", "/api/system/network"), "GET, POST");
+    assert_eq!(allow_of(Method::Patch, "/api/system/network"), "GET, POST");
 }
 
 #[test]
 fn route_dashboard_paths_reach_the_dashboard_routes() {
     assert_eq!(
-        route("GET", "/api/info"),
+        route(Method::Get, "/api/info"),
         DispatchOutcome::Found(Endpoint::Dashboard(Dashboard::Info)),
     );
     assert_eq!(
-        route("GET", "/api/config"),
+        route(Method::Get, "/api/config"),
         DispatchOutcome::Found(Endpoint::Dashboard(Dashboard::Config)),
     );
     assert_eq!(
-        route("POST", "/api/config"),
+        route(Method::Post, "/api/config"),
         DispatchOutcome::Found(Endpoint::Dashboard(Dashboard::ConfigUpdate)),
     );
 }
@@ -237,25 +241,28 @@ fn route_dashboard_paths_reach_the_dashboard_routes() {
 #[test]
 fn route_unknown_system_subpath_not_found() {
     assert_eq!(
-        route("GET", "/api/system/unknown"),
+        route(Method::Get, "/api/system/unknown"),
         DispatchOutcome::NotFound
     );
 }
 
 #[test]
 fn route_api_system_trailing_slash_not_found() {
-    assert_eq!(route("GET", "/api/system/"), DispatchOutcome::NotFound);
+    assert_eq!(
+        route(Method::Get, "/api/system/"),
+        DispatchOutcome::NotFound
+    );
 }
 
 #[test]
 fn route_root_not_found() {
-    assert_eq!(route("GET", "/"), DispatchOutcome::NotFound);
+    assert_eq!(route(Method::Get, "/"), DispatchOutcome::NotFound);
 }
 
 #[test]
 fn route_query_string_stripped_before_matching() {
     assert_eq!(
-        route("GET", "/api/system/events?since=5"),
+        route(Method::Get, "/api/system/events?since=5"),
         DispatchOutcome::Found(Endpoint::System(Route::SystemEvents)),
         "query string must be stripped before matching the events route",
     );
@@ -829,7 +836,13 @@ fn run_ota_handler(
     body: &[u8],
     handler_content_length: Option<u64>,
 ) -> (u16, PauseReasons) {
-    let request = raw_request("POST", "/api/system/OTA", content_length_header, &[], body);
+    let request = raw_request(
+        Method::Post,
+        "/api/system/OTA",
+        content_length_header,
+        &[],
+        body,
+    );
     let service = service();
     let mut handler = pin!(async {
         let mut header_buffer = [0u8; HEADER_BUFFER_SIZE];

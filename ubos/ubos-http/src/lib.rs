@@ -39,6 +39,7 @@ pub mod status;
 
 pub use buffer::BufferWriter;
 pub use core::net::IpAddr;
+pub use edge_http::Method;
 // Named through `$crate::` by the pool macros, so a board that expands
 // them declares none of these dependencies itself.
 pub use edge_nal_embassy::{Tcp, TcpAccept, TcpBuffers};

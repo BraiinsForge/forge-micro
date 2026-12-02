@@ -37,7 +37,8 @@ use ubos_manager::{Handle as ManagerHandle, Message as ManagerMessage};
 use ubos_thermal::Handle as ThermalHandle;
 
 use ubos_http::{
-    RequestParts, Service, Status, read_body, write_json_response, write_message, write_status_only,
+    Method, RequestParts, Service, Status, read_body, write_json_response, write_message,
+    write_status_only,
 };
 
 use crate::schema::info::{ApiInfo, ApiInfoChain, ApiInfoOta};
@@ -371,7 +372,7 @@ impl Service for RestApiService {
     where
         TcpSocket: Read + Write + TcpSplit,
     {
-        let method = parts.method.as_str();
+        let method = parts.method;
         let path = parts.path.as_str();
         let authorization = parts.authorization.as_deref();
         let cookie = parts.cookie.as_deref();
@@ -408,7 +409,7 @@ impl Service for RestApiService {
                 Ok(auth_ctx) => auth_ctx,
             };
 
-        let is_mutating = matches!(method, "POST" | "PATCH" | "DELETE");
+        let is_mutating = matches!(method, Method::Post | Method::Patch | Method::Delete);
 
         // An upload reads the connection itself, because a firmware image
         // and one chunk of it are both larger than `body_buffer`. The
