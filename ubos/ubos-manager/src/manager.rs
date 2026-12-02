@@ -33,10 +33,8 @@ mod tests;
 /// reads why mining stopped.
 fn record_halt(reason: PauseReason) {
     match reason {
-        PauseReason::BrokenFan => crate::events::mining_halted_broken_fan(),
         PauseReason::UserRequest => crate::events::mining_halted_user_request(),
         PauseReason::OtaUpdate => crate::events::mining_halted_ota_update(),
-        PauseReason::TunerFault => crate::events::mining_halted_tuner_fault(),
     }
 }
 

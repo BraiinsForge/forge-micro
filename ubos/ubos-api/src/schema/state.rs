@@ -81,14 +81,10 @@ impl From<MiningState> for ApiMiningState {
 pub enum ApiPauseReason {
     /// Chip temperature at or above the dangerous threshold.
     DangerousTemperature,
-    /// Fan tachometer signal lost or out of range.
-    BrokenFan,
     /// An operator asked for the halt.
     UserRequest,
     /// A firmware update is erasing flash.
     OtaUpdate,
-    /// The tuner reported a fault it cannot recover from.
-    TunerFault,
     /// A temperature sensor that owes a reading is not giving one.
     TemperatureUnreadable,
 }
@@ -96,10 +92,8 @@ pub enum ApiPauseReason {
 impl From<PauseReason> for ApiPauseReason {
     fn from(reason: PauseReason) -> Self {
         match reason {
-            PauseReason::BrokenFan => Self::BrokenFan,
             PauseReason::UserRequest => Self::UserRequest,
             PauseReason::OtaUpdate => Self::OtaUpdate,
-            PauseReason::TunerFault => Self::TunerFault,
         }
     }
 }

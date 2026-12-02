@@ -88,19 +88,6 @@ fn empty_edge_after_clearing_last_bit() {
 }
 
 #[test]
-fn all_variants_occupy_distinct_bits() {
-    let all = PauseReasons::default()
-        .assert(PauseReason::OtaUpdate)
-        .assert(PauseReason::BrokenFan)
-        .assert(PauseReason::UserRequest)
-        .assert(PauseReason::TunerFault);
-    assert!(all.contains(PauseReason::OtaUpdate));
-    assert!(all.contains(PauseReason::BrokenFan));
-    assert!(all.contains(PauseReason::UserRequest));
-    assert!(all.contains(PauseReason::TunerFault));
-}
-
-#[test]
 fn dominant_returns_none_when_empty() {
     assert_eq!(PauseReasons::default().dominant(), None);
 }
@@ -111,42 +98,9 @@ fn dominant_returns_single_active_reason() {
     assert_eq!(reasons.dominant(), Some(PauseReason::UserRequest));
 }
 
-#[test]
-fn dominant_prefers_broken_fan_over_all() {
-    let reasons = PauseReasons::default()
-        .assert(PauseReason::BrokenFan)
-        .assert(PauseReason::TunerFault)
-        .assert(PauseReason::OtaUpdate)
-        .assert(PauseReason::UserRequest);
-    assert_eq!(reasons.dominant(), Some(PauseReason::BrokenFan));
-}
-
-#[test]
-fn dominant_priority_order_below_broken_fan() {
-    let reasons = PauseReasons::default()
-        .assert(PauseReason::BrokenFan)
-        .assert(PauseReason::TunerFault)
-        .assert(PauseReason::UserRequest);
-    assert_eq!(reasons.dominant(), Some(PauseReason::BrokenFan));
-
-    let reasons = PauseReasons::default()
-        .assert(PauseReason::TunerFault)
-        .assert(PauseReason::OtaUpdate)
-        .assert(PauseReason::UserRequest);
-    assert_eq!(reasons.dominant(), Some(PauseReason::TunerFault));
-
-    let reasons = PauseReasons::default().assert(PauseReason::UserRequest);
-    assert_eq!(reasons.dominant(), Some(PauseReason::UserRequest));
-}
-
 /// Every reason, most severe first. Written out here so that the test
 /// does not read the rank from the code it checks.
-const BY_SEVERITY: [PauseReason; 4] = [
-    PauseReason::BrokenFan,
-    PauseReason::TunerFault,
-    PauseReason::OtaUpdate,
-    PauseReason::UserRequest,
-];
+const BY_SEVERITY: [PauseReason; 2] = [PauseReason::OtaUpdate, PauseReason::UserRequest];
 
 #[test]
 fn of_two_active_reasons_the_dominant_one_is_the_more_severe() {

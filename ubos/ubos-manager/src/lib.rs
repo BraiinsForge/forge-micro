@@ -48,9 +48,7 @@ pub use pause::{PauseReason, PauseReasons};
 mod tests_pause;
 
 ubos_events::events! {
-    mining_halted_broken_fan()             warn = "Mining halted: broken fan",
     mining_halted_user_request()           warn = "Mining halted: user request",
     mining_halted_ota_update()             warn = "Mining halted: OTA update",
-    mining_halted_tuner_fault()            warn = "Mining halted: tuner fault",
     mining_resumed()                       info = "Mining resumed",
 }

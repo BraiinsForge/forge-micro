@@ -508,11 +508,6 @@
             "type": "string"
           },
           {
-            "const": "brokenFan",
-            "description": "Fan tachometer signal lost or out of range.",
-            "type": "string"
-          },
-          {
             "const": "userRequest",
             "description": "An operator asked for the halt.",
             "type": "string"
@@ -520,11 +515,6 @@
           {
             "const": "otaUpdate",
             "description": "A firmware update is erasing flash.",
-            "type": "string"
-          },
-          {
-            "const": "tunerFault",
-            "description": "The tuner reported a fault it cannot recover from.",
             "type": "string"
           },
           {

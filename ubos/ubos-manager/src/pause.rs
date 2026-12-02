@@ -38,14 +38,10 @@ use crate::message::Message;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum PauseReason {
-    /// Fan tachometer signal lost or out-of-range.
-    BrokenFan = 1,
     /// Operator-requested halt via `POST /api/system/pause`.
     UserRequest = 2,
     /// An over-the-air firmware update is in progress and is erasing flash.
     OtaUpdate = 4,
-    /// The tuner reported a fault it cannot recover from.
-    TunerFault = 5,
 }
 
 impl PauseReason {
@@ -54,10 +50,8 @@ impl PauseReason {
     /// not compile until it is ranked.
     const fn severity(self) -> usize {
         match self {
-            Self::BrokenFan => 0,
-            Self::TunerFault => 1,
-            Self::OtaUpdate => 2,
-            Self::UserRequest => 3,
+            Self::OtaUpdate => 0,
+            Self::UserRequest => 1,
         }
     }
 }
@@ -161,22 +155,14 @@ pub(crate) const fn effect(message: Message) -> (PauseReason, bool) {
 
 /// Every [`PauseReason`] in [`PauseReason::severity`] order, which is
 /// what [`PauseReasons::dominant`] walks.
-const PRIORITY: [PauseReason; REASON_COUNT] = [
-    PauseReason::BrokenFan,
-    PauseReason::TunerFault,
-    PauseReason::OtaUpdate,
-    PauseReason::UserRequest,
-];
+const PRIORITY: [PauseReason; REASON_COUNT] = [PauseReason::OtaUpdate, PauseReason::UserRequest];
 
 /// How many reasons exist. The match is exhaustive, so a new variant does
 /// not compile until it is added here and the count moves with it, which
 /// in turn fails [`PRIORITY`]'s array literal until the new reason is
 /// ranked. A hand-written count would catch neither.
 const REASON_COUNT: usize = match PauseReason::UserRequest {
-    PauseReason::BrokenFan
-    | PauseReason::TunerFault
-    | PauseReason::OtaUpdate
-    | PauseReason::UserRequest => 4,
+    PauseReason::OtaUpdate | PauseReason::UserRequest => 2,
 };
 
 // `severity` and `REASON_COUNT` already rule out an unranked or missing
