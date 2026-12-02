@@ -1010,7 +1010,15 @@ rusty_fork_test! {
 
     #[test]
     fn halt_publishes_stopped_after_reset_even_if_psu_disable_fails() {
+        ubos_events::test_util::install();
         check_halt_after_reset(true);
+        let failed = ubos_events::const_fnv1a("psu_disable_failed");
+        let causes: std::vec::Vec<u8> = ubos_events::test_util::records_after(0)
+            .iter()
+            .filter(|record| record.code == failed)
+            .map(|record| record.args[0])
+            .collect();
+        assert_eq!(causes, [ubos_events::Cause::code(ubos_psu::PsuFailure::Timeout)]);
     }
 }
 

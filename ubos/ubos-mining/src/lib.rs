@@ -63,6 +63,7 @@ pub use miner::{Miner, MinerError, PsuErrorKind};
 pub use park::{Park, ParkRequest};
 
 use ubos_core::units::Frequency;
+use ubos_psu::PsuFailure;
 
 ubos_events::events! {
     miner_reset()                                 info  = "Miner reset",
@@ -71,6 +72,7 @@ ubos_events::events! {
     temperature_unreadable()                      error = "Temperature unreadable; rail cut",
     psu_enabled()                                 info  = "PSU enabled",
     psu_enable_failed()                           warn  = "PSU enable failed",
+    psu_disable_failed(cause: PsuFailure)            error = "PSU disable failed: {}. The rail can be on",
     work_initialized()                            info  = "Work initialized",
     work_initialization_failed()                  error = "Work initialization failed",
     tuner_fault()                                 error = "Tuner fault",

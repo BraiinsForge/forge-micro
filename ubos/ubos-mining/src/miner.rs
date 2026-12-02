@@ -50,7 +50,7 @@ use embassy_time::{Duration, Instant};
 use ubos_core::units::{Frequency, Temperature, Voltage};
 use ubos_logging::{Debug2Format, info, warn};
 use ubos_machine::HashboardDescriptor;
-use ubos_psu::Handle as PsuHandle;
+use ubos_psu::{Error as PsuError, Handle as PsuHandle, PsuFailure};
 use ubos_tuner::{ChainReadings, Plan, Readings};
 
 use crate::chain::{ChainControl, ChainHandle};
@@ -215,7 +215,14 @@ where
         }
         crate::control::publish_chains();
         if let Err(error) = self.psu_handle.disable().await {
-            warn!("psu disable failed: {:?}", Debug2Format(&error));
+            match error {
+                // The terminate cut the rail, and a failed init has its
+                // own event, so each cut after either is logged alone.
+                PsuError::Terminated | PsuError::InitFailed(_) => {
+                    warn!("psu disable failed: {:?}", Debug2Format(&error));
+                }
+                error => crate::events::psu_disable_failed(PsuFailure::from(&error)),
+            }
         }
     }
 
