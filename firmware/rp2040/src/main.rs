@@ -298,7 +298,7 @@ async fn boot(spawner: Spawner) {
         if let Some(address) = config::BOARD.eeprom_i2c_address {
             let mut device = embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice::new(bus);
             let serial = ubos_eeprom::i2c::I2cEeprom::new(address, &mut device)
-                .log_identity()
+                .log_identity(ubos_core::index::HashboardIndex(0))
                 .await;
             ubos_api::publish_hashboard_id(serial);
         }

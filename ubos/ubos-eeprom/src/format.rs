@@ -267,8 +267,11 @@ impl<'a> HashboardEepromData<'a> {
 /// tooling does, so one garbled field does not void a record whose
 /// magic, version and CRC all checked out.
 pub(crate) fn ascii_field(bytes: &[u8]) -> &str {
-    ascii_text(bytes).unwrap_or("INVALID")
+    ascii_text(bytes).unwrap_or(INVALID_TEXT)
 }
+
+/// What [`ascii_field`] reads a field that is not ASCII as.
+pub(crate) const INVALID_TEXT: &str = "INVALID";
 
 /// The text of a NUL-terminated field before its first NUL, or the whole
 /// field when no terminator is present, or `None` when it is not ASCII.

@@ -73,7 +73,8 @@ read, and the `i2c` module for the part on the I2C bus.
   the parsed product name/serial/asic/batch plus the default operating
   point. The EEPROM shares the PSU/sensor I2C bus, so the read borrows
   a fresh `I2cDevice` off the existing bus mutex.
-- A read or parse failure only logs a warning. This is a sanity check
+- A read or parse failure logs a warning and records an event, and
+  bring-up continues. This is a sanity check
   and traceability source, not a config source: descriptors stay
   compile-time (per [MACHINE.md](MACHINE.md)'s no-runtime-autodetection
   stance) regardless of what the EEPROM reports. The Forge Axe is the
@@ -135,7 +136,8 @@ the boot. It does not power the rail, and the network does not start.
   boot sequence but is tentative: unlike `BMM101_HASHBOARD`'s `0x50`,
   it has not been cross-checked against a parsed product-name match on
   real hardware. A wrong address only produces a bus error or a failed
-  parse (both log-only), no effect on bring-up.
+  parse. Each one logs a warning and records an event, and has no
+  effect on bring-up.
 - The serial number is surfaced through the `system_info` REST API: the
   boot-time read publishes its parsed serial into a `ubos-api` `hw_info`
   `Watch` cell (`ubos_api::publish_hashboard_ids`), and `GET

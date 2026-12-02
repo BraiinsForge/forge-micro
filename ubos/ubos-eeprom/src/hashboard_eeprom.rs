@@ -19,6 +19,7 @@
 
 //! The bus-agnostic read trait every EEPROM driver implements.
 
+use ubos_core::index::HashboardIndex;
 use ubos_logging::{Debug2Format, info, warn};
 
 use crate::format;
@@ -36,12 +37,13 @@ pub trait HashboardEeprom {
     /// Read `buf.len()` bytes starting at address 0 into `buf`.
     async fn read(&mut self, buf: &mut [u8]) -> Result<(), Self::Error>;
 
-    /// Read the whole EEPROM once, log the identity it carries, and
-    /// return the parsed serial number. A board calls it before it
-    /// powers anything, so the identity is in the log even if bring-up
-    /// later fails.
+    /// Read the whole EEPROM of the hashboard on `chain` once, log the
+    /// identity it carries, and return the parsed serial number. A board
+    /// calls it before it powers anything, so the identity is in the log
+    /// even if bring-up later fails.
     ///
-    /// A read or parse failure only warns: descriptors stay compile-time
+    /// A read or parse failure warns and records an event that names
+    /// `chain`, and nothing more: descriptors stay compile-time
     /// per `docs/MACHINE.md`, so the EEPROM is a traceability and
     /// sanity-check source, not a config source. See `docs/EEPROM.md`.
     /// The numeric fields are logged too, because the CRC validates
@@ -52,14 +54,16 @@ pub trait HashboardEeprom {
     /// then no serial to report. Returns `Some` on a successful parse
     /// even when the serial falls back to `"INVALID"`: that string still
     /// tells a caller a board is present with corrupt EEPROM content,
-    /// which is distinct from no board answering at all.
-    async fn log_identity(&mut self) -> Option<heapless::String<40>>
+    /// which is distinct from no board answering at all. That serial
+    /// records the event of invalid data too.
+    async fn log_identity(&mut self, chain: HashboardIndex) -> Option<heapless::String<40>>
     where
         Self::Error: core::fmt::Debug,
     {
         let mut raw = [0u8; format::EEPROM_LEN];
         if let Err(e) = self.read(&mut raw).await {
             warn!("hashboard EEPROM read failed: {:?}", Debug2Format(&e));
+            crate::events::hashboard_eeprom_unreadable(chain.0);
             return None;
         }
 
@@ -81,6 +85,9 @@ pub trait HashboardEeprom {
                     data.board_info.temperature,
                     data.firmware_info.version,
                 );
+                if data.board_info.serial_number == format::INVALID_TEXT {
+                    crate::events::hashboard_eeprom_invalid(chain.0);
+                }
                 let mut serial = heapless::String::<40>::new();
                 // `serial_number` comes from a 16-byte wire field, well
                 // within this 40-byte capacity, so push_str cannot fail.
@@ -89,6 +96,7 @@ pub trait HashboardEeprom {
             }
             Err(e) => {
                 warn!("hashboard EEPROM parse failed: {:?}", Debug2Format(&e));
+                crate::events::hashboard_eeprom_invalid(chain.0);
                 None
             }
         }

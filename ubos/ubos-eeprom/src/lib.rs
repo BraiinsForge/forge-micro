@@ -36,4 +36,9 @@ pub mod format;
 mod hashboard_eeprom;
 pub mod i2c;
 
+ubos_events::events! {
+    hashboard_eeprom_unreadable(chain: u8) warn = "Hashboard {}: the EEPROM does not answer",
+    hashboard_eeprom_invalid(chain: u8)    warn = "Hashboard {}: the EEPROM holds no valid data",
+}
+
 pub use hashboard_eeprom::HashboardEeprom;

@@ -84,6 +84,14 @@ fn refresh_board_crc(raw: &mut [u8; EEPROM_LEN]) {
     raw[BOARD_INFO_LEN - 2..BOARD_INFO_LEN].copy_from_slice(&board_crc.to_le_bytes());
 }
 
+/// A dump that passes every check and whose serial number is not ASCII.
+pub(crate) fn dump_with_garbled_serial() -> [u8; EEPROM_LEN] {
+    let mut raw = valid_dump();
+    raw[offset_of!(RawBoardInfo, serial_number)] = 0xC3;
+    refresh_board_crc(&mut raw);
+    raw
+}
+
 #[test]
 fn parses_a_valid_dump() {
     let raw = valid_dump();
