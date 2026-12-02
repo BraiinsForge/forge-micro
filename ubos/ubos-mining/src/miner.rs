@@ -98,8 +98,7 @@ where
     /// The mining handle the API reads; the miner publishes its lifecycle
     /// status and reads stop and start through it.
     mining: Runner,
-    /// Where the miner reads the dangerous temperature flag and whether a
-    /// reading is left.
+    /// Where the miner reads the two temperature flags.
     thermal: ubos_thermal::Handle,
     /// Bring-up cycles that found no chain since the last one that did.
     /// Counts toward `BRING_UP_CYCLES`, and is cleared by every cycle

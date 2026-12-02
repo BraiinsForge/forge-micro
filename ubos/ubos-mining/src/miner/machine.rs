@@ -24,7 +24,7 @@ use core::future::{Future, poll_fn};
 use core::pin::pin;
 use core::task::Poll;
 
-use embassy_futures::select::{Either, Either3, select};
+use embassy_futures::select::{Either3, select3};
 use embassy_time::{Duration, with_timeout};
 use transitions::{Lift, Machine, machine, successors};
 use ubos_config::ConfigSubscription;
@@ -33,9 +33,9 @@ use ubos_logging::{info, warn};
 use super::Miner;
 use super::states::{
     AwaitTemperature, BringUp, Choose, Enable, ExitReset, NoTuner, Recover, Reset, Settle,
-    StartWork, Step, Stopped, WaitForPool,
+    StartWork, Step, Stopped, WaitForPool, report_no_temperature,
 };
-use super::temperature::danger_raised;
+use super::temperature::{danger_raised, or_never, temperature_lost};
 use crate::control::MiningState;
 use crate::reset::ResetPin;
 use crate::tuner::MachineTuner;
@@ -97,8 +97,10 @@ where
     }
 
     /// Run `state` against SHUTDOWN and STOP, and return the next state, or
-    /// `None` when SHUTDOWN wins. A STOP is a message from the manager or the
-    /// dangerous temperature flag.
+    /// `None` when SHUTDOWN wins. A STOP is a message from the manager, the
+    /// dangerous temperature flag, or, in the states that
+    /// [`MinerState::watches_temperature`] names, the missing PID
+    /// temperature flag.
     ///
     /// This is the only select of the machine. SHUTDOWN and STOP are read here
     /// for every state, and the state's own work decides every other
@@ -119,59 +121,59 @@ where
     ) -> Option<MinerState<T>> {
         let reads_stop = state.reads_stop();
         let grants_grace = state.grants_grace();
+        let watches_temperature = state.watches_temperature();
         let shutdown = self.mining.shutdown_requested();
         let stop = reads_stop.then(|| self.mining.stop_requested());
         let thermal = self.thermal;
-        let mut context = Context {
-            miner: self,
-            config,
-        };
-        let mut work = pin!(state.run(&mut context));
-        let mut shutdown = pin!(shutdown);
-        let mut stop = pin!(async {
-            if let Some(from_manager) = stop {
-                next_stop(from_manager, thermal).await
-            } else {
-                core::future::pending().await
-            }
-        });
-        // Whether the work has waited on something, which a state that
-        // writes to the hardware does from its first command on.
-        let mut waited = false;
-        let outcome = poll_fn(|cx| {
-            if let Poll::Ready(()) = shutdown.as_mut().poll(cx) {
-                return Poll::Ready(Either3::First(()));
-            }
-            if let Poll::Ready(stopped) = stop.as_mut().poll(cx) {
-                return Poll::Ready(Either3::Second(stopped));
-            }
-            let polled = work.as_mut().poll(cx).map(Either3::Third);
-            waited |= polled.is_pending();
-            polled
-        })
-        .await;
-        let (next, interrupted) = match outcome {
-            Either3::First(()) => {
-                info!("mining: shutdown signalled");
-                (None, true)
-            }
-            Either3::Second(stopped) => {
-                warn!("mining: stop asserted");
-                (Some(Anywhere::Stop(stopped).lift()), true)
-            }
-            Either3::Third(next) => (Some(next), false),
-        };
-        if interrupted
-            && grants_grace
-            && waited
-            && with_timeout(INTERRUPT_TIMEOUT, work.as_mut())
-                .await
-                .is_err()
         {
-            warn!("mining: tuner cancellation timed out");
-            crate::events::tuner_cancel_timed_out();
+            let mut context = Context {
+                miner: &mut *self,
+                config,
+            };
+            let mut work = pin!(state.run(&mut context));
+            let mut shutdown = pin!(shutdown);
+            let mut stop = pin!(or_never(stop.map(|from_manager| {
+                let lost = or_never(watches_temperature.then(|| temperature_lost(thermal)));
+                next_stop(from_manager, danger_raised(thermal), lost)
+            })));
+            // Whether the work has waited on something, which a state that
+            // writes to the hardware does from its first command on.
+            let mut waited = false;
+            let outcome = poll_fn(|cx| {
+                if let Poll::Ready(()) = shutdown.as_mut().poll(cx) {
+                    return Poll::Ready(Either3::First(()));
+                }
+                if let Poll::Ready(stopped) = stop.as_mut().poll(cx) {
+                    return Poll::Ready(Either3::Second(stopped));
+                }
+                let polled = work.as_mut().poll(cx).map(Either3::Third);
+                waited |= polled.is_pending();
+                polled
+            })
+            .await;
+            let (next, interrupted) = match outcome {
+                Either3::First(()) => {
+                    info!("mining: shutdown signalled");
+                    (None, true)
+                }
+                Either3::Second(stopped) => {
+                    warn!("mining: stop asserted");
+                    (Some(Anywhere::Stop(stopped).lift()), true)
+                }
+                Either3::Third(next) => (Some(next), false),
+            };
+            if interrupted
+                && grants_grace
+                && waited
+                && with_timeout(INTERRUPT_TIMEOUT, work.as_mut())
+                    .await
+                    .is_err()
+            {
+                warn!("mining: tuner cancellation timed out");
+                crate::events::tuner_cancel_timed_out();
+            }
+            next
         }
-        next
     }
 }
 
@@ -180,11 +182,16 @@ where
 /// manager.
 async fn next_stop(
     from_manager: impl Future<Output = ()>,
-    thermal: ubos_thermal::Handle,
+    danger_raised: impl Future<Output = ()>,
+    temperature_lost: impl Future<Output = ()>,
 ) -> Stopped {
-    match select(from_manager, danger_raised(thermal)).await {
-        Either::First(()) => Stopped::until_start(),
-        Either::Second(()) => Stopped::while_dangerous(),
+    match select3(from_manager, danger_raised, temperature_lost).await {
+        Either3::First(()) => Stopped::until_start(),
+        Either3::Second(()) => Stopped::while_dangerous(),
+        Either3::Third(()) => {
+            report_no_temperature();
+            Stopped::while_no_temperature()
+        }
     }
 }
 
@@ -273,6 +280,13 @@ impl<T> MinerState<T> {
         matches!(self, Self::Step(_))
     }
 
+    /// Whether the loss of the temperature that the cooling PID follows
+    /// stops this state. [`AwaitTemperature`] saw the flag clear for these
+    /// states, and before it the flag says only that the rail was off.
+    pub(super) fn watches_temperature(&self) -> bool {
+        matches!(self, Self::StartWork(_) | Self::Step(_) | Self::Settle(_))
+    }
+
     /// The lifecycle status the API and the metrics report for this state.
     pub(super) fn mining_state(&self) -> MiningState {
         match self {
@@ -283,7 +297,7 @@ impl<T> MinerState<T> {
             | Self::AwaitTemperature(_)
             | Self::StartWork(_) => MiningState::Starting,
             Self::Step(_) | Self::Settle(_) => MiningState::Running,
-            Self::Recover(Recover { unreadable: true }) => MiningState::NoTemperature,
+            Self::Stopped(stopped) if stopped.awaits_temperature() => MiningState::NoTemperature,
             Self::Choose(_) | Self::Recover(_) | Self::NoTuner(_) | Self::Stopped(_) => {
                 MiningState::Stopped
             }

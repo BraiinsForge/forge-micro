@@ -74,7 +74,9 @@ pub enum MiningState {
     Running,
     /// Chips are held in reset, or no mining hardware is configured.
     Stopped,
-    /// Chips are held in reset because no temperature reading was left.
+    /// Chips are held in reset because the temperature that the cooling
+    /// PID follows is missing. A reading or the clear of the operator ends
+    /// it.
     NoTemperature,
 }
 

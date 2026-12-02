@@ -23,7 +23,7 @@
 use core::mem::{Discriminant, discriminant};
 
 use embassy_futures::join::join_array;
-use embassy_futures::select::{Either, Either4, select, select4};
+use embassy_futures::select::{Either3, select3};
 use embassy_time::{Duration, Instant, Timer, with_timeout};
 use transitions::{State, successors};
 use ubos_config::{ConfigSubscription, Tuning};
@@ -32,11 +32,9 @@ use ubos_logging::{Debug2Format, error, info, warn};
 use super::BRING_UP_CYCLES;
 use super::machine::Context;
 use super::pool::{POOL_POLL_PERIOD, PoolWatch};
-use super::temperature::{
-    FIRST_READING_GRACE, TemperatureWatch, danger_cleared, temperature_present, unreadable_grace,
-};
+use super::temperature::{FIRST_READING_GRACE, danger_cleared, or_never, temperature_present};
 use crate::chain::ChainHandle;
-use crate::control::Message;
+use crate::control::{Message, MiningState};
 use crate::reset::ResetPin;
 use crate::tuner::MachineTuner;
 
@@ -215,7 +213,7 @@ where
                 miner.empty_cycles, BRING_UP_CYCLES
             );
             crate::events::bring_up_retried(miner.empty_cycles);
-            return BringUpNext::Retry(Recover::after_fault());
+            return BringUpNext::Retry(Recover);
         }
         error!(
             "mining: no chain present in {} cycles; parking until start",
@@ -230,7 +228,7 @@ where
 /// is given work.
 pub(super) struct AwaitTemperature;
 
-successors! { pub(super) enum AwaitTemperatureNext { Read(StartWork), Missing(Recover) } }
+successors! { pub(super) enum AwaitTemperatureNext { Read(StartWork), Missing(Stopped) } }
 
 impl<R, T, const CHAINS: usize> State<Context<'_, R, T, CHAINS>> for AwaitTemperature
 where
@@ -241,9 +239,10 @@ where
 
     /// The wait stands here because the chips of a board whose chips
     /// measure the temperature answer only after [`BringUp`], and they hash
-    /// only after [`StartWork`]. No reading within
-    /// [`FIRST_READING_GRACE`] leads to [`Recover`], so a sensor that does
-    /// not answer gives the chips no work.
+    /// only after [`StartWork`]. A missing PID temperature flag that
+    /// stays set for [`FIRST_READING_GRACE`] leads to [`Stopped`], so a
+    /// sensor that does not answer cannot leave the board powered with no
+    /// reading.
     async fn run(self, context: &mut Context<'_, R, T, CHAINS>) -> AwaitTemperatureNext {
         let thermal = context.miner.thermal;
         if with_timeout(FIRST_READING_GRACE, temperature_present(thermal))
@@ -251,7 +250,7 @@ where
             .is_err()
         {
             report_no_temperature();
-            return AwaitTemperatureNext::Missing(Recover::unreadable());
+            return AwaitTemperatureNext::Missing(Stopped::while_no_temperature());
         }
         AwaitTemperatureNext::Read(StartWork)
     }
@@ -288,7 +287,7 @@ where
                 Debug2Format(&error)
             );
             crate::events::work_initialization_failed();
-            return StartWorkNext::Failed(Recover::after_fault());
+            return StartWorkNext::Failed(Recover);
         }
         crate::events::work_initialized();
         // Every present chain is enumerated, configured and clocked;
@@ -305,7 +304,6 @@ where
                 selected: Selected::of(&tuning),
                 failures: 0,
                 pool: PoolWatch::default(),
-                temperature: TemperatureWatch::default(),
             },
         })
     }
@@ -361,14 +359,13 @@ where
                 );
                 if run.failures >= PLAN_FAILURE_BUDGET {
                     crate::events::tuner_fault();
-                    return StepNext::Faulted(Recover::after_fault());
+                    return StepNext::Faulted(Recover);
                 }
             }
         }
         StepNext::Applied(Settle {
             run,
             until: Instant::now() + plan.delay,
-            unreadable_grace: unreadable_grace(),
         })
     }
 }
@@ -377,8 +374,6 @@ where
 pub(super) struct Settle<T> {
     pub(super) run: Run<T>,
     pub(super) until: Instant,
-    /// How long thermal may have no reading before the rail is cut.
-    pub(super) unreadable_grace: Duration,
 }
 
 successors! {
@@ -386,7 +381,6 @@ successors! {
         Elapsed(Step<T>),
         Superseded(Choose),
         PoolLost(Choose),
-        Unreadable(Recover),
     }
 }
 
@@ -398,64 +392,29 @@ where
     type Next = SettleNext<T>;
 
     /// A new target for the running tuner does not end the wait; it
-    /// reaches the tuner at the next step. No temperature reading left to
-    /// watch the machine by leads to [`Recover`], because a stop that
-    /// waited for a reading could never end: the stop ends the readings.
+    /// reaches the tuner at the next step.
     async fn run(self, context: &mut Context<'_, R, T, CHAINS>) -> SettleNext<T> {
-        let Self {
-            mut run,
-            until,
-            unreadable_grace,
-        } = self;
-        let thermal = context.miner.thermal;
-        match select4(
+        let Self { mut run, until } = self;
+        match select3(
             Timer::at(until),
             run.selected.superseded(context.config),
             run.pool.lost(context.miner.pool_serial()),
-            run.temperature.unreadable(thermal, unreadable_grace),
         )
         .await
         {
-            Either4::First(()) => SettleNext::Elapsed(Step { run }),
-            Either4::Second(()) => SettleNext::Superseded(Choose),
-            Either4::Third(()) => {
+            Either3::First(()) => SettleNext::Elapsed(Step { run }),
+            Either3::Second(()) => SettleNext::Superseded(Choose),
+            Either3::Third(()) => {
                 warn!("mining: no pool has held a job for the grace period; cutting rail");
                 crate::events::pool_lost();
                 SettleNext::PoolLost(Choose)
-            }
-            Either4::Fourth(()) => {
-                error!("mining: temperature unreadable; rail cut");
-                crate::events::temperature_unreadable();
-                SettleNext::Unreadable(Recover::unreadable())
             }
         }
     }
 }
 
 /// Hold the rail off before the next bring-up.
-pub(super) struct Recover {
-    /// Whether the rail is off because no temperature reading was left,
-    /// which the API reports as the reason of the stop.
-    pub(super) unreadable: bool,
-}
-
-impl Recover {
-    /// The state after a bring-up or a plan failed.
-    pub(super) const fn after_fault() -> Self {
-        Self { unreadable: false }
-    }
-
-    /// The state after no temperature reading was left.
-    pub(super) const fn unreadable() -> Self {
-        Self { unreadable: true }
-    }
-}
-
-/// Report that no temperature came before the work of a run.
-fn report_no_temperature() {
-    error!("mining: no temperature reading; rail cut");
-    crate::events::temperature_unreadable();
-}
+pub(super) struct Recover;
 
 successors! { pub(super) enum RecoverNext { Retry(Choose) } }
 
@@ -504,18 +463,28 @@ where
 }
 
 /// Hold the rail off until nothing holds the machine: a start, after a
-/// stop from the manager or after a park, and a clear dangerous temperature
-/// flag.
+/// stop from the manager or after a park, a clear dangerous temperature
+/// flag, and after a stop for a missing temperature a clear missing PID
+/// temperature flag or a start.
 pub(super) struct Stopped {
     /// Whether the manager still owes a start. The flag of thermal is read
     /// where it is kept, so the manager cannot start a machine it holds.
     awaits_start: bool,
+    /// Whether the missing PID temperature flag still holds the machine.
+    /// Only a stop for that flag waits for it, because on a board whose
+    /// chips measure the temperature the flag is set whenever the rail is
+    /// off. Such a board gets no reading while it is stopped, so a start
+    /// ends this hold too.
+    awaits_temperature: bool,
 }
 
 impl Stopped {
     /// The state after a stop from the manager or after a park.
     pub(super) const fn until_start() -> Self {
-        Self { awaits_start: true }
+        Self {
+            awaits_start: true,
+            awaits_temperature: false,
+        }
     }
 
     /// The state after the dangerous temperature flag was set, with no
@@ -523,8 +492,29 @@ impl Stopped {
     pub(super) const fn while_dangerous() -> Self {
         Self {
             awaits_start: false,
+            awaits_temperature: false,
         }
     }
+
+    /// The state after the temperature that the cooling PID follows was
+    /// lost during a run or did not arrive before one. The transition
+    /// that leads here reports it with [`report_no_temperature`].
+    pub(super) const fn while_no_temperature() -> Self {
+        Self {
+            awaits_start: false,
+            awaits_temperature: true,
+        }
+    }
+
+    pub(super) const fn awaits_temperature(&self) -> bool {
+        self.awaits_temperature
+    }
+}
+
+/// Report the stop for a missing temperature, on the transition into it.
+pub(super) fn report_no_temperature() {
+    error!("mining: no temperature reading; rail cut");
+    crate::events::temperature_unreadable();
 }
 
 successors! { pub(super) enum StoppedNext { Start(Choose) } }
@@ -542,13 +532,29 @@ where
         info!("mining: rail down; awaiting start");
         let thermal = context.miner.thermal;
         let mut awaits_start = self.awaits_start;
-        while awaits_start || thermal.is_dangerous() {
-            if awaits_start {
-                awaits_start = matches!(context.miner.mining.next_message().await, Message::Stop);
-            } else if let Either::First(message) =
-                select(context.miner.mining.next_message(), danger_cleared(thermal)).await
+        let mut awaits_temperature = self.awaits_temperature;
+        while awaits_start || awaits_temperature || thermal.is_dangerous() {
+            let held_for_temperature = awaits_temperature;
+            match select3(
+                context.miner.mining.next_message(),
+                or_never(thermal.is_dangerous().then(|| danger_cleared(thermal))),
+                or_never(awaits_temperature.then(|| temperature_present(thermal))),
+            )
+            .await
             {
-                awaits_start = matches!(message, Message::Stop);
+                Either3::First(Message::Stop) => awaits_start = true,
+                Either3::First(Message::Start) => {
+                    awaits_start = false;
+                    awaits_temperature = false;
+                }
+                Either3::Second(()) => {}
+                Either3::Third(()) => awaits_temperature = false,
+            }
+            // What still holds the machine is the manager or the dangerous
+            // flag, and the status says so.
+            let released = held_for_temperature && !awaits_temperature;
+            if released && (awaits_start || thermal.is_dangerous()) {
+                context.miner.mining.publish(MiningState::Stopped);
             }
         }
         info!("mining: started; restarting bring-up");
@@ -565,8 +571,6 @@ pub(super) struct Run<T> {
     pub(super) selected: Selected,
     pub(super) failures: u8,
     pub(super) pool: PoolWatch,
-    /// How long thermal has had no reading to publish.
-    pub(super) temperature: TemperatureWatch,
 }
 
 /// A tuning variant, which stands for the tuner built from it. A new

@@ -499,7 +499,7 @@
           },
           {
             "const": "noTemperature",
-            "description": "Chips are held in reset because no temperature reading was left.",
+            "description": "Chips are held in reset because the temperature that the cooling\nPID follows is missing.",
             "type": "string"
           }
         ]

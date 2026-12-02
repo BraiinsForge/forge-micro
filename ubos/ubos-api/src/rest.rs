@@ -60,10 +60,11 @@ ubos_mdns::declare_service!(
 
 /// Whether the board is stopped and the reason it gives, for both info
 /// bodies. `dangerous` is the flag of thermal and `unreadable` is the
-/// state of mining after it cut the rail because no temperature reading
-/// was left. The
-/// two lead every reason the manager holds, because the manager holds
-/// neither, and a board reads the same on either route.
+/// hold of mining while the temperature of the PID kind is missing. The
+/// hold comes from mining and not from the flag of thermal, because that
+/// flag is also set on a good board with its rail off. The two lead
+/// every reason the manager holds, because the manager holds neither,
+/// and a board reads the same on either route.
 pub(crate) fn stop_state(
     dangerous: bool,
     unreadable: bool,
