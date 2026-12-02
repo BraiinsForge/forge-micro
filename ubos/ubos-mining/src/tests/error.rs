@@ -23,7 +23,7 @@ use embedded_io::ErrorKind;
 use ubos_asic::ChipError;
 use ubos_core::units::Frequency;
 
-use super::MinerError;
+use super::{MinerError, PlanFailure, PsuFailure};
 
 #[test]
 fn chip_errors_become_a_frequency_or_a_serial_error() {
@@ -40,4 +40,17 @@ fn chip_errors_become_a_frequency_or_a_serial_error() {
         MinerError::from(ErrorKind::TimedOut),
         MinerError::Serial(ErrorKind::TimedOut)
     ));
+}
+
+#[test]
+fn each_miner_error_names_its_part() {
+    use ubos_events::Cause;
+
+    let word = |error: MinerError| PlanFailure::from(&error).word();
+    assert_eq!(word(MinerError::Serial(ErrorKind::Other)), "serial");
+    assert_eq!(word(MinerError::Psu(PsuFailure::Bus)), "psu");
+    assert_eq!(
+        word(MinerError::UnsupportedFrequency(Frequency::from_khz(1))),
+        "frequency"
+    );
 }

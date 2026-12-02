@@ -324,6 +324,7 @@ impl<const CHAINS: usize> MachineTuner<CHAINS> for HoldingRailTuner {
 rusty_fork_test! {
     #[test]
     fn waiting_between_refused_commands_does_not_refresh_the_budget() {
+        ubos_events::test_util::install();
         critical_section::with(|_| {
             static ACTOR: Serial = Serial::new(HashboardIndex(0), 1);
             static STATS: ChainStats = ChainStats::new();
@@ -379,6 +380,18 @@ rusty_fork_test! {
                 assert_eq!(commands, usize::from(PLAN_FAILURE_BUDGET));
             });
         });
+        // The first refused plan records its cause one time, and the last
+        // records the fault.
+        let records = ubos_events::test_util::records_after(0);
+        assert_eq!(
+            (records[0].code, records[0].args[0]),
+            (
+                ubos_events::const_fnv1a("tuner_plan_failed"),
+                ubos_events::Cause::code(crate::PlanFailure::Psu)
+            )
+        );
+        assert_eq!(records[1].code, ubos_events::const_fnv1a("tuner_fault"));
+        assert_eq!(records.len(), 2);
     }
 }
 

@@ -42,6 +42,26 @@ pub enum MinerError {
     UnsupportedFrequency(Frequency),
 }
 
+ubos_events::cause! {
+    /// Which part refused a tuner plan, one word for each variant of
+    /// [`MinerError`].
+    pub enum PlanFailure {
+        Serial = "serial",
+        Psu = "psu",
+        Frequency = "frequency",
+    }
+}
+
+impl From<&MinerError> for PlanFailure {
+    fn from(error: &MinerError) -> Self {
+        match error {
+            MinerError::Serial(_) => PlanFailure::Serial,
+            MinerError::Psu(_) => PlanFailure::Psu,
+            MinerError::UnsupportedFrequency(_) => PlanFailure::Frequency,
+        }
+    }
+}
+
 impl From<ubos_asic::ChipError> for MinerError {
     fn from(error: ubos_asic::ChipError) -> Self {
         match error {

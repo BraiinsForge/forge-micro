@@ -59,7 +59,7 @@ pub mod tuner;
 
 pub use chain::ChainHandle;
 pub use control::{Handle, Message, MiningState, MiningSubscription, Runner};
-pub use miner::{Miner, MinerError};
+pub use miner::{Miner, MinerError, PlanFailure};
 pub use park::{Park, ParkRequest};
 
 use ubos_core::units::Frequency;
@@ -76,6 +76,7 @@ ubos_events::events! {
     work_initialized()                            info  = "Work initialized",
     work_initialization_failed()                  error = "Work initialization failed",
     tuner_fault()                                 error = "Tuner fault",
+    tuner_plan_failed(cause: PlanFailure)         warn  = "The tuner plan failed: {}",
     tuner_unavailable()                           error = "This machine has no tuner for the configured tuning",
     chain_enumerated_chips(chain: u8, found: u8, expected: u8)
                                                    info  = "Chain {} enumerated {} of {} chips",

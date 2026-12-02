@@ -308,6 +308,11 @@ where
             Ok(true) => run.failures = 0,
             Ok(false) => {}
             Err(error) => {
+                // The first failure of a sequence alone, because the log
+                // line below holds each one and the last records a fault.
+                if run.failures == 0 {
+                    crate::events::tuner_plan_failed(crate::PlanFailure::from(&error));
+                }
                 run.failures += 1;
                 warn!(
                     "mining: plan failed ({} of {}): {:?}",

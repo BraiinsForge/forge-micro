@@ -59,7 +59,7 @@ use crate::reset::ResetPin;
 use crate::serial::Serial;
 use crate::tuner::MachineTuner;
 
-pub use error::MinerError;
+pub use error::{MinerError, PlanFailure};
 
 /// Bring-up cycles the machine spends while no chain comes up
 /// present, before it parks instead of cutting the rail again. It is the
