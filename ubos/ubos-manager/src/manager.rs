@@ -23,29 +23,29 @@ use ubos_logging::info;
 use ubos_mining::Handle as MiningHandle;
 
 use crate::Runner;
-use crate::pause::{Edge, PauseReason, PauseReasons};
+use crate::stop::{Edge, StopReason, StopReasons};
 
 #[cfg(test)]
 #[path = "tests/manager.rs"]
 mod tests;
 
-/// Record the event that names the cause of a halt, so the operator
+/// Record the event that names the cause of a stop, so the operator
 /// reads why mining stopped.
-fn record_halt(reason: PauseReason) {
+fn record_stop(reason: StopReason) {
     match reason {
-        PauseReason::UserRequest => crate::events::mining_halted_user_request(),
-        PauseReason::OtaUpdate => crate::events::mining_halted_ota_update(),
+        StopReason::UserRequest => crate::events::mining_halted_user_request(),
+        StopReason::OtaUpdate => crate::events::mining_halted_ota_update(),
     }
 }
 
 /// Run the manager loop forever.
 ///
 /// Drains the command channel fed by `Handle::send`, interprets each
-/// [`Message`](crate::Message) through [`PauseReasons::step`], publishes
+/// [`Message`](crate::Message) through [`StopReasons::step`], publishes
 /// the new mask, and carries out the [`Edge`] it returns.
 pub async fn run_manager(runner: &mut Runner, mining: MiningHandle) -> ! {
     let publisher = runner.publisher();
-    let mut reasons = PauseReasons::default();
+    let mut reasons = StopReasons::default();
 
     info!("manager: started");
 
@@ -55,11 +55,11 @@ pub async fn run_manager(runner: &mut Runner, mining: MiningHandle) -> ! {
         reasons = next;
         publisher.send(reasons);
         match edge {
-            Edge::Halt(reason) => {
-                record_halt(reason);
+            Edge::Stop(reason) => {
+                record_stop(reason);
                 mining.stop().await;
             }
-            Edge::Resume => {
+            Edge::Start => {
                 crate::events::mining_resumed();
                 mining.start().await;
             }

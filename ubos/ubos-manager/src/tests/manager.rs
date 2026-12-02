@@ -40,7 +40,7 @@ use ubos_events::{const_fnv1a, test_util};
 use ubos_mining::test_util::next_message;
 
 use super::run_manager;
-use crate::{Handle, Message, PauseReason, PauseReasons, PauseSubscription};
+use crate::{Handle, Message, StopReason, StopReasons, StopSubscription};
 
 /// The handlers that `run_manager` reaches log through `defmt` when the
 /// feature is on, and no board's global logger is reachable from a host
@@ -72,27 +72,27 @@ const fn event(name: &str) -> u32 {
     const_fnv1a(name)
 }
 
-const HALTED_USER_REQUEST: u32 = event("mining_halted_user_request");
-const HALTED_OTA_UPDATE: u32 = event("mining_halted_ota_update");
-const RESUMED: u32 = event("mining_resumed");
+const STOPPED_USER_REQUEST: u32 = event("mining_halted_user_request");
+const STOPPED_OTA_UPDATE: u32 = event("mining_halted_ota_update");
+const STARTED: u32 = event("mining_resumed");
 
 /// A command that reached mining. It mirrors [`ubos_mining::Message`],
 /// which a test cannot compare.
 #[derive(Debug, PartialEq, Eq)]
 enum Command {
-    Halt,
-    Resume,
+    Stop,
+    Start,
 }
 
 /// How many times the long scenario stops and starts mining, which
 /// queues more commands than the mining channel holds at once.
-const HALT_RESUME_ROUNDS: usize = 8;
+const STOP_START_ROUNDS: usize = 8;
 
 /// What one message made visible outside the manager.
 struct Step {
     /// The mask the manager published for the message, or `None` when it
     /// published nothing.
-    published: Option<PauseReasons>,
+    published: Option<StopReasons>,
     /// The codes of the events the message recorded, oldest first.
     events: Vec<u32>,
     /// The commands the message sent to mining, oldest first.
@@ -123,8 +123,8 @@ fn mining_commands(miner: &ubos_mining::Runner) -> Vec<Command> {
     let mut commands = Vec::new();
     while let Poll::Ready(message) = pin!(next_message(miner)).poll(&mut cx) {
         commands.push(match message {
-            ubos_mining::Message::Stop => Command::Halt,
-            ubos_mining::Message::Start => Command::Resume,
+            ubos_mining::Message::Stop => Command::Stop,
+            ubos_mining::Message::Start => Command::Start,
         });
     }
     commands
@@ -136,7 +136,7 @@ fn step<F: Future>(
     task: &mut Pin<&mut F>,
     manager: Handle,
     miner: &ubos_mining::Runner,
-    mask: &mut PauseSubscription,
+    mask: &mut StopSubscription,
     message: Message,
 ) -> Step {
     let before = ubos_events::latest_seq();
@@ -165,60 +165,60 @@ fn run(messages: &[Message]) -> Vec<Step> {
         .collect()
 }
 
-/// Asserts that `message` alone halts a running board: the published
+/// Asserts that `message` alone stops a running board: the published
 /// mask holds `reason` and nothing else, the one event recorded is
-/// `halted`, the cause the operator reads, and mining gets one halt.
-fn assert_halts_with_cause(message: Message, reason: PauseReason, halted: u32) {
+/// `stopped`, the cause the operator reads, and mining gets one stop.
+fn assert_stops_with_cause(message: Message, reason: StopReason, stopped: u32) {
     let steps = run(&[message]);
     assert_eq!(
         steps[0].published,
-        Some(PauseReasons::default().assert(reason))
+        Some(StopReasons::default().assert(reason))
     );
-    assert_eq!(steps[0].events, [halted]);
-    assert_eq!(steps[0].commands, [Command::Halt]);
+    assert_eq!(steps[0].events, [stopped]);
+    assert_eq!(steps[0].commands, [Command::Stop]);
 }
 
 // Each test takes the handles that a board takes in `main` and installs
 // the event ring, so it runs in a process of its own.
 rusty_fork_test! {
     #[test]
-    fn an_ota_update_halts_and_records_its_cause() {
-        assert_halts_with_cause(
+    fn an_ota_update_stops_and_records_its_cause() {
+        assert_stops_with_cause(
             Message::OtaBegin,
-            PauseReason::OtaUpdate,
-            HALTED_OTA_UPDATE,
+            StopReason::OtaUpdate,
+            STOPPED_OTA_UPDATE,
         );
     }
 
     #[test]
-    fn a_user_stop_halts_and_records_its_cause() {
-        assert_halts_with_cause(
+    fn a_user_request_stops_and_records_its_cause() {
+        assert_stops_with_cause(
             Message::Stop,
-            PauseReason::UserRequest,
-            HALTED_USER_REQUEST,
+            StopReason::UserRequest,
+            STOPPED_USER_REQUEST,
         );
     }
 
     #[test]
-    fn a_user_start_does_not_lift_another_halt() {
+    fn a_user_start_does_not_lift_another_stop() {
         let steps = run(&[Message::OtaBegin, Message::Start]);
         assert_eq!(
             steps[1].published,
-            Some(PauseReasons::default().assert(PauseReason::OtaUpdate))
+            Some(StopReasons::default().assert(StopReason::OtaUpdate))
         );
         assert!(
             steps[1].events.is_empty(),
-            "a start under another halt must not report a resume"
+            "a start under another stop must not report a start"
         );
-        assert_eq!(steps[0].commands, [Command::Halt]);
+        assert_eq!(steps[0].commands, [Command::Stop]);
         assert!(
             steps[1].commands.is_empty(),
-            "a start under another halt must not resume mining"
+            "a start under another stop must not start mining"
         );
     }
 
     #[test]
-    fn mining_resumes_only_when_the_last_reason_clears() {
+    fn mining_starts_only_when_the_last_reason_clears() {
         let steps = run(&[
             Message::OtaBegin,
             Message::Stop,
@@ -227,45 +227,45 @@ rusty_fork_test! {
         ]);
         assert_eq!(
             steps[2].published,
-            Some(PauseReasons::default().assert(PauseReason::UserRequest))
+            Some(StopReasons::default().assert(StopReason::UserRequest))
         );
         assert!(
             steps[2].events.is_empty(),
-            "one reason still holds mining, so no resume is owed"
+            "one reason still holds mining, so no start is owed"
         );
-        assert_eq!(steps[3].published, Some(PauseReasons::default()));
-        assert_eq!(steps[3].events, [RESUMED]);
-        assert_eq!(steps[0].commands, [Command::Halt]);
+        assert_eq!(steps[3].published, Some(StopReasons::default()));
+        assert_eq!(steps[3].events, [STARTED]);
+        assert_eq!(steps[0].commands, [Command::Stop]);
         assert!(
             steps[1].commands.is_empty(),
-            "mining is halted already, so a second reason sends no halt"
+            "mining is stopped already, so a second reason sends no stop"
         );
         assert!(
             steps[2].commands.is_empty(),
-            "one reason still holds mining, so no resume is sent"
+            "one reason still holds mining, so no start is sent"
         );
-        assert_eq!(steps[3].commands, [Command::Resume]);
+        assert_eq!(steps[3].commands, [Command::Start]);
     }
 
     #[test]
-    fn a_second_reason_under_a_halt_joins_the_mask_and_records_no_second_cause() {
+    fn a_second_reason_under_a_stop_joins_the_mask_and_records_no_second_cause() {
         let steps = run(&[Message::Stop, Message::OtaBegin]);
         assert_eq!(
             steps[1].published,
             Some(
-                PauseReasons::default()
-                    .assert(PauseReason::UserRequest)
-                    .assert(PauseReason::OtaUpdate)
+                StopReasons::default()
+                    .assert(StopReason::UserRequest)
+                    .assert(StopReason::OtaUpdate)
             )
         );
         assert!(
             steps[1].events.is_empty(),
-            "mining halted for the first reason, so the second names no cause"
+            "mining stopped for the first reason, so the second names no cause"
         );
-        assert_eq!(steps[0].commands, [Command::Halt]);
+        assert_eq!(steps[0].commands, [Command::Stop]);
         assert!(
             steps[1].commands.is_empty(),
-            "mining halted for the first reason, so the second sends no halt"
+            "mining stopped for the first reason, so the second sends no stop"
         );
     }
 
@@ -277,24 +277,24 @@ rusty_fork_test! {
             steps[1].events.is_empty(),
             "the reason is on already, so it records no second cause"
         );
-        assert_eq!(steps[0].commands, [Command::Halt]);
+        assert_eq!(steps[0].commands, [Command::Stop]);
         assert!(
             steps[1].commands.is_empty(),
-            "mining is halted already, so a repeat sends no halt"
+            "mining is stopped already, so a repeat sends no stop"
         );
     }
 
     #[test]
-    fn a_start_with_nothing_paused_publishes_an_empty_mask_and_records_nothing() {
+    fn a_start_with_nothing_stopped_publishes_an_empty_mask_and_records_nothing() {
         let steps = run(&[Message::Start]);
-        assert_eq!(steps[0].published, Some(PauseReasons::default()));
+        assert_eq!(steps[0].published, Some(StopReasons::default()));
         assert!(
             steps[0].events.is_empty(),
-            "nothing was paused, so no resume is owed"
+            "nothing was stopped, so no start is owed"
         );
         assert_eq!(
             steps[0].commands,
-            [Command::Resume],
+            [Command::Start],
             "the start still reaches a miner that parked itself"
         );
     }
@@ -302,7 +302,7 @@ rusty_fork_test! {
     #[test]
     fn the_mask_reads_empty_before_the_manager_has_published() {
         let (_runner, manager) = Handle::take();
-        assert!(manager.pause_reasons().is_empty());
+        assert!(manager.stop_reasons().is_empty());
     }
 
     #[test]
@@ -317,22 +317,22 @@ rusty_fork_test! {
         settle(&mut task);
 
         assert_eq!(
-            manager.pause_reasons(),
-            PauseReasons::default().assert(PauseReason::OtaUpdate)
+            manager.stop_reasons(),
+            StopReasons::default().assert(StopReason::OtaUpdate)
         );
         assert_eq!(
             mining_commands(&miner),
-            [Command::Halt],
-            "the update holds mining when the user starts, so no resume is sent"
+            [Command::Stop],
+            "the update holds mining when the user starts, so no start is sent"
         );
     }
 
     #[test]
     fn a_scenario_longer_than_the_mining_queue_delivers_every_command_in_order() {
-        let steps = run(&[Message::Stop, Message::Start].repeat(HALT_RESUME_ROUNDS));
+        let steps = run(&[Message::Stop, Message::Start].repeat(STOP_START_ROUNDS));
         for round in steps.chunks(2) {
-            assert_eq!(round[0].commands, [Command::Halt]);
-            assert_eq!(round[1].commands, [Command::Resume]);
+            assert_eq!(round[0].commands, [Command::Stop]);
+            assert_eq!(round[1].commands, [Command::Start]);
         }
     }
 }

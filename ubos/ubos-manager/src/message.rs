@@ -20,7 +20,7 @@
 //! Wire-level command type for the manager.
 //!
 //! A [`Message`] is the only thing senders construct, and each variant is
-//! a fact or an intent. A sender never constructs a `PauseReason`: see
+//! a fact or an intent. A sender never constructs a `StopReason`: see
 //! `docs/ARCHITECTURE.md` ("Domain messages, not bit-manipulation").
 
 /// Wire-level command sent to the manager via `Handle::send`.
@@ -30,13 +30,13 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum Message {
-    /// OTA pre-flight: asserts the OTA-update pause before erasing flash.
+    /// OTA pre-flight: asserts the OTA-update stop before erasing flash.
     OtaBegin,
-    /// OTA pre-flight: clears the OTA-update pause after the update completes
+    /// OTA pre-flight: clears the OTA-update stop after the update completes
     /// or is aborted.
     OtaEnd,
-    /// API: operator-issued resume via `POST /api/system/resume`.
+    /// API: operator-issued start via `POST /api/system/resume`.
     Start,
-    /// API: operator-issued pause via `POST /api/system/pause`.
+    /// API: operator-issued stop via `POST /api/system/pause`.
     Stop,
 }

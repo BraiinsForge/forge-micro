@@ -33,10 +33,10 @@ use std::sync::atomic::Ordering;
 use rusty_fork::rusty_fork_test;
 use ubos_core::units::{FanPwm, FanRpm, Frequency, Hashrate, Shares, Voltage};
 use ubos_http::Method;
-use ubos_manager::{PauseReason, PauseReasons};
+use ubos_manager::{StopReason, StopReasons};
 
 use crate::board::{
-    HEADER_BUFFER_SIZE, answer, connect, panic_message, pause_reasons, raw_request, service, settle,
+    HEADER_BUFFER_SIZE, answer, connect, panic_message, raw_request, service, settle, stop_reasons,
 };
 use crate::mock_ota::{MockOtaTarget, register};
 use crate::ota::OtaError;
@@ -92,7 +92,7 @@ fn run_first_chunk_then_manager(
     body: &[u8],
     handler_content_length: Option<u64>,
     ota_final: bool,
-) -> (u16, PauseReasons) {
+) -> (u16, StopReasons) {
     let status = run_chunk_handler(
         content_length_header,
         body,
@@ -101,7 +101,7 @@ fn run_first_chunk_then_manager(
         ota_final,
     );
     settle();
-    (status, pause_reasons())
+    (status, stop_reasons())
 }
 
 /// The `bytes_written` the registered OTA target reports.
@@ -122,8 +122,8 @@ const SECTOR: [u8; OTA_CHUNK_SIZE] = [0; OTA_CHUNK_SIZE];
 const SECTOR_LENGTH: Option<u64> = Some(OTA_CHUNK_SIZE as u64);
 
 /// The pause mask of a board that only an upload holds.
-fn ota_pause() -> PauseReasons {
-    PauseReasons::default().assert(PauseReason::OtaUpdate)
+fn ota_pause() -> StopReasons {
+    StopReasons::default().assert(StopReason::OtaUpdate)
 }
 
 // ---------------------------------------------------------------------------
@@ -442,7 +442,7 @@ rusty_fork_test! {
         assert_eq!(status, 409);
         assert_eq!(
             reasons,
-            PauseReasons::default(),
+            StopReasons::default(),
             "a refused upload leaves mining alone"
         );
     }
@@ -479,7 +479,7 @@ rusty_fork_test! {
         register(MockOtaTarget::fails_begin(OtaError::NoPartitionTable));
         assert_eq!(
             run_first_chunk_then_manager(1, &[0u8], Some(1), true),
-            (409, PauseReasons::default())
+            (409, StopReasons::default())
         );
     }
 
@@ -489,7 +489,7 @@ rusty_fork_test! {
         register(MockOtaTarget::fails_begin(OtaError::Flash));
         assert_eq!(
             run_first_chunk_then_manager(1, &[0u8], Some(1), true),
-            (500, PauseReasons::default())
+            (500, StopReasons::default())
         );
     }
 
@@ -502,7 +502,7 @@ rusty_fork_test! {
         register(mock);
         assert_eq!(
             run_first_chunk_then_manager(SECTOR.len(), &[0u8; 100], SECTOR_LENGTH, false),
-            (400, PauseReasons::default())
+            (400, StopReasons::default())
         );
         assert_eq!(aborts.load(Ordering::Relaxed), 1);
     }
@@ -835,7 +835,7 @@ fn run_ota_handler(
     content_length_header: usize,
     body: &[u8],
     handler_content_length: Option<u64>,
-) -> (u16, PauseReasons) {
+) -> (u16, StopReasons) {
     let request = raw_request(
         Method::Post,
         "/api/system/OTA",
@@ -865,11 +865,11 @@ fn run_ota_handler(
         ));
     };
     settle();
-    (status, pause_reasons())
+    (status, stop_reasons())
 }
 
 /// Upload the whole [`IMAGE`] and return the status and the pause mask.
-fn upload_image() -> (u16, PauseReasons) {
+fn upload_image() -> (u16, StopReasons) {
     run_ota_handler(IMAGE.len(), &IMAGE, IMAGE_LENGTH)
 }
 
@@ -878,7 +878,7 @@ rusty_fork_test! {
     // they answer on a board with no target and leave mining alone.
     #[test]
     fn ota_without_content_length_returns_411() {
-        assert_eq!(run_ota_handler(1, &[0u8], None), (411, PauseReasons::default()));
+        assert_eq!(run_ota_handler(1, &[0u8], None), (411, StopReasons::default()));
     }
 
     #[test]
@@ -886,7 +886,7 @@ rusty_fork_test! {
         let oversize = super::OTA_MAX_IMAGE_BYTES + 1;
         assert_eq!(
             run_ota_handler(1, &[0u8], Some(oversize)),
-            (413, PauseReasons::default())
+            (413, StopReasons::default())
         );
     }
 
@@ -895,13 +895,13 @@ rusty_fork_test! {
         let undersize = super::OTA_MIN_IMAGE_BYTES - 1;
         assert_eq!(
             run_ota_handler(1, &[0u8], Some(undersize)),
-            (400, PauseReasons::default())
+            (400, StopReasons::default())
         );
     }
 
     #[test]
     fn ota_without_a_target_returns_501() {
-        assert_eq!(upload_image(), (501, PauseReasons::default()));
+        assert_eq!(upload_image(), (501, StopReasons::default()));
     }
 
     // A second upload that finds the target locked is refused with 409
@@ -910,7 +910,7 @@ rusty_fork_test! {
     fn ota_while_another_upload_holds_the_target_returns_409() {
         register(MockOtaTarget::succeeds());
         let _held = embassy_futures::block_on(crate::ota::target_mutex().lock());
-        assert_eq!(upload_image(), (409, PauseReasons::default()));
+        assert_eq!(upload_image(), (409, StopReasons::default()));
     }
 
     // A board without the OTA partition layout refuses with 409, and
@@ -918,14 +918,14 @@ rusty_fork_test! {
     #[test]
     fn ota_on_an_unprovisioned_board_returns_409_and_resumes_mining() {
         register(MockOtaTarget::fails_begin(OtaError::NoPartitionTable));
-        assert_eq!(upload_image(), (409, PauseReasons::default()));
+        assert_eq!(upload_image(), (409, StopReasons::default()));
     }
 
     // Any other `begin` failure answers 500, and mining resumes.
     #[test]
     fn ota_begin_failure_returns_500_and_resumes_mining() {
         register(MockOtaTarget::fails_begin(OtaError::Flash));
-        assert_eq!(upload_image(), (500, PauseReasons::default()));
+        assert_eq!(upload_image(), (500, StopReasons::default()));
     }
 
     // A body that ends before its `Content-Length` aborts the session with
@@ -937,7 +937,7 @@ rusty_fork_test! {
         register(mock);
         assert_eq!(
             run_ota_handler(IMAGE.len(), &IMAGE[..=OTA_CHUNK_SIZE], IMAGE_LENGTH),
-            (400, PauseReasons::default())
+            (400, StopReasons::default())
         );
         assert_eq!(aborts.load(Ordering::Relaxed), 1);
     }
@@ -948,7 +948,7 @@ rusty_fork_test! {
         let mock = MockOtaTarget::fails_writes(OtaError::Flash);
         let aborts = Arc::clone(&mock.aborts);
         register(mock);
-        assert_eq!(upload_image(), (500, PauseReasons::default()));
+        assert_eq!(upload_image(), (500, StopReasons::default()));
         assert_eq!(aborts.load(Ordering::Relaxed), 1);
     }
 
@@ -959,7 +959,7 @@ rusty_fork_test! {
         let mock = MockOtaTarget::fails_finish(OtaError::Flash);
         let aborts = Arc::clone(&mock.aborts);
         register(mock);
-        assert_eq!(upload_image(), (500, PauseReasons::default()));
+        assert_eq!(upload_image(), (500, StopReasons::default()));
         assert_eq!(aborts.load(Ordering::Relaxed), 1);
     }
 

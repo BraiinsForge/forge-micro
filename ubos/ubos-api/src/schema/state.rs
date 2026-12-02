@@ -24,7 +24,7 @@
 //! and the domain crates carry no serde dependency.
 
 use serde::Serialize;
-use ubos_manager::PauseReason;
+use ubos_manager::StopReason;
 use ubos_mining::MiningState;
 use ubos_mining::stats::ChainPresence;
 
@@ -89,11 +89,11 @@ pub enum ApiPauseReason {
     TemperatureUnreadable,
 }
 
-impl From<PauseReason> for ApiPauseReason {
-    fn from(reason: PauseReason) -> Self {
+impl From<StopReason> for ApiPauseReason {
+    fn from(reason: StopReason) -> Self {
         match reason {
-            PauseReason::UserRequest => Self::UserRequest,
-            PauseReason::OtaUpdate => Self::OtaUpdate,
+            StopReason::UserRequest => Self::UserRequest,
+            StopReason::OtaUpdate => Self::OtaUpdate,
         }
     }
 }

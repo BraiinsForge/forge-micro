@@ -34,8 +34,8 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use crate::board::{
-    BASIC_ROOT, BOARD, LAN_PEER, MINING_INFO, Task, body, get, panic_message, pause_reasons, poll,
-    post, request, service, settle,
+    BASIC_ROOT, BOARD, LAN_PEER, MINING_INFO, Task, body, get, panic_message, poll, post, request,
+    service, settle, stop_reasons,
 };
 use crate::mock_ota::{MockOtaTarget, register};
 use crate::ota::{MAX_BUILD_ID_LEN, OtaPhase, OtaWritePhase, ResetReason};
@@ -44,7 +44,7 @@ use crate::schema::info::{ApiInfo, ApiInfoChain, ApiInfoOta};
 use crate::schema::state::{ApiChainState, ApiMiningState, ApiPauseReason};
 use rusty_fork::rusty_fork_test;
 use ubos_http::Method;
-use ubos_manager::{Message, PauseReason, PauseReasons};
+use ubos_manager::{Message, StopReason, StopReasons};
 use ubos_mining::MiningState;
 use ubos_mining::stats::ChainPresence;
 
@@ -479,8 +479,8 @@ fn mining_state_serializes_as_api_str() {
 fn pause_reason_serializes_as_before() {
     let mut buf = [0u8; 32];
     for (reason, expected) in [
-        (PauseReason::UserRequest, "\"userRequest\""),
-        (PauseReason::OtaUpdate, "\"otaUpdate\""),
+        (StopReason::UserRequest, "\"userRequest\""),
+        (StopReason::OtaUpdate, "\"otaUpdate\""),
     ] {
         let n = serde_json_core::to_slice(&ApiPauseReason::from(reason), &mut buf).expect("fits");
         assert_eq!(core::str::from_utf8(&buf[..n]).expect("utf8"), expected);
@@ -543,7 +543,7 @@ fn ota_chunk_ack_schema_marks_next_optional() {
 
 #[test]
 fn the_temperature_reasons_lead_the_pause_state_of_both_info_bodies() {
-    let held = ubos_manager::PauseReasons::default().assert(ubos_manager::PauseReason::UserRequest);
+    let held = ubos_manager::StopReasons::default().assert(ubos_manager::StopReason::UserRequest);
     assert_eq!(
         crate::rest::pause_state(true, true, held),
         (true, Some(ApiPauseReason::DangerousTemperature))
@@ -556,9 +556,9 @@ fn the_temperature_reasons_lead_the_pause_state_of_both_info_bodies() {
 
 #[test]
 fn no_temperature_reason_leaves_the_pause_state_to_the_manager() {
-    let none = ubos_manager::PauseReasons::default();
+    let none = ubos_manager::StopReasons::default();
     assert_eq!(crate::rest::pause_state(false, false, none), (false, None));
-    let held = none.assert(ubos_manager::PauseReason::UserRequest);
+    let held = none.assert(ubos_manager::StopReason::UserRequest);
     assert_eq!(
         crate::rest::pause_state(false, false, held),
         (true, Some(ApiPauseReason::UserRequest))
@@ -828,8 +828,8 @@ rusty_fork_test! {
         settle();
         assert_eq!((status, body(&response)), (200, ACK));
         assert_eq!(
-            pause_reasons(),
-            PauseReasons::default().assert(PauseReason::UserRequest)
+            stop_reasons(),
+            StopReasons::default().assert(StopReason::UserRequest)
         );
     }
 
@@ -840,7 +840,7 @@ rusty_fork_test! {
         let (status, response) = post("/api/system/resume", &[]);
         settle();
         assert_eq!((status, body(&response)), (200, ACK));
-        assert!(pause_reasons().is_empty());
+        assert!(stop_reasons().is_empty());
     }
 
     #[test]
@@ -853,8 +853,8 @@ rusty_fork_test! {
         assert_eq!(status, 409);
         assert!(response.contains("an overheat halt stands"), "{response}");
         assert_eq!(
-            pause_reasons(),
-            PauseReasons::default().assert(PauseReason::UserRequest)
+            stop_reasons(),
+            StopReasons::default().assert(StopReason::UserRequest)
         );
         assert!(!halt_acknowledged());
     }
@@ -868,7 +868,7 @@ rusty_fork_test! {
         settle();
         assert_eq!((status, body(&response)), (200, ACK));
         assert!(halt_acknowledged());
-        assert!(pause_reasons().is_empty());
+        assert!(stop_reasons().is_empty());
     }
 
     // A cross-site link carries the session cookie on a `GET`, so a `GET`
@@ -881,7 +881,7 @@ rusty_fork_test! {
         settle();
         assert_eq!((pause, restart, reset), (405, 405, 405));
         assert!(pause_response.contains("Allow: POST\r\n"), "{pause_response}");
-        assert!(pause_reasons().is_empty());
+        assert!(stop_reasons().is_empty());
         assert!(!reboot_requested());
     }
 
@@ -918,7 +918,7 @@ rusty_fork_test! {
         assert_eq!((identify, body(&identify_response)), (200, ACK));
         assert_eq!((dismiss, body(&dismiss_response)), (200, ACK));
         assert_eq!((patch, body(&patch_response)), (200, ACK));
-        assert!(pause_reasons().is_empty());
+        assert!(stop_reasons().is_empty());
         assert!(!reboot_requested());
         assert_eq!(committed(), before);
     }
@@ -1287,8 +1287,8 @@ fn ota_phase() -> OtaPhase {
 }
 
 /// The pause mask of a board that only an upload holds.
-fn ota_pause() -> PauseReasons {
-    PauseReasons::default().assert(PauseReason::OtaUpdate)
+fn ota_pause() -> StopReasons {
+    StopReasons::default().assert(StopReason::OtaUpdate)
 }
 
 rusty_fork_test! {
@@ -1302,7 +1302,7 @@ rusty_fork_test! {
         assert!(image_response.contains("OTA not available on this board"), "{image_response}");
         assert_eq!(chunk, 501);
         assert!(chunk_response.contains("OTA not available on this board"), "{chunk_response}");
-        assert!(pause_reasons().is_empty());
+        assert!(stop_reasons().is_empty());
     }
 
     #[test]
@@ -1315,7 +1315,7 @@ rusty_fork_test! {
             std::format!("{{\"ok\":true,\"next\":{}}}", SECTOR.len())
         );
         assert_eq!(ota_phase(), OtaPhase::Uploading);
-        assert_eq!(pause_reasons(), ota_pause());
+        assert_eq!(stop_reasons(), ota_pause());
     }
 
     // The mock's reboot panics, which is how the test sees that the
@@ -1339,7 +1339,7 @@ rusty_fork_test! {
         let aborts = Arc::clone(&mock.aborts);
         register(mock);
         upload_first_chunk(&[]);
-        assert_eq!(pause_reasons(), ota_pause());
+        assert_eq!(stop_reasons(), ota_pause());
         let mut watchdog = watchdog();
 
         idle_window(&mut watchdog);
@@ -1349,7 +1349,7 @@ rusty_fork_test! {
 
         assert_eq!(aborts.load(Ordering::Relaxed), 1);
         assert_eq!(ota_phase(), OtaPhase::Idle);
-        assert!(pause_reasons().is_empty());
+        assert!(stop_reasons().is_empty());
     }
 
     #[test]
@@ -1369,7 +1369,7 @@ rusty_fork_test! {
 
         assert_eq!(aborts.load(Ordering::Relaxed), 0);
         assert_eq!(ota_phase(), OtaPhase::Uploading);
-        assert_eq!(pause_reasons(), ota_pause());
+        assert_eq!(stop_reasons(), ota_pause());
     }
 
     // A handler that holds the target is writing a chunk and cleans up
@@ -1387,7 +1387,7 @@ rusty_fork_test! {
         idle_window(&mut watchdog);
         settle();
         assert_eq!(aborts.load(Ordering::Relaxed), 0);
-        assert_eq!(pause_reasons(), ota_pause());
+        assert_eq!(stop_reasons(), ota_pause());
         drop(held);
         poll(&mut watchdog);
         assert_eq!(
@@ -1399,7 +1399,7 @@ rusty_fork_test! {
         idle_window(&mut watchdog);
         settle();
         assert_eq!(aborts.load(Ordering::Relaxed), 1);
-        assert!(pause_reasons().is_empty());
+        assert!(stop_reasons().is_empty());
     }
 
     // The one-request upload and a failed session hold the pause with no
@@ -1413,7 +1413,7 @@ rusty_fork_test! {
         idle_window(&mut watchdog);
         settle();
         assert_eq!(ota_phase(), OtaPhase::Idle);
-        assert_eq!(pause_reasons(), ota_pause());
+        assert_eq!(stop_reasons(), ota_pause());
     }
 }
 

@@ -66,7 +66,7 @@ ubos_mdns::declare_service!(
 pub(crate) fn pause_state(
     dangerous: bool,
     unreadable: bool,
-    reasons: ubos_manager::PauseReasons,
+    reasons: ubos_manager::StopReasons,
 ) -> (bool, Option<ApiPauseReason>) {
     if dangerous {
         return (true, Some(ApiPauseReason::DangerousTemperature));
@@ -197,7 +197,7 @@ impl RestApiService {
         let (paused, pause_reason) = pause_state(
             self.thermal.is_dangerous(),
             self.mining.temperature_unreadable(),
-            self.manager.pause_reasons(),
+            self.manager.stop_reasons(),
         );
         let mining_state = self.mining.state();
         let ota = crate::ota::ota_info().map(|info| {

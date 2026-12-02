@@ -333,8 +333,8 @@ pub(crate) fn panic_message(panic: &(dyn core::any::Any + Send)) -> std::string:
 }
 
 /// The pause mask the manager of the board published.
-pub(crate) fn pause_reasons() -> ubos_manager::PauseReasons {
-    service().manager.pause_reasons()
+pub(crate) fn stop_reasons() -> ubos_manager::StopReasons {
+    service().manager.stop_reasons()
 }
 
 /// Polls `task` once.

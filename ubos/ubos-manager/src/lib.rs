@@ -17,11 +17,11 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! Mining-pause manager: aggregates pause reasons and drives
+//! Mining-stop manager: aggregates stop reasons and drives
 //! `MiningHandle::stop`/`start` on the empty/non-empty edge of the
-//! pause mask. The manager task is the sole caller of either, and the
+//! stop mask. The manager task is the sole caller of either, and the
 //! sole writer of the mask; senders push a [`Message`] and never spell a
-//! [`PauseReason`].
+//! [`StopReason`].
 
 #![no_std]
 #![allow(clippy::missing_errors_doc)]
@@ -36,15 +36,18 @@ extern crate std;
 mod handle;
 pub(crate) mod manager;
 pub(crate) mod message;
-pub(crate) mod pause;
+pub(crate) mod stop;
 
-pub use handle::{Handle, PauseSubscription, Runner};
+pub use handle::{Handle, Runner, StopSubscription};
 pub use manager::run_manager;
 pub use message::Message;
-pub use pause::{PauseReason, PauseReasons};
+pub use stop::{StopReason, StopReasons};
 
+// The names keep `halted` and `resumed`: the code of an event is the hash
+// of its name, so a new name would leave the records of an older
+// firmware without a text.
 ubos_events::events! {
-    mining_halted_user_request()           warn = "Mining halted: user request",
-    mining_halted_ota_update()             warn = "Mining halted: OTA update",
-    mining_resumed()                       info = "Mining resumed",
+    mining_halted_user_request()           warn = "Mining stopped: user request",
+    mining_halted_ota_update()             warn = "Mining stopped: OTA update",
+    mining_resumed()                       info = "Mining started",
 }

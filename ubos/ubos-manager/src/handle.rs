@@ -17,18 +17,18 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! The two ends of the pause manager and the statics between them:
-//! [`Handle`] for every sender and reader of the pause mask, and
+//! The two ends of the stop manager and the statics between them:
+//! [`Handle`] for every sender and reader of the stop mask, and
 //! [`Runner`] for the one task that routes the commands.
 
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::channel::Channel;
 use embassy_sync::watch::{Receiver, Sender, Watch};
 
-use crate::{Message, PauseReasons};
+use crate::{Message, StopReasons};
 
-/// Subscriber capacity for the pause-reasons watch. A reader that only
-/// calls `pause_reasons`, and a producer that only sends, take no slot.
+/// Subscriber capacity for the stop-reasons watch. A reader that only
+/// calls `stop_reasons`, and a producer that only sends, take no slot.
 /// [`Handle::subscribe`] panics past the last.
 const WATCH_CAPACITY: usize = 4;
 
@@ -39,18 +39,18 @@ const COMMAND_CHANNEL_DEPTH: usize = 8;
 type CSMutex = CriticalSectionRawMutex;
 
 /// Single writer is [`crate::run_manager`].
-type PauseWatch = Watch<CSMutex, PauseReasons, WATCH_CAPACITY>;
+type ReasonsWatch = Watch<CSMutex, StopReasons, WATCH_CAPACITY>;
 
 /// Single consumer is [`crate::run_manager`]; producers send via
 /// [`Handle::send`].
 type CommandChannel = Channel<CSMutex, Message, COMMAND_CHANNEL_DEPTH>;
 
-static STATE_WATCH: PauseWatch = Watch::new();
+static STATE_WATCH: ReasonsWatch = Watch::new();
 
 static COMMAND_CHANNEL: CommandChannel = Channel::new();
 
-/// Per-task subscription to the pause mask, from [`Handle::subscribe`].
-pub type PauseSubscription = Receiver<'static, CSMutex, PauseReasons, WATCH_CAPACITY>;
+/// Per-task subscription to the stop mask, from [`Handle::subscribe`].
+pub type StopSubscription = Receiver<'static, CSMutex, StopReasons, WATCH_CAPACITY>;
 
 static TAKEN: ubos_core::take_once::TakeOnce = ubos_core::take_once::TakeOnce::new("manager");
 
@@ -67,7 +67,7 @@ pub struct Runner(());
 
 #[allow(clippy::unused_self)]
 impl Runner {
-    pub(crate) fn publisher(&self) -> Sender<'static, CSMutex, PauseReasons, WATCH_CAPACITY> {
+    pub(crate) fn publisher(&self) -> Sender<'static, CSMutex, StopReasons, WATCH_CAPACITY> {
         STATE_WATCH.sender()
     }
 
@@ -97,7 +97,7 @@ impl Handle {
     /// The most recent published mask, or a zero mask in the window
     /// before the manager task starts.
     #[must_use]
-    pub fn pause_reasons(&self) -> PauseReasons {
+    pub fn stop_reasons(&self) -> StopReasons {
         STATE_WATCH.try_get().unwrap_or_default()
     }
 
@@ -107,7 +107,7 @@ impl Handle {
     ///
     /// Panics if the underlying `Watch` has no free receiver slots.
     #[must_use]
-    pub fn subscribe(&self) -> PauseSubscription {
+    pub fn subscribe(&self) -> StopSubscription {
         STATE_WATCH
             .receiver()
             .expect("BUG: Handle receiver slots exhausted; raise WATCH_CAPACITY")

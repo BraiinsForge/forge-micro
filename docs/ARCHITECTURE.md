@@ -161,7 +161,7 @@ holds it.
   to the channel. Only `ubos_metrics::metrics::dropped` reads it. A
   build without the `metrics` feature has no channel, and a push returns
   at once.
-- **`PauseReasons` records intent; `MiningState` records lifecycle status.**
+- **`StopReasons` records intent; `MiningState` records lifecycle status.**
   The manager publishes the pause mask before the miner completes a halt.
   OTA sends `OtaBegin` to the manager and then waits for `Stopped`
   through `ubos_mining::Handle::wait_stopped`.

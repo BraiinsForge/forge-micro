@@ -599,7 +599,7 @@ impl RestApiService {
         let (paused, pause_reason) = crate::rest::pause_state(
             self.thermal.is_dangerous(),
             self.mining.temperature_unreadable(),
-            self.manager.pause_reasons(),
+            self.manager.stop_reasons(),
         );
 
         let hw_info = HwInfo {

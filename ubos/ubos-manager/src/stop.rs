@@ -17,48 +17,48 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! Pause reason types and bitmask type.
+//! Stop reason types and bitmask type.
 //!
 //! Only `run_manager` writes the published mask, from the [`Message`]s
 //! it receives, and every other task reads a copy. The dangerous
 //! temperature flag of `ubos-thermal` and the unreadable temperature
-//! rail cut of `ubos-mining` halt mining without passing through here.
+//! rail cut of `ubos-mining` stop mining without passing through here.
 
 use crate::message::Message;
 
 #[cfg(test)]
-#[path = "tests/pause.rs"]
+#[path = "tests/stop.rs"]
 mod tests;
 
-/// Every condition that causes the manager to halt mining.
+/// Every condition that causes the manager to stop mining.
 ///
-/// Each variant maps to one bit in [`PauseReasons`], and any non-empty
-/// mask means mining must be halted; there is no observation-only pause
+/// Each variant maps to one bit in [`StopReasons`], and any non-empty
+/// mask means mining must be stopped; there is no observation-only stop
 /// reason.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
-pub enum PauseReason {
-    /// Operator-requested halt via `POST /api/system/pause`.
+pub enum StopReason {
+    /// Operator-requested stop via `POST /api/system/pause`.
     UserRequest,
     /// An over-the-air firmware update is in progress and is erasing flash.
     OtaUpdate,
 }
 
-impl PauseReason {
-    /// The bit of this reason in [`PauseReasons`].
+impl StopReason {
+    /// The bit of this reason in [`StopReasons`].
     const fn bit(self) -> u8 {
         1 << self as u8
     }
 }
 
-/// Live bitmask of active pause reasons. Positions are hidden behind the
+/// Live bitmask of active stop reasons. Positions are hidden behind the
 /// `assert`/`clear`/`contains`/`is_empty` API, so a caller never
 /// manipulates bits directly.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
-pub struct PauseReasons(u8);
+pub struct StopReasons(u8);
 
-impl PauseReasons {
+impl StopReasons {
     /// Apply a `Message` to this mask, returning the new mask.
     #[must_use]
     pub(crate) fn apply(self, message: Message) -> Self {
@@ -73,14 +73,14 @@ impl PauseReasons {
     /// Apply `message` and say what it asks of mining.
     ///
     /// A mask can only leave the empty state through a message that
-    /// asserts a reason, so the reason of a halt is the one the message
+    /// asserts a reason, so the reason of a stop is the one the message
     /// names.
     #[must_use]
     pub(crate) fn step(self, message: Message) -> (Self, Edge) {
         let after = self.apply(message);
         let edge = match (self.is_empty(), after.is_empty()) {
-            (true, false) => Edge::Halt(effect(message).0),
-            (false, true) => Edge::Resume,
+            (true, false) => Edge::Stop(effect(message).0),
+            (false, true) => Edge::Start,
             (true, true) if message == Message::Start => Edge::Wake,
             _ => Edge::Hold,
         };
@@ -88,12 +88,12 @@ impl PauseReasons {
     }
 
     #[must_use]
-    pub fn assert(self, reason: PauseReason) -> Self {
+    pub fn assert(self, reason: StopReason) -> Self {
         Self(self.0 | reason.bit())
     }
 
     #[must_use]
-    pub fn clear(self, reason: PauseReason) -> Self {
+    pub fn clear(self, reason: StopReason) -> Self {
         Self(self.0 & !reason.bit())
     }
 
@@ -104,16 +104,16 @@ impl PauseReasons {
     }
 
     #[must_use]
-    pub fn contains(self, reason: PauseReason) -> bool {
+    pub fn contains(self, reason: StopReason) -> bool {
         self.0 & reason.bit() != 0
     }
 
     /// The highest-priority active reason, or `None` when the mask is
-    /// empty. The order is [`PRIORITY`]. The overheat halt is
+    /// empty. The order is [`PRIORITY`]. The overheat stop is
     /// the flag of `ubos-thermal`, and the API reports it in front of every
     /// reason in this mask.
     #[must_use]
-    pub fn dominant(self) -> Option<PauseReason> {
+    pub fn dominant(self) -> Option<StopReason> {
         PRIORITY.into_iter().find(|&r| self.contains(r))
     }
 }
@@ -123,11 +123,11 @@ impl PauseReasons {
 /// a value a test can read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Edge {
-    /// The first reason was asserted, and it is the cause of the halt.
-    Halt(PauseReason),
+    /// The first reason was asserted, and it is the cause of the stop.
+    Stop(StopReason),
     /// The last reason cleared, so mining restarts.
-    Resume,
-    /// A `Start` found nothing paused. It still reaches mining, for a
+    Start,
+    /// A `Start` found nothing stopped. It still reaches mining, for a
     /// miner that parked itself after a bring-up found no chain.
     Wake,
     /// Mining stays as it is.
@@ -136,23 +136,23 @@ pub(crate) enum Edge {
 
 /// The one bit a message moves, and whether it asserts or clears it.
 /// This is the whole of the manager's interpretation.
-pub(crate) const fn effect(message: Message) -> (PauseReason, bool) {
+pub(crate) const fn effect(message: Message) -> (StopReason, bool) {
     match message {
-        Message::OtaBegin => (PauseReason::OtaUpdate, true),
-        Message::OtaEnd => (PauseReason::OtaUpdate, false),
-        Message::Stop => (PauseReason::UserRequest, true),
-        Message::Start => (PauseReason::UserRequest, false),
+        Message::OtaBegin => (StopReason::OtaUpdate, true),
+        Message::OtaEnd => (StopReason::OtaUpdate, false),
+        Message::Stop => (StopReason::UserRequest, true),
+        Message::Start => (StopReason::UserRequest, false),
     }
 }
 
-/// Every [`PauseReason`], most severe first, which is the order
-/// [`PauseReasons::dominant`] walks.
-const PRIORITY: [PauseReason; REASON_COUNT] = [PauseReason::OtaUpdate, PauseReason::UserRequest];
+/// Every [`StopReason`], most severe first, which is the order
+/// [`StopReasons::dominant`] walks.
+const PRIORITY: [StopReason; REASON_COUNT] = [StopReason::OtaUpdate, StopReason::UserRequest];
 
 /// How many reasons exist. The match is exhaustive, so a new variant does
 /// not compile until it is added here and the count moves with it, which
 /// in turn fails [`PRIORITY`]'s array literal until the new reason is
 /// ranked. A hand-written count would catch neither.
-const REASON_COUNT: usize = match PauseReason::UserRequest {
-    PauseReason::OtaUpdate | PauseReason::UserRequest => 2,
+const REASON_COUNT: usize = match StopReason::UserRequest {
+    StopReason::OtaUpdate | StopReason::UserRequest => 2,
 };
