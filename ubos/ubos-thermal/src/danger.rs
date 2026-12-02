@@ -28,7 +28,6 @@ use crate::{Reading, TempSource};
 use portable_atomic::{AtomicI32, Ordering};
 use ubos_config::TemperatureDescriptor;
 use ubos_core::units::Temperature;
-use ubos_logging::{error, info};
 
 use crate::Source;
 use crate::temps::FlagWatch;
@@ -159,17 +158,13 @@ impl Danger {
         }
     }
 
-    /// Set the flag for `value`, which reached its limit, and log the
+    /// Set the flag for `value`, which reached its limit, and record the
     /// edge. A flag that is already set stays quiet.
     fn trip(&mut self, value: Temperature) {
         self.exceeded = true;
         if self.is_set {
             return;
         }
-        error!(
-            "thermal: dangerous temperature {} °C, mining stopped",
-            value
-        );
         crate::events::dangerous_temperature(value);
         self.set(true);
     }
@@ -187,7 +182,7 @@ impl Danger {
         if !self.is_set || self.exceeded {
             return;
         }
-        info!("thermal: the operator cleared the dangerous temperature");
+        crate::events::dangerous_temperature_cleared();
         self.set(false);
     }
 }

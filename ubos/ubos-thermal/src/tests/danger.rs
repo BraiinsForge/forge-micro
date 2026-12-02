@@ -20,7 +20,12 @@
 //! Unit tests for the dangerous temperature flag.
 
 use super::*;
+use rusty_fork::rusty_fork_test;
 use ubos_core::index::{ChipAddress, HashboardIndex};
+use ubos_events::{const_fnv1a, test_util};
+
+const DANGEROUS: u32 = const_fnv1a("dangerous_temperature");
+const CLEARED: u32 = const_fnv1a("dangerous_temperature_cleared");
 
 const fn degrees(celsius: i32) -> Temperature {
     Temperature::from_celsius(celsius)
@@ -145,4 +150,23 @@ fn a_dropped_reading_at_its_limit_sets_the_flag_on_the_tick() {
     danger.on_dropped(&dropped);
     assert!(flag(&WATCH));
     assert_eq!(dropped.take(Source::Chip), None);
+}
+
+// The test installs the event ring, so it runs in a process of its own.
+rusty_fork_test! {
+    #[test]
+    fn each_edge_of_the_flag_records_one_event_and_a_dropped_acknowledge_none() {
+        static WATCH: FlagWatch = FlagWatch::new();
+        test_util::install();
+        let mut danger = Danger::new(&WATCH, dangerous());
+        danger.acknowledge();
+        danger.on_reading(chip(95));
+        danger.on_reading(chip(96));
+        danger.acknowledge();
+        assert_eq!(test_util::codes_after(0), [DANGEROUS]);
+        danger.end_tick();
+        danger.acknowledge();
+        danger.acknowledge();
+        assert_eq!(test_util::codes_after(0), [DANGEROUS, CLEARED]);
+    }
 }

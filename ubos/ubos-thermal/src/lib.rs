@@ -96,4 +96,5 @@ use ubos_core::units::Temperature;
 
 ubos_events::events! {
     dangerous_temperature(temp: Temperature)  error = "Critical temperature {} °C, mining stopped",
+    dangerous_temperature_cleared()           info  = "The operator cleared the dangerous temperature",
 }
