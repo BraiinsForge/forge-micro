@@ -26,27 +26,6 @@
 
 #![no_std]
 
-use embedded_io::ErrorKind;
+mod baud_rate;
 
-/// Set the line rate of a serial port. The methods are synchronous because
-/// changing a baud rate is a tty `tcsetattr`-shaped operation, and take
-/// `&mut self` because the port's owner holds it exclusively.
-pub trait BaudRate {
-    /// Apply `baud` to the line. Effective immediately on success.
-    ///
-    /// # Errors
-    ///
-    /// `Unsupported` if the rate is not in the backend's table; `Other`
-    /// for backend-specific failures, which the backend logs before it
-    /// maps them.
-    fn set_baudrate(&mut self, baud: u32) -> Result<(), ErrorKind>;
-
-    /// Enable or disable the line's RX interrupt.
-    ///
-    /// A caller masks it while another core runs a flash erase or program
-    /// with XIP suspended: on dual-core RP boards a pending chip-UART RX
-    /// interrupt would wake the paused core out of `wfe` and fault it
-    /// fetching the pause loop from suspended flash. The default is a no-op,
-    /// which single-core and host backends keep.
-    fn set_rx_irq_enabled(&mut self, _enabled: bool) {}
-}
+pub use baud_rate::BaudRate;
