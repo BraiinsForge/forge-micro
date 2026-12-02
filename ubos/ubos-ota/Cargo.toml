@@ -26,4 +26,4 @@ defmt = { workspace = true, optional = true }
 # never reaches firmware.
 critical-section = { workspace = true, features = ["std"] }
 # The tests of the engine join a stand-in worker to the park.
-ubos-mining = { workspace = true, default-features = false, features = ["test-support"] }
+ubos-mining = { workspace = true, default-features = false, features = ["test-util"] }

@@ -21,7 +21,7 @@
 //! the crates that drive mining.
 //!
 //! The library keeps both sides to its own tasks, because a second taker
-//! steals the commands of the miner. The `test-support` feature opens them
+//! steals the commands of the miner. The `test-util` feature opens them
 //! to a test, which plays that task itself.
 
 use crate::park::WakeReceiver;

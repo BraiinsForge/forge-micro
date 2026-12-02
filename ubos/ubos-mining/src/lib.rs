@@ -50,7 +50,7 @@ pub mod reset;
 pub mod scheduler;
 pub mod serial;
 pub mod stats;
-#[cfg(feature = "test-support")]
+#[cfg(feature = "test-util")]
 pub mod test_util;
 pub mod tuner;
 

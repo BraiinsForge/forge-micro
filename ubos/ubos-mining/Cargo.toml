@@ -19,9 +19,8 @@ defmt   = [
     "ubos-thermal/defmt",
 ]
 
-# The worker side of the park and the command queue, for the tests of the
-# crates that drive mining.
-test-support = []
+# Opens `src/test_util.rs`, which says what it holds.
+test-util = []
 
 [lints]
 workspace = true
