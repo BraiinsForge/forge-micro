@@ -1005,7 +1005,7 @@ hostClippyChecks
 
   # The rule and the reason are in nix/test-util.nix, which both trees
   # of the pair call.
-  test-util-dev-only = import ./test-util.nix { inherit pkgs crateGraph; };
+  test-util-dev-only = import ./test-util.nix { inherit pkgs crateGraph root; };
 
   # The paths instruction files name; the rule and the reason are in
   # nix/instruction-paths.nix, which both trees of the pair call.

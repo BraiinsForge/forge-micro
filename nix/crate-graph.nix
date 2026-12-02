@@ -198,6 +198,10 @@ in
       ++ forwarders feature nameForDir.${dir} dir m
     ) memberDirs;
 
+  # The directories of the members whose manifest has `feature`.
+  declaring =
+    feature: builtins.filter (dir: (readManifest dir).features or { } ? ${feature}) memberDirs;
+
   # All workspace package names.
   members = builtins.attrNames dirForName;
 
