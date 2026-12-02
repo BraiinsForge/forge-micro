@@ -944,7 +944,7 @@ fn chip_target(temp: Temperature) -> CoolingUpdate {
 
 // On a machine that reads both kinds, a chip target is held below the
 // chip threshold and not the hashboard one, so 80 °C passes under a
-// 75 °C hashboard halt.
+// 75 °C hashboard stop.
 #[test]
 fn cooling_chip_target_above_the_hashboard_threshold_passes() {
     let mut current = default_config();

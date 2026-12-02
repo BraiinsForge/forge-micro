@@ -45,7 +45,7 @@ pub trait ReadingSource {
 }
 
 /// A pair of sources is a source. It samples the first and then the
-/// second, so a board names first the source that the halt needs.
+/// second, so a board names first the source that the stop needs.
 impl<A: ReadingSource, B: ReadingSource> ReadingSource for (A, B) {
     async fn sample(&mut self) {
         self.0.sample().await;

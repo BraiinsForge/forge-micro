@@ -104,7 +104,7 @@ pub(crate) async fn factory_reset<S: Storage>(
 }
 
 /// Persist `config` and say whether it reached the store. A failure is
-/// logged and swallowed: an in-memory update beats leaving mining paused.
+/// logged and swallowed: an in-memory update beats leaving mining stopped.
 pub(crate) async fn persist<S: Storage>(config: &Config, storage: &mut S) -> bool {
     let mut buffer = [0u8; LOAD_BUFFER_SIZE];
     let Ok(length) = encode_blob(config, &mut buffer) else {

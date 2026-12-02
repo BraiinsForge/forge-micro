@@ -108,7 +108,7 @@ Cover with mocks or pure tests:
 
 - PSU state transitions, register encoding, miniminer heartbeat behavior.
 - Fan PID behavior and tach/RPM conversion.
-- Thermal thresholds and pause/resume reasons.
+- Thermal thresholds and stop reasons.
 - BM1362 frame parsing, reset sequencing, and serial actor error handling.
 - Config validation, persistence format, and migration/default behavior.
 - Metrics formatting and hashrate smoothing.

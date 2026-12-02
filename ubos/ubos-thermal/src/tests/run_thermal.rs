@@ -411,7 +411,7 @@ rusty_fork_test! {
             thermal_handle.submit(hashboard_reading(WARM));
             tick(&mut thermal);
         }
-        assert!(thermal_handle.is_dangerous(), "a cool board stays halted");
+        assert!(thermal_handle.is_dangerous(), "a cool board stays stopped");
         thermal_handle.acknowledge();
         thermal_handle.submit(hashboard_reading(WARM));
         tick(&mut thermal);

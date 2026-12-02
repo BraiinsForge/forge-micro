@@ -30,7 +30,7 @@ pub use super::super::v1::{Source, TemperatureDescriptor};
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ThermalConfig {
-    /// Temperatures above which mining is halted, one for each kind of
+    /// Temperatures above which mining is stopped, one for each kind of
     /// reading the machine measures. The die threshold is the junction
     /// ceiling of the chip family. `Config::for_board` takes them from the
     /// hashboard defaults, and [`validate`](Self::validate) holds the
@@ -50,12 +50,12 @@ pub struct ThermalConfig {
 // change.
 #[expect(clippy::struct_field_names)]
 pub struct ThermalConfigJson {
-    /// Temperature above which mining is halted when the safety reading is
+    /// Temperature above which mining is stopped when the safety reading is
     /// a hashboard reading, or `null` on a machine that reads none. The
     /// board descriptor sets it, and validation holds it at or below
     /// `dangerous_chip_temp`.
     dangerous_hashboard_temp: Option<Temperature>,
-    /// Temperature above which mining is halted when the safety reading is
+    /// Temperature above which mining is stopped when the safety reading is
     /// a real die temperature, or `null` on a machine that reads none. This
     /// is the junction ceiling of the chip family, which the board
     /// descriptor sets.

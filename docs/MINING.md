@@ -37,14 +37,14 @@ driver is exercised without a hashboard on the bench.
 The SIC45x rail is gated by the `SIC_EN` GPIO the `BoardPsu` owns, not by
 a PMBus register, so there is no separate PSU-heartbeat task; only
 `psu_task` drives `SIC_EN`, on the commands `miner_task` sends through
-the PSU handle: high during bring-up, and low when mining halts.
+the PSU handle: high during bring-up, and low when mining stops.
 
 `serial_task` and `miner_task` never return under normal operation.
 `Miner::run` responds to `Handle::shutdown` with a rail cut.
-HALT and SHUTDOWN interrupt the state machine, as the section on it says.
-After HALT, the machine waits for the end of the halt or for `Handle::shutdown`.
-`Halted` below says what ends each halt.
-The end of the halt restarts bring-up, while SHUTDOWN ends the machine. On
+STOP and SHUTDOWN interrupt the state machine, as the section on it says.
+After STOP, the machine waits for the end of the stop or for `Handle::shutdown`.
+`Stopped` below says what ends each stop.
+The end of the stop restarts bring-up, while SHUTDOWN ends the machine. On
 bare metal there is no `Handle::shutdown`, so if either task ever returns the
 task idles for 60 s between log lines, keeping the rest of the firmware
 (network, metrics, watchdog) alive so logs can be pulled.
@@ -68,21 +68,21 @@ both injected at spawn:
 - The `defaults` field of `config::BOARD` (`HashboardDefaults`) is what
   the config task builds a new config from.
 
-## Halt/resume edges via `ubos-manager`
+## Stop/start edges via `ubos-manager`
 
-`ubos_manager::run_manager` is the only caller of `MiningHandle::halt`
-and `MiningHandle::resume`. The crate docs of `ubos-manager` hold the
-pause contract: the messages, the reason that each message asserts, and
-the edges that halt and resume mining.
+`ubos_manager::run_manager` is the only caller of `MiningHandle::stop`
+and `MiningHandle::start`. The crate docs of `ubos-manager` hold the
+stop contract: the messages, the reason that each message asserts, and
+the edges that stop and start mining.
 
-`ubos-thermal` sends no message to the manager. `ubos-mining` halts by
+`ubos-thermal` sends no message to the manager. `ubos-mining` stops by
 itself on the dangerous temperature flag of `ubos-thermal`. The manager
-cannot resume a machine that the flag holds. See "The overheat halt"
+cannot start a machine that the flag holds. See "The overheat stop"
 below.
 
 ### The pool gate
 
-Pool reachability is not a pause reason. The miner gates itself: at
+Pool reachability is not a stop reason. The miner gates itself: at
 boot and after every rail cut it holds the chains in reset with the
 rail off and publishes `MiningState::WaitingForPool` until the
 scheduler would dispatch work. Availability comes from the work cells
@@ -96,34 +96,34 @@ in which the scheduler would dispatch nothing for `POOL_LOSS_GRACE`
 cuts the rail and returns to the wait, so a pool outage shorter than
 the grace is only a dispatch gap.
 
-### The overheat halt
+### The overheat stop
 
 `ubos-thermal` is the only owner of the overheat state, which is its
 dangerous temperature flag. What sets the flag and what clears it is
 the module doc of `ubos/ubos-thermal/src/danger.rs`.
 `Handle::is_dangerous()` reads the flag, and
 `Handle::subscribe_dangerous()` returns a receiver of it. `ubos-mining`
-halts while the flag is set.
+stops while the flag is set.
 
 The operator acknowledges the flag with
 `POST /api/system/thermal/clear`. The API calls `Handle::acknowledge()`
-and then sends `Start` to the manager, so a pause that the operator
-holds ends with the halt.
+and then sends `Start` to the manager, so a stop that the operator
+holds ends with the overheat stop.
 
 A bare `POST /api/system/start` while the flag is set is refused with
-409, because `Start` alone clears only the pause of the operator and
-leaves mining halted.
+409, because `Start` alone clears only the stop of the operator and
+leaves mining stopped.
 
 The web UI reads only the dominant reason. The API reports the flag as
 `dangerousTemperature` in front of every reason that the manager
 holds. `UserRequest` is reported only when the flag is clear and
 nothing else holds the mask. The order of the reasons of the manager
-is `PRIORITY` in `ubos/ubos-manager/src/pause.rs`, which
+is `PRIORITY` in `ubos/ubos-manager/src/stop.rs`, which
 `StopReasons::dominant` walks.
 
 ### The unreadable temperature
 
-Thermal does not halt on a silent sensor. `ubos-mining` watches the
+Thermal does not stop on a silent sensor. `ubos-mining` watches the
 readings while it mines. If `Handle::has_no_reading()` holds during
 `Settle` for one sample interval of thermal plus `UNREADABLE_MARGIN`,
 the miner cuts the rail and goes to `Recover`. It does the same when
@@ -131,7 +131,7 @@ thermal stops ticking for that long, which it reads from the pid
 temperature watch. `has_no_reading` is true when neither the chips nor
 the hashboard sensors have a reading inside the window of the filter.
 
-The manager holds no pause reason for this rail cut, and no operator
+The manager holds no stop reason for this rail cut, and no operator
 control exists for it. The API reports it as `temperatureUnreadable`
 while `Handle::temperature_unreadable()` holds, which is the retry
 delay in `Recover`. The miner then starts bring-up again. A
@@ -139,11 +139,11 @@ sensor that never answers again is a hardware fault, for example a
 `SensorArray` on a dead I2C bus. The miner then cuts the rail again
 each time the grace ends.
 
-The mining command channel carries `Message::Halt` and `Message::Resume`.
-The active miner ignores redundant Resume messages.
-After Halt, the miner waits for Resume or `Handle::shutdown`, and for the
+The mining command channel carries `Message::Stop` and `Message::Start`.
+The active miner ignores redundant Start messages.
+After Stop, the miner waits for Start or `Handle::shutdown`, and for the
 dangerous temperature flag to clear if it is set.
-A Resume queued after Halt remains available to that wait.
+A Start queued after Stop remains available to that wait.
 
 Frequency, voltage, and algorithm edits do not travel the command channel.
 `Miner::run` subscribes to the configuration handle that it receives.
@@ -172,7 +172,7 @@ The states are:
 4. `BringUp`: reset, enumerate, and configure all chains concurrently.
    Retry failed attempts, then park absent or faulted chains in reset.
    Read chip temperatures before a chain becomes present.
-   If no chain comes up, go to `Recover`, or park in `Halted` once `BRING_UP_CYCLES` cycles in a row found none.
+   If no chain comes up, go to `Recover`, or park in `Stopped` once `BRING_UP_CYCLES` cycles in a row found none.
 5. `StartWork`: build the tuner from the configuration as it is now, set the open-core voltage,
    and start work on every present chain.
 6. `Step`: read the latest target, feed readings to the tuner, bound its plan, and apply it.
@@ -181,26 +181,26 @@ The states are:
    A scheduler with nothing to dispatch for `POOL_LOSS_GRACE` also goes to `Choose`, which waits for a pool again.
    No temperature reading for one sample interval of thermal plus `UNREADABLE_MARGIN` goes to `Recover`.
 8. `Recover`: hold the rail off for the retry delay, then go to `Choose`.
-9. `Halted`: hold the rail off, then go to `Choose`. A halt from the manager or a park holds until `Message::Resume`.
-   A set dangerous temperature flag holds every halt until it clears.
+9. `Stopped`: hold the rail off, then go to `Choose`. A stop from the manager or a park holds until `Message::Start`.
+   A set dangerous temperature flag holds every stop until it clears.
 
-One select runs every state. It reads SHUTDOWN and HALT and waits for the state's work.
-HALT is `Message::Halt` or a set dangerous temperature flag.
-On HALT, go to `Halted`. On SHUTDOWN, return from `Miner::run`.
-In `Halted`, the select reads only SHUTDOWN, and `Halted` reads the resume and the flag itself.
-SHUTDOWN or HALT during `Step` allows up to 100 ms for the current plan.
-In every other state, SHUTDOWN or HALT ends the state's work immediately.
+One select runs every state. It reads SHUTDOWN and STOP and waits for the state's work.
+STOP is `Message::Stop` or a set dangerous temperature flag.
+On STOP, go to `Stopped`. On SHUTDOWN, return from `Miner::run`.
+In `Stopped`, the select reads only SHUTDOWN, and `Stopped` reads the start and the flag itself.
+SHUTDOWN or STOP during `Step` allows up to 100 ms for the current plan.
+In every other state, SHUTDOWN or STOP ends the state's work immediately.
 Either one cuts the rail without a shutdown ramp or a voltage write.
-If requests arrive together, SHUTDOWN takes priority over HALT.
+If requests arrive together, SHUTDOWN takes priority over STOP.
 An algorithm change during bring-up takes effect at `StartWork`, without another rail cut.
 An algorithm change during `Step` takes effect when the plan completes.
 
-`Choose`, `NoTuner`, `Recover` and `Halted` hold the rail off.
+`Choose`, `NoTuner`, `Recover` and `Stopped` hold the rail off.
 `Reset` and `WaitForPool` also keep the rail off, because `Enable` is the first
 state that raises it. The select treats every state except the first four as
 powered. When the machine goes from a powered state to one of those four, or SHUTDOWN
 ends it, the select cuts the rail after the state's work ends.
-Entry to `NoTuner` or `Halted` also cuts the rail, from any state. The boot cut
+Entry to `NoTuner` or `Stopped` also cuts the rail, from any state. The boot cut
 only logs a failed disable, and these two states can hold for an unlimited time.
 Nothing cancels the cut.
 The grace period bounds the wait for the plan, not the complete shutdown.
@@ -219,7 +219,7 @@ initialization.
 A plan that writes to the hardware clears the count.
 A plan that writes nothing, such as one naming a value the chain or the PSU already
 holds, leaves it.
-SHUTDOWN and HALT can interrupt the retry delay without another rail cut,
+SHUTDOWN and STOP can interrupt the retry delay without another rail cut,
 because `Recover` holds the rail off.
 
 A persistent chip-count mismatch parks the affected chain.
@@ -227,8 +227,8 @@ The other present chains continue.
 If no chain becomes present, the miner cuts the rail and starts another
 cycle. It does this for `BRING_UP_CYCLES` cycles. After the last one it
 parks the machine, with the chains in reset and the rail off, and waits
-for a resume. The manager sends one for a Start that finds nothing
-paused, so an operator sends Start, or reboots the board. A cycle that
+for a start. The manager sends one for a Start that finds nothing
+stopped, so an operator sends Start, or reboots the board. A cycle that
 brings a chain up gives the budget back.
 
 ### Policy and hardware boundary
@@ -302,8 +302,8 @@ A stop depends on the dies too. A rail cut ends the dies of every
 chain, so a board whose chips are its thermometer becomes silent when
 it stops. That silence is no fault, because a stopped board has
 nothing powered. `ubos-mining` therefore watches for the missing
-readings only in `Settle`, when it mines. A halt that waits for a
-reading can never end, because the halt is what stops the readings.
+readings only in `Settle`, when it mines. A stop that waits for a
+reading can never end, because the stop is what ends the readings.
 
 ### Tolerance ends at bring-up
 
@@ -441,10 +441,10 @@ Code: `firmware/hashnode/src/main.rs` binds
 The hashboard carries a TMP461 sensor and two TMP102 sensors on the
 shared I2C1 bus. The TMP461 remote channel reads the ASIC die. The
 TMP461 local channel and the two TMP102 sensors read the hashboard.
-The halt judges each kind of reading against its own threshold. It
-halts when the die reading reaches `dangerous_chip_temp`, or when the
+The overheat stop judges each kind of reading against its own threshold. It
+stops when the die reading reaches `dangerous_chip_temp`, or when the
 hottest hashboard reading reaches `dangerous_hashboard_temp`. The flag
-then stays until the operator acknowledges it. See "The overheat halt". `BFMX4_HASHBOARD` in `ubos-machine` gives the
+then stays until the operator acknowledges it. See "The overheat stop". `BFMX4_HASHBOARD` in `ubos-machine` gives the
 factory value of both thresholds.
 
 ## Host parity

@@ -22,8 +22,8 @@
 //! temperatures and the dangerous temperature flag. Thermal measures and
 //! publishes, and the one decision it makes is the flag. A consumer
 //! decides what any other value means, and what `None` means.
-//! `ubos-mining` halts the machine while the flag is set, see "The
-//! overheat halt" in `docs/MINING.md`.
+//! `ubos-mining` stops the machine while the flag is set, see "The
+//! overheat stop" in `docs/MINING.md`.
 //!
 //! A producer hands each reading over through [`Handle::submit`] when it
 //! measures it and judges none of them: a source of `ubos-temperature`
@@ -90,5 +90,5 @@ mod test_support;
 use ubos_core::units::Temperature;
 
 ubos_events::events! {
-    dangerous_temperature(temp: Temperature)  error = "Critical temperature {} °C, mining halted",
+    dangerous_temperature(temp: Temperature)  error = "Critical temperature {} °C, mining stopped",
 }

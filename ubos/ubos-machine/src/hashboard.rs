@@ -92,7 +92,7 @@ pub struct HashboardDescriptor {
     /// configures on the board's PSU.
     pub max_psu_voltage: Voltage,
     /// The values a new config starts with on this hashboard: the boot
-    /// operating point, the halt thresholds and the cooling profile. They
+    /// operating point, the stop thresholds and the cooling profile. They
     /// travel with the model, so a board comes up at its correct rail and
     /// clock from its descriptor alone, and the firmware hands them to
     /// the config task as they stand here.
@@ -286,7 +286,7 @@ pub const FORGE_AXE_HASHBOARD: HashboardDescriptor = HashboardDescriptor {
         efficiency: Efficiency::from_mj_per_th(
             NonZeroU32::new(15_000).expect("BUG: efficiency is zero"),
         ),
-        // Same hashboard halt threshold and cooling profile as the
+        // Same hashboard stop threshold and cooling profile as the
         // hashnode until tuned on hardware.
         dangerous: TemperatureDescriptor {
             chip: Some(Temperature::from_celsius(110)),

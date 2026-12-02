@@ -163,7 +163,7 @@ Each chunk therefore costs one request rather than two.
 ### Session lifecycle
 
 1. First chunk (`X-OTA-Offset: 0`): the handler sends `OtaBegin` to the manager and calls `mining.wait_stopped`.
-   The manager asserts the OTA pause, and the wait ends at the miner's `Stopped` state.
+   The manager asserts the OTA stop, and the wait ends at the miner's `Stopped` state.
    A miner that never started is already stopped.
    The miner asserts chip reset and attempts to disable the PSU. It logs any PSU-disable error.
    If the wait exceeds five seconds, the handler refuses the update.
@@ -226,8 +226,8 @@ If the client disappears mid-session no error reaches any handler, so the
 per-handler restart never runs. A background watchdog reclaims the session:
 `ota_session_watchdog` wakes every 30 s (`OTA_SESSION_IDLE_TIMEOUT`) and, when
 the phase is still `Uploading` with no new chunks since the previous tick, takes
-the target mutex, calls `abort()`, and resumes mining via `OtaEnd`. It **aborts**
-rather than merely resuming. If mining restarted while the target stayed armed
+the target mutex, calls `abort()`, and starts mining via `OtaEnd`. It **aborts**
+rather than merely starting it. If mining restarted while the target stayed armed
 at offset `N`, a returning stale client sending offset `N` would pass the offset
 check and write flash while the core-1 mining worker runs — the exact race
 `begin()` guards against. `abort()` resets `write_offset` to `None`, so the

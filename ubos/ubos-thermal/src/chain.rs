@@ -33,7 +33,7 @@
 //!
 //! Freshness is the chain's, not the chip's. A chip's turn comes round
 //! once per pass, minutes on a long chain, so judging each chip against
-//! a clock either halts a healthy board or needs a window too wide to
+//! a clock either stops a healthy board or needs a window too wide to
 //! mean anything. One chip falling silent among answering neighbours
 //! fades from the peak of its chain within a few passes.
 //!

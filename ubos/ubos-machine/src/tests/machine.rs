@@ -17,7 +17,7 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! Every machine has a halt threshold for exactly the kinds of reading its
+//! Every machine has a stop threshold for exactly the kinds of reading its
 //! sensor table takes, so the thermal loop judges each reading against a
 //! threshold of its own kind.
 

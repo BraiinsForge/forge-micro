@@ -514,7 +514,7 @@ fn main() {
                 .map_or_else(|| std::path::PathBuf::from(".ubos-config"), Into::into),
         );
         spawner.spawn(config_task(config_runner, config_storage).expect("BUG: config_task token"));
-        // The pause and resume endpoints send the manager a message
+        // The stop and start endpoints send the manager a message
         // whatever the fan and sensor presence, so the command channel
         // must always have a consumer.
         spawner.spawn(

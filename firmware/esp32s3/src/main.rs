@@ -532,7 +532,7 @@ async fn boot(spawner: Spawner) {
     )));
 
     // Registered once the network is up; the watchdog aborts a stalled
-    // upload and resumes mining.
+    // upload and starts mining.
     ubos_api::register_ota_target(ota_target).await;
     spawner.spawn(unwrap!(ota_watchdog_task(handles.manager)));
 

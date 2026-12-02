@@ -98,7 +98,7 @@ struct Setpoint {
 ///
 /// A caller dropped before the PSU task took its command would otherwise
 /// leave an enable or a voltage write queued, and the task would start it
-/// ahead of the rail cut that follows a halt.
+/// ahead of the rail cut that follows a stop.
 struct Turn<'a> {
     awaited: &'a AtomicU32,
     seq: u32,
@@ -176,7 +176,7 @@ impl Handle {
     /// Send `command` stamped with the awaited sequence number and await
     /// the reply tagged with that same number.
     ///
-    /// The miner races PSU commands against STOP and halt, so a caller can
+    /// The miner races PSU commands against SHUTDOWN and stop, so a caller can
     /// be dropped between the send and its reply. A command the task has
     /// started by then is still carried out and answered once, unless it
     /// is stuck, and the next caller discards that orphan rather than

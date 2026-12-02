@@ -64,7 +64,7 @@ impl Default for PidConfig {
 }
 
 impl CoolingConfig {
-    /// `dangerous` holds the halt thresholds the caller resolved: the
+    /// `dangerous` holds the stop thresholds the caller resolved: the
     /// incoming ones or the live ones.
     ///
     /// # Errors
@@ -93,7 +93,7 @@ impl CoolingConfig {
     }
 
     /// Zero is accepted: a stopped fan is a legitimate request, and the
-    /// mining halt still protects the board.
+    /// mining stop still protects the board.
     ///
     /// # Errors
     ///

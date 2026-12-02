@@ -80,7 +80,7 @@ over a `Transport` (`write_all` / `flush` / `read` / `set_baud` /
   answers a turn only once per pass, which is minutes on a long chain. A
   chain is silent only if no chip of that chain has answered for 60
   seconds. It knows a chain from its dies alone: a chain starts with
-  its first die, so an empty connector reports no die and cannot halt
+  its first die, so an empty connector reports no die and cannot stop
   the board. The task stores the hottest die of each chain
   behind the thermal handle. The API and the dashboard show that
   temperature for each chain. The task writes a summary of each chain

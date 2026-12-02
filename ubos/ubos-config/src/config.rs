@@ -57,7 +57,7 @@ impl Config {
         Self {
             pool,
             thermal: ThermalConfig {
-                // The halt thresholds come from the board rather than from
+                // The stop thresholds come from the board rather than from
                 // a single hardcoded default, so a board comes up with a
                 // threshold for each kind of reading it measures: its chip
                 // family's junction ceiling, the temperature its hashboard

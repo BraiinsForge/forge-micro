@@ -58,7 +58,7 @@ pub struct TemperatureDescriptor {
 pub struct ThermalConfig {
     /// Poll interval in milliseconds.
     pub sample_interval_ms: u32,
-    /// Temperatures above which mining is halted, one for each kind of
+    /// Temperatures above which mining is stopped, one for each kind of
     /// reading the machine measures. The die threshold is the junction
     /// ceiling of the chip family. `Config::for_board` takes them from the
     /// hashboard defaults, and [`validate`](Self::validate) holds the
@@ -77,12 +77,12 @@ pub struct ThermalConfig {
 pub struct ThermalConfigJson {
     /// Poll interval in milliseconds.
     sample_interval_ms: u32,
-    /// Temperature above which mining is halted when the safety reading is
+    /// Temperature above which mining is stopped when the safety reading is
     /// a hashboard reading, or `null` on a machine that reads none. The
     /// board descriptor sets it, and validation holds it at or below
     /// `dangerous_chip_temp`.
     dangerous_hashboard_temp: Option<Temperature>,
-    /// Temperature above which mining is halted when the safety reading is
+    /// Temperature above which mining is stopped when the safety reading is
     /// a real die temperature, or `null` on a machine that reads none. This
     /// is the junction ceiling of the chip family, which the board
     /// descriptor sets.

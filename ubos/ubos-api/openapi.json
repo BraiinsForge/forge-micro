@@ -2093,7 +2093,7 @@
             "type": "integer"
           },
           "dangerous_chip_temp": {
-            "description": "Temperature above which mining is halted when the safety reading is\na real die temperature, or `null` on a machine that reads none. This\nis the junction ceiling of the chip family, which the board\ndescriptor sets.",
+            "description": "Temperature above which mining is stopped when the safety reading is\na real die temperature, or `null` on a machine that reads none. This\nis the junction ceiling of the chip family, which the board\ndescriptor sets.",
             "format": "int32",
             "type": [
               "integer",
@@ -2101,7 +2101,7 @@
             ]
           },
           "dangerous_hashboard_temp": {
-            "description": "Temperature above which mining is halted when the safety reading is\na hashboard reading, or `null` on a machine that reads none. The\nboard descriptor sets it, and validation holds it at or below\n`dangerous_chip_temp`.",
+            "description": "Temperature above which mining is stopped when the safety reading is\na hashboard reading, or `null` on a machine that reads none. The\nboard descriptor sets it, and validation holds it at or below\n`dangerous_chip_temp`.",
             "format": "int32",
             "type": [
               "integer",

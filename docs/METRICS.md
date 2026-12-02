@@ -372,7 +372,7 @@ hottest and the mean die of each chain as
 - A board that measures the air around it names a source for that
   sensor. The source submits the reading of `TempSource::Ambient`, which
   is `ambient_temperature_celsius`. The reading is for the operator and
-  the metrics. It gates no halt and drives no fan.
+  the metrics. It gates no stop and drives no fan.
 - A board whose MCU has an internal thermometer names a source for it.
   The source submits the reading of `TempSource::Mcu`, which is
   `mcu_temperature_celsius`. The esp32s3 is the one such board.
@@ -381,7 +381,7 @@ The sources measure different hardware. Under load a control board is
 tens of degrees cooler than a hashboard, and the air is cooler again.
 
 The task of `ubos-temperature` samples every source on each sample, also when the hashboard rail is down. See
-"The overheat halt" in `docs/MINING.md`.
+"The overheat stop" in `docs/MINING.md`.
 
 No series marks a held value. A read that returns nothing writes
 nothing, so the series keeps the last written value until its TTL

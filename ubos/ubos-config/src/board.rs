@@ -42,7 +42,7 @@ pub struct HashboardDefaults {
     /// Efficiency a power tuning starts on, so an operator who picks one
     /// has a value that suits the board.
     pub efficiency: Efficiency,
-    /// Halt threshold for each kind of reading the machine measures. A
+    /// Stop threshold for each kind of reading the machine measures. A
     /// kind the machine reads no sensor for is `None`. The stored
     /// thresholds are replaced with these when a firmware update changes
     /// the kinds.

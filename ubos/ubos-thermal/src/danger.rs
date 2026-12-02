@@ -22,7 +22,7 @@
 //! [`Danger`] sets the flag when a reading reaches the limit of its kind,
 //! and clears it when the operator acknowledges it and at no other time:
 //! a board that overheated does not start again on its own. The flag is
-//! `true` while mining must stay halted.
+//! `true` while mining must stay stopped.
 
 use crate::{Reading, TempSource};
 use portable_atomic::{AtomicI32, Ordering};
@@ -166,7 +166,10 @@ impl Danger {
         if self.is_set {
             return;
         }
-        error!("thermal: dangerous temperature {} °C, mining halted", value);
+        error!(
+            "thermal: dangerous temperature {} °C, mining stopped",
+            value
+        );
         crate::events::dangerous_temperature(value);
         self.set(true);
     }

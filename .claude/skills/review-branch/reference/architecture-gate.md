@@ -84,7 +84,7 @@ doc is named. Verify against the doc, not against this list's wording.
   handles, not statics; the metrics push channel is the one sanctioned
   exception.
 - **A second writer.** Two crates writing one piece of state, or any
-  caller of `mining.halt`/`resume` other than the manager's `run`.
+  caller of `mining.stop`/`start` other than the manager's `run`.
 - **A module off the template.** A new or reshaped subsystem that skips
   the uniform-template skeleton: the `Copy` handle over private
   statics, one `run` task draining one command channel, no public
@@ -116,7 +116,7 @@ stale.
 section they violate:
 
 ```
-ARCH ubos/ubos-cooling/src/pid.rs:88 -- cooling writes mining.halt directly; only the manager writes halt/resume (ARCHITECTURE.md, communication rules)
+ARCH ubos/ubos-cooling/src/pid.rs:88 -- cooling writes mining.stop directly; only the manager writes stop/start (ARCHITECTURE.md, communication rules)
 ARCH docs/ASIC.md:210 -- bring-up gained a step the doc's sequence does not carry (doc drift)
 ```
 

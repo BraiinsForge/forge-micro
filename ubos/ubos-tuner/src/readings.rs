@@ -47,8 +47,8 @@ pub struct Readings<const CHAINS: usize> {
     pub voltage: Voltage,
     /// The last PSU sample, `None` before the first one.
     pub psu: Option<PsuReading>,
-    /// The configured die temperature at which mining halts. `None` when no
-    /// die temperature halts it.
+    /// The configured die temperature at which mining stops. `None` when no
+    /// die temperature stops it.
     pub dangerous_chip_temp: Option<Temperature>,
     /// One entry per chain connector, `None` where no chain was found.
     pub chains: [Option<ChainReadings>; CHAINS],

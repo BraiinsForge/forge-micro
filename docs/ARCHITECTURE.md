@@ -6,7 +6,7 @@ disagree, the code is right and this file needs a patch.
 This file holds the cross-crate law: the design principles and the
 rules for how modules talk. It names no module API and no wire table.
 Each crate's `//!` docs carry its own surface, `ubos-manager`'s docs
-carry the pause contract, and `docs/STRUCTURE.md` carries the crate
+carry the stop contract, and `docs/STRUCTURE.md` carries the crate
 map and the dependency direction.
 
 ## Design principles
@@ -124,7 +124,7 @@ map and the dependency direction.
     receiving module interprets. No public `Assert(Reason)` or
     `Clear(Reason)` scaffolding crosses a crate boundary.
 13. **Concern separation is by module.** Configuration is a
-    `ubos-config` concern, pause aggregation a `ubos-manager` concern,
+    `ubos-config` concern, stop aggregation a `ubos-manager` concern,
     tuning a `ubos-mining` concern over the tuner trait in `ubos-tuner`.
     Control flows one way: config does not import the manager, and the
     manager does not import config.
@@ -146,10 +146,10 @@ firmware owns under principle 4. Its crate docs name every task that
 holds it.
 
 - **One writer per `STATE_WATCH`** — the module's own `run` task.
-- **Only the manager writes `halt`/`resume`.** Every other producer
+- **Only the manager writes `stop`/`start`.** Every other producer
   influences mining by sending a `Message` into the manager. The
   dangerous temperature flag of `ubos-thermal` is the exception:
-  `ubos-mining` reads it itself, as "The overheat halt" in `MINING.md`
+  `ubos-mining` reads it itself, as "The overheat stop" in `MINING.md`
   says. The message vocabulary is in `ubos-manager/src/message.rs`.
 - **The API talks only to handles.** No handler reads another crate's
   atomics or statics.
@@ -162,7 +162,7 @@ holds it.
   build without the `metrics` feature has no channel, and a push returns
   at once.
 - **`StopReasons` records intent; `MiningState` records lifecycle status.**
-  The manager publishes the pause mask before the miner completes a halt.
+  The manager publishes the stop mask before the miner completes a stop.
   OTA sends `OtaBegin` to the manager and then waits for `Stopped`
   through `ubos_mining::Handle::wait_stopped`.
   The OTA engine separately parks all serial workers before flash writes.
