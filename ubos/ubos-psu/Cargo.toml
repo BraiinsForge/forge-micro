@@ -30,6 +30,7 @@ embassy-time       = { workspace = true, features = ["std", "generic-queue-8"] }
 static_cell        = { workspace = true }
 critical-section   = { workspace = true, features = ["std"] }
 rusty-fork         = { workspace = true }
+ubos-events        = { workspace = true, default-features = false, features = ["test-util"] }
 
 [features]
 default = []
