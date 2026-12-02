@@ -288,24 +288,12 @@ pub(crate) fn request(
 ) -> (u16, std::string::String) {
     let raw = raw_request(method, path, body.len(), headers, body);
     ubos_auth::auth::init_credentials();
-    let service = service();
-    embassy_futures::block_on(async {
-        let mut header_buffer = [0u8; HEADER_BUFFER_SIZE];
-        let mut connection = connect(&mut header_buffer, &raw).await;
-        let parts = ubos_http::extract_request_parts(&mut connection)
-            .expect("BUG: the request parts of a mock request");
-        // The service's future holds every route's buffers, so it lives
-        // on the heap rather than on the test thread's stack.
-        std::boxed::Box::pin(ubos_http::Service::handle(
-            service,
-            peer,
-            &parts,
-            &mut connection,
-        ))
-        .await
-        .expect("BUG: the handler returned Err on a mock socket");
-        answer(connection)
-    })
+    let socket =
+        embassy_futures::block_on(ubos_http::mock::MockSocket::new(&raw).exchange(service(), peer));
+    (
+        socket.response_status(),
+        std::string::String::from(socket.response_text()),
+    )
 }
 
 /// Sends a `GET` for `path` with the default credentials.
