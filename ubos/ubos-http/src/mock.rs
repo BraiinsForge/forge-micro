@@ -20,8 +20,10 @@
 //! A socket that replays one request out of a byte slice and collects the
 //! response, so a real edge-http `Connection` can be built over it.
 //!
-//! [`MockSocket::stalled`] and [`MockSocket::refusing_writes`] give the
-//! two faults of a peer that a test of the transport needs.
+//! [`MockSocket::stalled`], [`MockSocket::failing_reads`] and
+//! [`MockSocket::refusing_writes`] give the faults of a peer that a test
+//! of the transport needs, and [`MockSocket::in_pieces`] gives its short
+//! reads.
 //!
 //! The handler crates drive their routes over it in their tests. It is
 //! behind the `mock` feature, so only a dev-dependency turns it on and no
@@ -65,6 +67,8 @@ pub struct MockSocket<'req> {
     /// Everything the handler has written back.
     outgoing: std::vec::Vec<u8>,
     after_request: AfterRequest,
+    /// The most bytes one read returns.
+    piece: usize,
     writes: Writes,
 }
 
@@ -75,6 +79,8 @@ enum AfterRequest {
     Closed,
     /// The peer sends nothing more, so the read never returns.
     Stalled,
+    /// The connection broke, so the read is an error.
+    Failed,
 }
 
 /// Whether the socket takes the bytes of the response.
@@ -92,6 +98,7 @@ impl<'req> MockSocket<'req> {
             incoming: request,
             outgoing: std::vec::Vec::new(),
             after_request: AfterRequest::Closed,
+            piece: usize::MAX,
             writes: Writes::Taken,
         }
     }
@@ -104,6 +111,23 @@ impl<'req> MockSocket<'req> {
             after_request: AfterRequest::Stalled,
             ..Self::new(request)
         }
+    }
+
+    /// A peer that sends `request` over a connection that then breaks,
+    /// so a read past the request is an error.
+    #[must_use]
+    pub fn failing_reads(request: &'req [u8]) -> Self {
+        Self {
+            after_request: AfterRequest::Failed,
+            ..Self::new(request)
+        }
+    }
+
+    /// The same peer, whose request arrives at most `piece` bytes to a
+    /// read, as the segments of a slow link do.
+    #[must_use]
+    pub fn in_pieces(self, piece: usize) -> Self {
+        Self { piece, ..self }
     }
 
     /// A peer that sends `request` and is gone before the response, so
@@ -152,6 +176,7 @@ impl<'req> MockSocket<'req> {
 pub struct MockRead<'sock, 'req> {
     incoming: &'sock mut &'req [u8],
     after_request: AfterRequest,
+    piece: usize,
 }
 
 /// The write half `TcpSplit` hands out.
@@ -174,16 +199,25 @@ impl ErrorType for MockWrite<'_> {
 
 /// Copy the front of `source` into `buffer` and report how much moved.
 ///
-/// A short read is legal. At the end of the request the read does what
-/// `after_request` says.
-async fn drain(source: &mut &[u8], buffer: &mut [u8], after_request: AfterRequest) -> usize {
-    if source.is_empty() && matches!(after_request, AfterRequest::Stalled) {
-        return core::future::pending().await;
+/// A read moves `piece` bytes at most. At the end of the request the
+/// read does what `after_request` says.
+async fn drain(
+    source: &mut &[u8],
+    buffer: &mut [u8],
+    after_request: AfterRequest,
+    piece: usize,
+) -> Result<usize, MockError> {
+    if source.is_empty() {
+        match after_request {
+            AfterRequest::Closed => {}
+            AfterRequest::Stalled => return core::future::pending().await,
+            AfterRequest::Failed => return Err(MockError),
+        }
     }
-    let count = buffer.len().min(source.len());
+    let count = buffer.len().min(source.len()).min(piece);
     buffer[..count].copy_from_slice(&source[..count]);
     *source = &source[count..];
-    count
+    Ok(count)
 }
 
 /// Add `buffer` to the response `outgoing`, unless `writes` refuses it.
@@ -203,13 +237,13 @@ fn collect(
 
 impl Read for MockSocket<'_> {
     async fn read(&mut self, buffer: &mut [u8]) -> Result<usize, Self::Error> {
-        Ok(drain(&mut self.incoming, buffer, self.after_request).await)
+        drain(&mut self.incoming, buffer, self.after_request, self.piece).await
     }
 }
 
 impl Read for MockRead<'_, '_> {
     async fn read(&mut self, buffer: &mut [u8]) -> Result<usize, Self::Error> {
-        Ok(drain(self.incoming, buffer, self.after_request).await)
+        drain(self.incoming, buffer, self.after_request, self.piece).await
     }
 }
 
@@ -257,12 +291,14 @@ impl<'req> TcpSplit for MockSocket<'req> {
             incoming,
             outgoing,
             after_request,
+            piece,
             writes,
         } = self;
         (
             MockRead {
                 incoming,
                 after_request: *after_request,
+                piece: *piece,
             },
             MockWrite {
                 outgoing,

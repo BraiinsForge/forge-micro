@@ -180,3 +180,43 @@ fn a_socket_that_refuses_writes_fails_each_write_and_keeps_no_response() {
 
     assert_eq!(socket.response(), b"");
 }
+
+#[test]
+fn a_peer_in_pieces_gives_each_read_one_piece_at_most() {
+    let mut socket = MockSocket::new(b"abcde").in_pieces(2);
+    let mut buffer = [0u8; 8];
+
+    block_on(async {
+        let mut counts = std::vec::Vec::new();
+        loop {
+            let count = socket
+                .read(&mut buffer)
+                .await
+                .expect("the mock socket takes the call");
+            if count == 0 {
+                break;
+            }
+            counts.push(count);
+        }
+        assert_eq!(counts, [2, 2, 1]);
+    });
+}
+
+#[test]
+fn a_peer_with_failing_reads_sends_its_request_and_then_fails_each_read() {
+    let mut socket = MockSocket::failing_reads(b"GET");
+    let mut buffer = [0u8; 3];
+
+    block_on(async {
+        assert_eq!(
+            socket
+                .read(&mut buffer)
+                .await
+                .expect("the mock socket takes the call"),
+            3
+        );
+        assert!(socket.read(&mut buffer).await.is_err());
+        let (mut read, _) = socket.split();
+        assert!(read.read(&mut buffer).await.is_err());
+    });
+}
