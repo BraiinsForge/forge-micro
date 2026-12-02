@@ -420,6 +420,7 @@
         brands = ./nix/brands.nix;
         ci = ./nix/ci.nix;
         crate-graph = ./nix/crate-graph.nix;
+        crate-roots = ./nix/crate-roots.nix;
         deps = ./nix/deps.nix;
         gate = ./nix/gate.nix;
         guards = ./nix/guards.nix;

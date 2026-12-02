@@ -87,6 +87,10 @@ let
   # the tree ever holds fewer.
   minInstructionFiles = 5;
 
+  # The fewest crate roots crate-roots below expects to reach, for the
+  # same reason and with the same margin.
+  minCrateRoots = 5;
+
   # The host gates run with the fee switch on, the wider state the
   # fee-slot tests and the ubos-api config body pin measure. A row that
   # states `fee = fee.off` gates the other state, and a board gate takes
@@ -1004,6 +1008,17 @@ hostClippyChecks
   instruction-paths = import ./instruction-paths.nix {
     inherit pkgs root;
     minFiles = minInstructionFiles;
+  };
+
+  # The shape of a crate root; the rule and the reason are in
+  # nix/crate-roots.nix, which both trees of the pair call.
+  crate-roots = import ./crate-roots.nix {
+    inherit pkgs root;
+    minRoots = minCrateRoots;
+    vendored = [
+      "./patches/*"
+      "./micro-sv2/*"
+    ];
   };
 
   # The rule, and why it is shared with the internal repository, are in
