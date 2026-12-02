@@ -202,6 +202,7 @@ where
 
 /// How the worker must end a finished connection. A request whose headers
 /// overflow or do not resolve is answered before the close.
+#[cfg_attr(test, derive(Debug, PartialEq))]
 enum Ended {
     Reset,
     /// Answer with this raw response before closing.

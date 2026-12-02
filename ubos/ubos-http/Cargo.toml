@@ -31,4 +31,13 @@ ubos-logging      = { workspace = true }
 ubos-metrics      = { workspace = true, default-features = false }
 
 [dev-dependencies]
-embassy-time      = { workspace = true, features = ["std", "generic-queue-8"] }
+# The idle bound is a wait, and its tests move the clock past it with no
+# real delay. `mock-driver` supplies that clock, and `generic-queue-8`
+# gives it the timer queue the wait is on.
+embassy-time      = { workspace = true, features = ["mock-driver", "generic-queue-8"] }
+# The mock clock keeps its time behind a critical section, which needs an
+# implementation on the host.
+critical-section  = { workspace = true, features = ["std"] }
+# The mock clock is one for the process, so each test that reads it runs
+# in a process of its own.
+rusty-fork        = { workspace = true }

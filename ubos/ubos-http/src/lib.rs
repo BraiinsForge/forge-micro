@@ -22,7 +22,8 @@
 
 #![no_std]
 
-// The mock socket keeps its request and response in vectors.
+// The host test binary links std for the `rusty-fork` macro, and the
+// mock socket keeps its request and response in vectors.
 #[cfg(any(test, feature = "mock"))]
 extern crate std;
 
