@@ -27,7 +27,6 @@ use embassy_time::Duration;
 use embedded_hal_async::i2c::{I2c, SevenBitAddress};
 use ubos_core::units::{Power, Voltage};
 use ubos_logging::info;
-use ubos_temperature::SensorDescriptor;
 
 use crate::state::{Device, Shared};
 use crate::tps53647::{self, Tps53647Config};
@@ -42,8 +41,6 @@ mod tests;
 pub struct ForgeAxePsuDescriptor {
     /// TPS53647 VRM configuration.
     pub tps: Tps53647Config,
-    /// The temperature sensors on the PSU.
-    pub temp: &'static [SensorDescriptor],
     /// I2C address of the `SLG46826G` supervisor that takes the heartbeat.
     pub heartbeat_address: SevenBitAddress,
     /// How often the supervisor is sent its heartbeat.
@@ -54,7 +51,6 @@ impl ForgeAxePsuDescriptor {
     /// Default configuration for the Forge Axe board.
     pub const DEFAULT: Self = Self {
         tps: Tps53647Config::DEFAULT,
-        temp: &[],
         heartbeat_address: 0x08,
         heartbeat_interval: Duration::from_secs(5),
     };
