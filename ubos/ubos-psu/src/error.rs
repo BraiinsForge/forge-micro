@@ -46,10 +46,42 @@ pub enum Error<E> {
     Timeout,
 }
 
+ubos_events::cause! {
+    /// Why a call to the supply failed, as the word an event records.
+    pub enum PsuFailure {
+        Bus = "bus",
+        NoAcknowledge = "no_acknowledge",
+        InitFailed = "init_failed",
+        OutOfRange = "out_of_range",
+        Fault = "fault",
+        Terminated = "terminated",
+        Timeout = "timeout",
+    }
+}
+
 /// The error a [`crate::Handle`] command answers with: the driver's error with
 /// its bus error reduced to the standard kind, so no consumer is generic
 /// over the board's bus.
 pub type CommandError = Error<ErrorKind>;
+
+/// The cause an event records for an error. A device that does not
+/// acknowledge has its own word, because it tells a missing or unpowered
+/// supply from a disturbed bus.
+impl<E: embedded_hal_async::i2c::Error> From<&Error<E>> for PsuFailure {
+    fn from(error: &Error<E>) -> Self {
+        match error {
+            Error::Bus(bus) => match bus.kind() {
+                ErrorKind::NoAcknowledge(_) => PsuFailure::NoAcknowledge,
+                _ => PsuFailure::Bus,
+            },
+            Error::InitFailed(_) => PsuFailure::InitFailed,
+            Error::OutOfRange => PsuFailure::OutOfRange,
+            Error::Fault(_) => PsuFailure::Fault,
+            Error::Terminated => PsuFailure::Terminated,
+            Error::Timeout => PsuFailure::Timeout,
+        }
+    }
+}
 
 impl<E: embedded_hal_async::i2c::Error> Error<E> {
     /// Reduce a driver error to the standard bus error kind.

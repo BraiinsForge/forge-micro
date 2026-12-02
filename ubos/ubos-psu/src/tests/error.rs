@@ -63,3 +63,23 @@ fn reduce_keeps_the_variant_and_the_bus_kind() {
         Error::Timeout
     ));
 }
+
+#[test]
+fn failure_names_each_variant() {
+    use embedded_hal_async::i2c::NoAcknowledgeSource;
+    use ubos_events::Cause;
+
+    let word = |error: Error<ErrorKind>| PsuFailure::from(&error).word();
+    assert_eq!(word(Error::Bus(ErrorKind::ArbitrationLoss)), "bus");
+    assert_eq!(
+        word(Error::Bus(ErrorKind::NoAcknowledge(
+            NoAcknowledgeSource::Address
+        ))),
+        "no_acknowledge"
+    );
+    assert_eq!(word(Error::InitFailed(ErrorKind::Bus)), "init_failed");
+    assert_eq!(word(Error::OutOfRange), "out_of_range");
+    assert_eq!(word(Error::Fault(StatusFlags::default())), "fault");
+    assert_eq!(word(Error::Terminated), "terminated");
+    assert_eq!(word(Error::Timeout), "timeout");
+}

@@ -239,6 +239,11 @@ impl<D: Device> Shared<D> {
                 D::init(i2c, config).await.map(|found| *model = found)
             };
             guard.record_init(&result);
+            // Here and not at a caller, because the stored failure answers
+            // every later caller and this attempt is the one that saw it.
+            if let Err(error) = &result {
+                crate::events::psu_init_failed(error.into());
+            }
             result?;
         }
         Ok(Ready { guard })

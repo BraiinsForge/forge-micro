@@ -20,6 +20,7 @@
 use super::*;
 use crate::{BmmDevice, BmmPsuDescriptor};
 use embedded_hal_mock::eh1::i2c::{Mock, Transaction};
+use rusty_fork::rusty_fork_test;
 
 fn run<F: core::future::Future>(future: F) -> F::Output {
     embassy_futures::block_on(future)
@@ -81,6 +82,33 @@ fn acquire_caches_the_failure_kind() {
         Some(Error::InitFailed(ErrorKind::NoAcknowledge(_)))
     ));
     bus.done();
+}
+
+rusty_fork_test! {
+    #[test]
+    fn a_failed_init_records_one_event_with_its_cause() {
+        use ubos_events::{Cause, const_fnv1a, test_util};
+
+        test_util::install();
+        let config = BmmPsuDescriptor::DEFAULT;
+        let expectations = [
+            Transaction::write(config.ina_input_address, vec![0x00, 0x41, 0x27]).with_error(
+                embedded_hal_async::i2c::ErrorKind::NoAcknowledge(
+                    embedded_hal_async::i2c::NoAcknowledgeSource::Address,
+                ),
+            ),
+        ];
+        let (shared, mut bus) = shared_with_bus(&expectations, config);
+        assert!(run(shared.acquire()).is_err());
+        // The second caller gets the stored failure, which is no new one.
+        assert!(run(shared.acquire()).is_err());
+        bus.done();
+
+        let records = test_util::records_after(0);
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].code, const_fnv1a("psu_init_failed"));
+        assert_eq!(records[0].args[0], crate::PsuFailure::NoAcknowledge.code());
+    }
 }
 
 /// An I2C bus that suspends once inside every transaction.

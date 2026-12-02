@@ -43,6 +43,7 @@
 
 ubos_events::events! {
     psu_fault() error = "PSU fault",
+    psu_init_failed(cause: PsuFailure) error = "PSU init failed: {}. The PSU is off until a restart",
 }
 
 pub mod bfm;
@@ -65,7 +66,7 @@ pub mod tps6287x;
 pub use bfm::{BfmDevice, BfmPsu, BfmPsuDescriptor, BfmShared};
 pub use bmm::{BmmDevice, BmmPsu, BmmShared};
 pub use config::BmmPsuDescriptor;
-pub use error::{CommandError, Error};
+pub use error::{CommandError, Error, PsuFailure};
 pub use forge_axe::{ForgeAxeDevice, ForgeAxePsu, ForgeAxePsuDescriptor, ForgeAxeShared};
 pub use gated::{GatedPsu, InnerGate};
 pub use psu::{MODEL_LEN, ModelString, Psu, VoltageSource};
