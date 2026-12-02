@@ -21,6 +21,7 @@
 //! and the select that interrupts it.
 
 use super::*;
+use crate::control::MiningState;
 use crate::miner::machine::{Context, INTERRUPT_TIMEOUT, MinerState};
 use crate::miner::pool::{POOL_POLL_PERIOD, PoolWatch};
 use crate::miner::states::{
@@ -1415,15 +1416,17 @@ rusty_fork_test! {
                     .expect("a silent sensor does not stop the machine");
                 assert!(matches!(recover, MinerState::Recover(_)));
                 LOG.lock(|log| assert_eq!(log.borrow().as_slice(), &[Write::Disable]));
-                assert!(
-                    psu_driver.mining.temperature_unreadable(),
+                assert_eq!(
+                    psu_driver.mining.state(),
+                    Some(MiningState::NoTemperature),
                     "the API reads the reason of the cut"
                 );
                 // A shutdown leaves the state without the retry delay.
                 psu_driver.mining.shutdown();
                 assert!(miner.advance(recover, &mut subscription).await.is_none());
-                assert!(
-                    !psu_driver.mining.temperature_unreadable(),
+                assert_eq!(
+                    psu_driver.mining.state(),
+                    Some(MiningState::Stopped),
                     "the reason ends with the state"
                 );
                 ACTOR.terminate().await.expect("actor terminates");

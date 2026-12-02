@@ -462,6 +462,7 @@ fn mining_state_serializes_as_api_str() {
         MiningState::Starting,
         MiningState::Running,
         MiningState::Stopped,
+        MiningState::NoTemperature,
     ] {
         let n = serde_json_core::to_slice(&ApiMiningState::from(state), &mut buf).expect("fits");
         let mut expected: heapless::String<24> = heapless::String::new();

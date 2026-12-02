@@ -59,6 +59,8 @@ pub enum ApiMiningState {
     Running,
     /// Chips are held in reset, or no mining hardware is configured.
     Stopped,
+    /// Chips are held in reset because no temperature reading was left.
+    NoTemperature,
 }
 
 impl From<MiningState> for ApiMiningState {
@@ -68,6 +70,7 @@ impl From<MiningState> for ApiMiningState {
             MiningState::Starting => Self::Starting,
             MiningState::Running => Self::Running,
             MiningState::Stopped => Self::Stopped,
+            MiningState::NoTemperature => Self::NoTemperature,
         }
     }
 }

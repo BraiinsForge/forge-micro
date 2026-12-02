@@ -592,13 +592,10 @@ impl RestApiService {
 
         let ota_info = crate::ota::ota_info();
 
-        let mining_state = self
-            .mining
-            .state()
-            .map(crate::schema::state::ApiMiningState::from);
+        let mining_state = self.mining.state();
         let (stopped, stop_reason) = crate::rest::stop_state(
             self.thermal.is_dangerous(),
-            self.mining.temperature_unreadable(),
+            mining_state == Some(ubos_mining::MiningState::NoTemperature),
             self.manager.stop_reasons(),
         );
 
@@ -635,7 +632,7 @@ impl RestApiService {
             best_nonce_diff: 0,
             best_session_nonce_diff: 0,
             ota: ota_info,
-            mining_state,
+            mining_state: mining_state.map(crate::schema::state::ApiMiningState::from),
             stopped,
             stop_reason,
             hw_info,

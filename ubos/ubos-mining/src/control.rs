@@ -58,11 +58,6 @@ static STATE_WATCH: StateWatch = Watch::new();
 /// miner sends it when the presence of a chain changes.
 static CHAINS_WATCH: Watch<CSMutex, Chains, 0> = Watch::new();
 
-/// Whether the miner holds the rail off because no temperature reading
-/// was left. The lifecycle status cannot say it: the miner is `Stopped`
-/// for the retry delay, as after any failed bring-up.
-static UNREADABLE_WATCH: Watch<CSMutex, bool, 1> = Watch::new();
-
 pub(crate) static COMMAND_CHANNEL: CommandChannel = Channel::new();
 
 static SHUTDOWN: ShutdownSignal = Signal::new();
@@ -79,6 +74,8 @@ pub enum MiningState {
     Running,
     /// Chips are held in reset, or no mining hardware is configured.
     Stopped,
+    /// Chips are held in reset because no temperature reading was left.
+    NoTemperature,
 }
 
 impl MiningState {
@@ -91,16 +88,26 @@ impl MiningState {
             Self::Starting => "starting",
             Self::Running => "running",
             Self::Stopped => "stopped",
+            Self::NoTemperature => "noTemperature",
         }
+    }
+
+    /// Whether the rail is off and the miner starts nothing by itself
+    /// before something outside it changes, which is what an OTA waits
+    /// for.
+    #[must_use]
+    pub fn is_stopped(self) -> bool {
+        matches!(self, Self::Stopped | Self::NoTemperature)
     }
 
     /// Every state, in lifecycle order. The metrics publisher emits one
     /// series per entry.
-    pub(crate) const ALL: [Self; 4] = [
+    pub(crate) const ALL: [Self; 5] = [
         Self::WaitingForPool,
         Self::Starting,
         Self::Running,
         Self::Stopped,
+        Self::NoTemperature,
     ];
 }
 
@@ -153,15 +160,6 @@ impl Handle {
         STATE_WATCH.try_get()
     }
 
-    /// Whether the miner holds the rail off because no temperature reading
-    /// was left to watch the machine by. It ends when the miner starts
-    /// bring-up again, see "The unreadable temperature" in
-    /// `docs/MINING.md`.
-    #[must_use]
-    pub fn temperature_unreadable(&self) -> bool {
-        UNREADABLE_WATCH.try_get().unwrap_or(false)
-    }
-
     /// Obtain a long-lived subscription. Call once per consumer task
     /// before entering its loop.
     ///
@@ -194,18 +192,16 @@ impl Handle {
         COMMAND_CHANNEL.send(Message::Start).await;
     }
 
-    /// Wait until the miner reports `Stopped`, and return `false` if that takes
+    /// Wait until the miner reports a state that
+    /// [`MiningState::is_stopped`] names, and return `false` if that takes
     /// longer than `timeout`. A miner that never started is already stopped,
     /// so the wait returns at once.
     pub async fn wait_stopped(&self, timeout: Duration) -> bool {
-        if self
-            .state()
-            .is_none_or(|state| state == MiningState::Stopped)
-        {
+        if self.state().is_none_or(MiningState::is_stopped) {
             return true;
         }
         let mut subscription = self.subscribe();
-        let stopped = async { while subscription.changed().await != MiningState::Stopped {} };
+        let stopped = async { while !subscription.changed().await.is_stopped() {} };
         matches!(
             select(stopped, Timer::after(timeout)).await,
             Either::First(()),
@@ -227,12 +223,6 @@ impl Runner {
     /// the miner stays the only writer.
     pub(crate) fn publish(&self, state: MiningState) {
         STATE_WATCH.sender().send(state);
-    }
-
-    /// Publish whether the rail is off because no temperature reading was
-    /// left, for [`Handle::temperature_unreadable`].
-    pub(crate) fn publish_temperature_unreadable(&self, unreadable: bool) {
-        UNREADABLE_WATCH.sender().send(unreadable);
     }
 
     /// Wait for a shutdown request. The future holds nothing of the runner, so

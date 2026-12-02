@@ -496,6 +496,11 @@
             "const": "stopped",
             "description": "Chips are held in reset, or no mining hardware is configured.",
             "type": "string"
+          },
+          {
+            "const": "noTemperature",
+            "description": "Chips are held in reset because no temperature reading was left.",
+            "type": "string"
           }
         ]
       },

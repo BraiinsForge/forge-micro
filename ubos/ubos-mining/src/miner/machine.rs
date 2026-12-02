@@ -81,7 +81,6 @@ where
     ) -> Option<MinerState<T>> {
         let powered = state.powers_rail();
         let status = state.mining_state();
-        let unreadable = state.temperature_unreadable();
         let next = self.race(state, config).await;
         let next_powered = next.as_ref().is_some_and(MinerState::powers_rail);
         let cuts_on_entry = next.as_ref().is_some_and(MinerState::cuts_rail_on_entry);
@@ -93,12 +92,6 @@ where
             .map_or(MiningState::Stopped, MinerState::mining_state);
         if next_status != status {
             self.mining.publish(next_status);
-        }
-        let next_unreadable = next
-            .as_ref()
-            .is_some_and(MinerState::temperature_unreadable);
-        if next_unreadable != unreadable {
-            self.mining.publish_temperature_unreadable(next_unreadable);
         }
         next
     }
@@ -278,12 +271,6 @@ impl<T> MinerState<T> {
         matches!(self, Self::Step(_))
     }
 
-    /// Whether this state holds the rail off because no temperature
-    /// reading was left.
-    pub(super) fn temperature_unreadable(&self) -> bool {
-        matches!(self, Self::Recover(Recover { unreadable: true }))
-    }
-
     /// The lifecycle status the API and the metrics report for this state.
     pub(super) fn mining_state(&self) -> MiningState {
         match self {
@@ -292,6 +279,7 @@ impl<T> MinerState<T> {
                 MiningState::Starting
             }
             Self::Step(_) | Self::Settle(_) => MiningState::Running,
+            Self::Recover(Recover { unreadable: true }) => MiningState::NoTemperature,
             Self::Choose(_) | Self::Recover(_) | Self::NoTuner(_) | Self::Stopped(_) => {
                 MiningState::Stopped
             }

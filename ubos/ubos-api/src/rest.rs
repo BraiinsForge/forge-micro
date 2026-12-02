@@ -60,7 +60,8 @@ ubos_mdns::declare_service!(
 
 /// Whether the board is stopped and the reason it gives, for both info
 /// bodies. `dangerous` is the flag of thermal and `unreadable` is the
-/// rail cut that mining makes when no temperature reading is left. The
+/// state of mining after it cut the rail because no temperature reading
+/// was left. The
 /// two lead every reason the manager holds, because the manager holds
 /// neither, and a board reads the same on either route.
 pub(crate) fn stop_state(
@@ -196,7 +197,7 @@ impl RestApiService {
         let psu_reading = self.psu.current();
         let (stopped, stop_reason) = stop_state(
             self.thermal.is_dangerous(),
-            self.mining.temperature_unreadable(),
+            self.mining.state() == Some(ubos_mining::MiningState::NoTemperature),
             self.manager.stop_reasons(),
         );
         let mining_state = self.mining.state();
