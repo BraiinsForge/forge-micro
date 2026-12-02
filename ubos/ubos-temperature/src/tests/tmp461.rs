@@ -138,7 +138,8 @@ use embedded_hal_mock::eh1::i2c::{Mock, Transaction};
 use std::vec;
 use std::vec::Vec;
 
-use crate::{Reading, ReadingError, SensorFault};
+use crate::{ReadingError, SensorFault};
+use ubos_thermal::Reading;
 
 const ADDRESS: u8 = 0x4c;
 
