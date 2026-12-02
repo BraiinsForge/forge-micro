@@ -42,7 +42,8 @@
 #![allow(clippy::cast_possible_truncation)]
 
 ubos_events::events! {
-    psu_fault() error = "PSU fault",
+    psu_fault_raised(kind: FaultKind) error = "PSU fault: {}",
+    psu_fault_cleared(kind: FaultKind) info = "The PSU no longer reports the fault: {}",
     psu_init_failed(cause: PsuFailure) error = "PSU init failed: {}. The PSU is off until a restart",
 }
 
@@ -69,9 +70,9 @@ pub use config::BmmPsuDescriptor;
 pub use error::{CommandError, Error, PsuFailure};
 pub use forge_axe::{ForgeAxeDevice, ForgeAxePsu, ForgeAxePsuDescriptor, ForgeAxeShared};
 pub use gated::{GatedPsu, InnerGate};
-pub use psu::{MODEL_LEN, ModelString, Psu, VoltageSource};
+pub use psu::{MODEL_LEN, ModelString, Psu, StatusHold, VoltageSource};
 pub use state::{Device, RawMutex, Ready, Shared, State};
-pub use status::StatusFlags;
+pub use status::{FaultKind, StatusFlags};
 pub use supply::{
     COMMAND_GRACE, HEARTBEAT_TIMEOUT, Handle, POWER_STATS_INTERVAL, PowerSupply, PsuReading,
     PsuSubscription, Runner,

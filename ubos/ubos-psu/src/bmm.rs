@@ -32,8 +32,8 @@ use ubos_core::units::{Power, Voltage};
 
 use crate::state::{Device, RawMutex, Shared};
 use crate::{
-    BmmPsuDescriptor, Error, ModelString, Psu, StatusFlags, VoltageSource, heartbeat, ina230,
-    tps6287x,
+    BmmPsuDescriptor, Error, ModelString, Psu, StatusFlags, StatusHold, VoltageSource, heartbeat,
+    ina230, tps6287x,
 };
 
 #[cfg(test)]
@@ -193,6 +193,12 @@ impl<I: I2c + 'static> Psu for BmmPsu<I> {
         let mut flags = tps6287x::read_status(i2c, config).await?;
         flags.undervoltage &= switching;
         Ok(flags.union(self.latched.lock(Cell::take)))
+    }
+
+    /// The STATUS register clears on read, and a converter that a fault
+    /// stopped raises no flag again.
+    fn status_hold(&self) -> StatusHold {
+        StatusHold::OneRead
     }
 
     async fn heartbeat_interval(&self) -> Option<Duration> {

@@ -210,28 +210,34 @@ fn published(handle: Handle) -> PsuReading {
 fn fresh_poll() -> Poll {
     Poll {
         last_known: None,
-        fault_active: false,
+        status: StatusFlags::default(),
+        status_hold: StatusHold::WhileReported,
         live: true,
         model_settled: false,
     }
 }
 
-/// An event ring for the calling test, installed so the test can count
-/// the fault events the PSU task records.
-fn install_event_ring() {
-    let ring = Box::leak(Box::new(ubos_events::RetainedRing::<8>::new()));
-    ubos_events::init(ring, || 0);
+/// An event as a test compares it: its code and its first argument
+/// byte, which holds the cause of an event that has one and is zero
+/// otherwise.
+type Recorded = (u32, u8);
+
+/// The events recorded so far, oldest first.
+fn recorded_events() -> Vec<Recorded> {
+    ubos_events::test_util::records_after(0)
+        .iter()
+        .map(|record| (record.code, record.args[0]))
+        .collect()
 }
 
-/// The codes of the events recorded so far, oldest first.
-fn recorded_events() -> Vec<u32> {
-    let mut records = [ubos_events::EventRecord::EMPTY; 8];
-    let count = ubos_events::snapshot_after(&mut records, 0);
-    records[..count].iter().map(|record| record.code).collect()
-}
-
-/// The code of the fault event, the one event this crate declares.
-const PSU_FAULT: u32 = crate::events::CATALOG[0].code;
+const OVERVOLTAGE_RAISED: Recorded = (
+    ubos_events::const_fnv1a("psu_fault_raised"),
+    crate::FaultKind::Overvoltage as u8,
+);
+const OVERVOLTAGE_CLEARED: Recorded = (
+    ubos_events::const_fnv1a("psu_fault_cleared"),
+    crate::FaultKind::Overvoltage as u8,
+);
 
 /// A status with the overvoltage flag set, as a supply that tripped its
 /// rail reports.
@@ -244,22 +250,25 @@ const TRIPPED: StatusFlags = StatusFlags {
 
 rusty_fork_test! {
     #[test]
-    fn fault_flag_that_stays_set_records_one_fault_event() {
+    fn fault_flag_records_one_event_when_it_starts_and_one_when_it_ends() {
         let (driver, psu, _, mut runner) = fake_supply();
-        install_event_ring();
+        ubos_events::test_util::install();
         driver.status.set(TRIPPED);
         beside(psu, &mut runner, async {
             polls_ended(driver, 1).await;
-            assert_eq!(recorded_events(), [PSU_FAULT]);
+            assert_eq!(recorded_events(), [OVERVOLTAGE_RAISED]);
             polls_ended(driver, 2).await;
+            assert_eq!(recorded_events(), [OVERVOLTAGE_RAISED]);
+            driver.status.set(StatusFlags::default());
+            polls_ended(driver, 3).await;
         });
-        assert_eq!(recorded_events(), [PSU_FAULT]);
+        assert_eq!(recorded_events(), [OVERVOLTAGE_RAISED, OVERVOLTAGE_CLEARED]);
     }
 
     #[test]
     fn clean_status_records_no_fault_event() {
         let (driver, psu, _, mut runner) = fake_supply();
-        install_event_ring();
+        ubos_events::test_util::install();
         beside(psu, &mut runner, polls_ended(driver, 1));
         assert_eq!(recorded_events(), []);
     }
@@ -275,7 +284,7 @@ rusty_fork_test! {
     #[test]
     fn failed_status_read_keeps_the_polls_running_and_records_no_fault() {
         let (driver, psu, handle, mut runner) = fake_supply();
-        install_event_ring();
+        ubos_events::test_util::install();
         driver.status_fails.set(true);
         beside(psu, &mut runner, polls_ended(driver, 2));
         assert_eq!(driver.polls.get(), 2);
@@ -313,18 +322,42 @@ rusty_fork_test! {
     }
 
     #[test]
-    fn status_records_a_fault_event_on_the_rising_edge_alone() {
-        install_event_ring();
+    fn status_records_a_fault_event_for_each_flag_on_its_edges_alone() {
+        ubos_events::test_util::install();
         let mut poll = fresh_poll();
         poll.record_status::<Infallible>(Ok(TRIPPED));
-        assert!(poll.fault_active);
         poll.record_status::<Infallible>(Ok(TRIPPED));
-        assert_eq!(recorded_events(), [PSU_FAULT]);
-        poll.record_status::<Infallible>(Ok(StatusFlags::default()));
-        assert!(!poll.fault_active);
+        assert_eq!(recorded_events(), [OVERVOLTAGE_RAISED]);
+        // A failed read tells nothing about the flag, so it is no edge.
+        poll.record_status::<Infallible>(Err(Error::Timeout));
+        poll.record_status::<Infallible>(Ok(StatusFlags {
+            current_limit: true,
+            ..TRIPPED
+        }));
+        let current_limit_raised = (OVERVOLTAGE_RAISED.0, crate::FaultKind::CurrentLimit.code());
+        assert_eq!(recorded_events(), [OVERVOLTAGE_RAISED, current_limit_raised]);
+        poll.record_status::<Infallible>(Ok(StatusFlags {
+            current_limit: true,
+            ..StatusFlags::default()
+        }));
         assert!(poll.live);
+        assert_eq!(
+            recorded_events(),
+            [OVERVOLTAGE_RAISED, current_limit_raised, OVERVOLTAGE_CLEARED]
+        );
+    }
+
+    #[test]
+    fn flag_that_one_read_takes_records_no_end_of_its_fault() {
+        ubos_events::test_util::install();
+        let mut poll = Poll {
+            status_hold: StatusHold::OneRead,
+            ..fresh_poll()
+        };
         poll.record_status::<Infallible>(Ok(TRIPPED));
-        assert_eq!(recorded_events(), [PSU_FAULT, PSU_FAULT]);
+        poll.record_status::<Infallible>(Ok(StatusFlags::default()));
+        poll.record_status::<Infallible>(Ok(TRIPPED));
+        assert_eq!(recorded_events(), [OVERVOLTAGE_RAISED, OVERVOLTAGE_RAISED]);
     }
 
     #[test]

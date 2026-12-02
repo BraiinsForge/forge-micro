@@ -32,7 +32,7 @@ use embassy_time::{Duration, Timer};
 use embedded_hal::digital::{InputPin, OutputPin};
 use ubos_core::units::{Power, Voltage};
 
-use crate::{Error, ModelString, Psu, StatusFlags, VoltageSource};
+use crate::{Error, ModelString, Psu, StatusFlags, StatusHold, VoltageSource};
 
 #[cfg(test)]
 #[path = "tests/gated.rs"]
@@ -192,6 +192,10 @@ where
 
     async fn read_status(&self) -> Result<StatusFlags, Error<D::BusError>> {
         self.inner.read_status().await
+    }
+
+    fn status_hold(&self) -> StatusHold {
+        self.inner.status_hold()
     }
 
     async fn model(&self) -> Option<ModelString> {

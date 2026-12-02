@@ -23,6 +23,27 @@
 #[path = "tests/status.rs"]
 mod tests;
 
+ubos_events::cause! {
+    /// The kind of a fault, one for each flag of [`StatusFlags`]. The word
+    /// is also the label of the flag's gauge.
+    pub enum FaultKind {
+        CurrentLimit = "current_limit",
+        ThermalShutdown = "thermal_shutdown",
+        Overvoltage = "overvoltage",
+        Undervoltage = "undervoltage",
+    }
+}
+
+impl FaultKind {
+    /// Each kind of fault.
+    pub(crate) const ALL: [FaultKind; 4] = [
+        FaultKind::CurrentLimit,
+        FaultKind::ThermalShutdown,
+        FaultKind::Overvoltage,
+        FaultKind::Undervoltage,
+    ];
+}
+
 /// PSU status flags decoded from the `TPS6287x` STATUS register.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 // Mirrors a hardware status byte; collapsing the bits into a state
@@ -36,6 +57,16 @@ pub struct StatusFlags {
 }
 
 impl StatusFlags {
+    /// Whether the flag of `kind` is set.
+    pub(crate) const fn has(self, kind: FaultKind) -> bool {
+        match kind {
+            FaultKind::CurrentLimit => self.current_limit,
+            FaultKind::ThermalShutdown => self.thermal_shutdown,
+            FaultKind::Overvoltage => self.overvoltage,
+            FaultKind::Undervoltage => self.undervoltage,
+        }
+    }
+
     /// The flags set in either value.
     #[must_use]
     pub const fn union(self, other: Self) -> Self {

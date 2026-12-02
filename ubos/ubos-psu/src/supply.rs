@@ -33,11 +33,14 @@ use embassy_sync::watch::{Receiver, Watch};
 use portable_atomic::{AtomicU32, Ordering};
 use ubos_core::take_once::TakeOnce;
 use ubos_core::units::{Power, Voltage};
+use ubos_events::Cause;
 use ubos_metrics::catalog::{PSU_POWER, TYPE_LABEL};
 use ubos_metrics::metric;
 use ubos_metrics::value::Flag;
 
-use crate::{CommandError, Error, ModelString, Psu, StatusFlags, VoltageSource};
+use crate::{
+    CommandError, Error, FaultKind, ModelString, Psu, StatusFlags, StatusHold, VoltageSource,
+};
 
 #[cfg(test)]
 #[path = "tests/supply.rs"]
@@ -288,9 +291,11 @@ struct Poll {
     /// The last fully successful sample, republished with a fault flag
     /// when a later poll fails.
     last_known: Option<Sample>,
-    /// Whether a fault was active on the previous poll, so the event
-    /// fires only on the rising edge rather than every poll.
-    fault_active: bool,
+    /// The flags of the last status read that succeeded, so each fault
+    /// event fires on an edge of its flag and not on every poll.
+    status: StatusFlags,
+    /// Whether the fall of a flag of this driver is the end of its fault.
+    status_hold: StatusHold,
     /// Cleared once the driver reports itself terminated, which it never
     /// recovers from.
     live: bool,
@@ -327,7 +332,8 @@ impl<P: Psu> PowerSupply<P> {
             .map(embassy_time::Ticker::every);
         let mut poll = Poll {
             last_known: None,
-            fault_active: false,
+            status: StatusFlags::default(),
+            status_hold: self.driver.status_hold(),
             live: true,
             model_settled: false,
         };
@@ -511,42 +517,31 @@ impl Poll {
         });
     }
 
-    /// Record the status a poll read: push its gauges, record the fault
-    /// event on the rising edge of a fault, and end the polls once the
-    /// supply reports itself terminated.
+    /// Record the status a poll read: push its gauges, record a fault
+    /// event on each edge of a flag that tells of its fault, and end the
+    /// polls once the supply reports itself terminated.
     fn record_status<E: core::fmt::Debug>(&mut self, status: Result<StatusFlags, Error<E>>) {
         match status {
             Ok(flags) => {
-                for (flag, raised) in [
-                    ("current_limit", flags.current_limit),
-                    ("thermal_shutdown", flags.thermal_shutdown),
-                    ("overvoltage", flags.overvoltage),
-                    ("undervoltage", flags.undervoltage),
-                ] {
+                for kind in FaultKind::ALL {
+                    let raised = flags.has(kind);
                     // One series for each status flag of the supply, 1 while
                     // the flag is raised.
                     metric!("psu_status", Flag(raised))
-                        .label("flag", flag)
+                        .label("flag", kind.word())
                         .try_push();
+                    // On the edges alone: a supply can latch its rail off
+                    // in hardware, so a trip must not be silent, but every
+                    // poll would spam.
+                    match (self.status.has(kind), raised) {
+                        (false, true) => crate::events::psu_fault_raised(kind),
+                        (true, false) if self.status_hold == StatusHold::WhileReported => {
+                            crate::events::psu_fault_cleared(kind);
+                        }
+                        _ => {}
+                    }
                 }
-                let fault_now = flags.current_limit
-                    || flags.thermal_shutdown
-                    || flags.overvoltage
-                    || flags.undervoltage;
-                // Once, on the rising edge: a supply can latch its rail off
-                // in hardware, so a trip must not be silent, but every poll
-                // would spam.
-                if fault_now && !self.fault_active {
-                    crate::events::psu_fault();
-                    ubos_logging::warn!(
-                        "psu FAULT: overvoltage={} current_limit={} undervoltage={} thermal_shutdown={}",
-                        flags.overvoltage,
-                        flags.current_limit,
-                        flags.undervoltage,
-                        flags.thermal_shutdown,
-                    );
-                }
-                self.fault_active = fault_now;
+                self.status = flags;
             }
             // A terminated PSU stays terminated, so the polling stops and
             // the log stays quiet. The task goes on answering commands,

@@ -52,6 +52,19 @@ impl VoltageSource {
     }
 }
 
+/// How long a fault flag stays in the answers of [`Psu::read_status`]. It
+/// decides whether the fall of a flag is recorded as the end of its
+/// fault.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StatusHold {
+    /// A flag stays raised for as long as the supply reports the fault,
+    /// so its fall is the end of the fault.
+    WhileReported,
+    /// One read takes the flag, so its fall tells nothing about the
+    /// fault.
+    OneRead,
+}
+
 /// Async PSU control surface, with one implementation per hardware
 /// platform.
 pub trait Psu {
@@ -82,6 +95,11 @@ pub trait Psu {
     fn voltage_source(&self) -> VoltageSource;
     /// Read the PSU STATUS register and decode the four fault flags.
     async fn read_status(&self) -> Result<StatusFlags, Error<Self::BusError>>;
+    /// How long a flag stays in the answers of [`Psu::read_status`]. The
+    /// default is a supply that reports a fault for as long as it lasts.
+    fn status_hold(&self) -> StatusHold {
+        StatusHold::WhileReported
+    }
     /// The model string the driver identified, or `None` before it has
     /// and for a supply that reports none.
     async fn model(&self) -> Option<ModelString> {
