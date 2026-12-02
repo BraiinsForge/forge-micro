@@ -26,6 +26,10 @@
 
 use crate::message::Message;
 
+#[cfg(test)]
+#[path = "tests/pause.rs"]
+mod tests;
+
 /// Every condition that causes the manager to halt mining.
 ///
 /// Each variant maps to one bit in [`PauseReasons`], and any non-empty

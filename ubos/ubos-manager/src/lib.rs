@@ -43,10 +43,6 @@ pub use manager::run_manager;
 pub use message::Message;
 pub use pause::{PauseReason, PauseReasons};
 
-#[cfg(test)]
-#[path = "tests/pause.rs"]
-mod tests_pause;
-
 ubos_events::events! {
     mining_halted_user_request()           warn = "Mining halted: user request",
     mining_halted_ota_update()             warn = "Mining halted: OTA update",

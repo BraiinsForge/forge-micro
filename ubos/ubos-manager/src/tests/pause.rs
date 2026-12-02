@@ -19,8 +19,8 @@
 
 //! Unit tests for the `PauseReasons` bitmap.
 
-use super::message::Message;
-use super::pause::{Edge, PauseReason, PauseReasons};
+use super::{Edge, PauseReason, PauseReasons};
+use crate::message::Message;
 
 #[test]
 fn default_is_empty() {
