@@ -25,18 +25,13 @@
 //! `true` while mining must stay halted.
 
 use crate::{Reading, TempSource};
-use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
-use embassy_sync::watch::Watch;
 use portable_atomic::{AtomicI32, Ordering};
 use ubos_config::TemperatureDescriptor;
 use ubos_core::units::Temperature;
 use ubos_logging::{error, info};
 
 use crate::Source;
-use crate::WATCH_CAPACITY;
-
-/// The watch that the flag is published into.
-pub(crate) type FlagWatch = Watch<CriticalSectionRawMutex, bool, WATCH_CAPACITY>;
+use crate::temps::FlagWatch;
 
 #[cfg(test)]
 #[path = "tests/danger.rs"]

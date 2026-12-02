@@ -32,14 +32,21 @@ use ubos_core::units::Temperature;
 
 use ubos_core::index::MAX_CHAINS;
 
-use crate::danger::FlagWatch;
 use crate::filter::TempFilter;
 use crate::peak::Peak;
-use crate::{TempSample, TempStats, WATCH_CAPACITY};
+use crate::{TempSample, TempStats};
 
 #[cfg(test)]
 #[path = "tests/temps.rs"]
 mod tests;
+
+/// Subscriber capacity of each thermal watch. Four receivers cover
+/// cooling, the API, the display and mining without enlarging a watch
+/// further for today's consumers.
+pub(crate) const WATCH_CAPACITY: usize = 4;
+
+/// The watch that the dangerous temperature flag is published into.
+pub(crate) type FlagWatch = Watch<CriticalSectionRawMutex, bool, WATCH_CAPACITY>;
 
 /// A published temperature. `None` means that no reading of the source
 /// is inside the window of its filter.

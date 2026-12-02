@@ -41,8 +41,9 @@ use ubos_config::{
 };
 use ubos_core::units::{Frequency, Temperature, Voltage};
 
-use super::test_support::{DEFAULTS, clock, default_config};
 use super::{Reading, SAMPLE_INTERVAL, TempSource, run};
+use crate::handle::{INPUT_DEPTH, input_len};
+use crate::test_support::{DEFAULTS, clock, default_config};
 
 /// The directory of the config store of one test, removed when the test
 /// ends.
@@ -116,7 +117,7 @@ fn settle<F: Future>(thermal: &mut Pin<&mut F>) {
 /// the full channel costs a second.
 fn settle_backlog<F: Future>(thermal: &mut Pin<&mut F>) {
     let mut cx = Context::from_waker(Waker::noop());
-    for _ in 0..4 * super::INPUT_DEPTH {
+    for _ in 0..4 * INPUT_DEPTH {
         let _ = thermal.as_mut().poll(&mut cx);
     }
 }
@@ -185,16 +186,16 @@ rusty_fork_test! {
         prime(&mut thermal);
         thermal_handle.submit(chip_reading(70));
         tick(&mut thermal);
-        let watches = &super::WATCHES;
         let seventy = Temperature::from_celsius(70);
-        let sample = watches.filtered.try_get().flatten();
+        let sample = thermal_handle.filtered();
         assert_eq!(
             sample.and_then(|sample| sample.chip).map(|chip| chip.max),
             Some(seventy)
         );
         // The default target follows the hashboard, which read nothing.
-        assert_eq!(watches.pid.try_get().map(|pid| pid.temp), Some(None));
-        assert_eq!(watches.ambient.try_get(), Some(None));
+        let mut pid = thermal_handle.subscribe_pid_temperature();
+        assert_eq!(pid.try_get().map(|pid| pid.temp), Some(None));
+        assert_eq!(thermal_handle.ambient(), None);
     }
 
     #[test]
@@ -280,13 +281,13 @@ rusty_fork_test! {
         prime(&mut thermal);
         // A producer submits more readings than the channel holds and
         // never waits: the ones past the depth are dropped.
-        for _ in 0..2 * super::INPUT_DEPTH {
+        for _ in 0..2 * INPUT_DEPTH {
             thermal_handle.submit(chip_reading(70));
         }
-        assert!(super::INPUT.is_full());
+        assert_eq!(input_len(), INPUT_DEPTH);
         settle_backlog(&mut thermal);
         assert!(
-            super::INPUT.try_receive().is_err(),
+            input_len() == 0,
             "the loop takes the readings between two ticks"
         );
     }
@@ -309,7 +310,7 @@ rusty_fork_test! {
         }
         let mut cx = Context::from_waker(Waker::noop());
         let _ = thermal.as_mut().poll(&mut cx);
-        assert_eq!(super::INPUT.len(), waiting - super::INPUT_BATCH);
+        assert_eq!(input_len(), waiting - super::INPUT_BATCH);
     }
 
     #[test]
@@ -329,11 +330,11 @@ rusty_fork_test! {
         }
         let mut cx = Context::from_waker(Waker::noop());
         let _ = thermal.as_mut().poll(&mut cx);
-        assert_eq!(super::INPUT.len(), 0);
+        assert_eq!(input_len(), 0);
         settle(&mut thermal);
         thermal_handle.submit(chip_reading(71));
         let _ = thermal.as_mut().poll(&mut cx);
-        assert_eq!(super::INPUT.len(), 0, "the loop still takes a later reading");
+        assert_eq!(input_len(), 0, "the loop still takes a later reading");
     }
 
     #[test]
