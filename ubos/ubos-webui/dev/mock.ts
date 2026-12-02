@@ -5,7 +5,7 @@
 // board. It is registered through Rsbuild's `dev.setupMiddlewares`.
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { ChainInfo, StopReason } from '../web/lib/types';
+import type { ChainInfo, MiningState, StopReason } from '../web/lib/types';
 
 type Middleware = (req: IncomingMessage, res: ServerResponse, next: () => void) => void;
 
@@ -50,6 +50,7 @@ function info() {
     running: stopReason === null,
     stopped: stopReason !== null,
     stop_reason: stopReason,
+    mining_state: miningStateOf(stopReason),
     ip: '192.168.1.50',
     mac: 'de:ad:be:ef:00:01',
     time: new Date().toISOString().slice(0, 19).replace('T', ' '),
@@ -59,6 +60,13 @@ function info() {
     ota: { runningSlot: 'A', runningVersion: 42, maxImageBytes: 952 * 1024 },
     chains: CHAINS,
   };
+}
+
+// The lifecycle state the board reports beside `stopReason`. Only the
+// missing temperature stop has a state of its own.
+function miningStateOf(stopReason: StopReason | null): MiningState {
+  if (stopReason === null) return 'running';
+  return stopReason === 'temperatureUnreadable' ? 'noTemperature' : 'stopped';
 }
 
 // Cycles the stop so the thermal clear control and the
