@@ -44,6 +44,8 @@
 ubos_events::events! {
     psu_fault_raised(kind: FaultKind) error = "PSU fault: {}",
     psu_fault_cleared(kind: FaultKind) info = "The PSU no longer reports the fault: {}",
+    psu_comms_lost(cause: PsuFailure) error = "The PSU does not answer: {}",
+    psu_comms_restored() info = "The PSU answers again",
     psu_init_failed(cause: PsuFailure) error = "PSU init failed: {}. The PSU is off until a restart",
 }
 

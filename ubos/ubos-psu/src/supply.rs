@@ -39,7 +39,8 @@ use ubos_metrics::metric;
 use ubos_metrics::value::Flag;
 
 use crate::{
-    CommandError, Error, FaultKind, ModelString, Psu, StatusFlags, StatusHold, VoltageSource,
+    CommandError, Error, FaultKind, ModelString, Psu, PsuFailure, StatusFlags, StatusHold,
+    VoltageSource,
 };
 
 #[cfg(test)]
@@ -296,6 +297,9 @@ struct Poll {
     status: StatusFlags,
     /// Whether the fall of a flag of this driver is the end of its fault.
     status_hold: StatusHold,
+    /// The status reads that failed in sequence, so the lost PSU is
+    /// recorded once and its return is known.
+    failed_status_reads: u8,
     /// Cleared once the driver reports itself terminated, which it never
     /// recovers from.
     live: bool,
@@ -334,6 +338,7 @@ impl<P: Psu> PowerSupply<P> {
             last_known: None,
             status: StatusFlags::default(),
             status_hold: self.driver.status_hold(),
+            failed_status_reads: 0,
             live: true,
             model_settled: false,
         };
@@ -518,11 +523,19 @@ impl Poll {
     }
 
     /// Record the status a poll read: push its gauges, record a fault
-    /// event on each edge of a flag that tells of its fault, and end the
-    /// polls once the supply reports itself terminated.
-    fn record_status<E: core::fmt::Debug>(&mut self, status: Result<StatusFlags, Error<E>>) {
+    /// event on each edge of a flag that tells of its fault, record a
+    /// supply that stops and starts to answer, and end the polls once the
+    /// supply reports itself terminated.
+    fn record_status<E: embedded_hal_async::i2c::Error>(
+        &mut self,
+        status: Result<StatusFlags, Error<E>>,
+    ) {
         match status {
             Ok(flags) => {
+                if self.failed_status_reads >= COMMS_LOST_POLLS {
+                    crate::events::psu_comms_restored();
+                }
+                self.failed_status_reads = 0;
                 for kind in FaultKind::ALL {
                     let raised = flags.has(kind);
                     // One series for each status flag of the supply, 1 while
@@ -555,6 +568,15 @@ impl Poll {
                     "psu status read failed: {:?}",
                     ubos_logging::Debug2Format(&error),
                 );
+                // A failed init never ends and has its own event, so it
+                // is no lost answer.
+                if matches!(error, Error::InitFailed(_)) {
+                    return;
+                }
+                self.failed_status_reads = self.failed_status_reads.saturating_add(1);
+                if self.failed_status_reads == COMMS_LOST_POLLS {
+                    crate::events::psu_comms_lost(PsuFailure::from(&error));
+                }
             }
         }
     }
@@ -633,6 +655,10 @@ fn publish_voltage<E: core::fmt::Debug>(
 /// Poll cadence. Matches the host runner, so the Prometheus series rates
 /// are comparable across targets.
 pub const POWER_STATS_INTERVAL: embassy_time::Duration = embassy_time::Duration::from_secs(2);
+
+/// The failed status reads in sequence that record a lost PSU. One failed
+/// read is a disturbed bus, and a supply that is gone fails each of them.
+const COMMS_LOST_POLLS: u8 = 3;
 
 /// How long a driver call may still run once a command has queued behind
 /// it. One bus transfer ends well inside it, so only a stuck call or a

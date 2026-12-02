@@ -212,6 +212,7 @@ fn fresh_poll() -> Poll {
         last_known: None,
         status: StatusFlags::default(),
         status_hold: StatusHold::WhileReported,
+        failed_status_reads: 0,
         live: true,
         model_settled: false,
     }
@@ -289,6 +290,41 @@ rusty_fork_test! {
         beside(psu, &mut runner, polls_ended(driver, 2));
         assert_eq!(driver.polls.get(), 2);
         assert!(!published(handle).sensor_fault);
+        assert_eq!(recorded_events(), []);
+    }
+
+    #[test]
+    fn supply_that_stops_and_starts_to_answer_records_one_pair() {
+        ubos_events::test_util::install();
+        let lost = (
+            ubos_events::const_fnv1a("psu_comms_lost"),
+            crate::PsuFailure::Timeout.code(),
+        );
+        let mut poll = fresh_poll();
+        for _ in 1..COMMS_LOST_POLLS {
+            poll.record_status::<Infallible>(Err(Error::Timeout));
+        }
+        assert_eq!(recorded_events(), []);
+        for _ in 0..3 {
+            poll.record_status::<Infallible>(Err(Error::Timeout));
+        }
+        assert_eq!(recorded_events(), [lost]);
+        poll.record_status::<Infallible>(Ok(StatusFlags::default()));
+        poll.record_status::<Infallible>(Ok(StatusFlags::default()));
+        let restored = (ubos_events::const_fnv1a("psu_comms_restored"), 0);
+        assert_eq!(recorded_events(), [lost, restored]);
+    }
+
+    #[test]
+    fn failed_init_is_no_lost_answer() {
+        ubos_events::test_util::install();
+        let mut poll = fresh_poll();
+        for _ in 0..=COMMS_LOST_POLLS {
+            poll.record_status::<Infallible>(Err(Error::InitFailed(
+                embedded_hal_async::i2c::ErrorKind::Other,
+            )));
+        }
+        poll.record_status::<Infallible>(Ok(StatusFlags::default()));
         assert_eq!(recorded_events(), []);
     }
 
