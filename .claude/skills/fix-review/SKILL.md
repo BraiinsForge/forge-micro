@@ -29,8 +29,16 @@ commit.
    Refuse to start on a dirty tree: a fix has to be told apart from
    whatever else is in it, and absorb cannot.
 
-2. Sort each finding in `$ARGUMENTS` by severity first, and let the
-   severity decide what happens to it:
+2. Check each finding in `$ARGUMENTS` before it costs a fix. Read the
+   lines it names and confirm, briefly, that the code does what the
+   finding says: the path exists, the line is as quoted, the failure
+   it describes can happen. This is a look, not a second review. A
+   finding that does not hold is `rejected` in the report with what
+   the code does instead, and a finding you cannot settle by reading
+   is said to be unverified rather than fixed on trust.
+
+   Then sort what holds by severity, and let the severity decide what
+   happens to it:
 
    | Severity | What it is | What this pass does |
    |----------|------------|---------------------|
@@ -102,15 +110,18 @@ commit.
 
 fixup! <target title> -- <what was fixed>
 standalone: <title> -- <why no branch commit owns it>
-rejected: <finding> -- <why it is wrong>
+rejected: <finding> -- <what the code does instead>
+unverified: <finding> -- <what reading could not settle>
 dropped: <finding> -- pre-existing, not this branch
 nits: <N> not fixed -- <one line naming what they were about>
 ```
 
 ## Rules
 
+- Every finding is checked against the code before it is acted on,
+  per step 2.
 - Every finding is accounted for in the report: fixed, rejected,
-  dropped as pre-existing, or counted among the nits.
+  unverified, dropped as pre-existing, or counted among the nits.
 - Severity decides the action, per step 2. Only an important finding
   has to be fixed before the branch merges.
 - A prose finding is rejected by default, per step 2.
