@@ -23,6 +23,10 @@
 //! socket, so a fault here shows as a wrong status or body in all of
 //! them.
 
+use core::future::Future;
+use core::pin::pin;
+use core::task::{Context, Waker};
+
 use edge_nal::{Readable, TcpSplit};
 use embassy_futures::block_on;
 use embedded_io_async::{Read, Write};
@@ -134,4 +138,45 @@ fn a_response_with_no_status_line_is_a_fault_of_the_test() {
     block_on(socket.write_all(b"not a status line")).expect("the mock socket takes the call");
 
     let _ = socket.response_status();
+}
+
+#[test]
+fn a_stalled_peer_sends_its_request_and_then_keeps_each_read_waiting() {
+    let mut socket = MockSocket::stalled(b"GET");
+    let mut buffer = [0u8; 3];
+    let mut context = Context::from_waker(Waker::noop());
+
+    assert_eq!(
+        block_on(socket.read(&mut buffer)).expect("the mock socket takes the call"),
+        3
+    );
+    assert!(
+        pin!(socket.read(&mut buffer))
+            .poll(&mut context)
+            .is_pending()
+    );
+    let (mut read, _) = socket.split();
+    assert!(pin!(read.read(&mut buffer)).poll(&mut context).is_pending());
+    assert!(pin!(read.readable()).poll(&mut context).is_pending());
+}
+
+#[test]
+fn a_socket_that_refuses_writes_fails_each_write_and_keeps_no_response() {
+    let mut socket = MockSocket::refusing_writes(b"GET");
+    let mut buffer = [0u8; 3];
+
+    block_on(async {
+        assert_eq!(
+            socket
+                .read(&mut buffer)
+                .await
+                .expect("the mock socket takes the call"),
+            3
+        );
+        assert!(socket.write(b"HTTP/1.1 200 OK\r\n\r\n").await.is_err());
+        let (_, mut write) = socket.split();
+        assert!(write.write(b"HTTP/1.1 200 OK\r\n\r\n").await.is_err());
+    });
+
+    assert_eq!(socket.response(), b"");
 }
