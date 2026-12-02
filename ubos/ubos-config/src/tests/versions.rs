@@ -28,12 +28,13 @@ use serde::{Deserialize, Serialize};
 use ubos_core::units::Temperature;
 
 use crate::network::HOSTNAME_MAX;
+use crate::storage::LOAD_BUFFER_SIZE;
 use crate::tests_fixture::default_config;
 use crate::versions::{
     MIN_SCHEMA_PREFIX_LEN, SchemaPrefix, Step, VERSIONS, Version, Versioned, downgrade_version,
     older_version,
 };
-use crate::{ApiConfig, Config, LOAD_BUFFER_SIZE, NetworkConfig, StagedConfig, decode_blob};
+use crate::{ApiConfig, Config, NetworkConfig, StagedConfig, decode_blob};
 
 /// Version 1 of the synthetic chain: the API login alone.
 #[derive(Debug, PartialEq, Serialize, Deserialize)]

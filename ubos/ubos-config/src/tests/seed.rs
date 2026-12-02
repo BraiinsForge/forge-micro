@@ -17,9 +17,9 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! Tests for the seed path in [`crate::load_initial`].
+//! Tests for the seed path in [`super::load_initial`].
 //!
-//! These drive [`crate::load_initial`] directly, the same function
+//! These drive [`super::load_initial`] directly, the same function
 //! [`crate::run`] opens with, against a `FileStorage` in a fresh
 //! directory. Most tests boot the store more than once with the seed a
 //! board would build on each boot, as the operator changes the config
@@ -37,10 +37,12 @@ use embassy_futures::block_on;
 use crate::TemperatureDescriptor;
 use ubos_core::units::Temperature;
 
+use super::load_initial;
+use crate::storage::LOAD_BUFFER_SIZE;
 use crate::storage::encode_record;
 use crate::{
-    ApiConfig, CONFIG_KEY, Config, LOAD_BUFFER_SIZE, NetworkMode, Seed, SeedField, decode_blob,
-    encode_blob, file_storage::FileStorage, load_initial, storage::Storage,
+    ApiConfig, CONFIG_KEY, Config, NetworkMode, Seed, SeedField, decode_blob, encode_blob,
+    file_storage::FileStorage, storage::Storage,
 };
 
 use crate::tests_fixture::{DEFAULTS, INFO};

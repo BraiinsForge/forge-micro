@@ -131,7 +131,7 @@ rusty_fork_test! {
             .expect("the default config has a pool");
         while config.pool.push(primary.clone()).is_ok() {}
         assert_eq!(config.pool.len(), MAX_POOLS);
-        crate::STATE_WATCH.sender().send(config);
+        runner.publish(config);
         let fee_entry = block_on(handle.pool_slot(MAX_POOLS - 1)).expect("the fee slot");
         assert_eq!(fee_entry.user.as_str(), "2");
         assert_eq!(block_on(handle.view()).fee, Some(fee_entry));

@@ -33,8 +33,9 @@ use embassy_futures::block_on;
 use embedded_storage::nor_flash::{ErrorType, NorFlash, NorFlashErrorKind, ReadNorFlash};
 
 use super::FlashStorage;
+use crate::SyncFlash;
 use crate::storage::{CONFIG_KEY, SEED_KEY, Storage};
-use crate::{LOAD_BUFFER_SIZE, SyncFlash, TAKEN_BUFFER_SIZE};
+use crate::storage::{LOAD_BUFFER_SIZE, TAKEN_BUFFER_SIZE};
 
 /// The erase page of the flash in memory, which holds the widest record
 /// with room to spare.

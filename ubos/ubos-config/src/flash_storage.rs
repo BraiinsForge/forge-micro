@@ -33,10 +33,10 @@ use crate::storage::Storage;
 const MAX_WORD_SIZE: usize = 32;
 
 /// One map item: the `u8` key and the widest record, rounded up to the
-/// flash word. Derived from [`crate::LOAD_BUFFER_SIZE`] so the encode
+/// flash word. Derived from [`crate::storage::LOAD_BUFFER_SIZE`] so the encode
 /// budget and the flash scratch cannot drift.
 pub(crate) const SCRATCH_SIZE: usize =
-    (size_of::<u8>() + crate::LOAD_BUFFER_SIZE).next_multiple_of(MAX_WORD_SIZE);
+    (size_of::<u8>() + crate::storage::LOAD_BUFFER_SIZE).next_multiple_of(MAX_WORD_SIZE);
 
 /// Flash-backed config storage confined to `range`; the board names the
 /// range.

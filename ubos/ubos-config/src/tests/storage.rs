@@ -24,12 +24,13 @@ use core::num::NonZeroU32;
 use ubos_core::units::{Efficiency, Frequency, Power, Temperature, Voltage};
 
 use crate::seed::Taken;
+use crate::storage::{LOAD_BUFFER_SIZE, TAKEN_BUFFER_SIZE};
 use crate::tests_fixture::default_config;
 use crate::{
-    ApiConfig, Config, CoolingConfig, FanMode, FrequencyVoltageTarget, LOAD_BUFFER_SIZE, LoadError,
-    MinerConfig, NetworkConfig, NetworkMode, PidConfig, PidTarget, PoolEntry, PowerTarget,
-    ProtocolKind, Seed, SeedField, Source, Statistic, TAKEN_BUFFER_SIZE, TemperatureDescriptor,
-    ThermalConfig, Tuning, decode_blob, encode_blob,
+    ApiConfig, Config, CoolingConfig, FanMode, FrequencyVoltageTarget, LoadError, MinerConfig,
+    NetworkConfig, NetworkMode, PidConfig, PidTarget, PoolEntry, PowerTarget, ProtocolKind, Seed,
+    SeedField, Source, Statistic, TemperatureDescriptor, ThermalConfig, Tuning, decode_blob,
+    encode_blob,
 };
 
 #[test]

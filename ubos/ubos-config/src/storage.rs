@@ -32,6 +32,20 @@ use crate::Config;
 /// Map key of the one config record.
 pub const CONFIG_KEY: u8 = 0;
 
+/// Buffer for the widest record: the schema-hash prefix plus the encoded
+/// [`Config`] with every field at its widest, pinned by
+/// `widest_record_fills_the_buffer`. The flash scratch aliases it.
+pub(crate) const LOAD_BUFFER_SIZE: usize = 1408;
+
+/// Stack buffer size for encode and decode of the seed record, which
+/// holds a fingerprint for each [`crate::Seed`] field.
+///
+/// The config task holds this buffer at its deepest await, beside the
+/// boot config and the seed, so it is sized for the seed record rather
+/// than for a config record. The test
+/// `widest_seed_record_fills_its_buffer` pins it to the widest record.
+pub(crate) const TAKEN_BUFFER_SIZE: usize = 18;
+
 /// Map key of the record of the seed fingerprints the store last took.
 pub const SEED_KEY: u8 = 1;
 

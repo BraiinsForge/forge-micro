@@ -19,7 +19,7 @@
 
 //! Tests for the config a boot loads from the store.
 //!
-//! These drive [`crate::load_initial`] directly, the same function
+//! These drive [`super::load_initial`] directly, the same function
 //! [`crate::run`] opens with, against the store in memory, so they run
 //! on every feature set of the crate. The store has no suspend points,
 //! so `embassy_futures::block_on` resolves each future on the first
@@ -30,13 +30,14 @@ extern crate std;
 use embassy_futures::block_on;
 use ubos_core::units::{Efficiency, Frequency, Power, Temperature, Voltage};
 
+use super::load_initial;
+use crate::storage::LOAD_BUFFER_SIZE;
 use crate::storage::{SEED_KEY, encode_record};
 use crate::tests_fixture::{BOUNDS, DEFAULTS, FIXED_ONLY_BOUNDS, INFO, default_config, info};
 use crate::tests_memory::{Fault, Memory};
 use crate::{
-    ApiConfig, CONFIG_KEY, Config, DefaultTuning, FrequencyVoltageTarget, LOAD_BUFFER_SIZE,
-    MiningInfo, NetworkMode, PowerTarget, Seed, SeedField, Source, TemperatureDescriptor, Tuning,
-    decode_blob, encode_blob, load_initial,
+    ApiConfig, CONFIG_KEY, Config, DefaultTuning, FrequencyVoltageTarget, MiningInfo, NetworkMode,
+    PowerTarget, Seed, SeedField, Source, TemperatureDescriptor, Tuning, decode_blob, encode_blob,
 };
 
 /// The mining metadata of a machine with a fixed tuner alone.

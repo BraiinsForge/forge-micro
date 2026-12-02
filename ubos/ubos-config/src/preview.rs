@@ -31,20 +31,24 @@
 //! armed.
 
 use embassy_futures::select::{Either, select};
-use embassy_time::{Instant, Timer};
-use portable_atomic::Ordering;
+use embassy_time::{Duration, Instant, Timer};
 use transitions::{Machine, State, machine, successors};
 use ubos_logging::{info, warn};
 
+use crate::commit::{apply_update, factory_reset, set_network, store_downgraded};
 use crate::storage::Storage;
 use crate::{
-    CONFIRM_WINDOW, Config, DOWNGRADE_DONE, DefaultTuning, HashboardDefaults, Message,
-    NETWORK_WATCH, NetworkConfig, NetworkMode, PENDING_STATUS, Runner, StagedConfig, Tuning,
+    Config, DefaultTuning, HashboardDefaults, Message, NetworkConfig, Runner, StagedConfig, Tuning,
 };
 
 #[cfg(test)]
 #[path = "tests/preview.rs"]
 mod tests;
+
+/// How long a network preview holds before it reverts. A wrong static
+/// address strands the board, so the operator must confirm from the new
+/// address.
+const CONFIRM_WINDOW: Duration = Duration::from_secs(120);
 
 /// The state with no network change pending, where the live stack holds
 /// the committed network.
@@ -146,7 +150,7 @@ impl<S: Storage> Context<'_, S> {
     /// The sender built `new` from the committed configuration, so it
     /// never carries a pending preview into the store.
     async fn update(&mut self, new: Config) {
-        crate::apply_update(self.runner, &new, &mut self.storage).await;
+        apply_update(self.runner, &new, &mut self.storage).await;
         if new.miner.tuning != self.committed.miner.tuning {
             match &new.miner.tuning {
                 Tuning::Fixed(target) => {
@@ -164,7 +168,7 @@ impl<S: Storage> Context<'_, S> {
     /// configuration that holds it.
     async fn commit_network(&mut self, network: NetworkConfig) {
         self.committed.network = network;
-        crate::set_network(self.runner, &self.committed, &mut self.storage).await;
+        set_network(self.runner, &self.committed, &mut self.storage).await;
     }
 
     /// Store `network`, publish it and record the event, for a change
@@ -177,13 +181,13 @@ impl<S: Storage> Context<'_, S> {
 
     /// Publish the committed network to the live stack.
     fn publish_network(&self) {
-        NETWORK_WATCH.sender().send(self.committed.network.clone());
+        self.runner.publish_network(self.committed.network.clone());
     }
 
     /// Reset the configuration to the defaults of the board and ask for
     /// the reboot that follows a factory reset.
     async fn factory_reset(&mut self) {
-        self.committed = crate::factory_reset(
+        self.committed = factory_reset(
             self.runner,
             &mut self.storage,
             self.defaults,
@@ -198,8 +202,8 @@ impl<S: Storage> Context<'_, S> {
     /// handler, and drop every later command, so no write replaces that
     /// record before the handler reboots the board.
     async fn downgrade(&mut self, staged: StagedConfig) -> ! {
-        crate::store_downgraded(&self.committed, staged, &mut self.storage).await;
-        DOWNGRADE_DONE.signal(());
+        store_downgraded(&self.committed, staged, &mut self.storage).await;
+        self.runner.downgrade_done();
         loop {
             let _ = self.runner.next_message().await;
             warn!("config: an update is installing, the change is not saved");
@@ -211,10 +215,10 @@ impl Pending {
     /// Put `network` on the live stack as a preview and start its
     /// confirm window. Nothing is stored, so a reboot inside the window
     /// comes up on the committed network.
-    fn arm(network: NetworkConfig) -> Self {
+    fn arm(network: NetworkConfig, runner: &Runner) -> Self {
         let deadline = Instant::now() + CONFIRM_WINDOW;
-        arm_pending_status(&network, deadline);
-        NETWORK_WATCH.sender().send(network.clone());
+        runner.arm_pending(&network, deadline);
+        runner.publish_network(network.clone());
         info!("config: network preview applied, awaiting confirm");
         Self { network, deadline }
     }
@@ -231,7 +235,7 @@ impl<S: Storage> State<Context<'_, S>> for Settled {
             Message::ApplyNetwork {
                 network,
                 confirm: true,
-            } => return SettledNext::Preview(Pending::arm(network)),
+            } => return SettledNext::Preview(Pending::arm(network, context.runner)),
             Message::ApplyNetwork {
                 network,
                 confirm: false,
@@ -254,7 +258,7 @@ impl<S: Storage> State<Context<'_, S>> for Pending {
     async fn run(self, context: &mut Context<'_, S>) -> PendingNext {
         let next = self.step(context).await;
         if !matches!(next, PendingNext::Stay(_) | PendingNext::Supersede(_)) {
-            clear_pending_status();
+            context.runner.clear_pending();
         }
         next
     }
@@ -279,7 +283,7 @@ impl Pending {
             Message::ApplyNetwork {
                 network,
                 confirm: true,
-            } => PendingNext::Supersede(Self::arm(network)),
+            } => PendingNext::Supersede(Self::arm(network, context.runner)),
             Message::ApplyNetwork {
                 network,
                 confirm: false,
@@ -308,28 +312,9 @@ impl Pending {
             }
             Message::Downgrade(staged) => {
                 // The downgrade never returns, so the status clears here.
-                clear_pending_status();
+                context.runner.clear_pending();
                 context.downgrade(staged).await
             }
         }
     }
-}
-
-fn arm_pending_status(network: &NetworkConfig, deadline: Instant) {
-    // The mode goes first, so a reader that sees the deadline sees the
-    // matching mode.
-    PENDING_STATUS.is_static.store(
-        matches!(network.mode, NetworkMode::Static { .. }),
-        Ordering::Relaxed,
-    );
-    // Rounded up, so the reported seconds stay positive until the timer
-    // fires.
-    PENDING_STATUS
-        .deadline_secs
-        .store(deadline.as_millis().div_ceil(1000), Ordering::Relaxed);
-}
-
-fn clear_pending_status() {
-    PENDING_STATUS.deadline_secs.store(0, Ordering::Relaxed);
-    PENDING_STATUS.is_static.store(false, Ordering::Relaxed);
 }

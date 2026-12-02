@@ -33,13 +33,13 @@ use transitions::{State, check};
 use ubos_core::units::{Efficiency, Power};
 use ubos_events::{const_fnv1a, test_ring};
 
-use super::{Context, Pending, PendingNext, PreviewState, Settled, SettledNext};
+use super::{CONFIRM_WINDOW, Context, Pending, PendingNext, PreviewState, Settled, SettledNext};
 use crate::storage::CONFIG_KEY;
 use crate::tests_fixture::{DEFAULTS, default_config};
 use crate::tests_memory::Memory;
 use crate::{
-    CONFIRM_WINDOW, Config, DefaultTuning, Handle, Message, MinerConfig, NetworkConfig,
-    NetworkMode, PowerTarget, Runner, StagedConfig, Tuning, decode_blob,
+    Config, DefaultTuning, Handle, Message, MinerConfig, NetworkConfig, NetworkMode, PowerTarget,
+    Runner, StagedConfig, Tuning, decode_blob,
 };
 
 const TUNING_CHANGED_POWER: u32 = const_fnv1a("tuning_changed_power");
@@ -106,8 +106,12 @@ fn send(handle: Handle, message: Message) {
 
 /// A preview of `network` that waits for its confirm, with its publish
 /// already read from `live`.
-fn pending(network: NetworkConfig, live: &mut crate::NetworkSubscription) -> Pending {
-    let pending = Pending::arm(network.clone());
+fn pending(
+    network: NetworkConfig,
+    runner: &Runner,
+    live: &mut crate::NetworkSubscription,
+) -> Pending {
+    let pending = Pending::arm(network.clone(), runner);
     assert_eq!(live.try_changed(), Some(network));
     pending
 }
@@ -248,7 +252,7 @@ rusty_fork_test! {
         let mut context = context(&runner);
         let mut live = handle.subscribe_network();
         let network = static_network(50);
-        let state = pending(network.clone(), &mut live);
+        let state = pending(network.clone(), &runner, &mut live);
 
         send(handle, Message::ConfirmNetwork);
         let next = block_on(state.run(&mut context));
@@ -267,7 +271,7 @@ rusty_fork_test! {
         let (runner, handle) = take();
         let mut context = context(&runner);
         let mut live = handle.subscribe_network();
-        let state = pending(static_network(50), &mut live);
+        let state = pending(static_network(50), &runner, &mut live);
 
         send(handle, Message::RevertNetwork);
         let next = block_on(state.run(&mut context));
@@ -284,7 +288,7 @@ rusty_fork_test! {
         let (runner, handle) = take();
         let mut context = context(&runner);
         let mut live = handle.subscribe_network();
-        let state = pending(static_network(50), &mut live);
+        let state = pending(static_network(50), &runner, &mut live);
 
         MockDriver::get().advance(CONFIRM_WINDOW);
         let next = block_on(state.run(&mut context));
@@ -302,7 +306,7 @@ rusty_fork_test! {
         let (runner, handle) = take();
         let mut context = context(&runner);
         let mut live = handle.subscribe_network();
-        let state = pending(static_network(50), &mut live);
+        let state = pending(static_network(50), &runner, &mut live);
         let second = static_network(51);
         let elapsed = CONFIRM_WINDOW / 2;
 
@@ -326,7 +330,7 @@ rusty_fork_test! {
         let (runner, handle) = take();
         let mut context = context(&runner);
         let mut live = handle.subscribe_network();
-        let state = pending(static_network(50), &mut live);
+        let state = pending(static_network(50), &runner, &mut live);
         let network = static_network(51);
 
         send(handle, Message::ApplyNetwork { network: network.clone(), confirm: false });
@@ -346,7 +350,7 @@ rusty_fork_test! {
         let mut context = context(&runner);
         let mut live = handle.subscribe_network();
         let preview = static_network(50);
-        let state = pending(preview.clone(), &mut live);
+        let state = pending(preview.clone(), &runner, &mut live);
         let new = default_config();
 
         send(handle, Message::Update(new.clone()));
@@ -368,7 +372,7 @@ rusty_fork_test! {
         let (runner, handle) = take();
         let mut context = context(&runner);
         let mut live = handle.subscribe_network();
-        let state = pending(static_network(50), &mut live);
+        let state = pending(static_network(50), &runner, &mut live);
 
         send(handle, Message::FactoryReset);
         let next = block_on(state.run(&mut context));
@@ -386,7 +390,7 @@ rusty_fork_test! {
         let (runner, handle) = take();
         let mut context = context(&runner);
         let mut live = handle.subscribe_network();
-        let state = pending(static_network(50), &mut live);
+        let state = pending(static_network(50), &runner, &mut live);
         assert_eq!(handle.pending_seconds_remaining(), CONFIRM_WINDOW.as_secs());
 
         send(handle, Message::Downgrade(StagedConfig::Unrecognized));

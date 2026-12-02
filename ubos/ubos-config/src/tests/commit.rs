@@ -19,7 +19,7 @@
 
 //! Tests for the `FactoryReset` message path in [`crate::run`].
 //!
-//! These drive [`crate::factory_reset`] directly — the same helper the
+//! These drive [`super::factory_reset`] directly — the same helper the
 //! `Message::FactoryReset` arm calls — so a regression in the reset
 //! (a broken choice of the defaults or a dropped `persist`) is
 //! caught by real code rather than a reimplementation of the steps. The
@@ -44,10 +44,12 @@ use rusty_fork::rusty_fork_test;
 
 use crate::tests_fixture::{BOUNDS, DEFAULTS, FIXED_ONLY_BOUNDS, INFO, default_config};
 
+use super::factory_reset;
+use crate::load::load_initial;
+use crate::storage::LOAD_BUFFER_SIZE;
 use crate::{
-    Config, DefaultTuning, FrequencyVoltageTarget, Handle, LOAD_BUFFER_SIZE, MinerConfig,
-    MiningInfo, PowerTarget, Tuning, decode_blob, factory_reset, file_storage::FileStorage,
-    load_initial, storage::Storage,
+    Config, DefaultTuning, FrequencyVoltageTarget, Handle, MinerConfig, MiningInfo, PowerTarget,
+    Tuning, decode_blob, file_storage::FileStorage, storage::Storage,
 };
 
 rusty_fork_test! {
