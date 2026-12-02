@@ -31,9 +31,9 @@ fn default_is_empty() {
 
 #[test]
 fn assert_sets_bit() {
-    let reasons = PauseReasons::default().assert(PauseReason::BrokenFan);
+    let reasons = PauseReasons::default().assert(PauseReason::UserRequest);
     assert!(!reasons.is_empty());
-    assert!(reasons.contains(PauseReason::BrokenFan));
+    assert!(reasons.contains(PauseReason::UserRequest));
     assert!(!reasons.contains(PauseReason::OtaUpdate));
 }
 
@@ -47,14 +47,14 @@ fn assert_is_idempotent() {
 #[test]
 fn clear_unsets_bit() {
     let reasons = PauseReasons::default()
-        .assert(PauseReason::BrokenFan)
-        .clear(PauseReason::BrokenFan);
+        .assert(PauseReason::UserRequest)
+        .clear(PauseReason::UserRequest);
     assert!(reasons.is_empty());
 }
 
 #[test]
 fn clear_unset_bit_is_noop() {
-    let reasons = PauseReasons::default().clear(PauseReason::TunerFault);
+    let reasons = PauseReasons::default().clear(PauseReason::OtaUpdate);
     assert!(reasons.is_empty());
 }
 
@@ -62,9 +62,9 @@ fn clear_unset_bit_is_noop() {
 fn multiple_reasons_coexist() {
     let reasons = PauseReasons::default()
         .assert(PauseReason::OtaUpdate)
-        .assert(PauseReason::BrokenFan);
+        .assert(PauseReason::UserRequest);
     assert!(reasons.contains(PauseReason::OtaUpdate));
-    assert!(reasons.contains(PauseReason::BrokenFan));
+    assert!(reasons.contains(PauseReason::UserRequest));
     assert!(!reasons.is_empty());
 }
 
@@ -72,18 +72,18 @@ fn multiple_reasons_coexist() {
 fn clear_one_leaves_others_set() {
     let reasons = PauseReasons::default()
         .assert(PauseReason::OtaUpdate)
-        .assert(PauseReason::BrokenFan)
-        .clear(PauseReason::BrokenFan);
+        .assert(PauseReason::UserRequest)
+        .clear(PauseReason::UserRequest);
     assert!(reasons.contains(PauseReason::OtaUpdate));
-    assert!(!reasons.contains(PauseReason::BrokenFan));
+    assert!(!reasons.contains(PauseReason::UserRequest));
     assert!(!reasons.is_empty());
 }
 
 #[test]
 fn empty_edge_after_clearing_last_bit() {
-    let asserted = PauseReasons::default().assert(PauseReason::TunerFault);
+    let asserted = PauseReasons::default().assert(PauseReason::OtaUpdate);
     assert!(!asserted.is_empty());
-    let cleared = asserted.clear(PauseReason::TunerFault);
+    let cleared = asserted.clear(PauseReason::OtaUpdate);
     assert!(cleared.is_empty());
 }
 
@@ -162,17 +162,6 @@ fn of_two_active_reasons_the_dominant_one_is_the_more_severe() {
     }
 }
 
-#[test]
-fn a_user_resume_lifts_only_the_users_own_pause() {
-    let reasons = PauseReasons::default()
-        .apply(Message::Stop)
-        .apply(Message::BrokenFan)
-        .apply(Message::Start);
-    assert!(!reasons.contains(PauseReason::UserRequest));
-    assert!(reasons.contains(PauseReason::BrokenFan));
-    assert!(!reasons.is_empty());
-}
-
 /// The mask after `messages`, applied in order to an empty one.
 fn after(messages: &[Message]) -> PauseReasons {
     messages
@@ -199,23 +188,23 @@ fn the_first_reason_halts_and_names_itself() {
 
 #[test]
 fn a_second_reason_does_not_halt_again() {
-    let (reasons, edge) = after(&[Message::Stop]).step(Message::BrokenFan);
+    let (reasons, edge) = after(&[Message::Stop]).step(Message::OtaBegin);
     assert_eq!(edge, Edge::Hold);
-    assert!(reasons.contains(PauseReason::BrokenFan));
+    assert!(reasons.contains(PauseReason::OtaUpdate));
 }
 
 #[test]
 fn a_repeated_reason_does_not_halt_again() {
-    let (_, edge) = after(&[Message::BrokenFan]).step(Message::BrokenFan);
+    let (_, edge) = after(&[Message::Stop]).step(Message::Stop);
     assert_eq!(edge, Edge::Hold);
 }
 
 #[test]
 fn mining_resumes_only_when_the_last_reason_clears() {
-    let halted = after(&[Message::TunerFault, Message::BrokenFan]);
-    let (one_left, edge) = halted.step(Message::FanRestored);
+    let halted = after(&[Message::Stop, Message::OtaBegin]);
+    let (one_left, edge) = halted.step(Message::OtaEnd);
     assert_eq!(edge, Edge::Hold);
-    let (none_left, edge) = one_left.step(Message::TunerRecovered);
+    let (none_left, edge) = one_left.step(Message::Start);
     assert_eq!(edge, Edge::Resume);
     assert!(none_left.is_empty());
 }
@@ -235,9 +224,9 @@ fn a_start_that_ends_the_user_pause_resumes() {
 
 #[test]
 fn a_start_under_another_halt_leaves_mining_halted() {
-    let (reasons, edge) = after(&[Message::BrokenFan]).step(Message::Start);
+    let (reasons, edge) = after(&[Message::Stop, Message::OtaBegin]).step(Message::Start);
     assert_eq!(edge, Edge::Hold);
-    assert!(!reasons.is_empty());
+    assert_eq!(reasons, after(&[Message::OtaBegin]));
 }
 
 #[test]

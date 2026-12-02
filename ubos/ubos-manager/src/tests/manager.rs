@@ -221,10 +221,10 @@ rusty_fork_test! {
 
     #[test]
     fn a_user_start_does_not_lift_another_halt() {
-        let steps = run(&[Message::BrokenFan, Message::Start]);
+        let steps = run(&[Message::OtaBegin, Message::Start]);
         assert_eq!(
             steps[1].published,
-            Some(PauseReasons::default().assert(PauseReason::BrokenFan))
+            Some(PauseReasons::default().assert(PauseReason::OtaUpdate))
         );
         assert!(
             steps[1].events.is_empty(),
@@ -240,9 +240,9 @@ rusty_fork_test! {
     #[test]
     fn mining_resumes_only_when_the_last_reason_clears() {
         let steps = run(&[
-            Message::BrokenFan,
+            Message::OtaBegin,
             Message::Stop,
-            Message::FanRestored,
+            Message::OtaEnd,
             Message::Start,
         ]);
         assert_eq!(
@@ -268,34 +268,34 @@ rusty_fork_test! {
     }
 
     #[test]
-    fn a_second_fault_under_a_halt_joins_the_mask_and_records_no_second_cause() {
-        let steps = run(&[Message::TunerFault, Message::BrokenFan]);
+    fn a_second_reason_under_a_halt_joins_the_mask_and_records_no_second_cause() {
+        let steps = run(&[Message::Stop, Message::OtaBegin]);
         assert_eq!(
             steps[1].published,
             Some(
                 PauseReasons::default()
-                    .assert(PauseReason::TunerFault)
-                    .assert(PauseReason::BrokenFan)
+                    .assert(PauseReason::UserRequest)
+                    .assert(PauseReason::OtaUpdate)
             )
         );
         assert!(
             steps[1].events.is_empty(),
-            "mining halted for the first fault, so the second names no cause"
+            "mining halted for the first reason, so the second names no cause"
         );
         assert_eq!(steps[0].commands, [Command::Halt]);
         assert!(
             steps[1].commands.is_empty(),
-            "mining halted for the first fault, so the second sends no halt"
+            "mining halted for the first reason, so the second sends no halt"
         );
     }
 
     #[test]
-    fn a_repeated_fault_publishes_the_same_mask_and_records_no_second_cause() {
-        let steps = run(&[Message::BrokenFan, Message::BrokenFan]);
+    fn a_repeated_reason_publishes_the_same_mask_and_records_no_second_cause() {
+        let steps = run(&[Message::Stop, Message::Stop]);
         assert_eq!(steps[1].published, steps[0].published);
         assert!(
             steps[1].events.is_empty(),
-            "the fault is on already, so it records no second cause"
+            "the reason is on already, so it records no second cause"
         );
         assert_eq!(steps[0].commands, [Command::Halt]);
         assert!(
@@ -331,9 +331,9 @@ rusty_fork_test! {
         let (miner, mining) = ubos_mining::Handle::take();
         let mut task = pin!(run_manager(&mut runner, mining));
 
-        send(manager, Message::TunerFault);
+        send(manager, Message::Stop);
         send(manager, Message::OtaBegin);
-        send(manager, Message::TunerRecovered);
+        send(manager, Message::Start);
         settle(&mut task);
 
         assert_eq!(
@@ -343,7 +343,7 @@ rusty_fork_test! {
         assert_eq!(
             mining_commands(&miner),
             [Command::Halt],
-            "the update holds mining when the tuner recovers, so no resume is sent"
+            "the update holds mining when the user starts, so no resume is sent"
         );
     }
 
