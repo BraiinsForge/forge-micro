@@ -43,6 +43,19 @@ use ubos_http::{
 use crate::schema::info::{ApiInfo, ApiInfoChain, ApiInfoOta};
 use crate::schema::state::{ApiMiningState, ApiPauseReason};
 
+/// The path prefix every route in this crate lives under; the router and
+/// the mDNS entry both read it.
+pub const PATH_PREFIX: &str = "/api/";
+
+ubos_mdns::declare_service!(
+    pub REST_API_SERVICE = ubos_mdns::ServiceEntry {
+        service: "_ubos",
+        port: ubos_http::consts::Http::PORT,
+        txt_keys: &["path"],
+        txt_values: &[PATH_PREFIX],
+    }
+);
+
 /// Whether the board is paused and the reason it gives, for both info
 /// bodies. `dangerous` is the flag of thermal and `unreadable` is the
 /// rail cut that mining makes when no temperature reading is left. The

@@ -32,19 +32,6 @@
 #[cfg(test)]
 extern crate std;
 
-/// The path prefix every route in this crate lives under; the router and
-/// the mDNS entry both read it.
-pub const PATH_PREFIX: &str = "/api/";
-
-ubos_mdns::declare_service!(
-    pub REST_API_SERVICE = ubos_mdns::ServiceEntry {
-        service: "_ubos",
-        port: ubos_http::consts::Http::PORT,
-        txt_keys: &["path"],
-        txt_values: &[PATH_PREFIX],
-    }
-);
-
 pub mod boot;
 pub mod hw_info;
 pub mod ota;
@@ -70,7 +57,8 @@ pub use ota::{
     register_ota_target,
 };
 pub use rest::{
-    RestApiService, run_ota_session_watchdog, run_sync_credentials, seed_api_credentials,
+    PATH_PREFIX, REST_API_SERVICE, RestApiService, run_ota_session_watchdog, run_sync_credentials,
+    seed_api_credentials,
 };
 
 #[cfg(all(test, feature = "schema"))]
@@ -78,16 +66,5 @@ pub use rest::{
 mod openapi_tests;
 
 #[cfg(test)]
-mod test_time_stubs {
-    // No time driver is linked into the host test binary, so the
-    // `extern "Rust"` hook `embassy-time-driver` declares is stubbed.
-    #[allow(clippy::no_mangle_with_rust_abi)]
-    #[unsafe(no_mangle)]
-    fn _embassy_time_now() -> u64 {
-        0
-    }
-
-    #[allow(clippy::no_mangle_with_rust_abi)]
-    #[unsafe(no_mangle)]
-    fn _embassy_time_schedule_wake(_at: u64, _waker: &core::task::Waker) {}
-}
+#[path = "tests/time_stubs.rs"]
+mod test_time_stubs;
