@@ -23,8 +23,9 @@
 # Each crate with the feature refuses a bare-metal target itself, and
 # this holds the hosted members, which that refusal cannot see. It
 # holds each such crate to the refusal too, which is one line that
-# nothing else makes a new crate copy. A feature that a plan row
-# passes to cargo is in no manifest, so this check does not see it.
+# nothing else makes a new crate copy. A plan row or a cargo command
+# line can turn the feature on with no manifest in the way, so the
+# build files of the tree must not name it as a feature.
 #
 # The check reads one workspace. A consumer of these crates has its own
 # manifests, which can turn the feature on as well, so it runs this
@@ -34,7 +35,7 @@
   # The dependency walk over the manifests of the tree to hold; see
   # nix/crate-graph.nix.
   crateGraph,
-  # The tree those manifests are in.
+  # The tree those manifests are in, with its nix sources.
   root,
 }:
 let
@@ -51,6 +52,29 @@ let
     in
     builtins.pathExists libRs && lib.hasInfix refusal (builtins.readFile libRs);
   open = builtins.filter (dir: !refuses dir) (crateGraph.declaring feature);
+
+  # The feature as a plan row or a cargo command line spells it: in
+  # quotes, after the `/` of a dependency, or in the list after the flag.
+  listed = "[A-Za-z0-9_/?-]+[ ,]";
+  passed = ''(["'/,]|(--features[ =]|-F ?)["']?(${listed})*)${feature}(["', ]|$)'';
+  # The file types that hold a cargo command line: a nix source, a cargo
+  # alias, a CI job and a script.
+  buildExts = [
+    "nix"
+    "toml"
+    "yml"
+    "yaml"
+    "sh"
+  ];
+  # Every such file of the tree, because a list of directories would
+  # miss the next one that builds a crate. A manifest names the feature
+  # to declare it, and the graph above reads it.
+  buildFiles = lib.fileset.toSource {
+    inherit root;
+    fileset = lib.fileset.fileFilter (
+      file: file.name != "Cargo.toml" && builtins.any file.hasExt buildExts
+    ) root;
+  };
 in
 pkgs.runCommand "${feature}-dev-only" { } ''
   ${lib.concatMapStrings (pair: ''
@@ -64,6 +88,11 @@ pkgs.runCommand "${feature}-dev-only" { } ''
   '') open}
   if [ ${toString (builtins.length open)} -ne 0 ]; then
     echo "Put a compile_error! under this line:" ${lib.escapeShellArg refusal} >&2
+  fi
+  # This file is the one that names the feature, to hold the others.
+  if (cd ${buildFiles} && grep -rnE --exclude=${feature}.nix ${lib.escapeShellArg passed}) >&2; then
+    echo "A build file must not pass ${feature} to cargo." >&2
+    exit 1
   fi
   test ${toString (builtins.length found + builtins.length open)} -eq 0
   touch $out
