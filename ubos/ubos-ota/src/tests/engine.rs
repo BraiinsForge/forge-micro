@@ -35,7 +35,8 @@ use std::vec::Vec;
 
 use ubos_api::{OtaError, OtaTarget, OtaWritePhase};
 
-use ubos_mining::{Park, TestWorker};
+use ubos_mining::Park;
+use ubos_mining::test_util::TestWorker;
 
 use super::{OtaBackend, OtaEngine, PARK_POLL_MAX_ATTEMPTS};
 

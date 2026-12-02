@@ -37,6 +37,7 @@ use std::vec::Vec;
 
 use rusty_fork::rusty_fork_test;
 use ubos_events::{const_fnv1a, test_ring};
+use ubos_mining::test_util::next_message;
 
 use super::run_manager;
 use crate::{Handle, Message, PauseReason, PauseReasons, PauseSubscription};
@@ -122,7 +123,7 @@ fn send(manager: Handle, message: Message) {
 fn mining_commands(miner: &ubos_mining::Runner) -> Vec<Command> {
     let mut cx = Context::from_waker(Waker::noop());
     let mut commands = Vec::new();
-    while let Poll::Ready(message) = pin!(miner.next_message()).poll(&mut cx) {
+    while let Poll::Ready(message) = pin!(next_message(miner)).poll(&mut cx) {
         commands.push(match message {
             ubos_mining::Message::Halt => Command::Halt,
             ubos_mining::Message::Resume => Command::Resume,
