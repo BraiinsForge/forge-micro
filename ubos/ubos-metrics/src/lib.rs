@@ -32,11 +32,6 @@
 //! and a push returns at once.
 #![no_std]
 
-ubos_events::events! {
-    metrics_truncated() warn = "The metrics response is cut. Raise the buffer or reduce the series",
-    metrics_map_full()  warn = "The metrics map is full. Some metrics are dropped",
-}
-
 pub mod catalog;
 pub mod consts;
 mod freshness;
@@ -50,3 +45,8 @@ pub mod value;
 
 pub use metrics::Metric;
 pub use name::{Name, Unit};
+
+ubos_events::events! {
+    metrics_truncated() warn = "The metrics response is cut. Raise the buffer or reduce the series",
+    metrics_map_full()  warn = "The metrics map is full. Some metrics are dropped",
+}

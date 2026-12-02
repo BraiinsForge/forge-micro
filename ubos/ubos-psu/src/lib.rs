@@ -41,17 +41,6 @@
 // rejects out-of-range values explicitly.
 #![allow(clippy::cast_possible_truncation)]
 
-ubos_events::events! {
-    psu_fault_raised(kind: FaultKind) error = "PSU fault: {}",
-    psu_fault_cleared(kind: FaultKind) info = "The PSU no longer reports the fault: {}",
-    psu_comms_lost(cause: PsuFailure) error = "The PSU does not answer: {}",
-    psu_comms_restored() info = "The PSU answers again",
-    psu_heartbeat_failed(cause: PsuFailure) warn = "PSU heartbeat failed: {}",
-    psu_heartbeat_restored() info = "The PSU heartbeat works again",
-    psu_init_failed(cause: PsuFailure) error = "PSU init failed: {}. The PSU is off until a restart",
-    psu_power_good_low() warn = "The PSU reports no power-good after the enable",
-}
-
 pub mod bfm;
 pub mod bmm;
 pub mod config;
@@ -82,3 +71,14 @@ pub use supply::{
     COMMAND_GRACE, HEARTBEAT_TIMEOUT, Handle, POWER_STATS_INTERVAL, PowerSupply, PsuReading,
     PsuSubscription, Runner,
 };
+
+ubos_events::events! {
+    psu_fault_raised(kind: FaultKind) error = "PSU fault: {}",
+    psu_fault_cleared(kind: FaultKind) info = "The PSU no longer reports the fault: {}",
+    psu_comms_lost(cause: PsuFailure) error = "The PSU does not answer: {}",
+    psu_comms_restored() info = "The PSU answers again",
+    psu_heartbeat_failed(cause: PsuFailure) warn = "PSU heartbeat failed: {}",
+    psu_heartbeat_restored() info = "The PSU heartbeat works again",
+    psu_init_failed(cause: PsuFailure) error = "PSU init failed: {}. The PSU is off until a restart",
+    psu_power_good_low() warn = "The PSU reports no power-good after the enable",
+}

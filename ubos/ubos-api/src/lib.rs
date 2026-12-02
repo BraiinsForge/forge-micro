@@ -39,13 +39,6 @@ pub mod rest;
 pub mod schema;
 pub mod system;
 
-ubos_events::events! {
-    user_paused()               info = "User paused mining",
-    user_requested_start()      info = "User requested mining start",
-    user_restart()              warn = "User-requested restart",
-    user_cleared_thermal_halt() warn = "User cleared the dangerous-temperature halt",
-}
-
 pub use boot::{Boot, BootReason, Crash};
 pub use hw_info::{
     HW_STRING_LEN, HashboardIds, HwString, publish_bootloader_version, publish_brand_name,
@@ -72,3 +65,10 @@ mod board;
 #[cfg(test)]
 #[path = "tests/mock_ota.rs"]
 mod mock_ota;
+
+ubos_events::events! {
+    user_paused()               info = "User paused mining",
+    user_requested_start()      info = "User requested mining start",
+    user_restart()              warn = "User-requested restart",
+    user_cleared_thermal_halt() warn = "User cleared the dangerous-temperature halt",
+}
