@@ -34,21 +34,23 @@ export default function ActionMenu({ boardNotice }: ActionMenuProps) {
   // overheat stop does not answer to a bare start, so Start opens
   // the confirm step below and the confirm clears the stop and starts.
   const overheated = reason === 'dangerousTemperature';
-  // Start is inert against an unreadable-sensor stop, and "The
-  // unreadable temperature" in docs/MINING.md says why this menu
-  // offers no control for it.
+  // See "The missing temperature stop" in docs/MINING.md. This stop
+  // does not answer to a bare start either, so Start opens the same
+  // confirm step with a text of its own.
   const unreadable = reason === 'temperatureUnreadable';
+  // Both temperature stops end on the thermal clear and not on a start.
+  const needsClear = overheated || unreadable;
   // Whether Start is inert, which depends on why mining is stopped.
   // Start answers alone only where `userRequest` is the dominant
-  // reason. `dangerousTemperature` is the exception: it is the highest
-  // reason, so it can stand in front of a firmware update, and
+  // reason. The two temperature reasons are the exception: they are the
+  // highest reasons, so one can stand in front of a firmware update, and
   // Start stays live to open the confirm step. Every other reason
   // leaves it disabled. The severity order both tests rest on is in
   // the MINING.md section named above.
   function startIsDisabled(): boolean | undefined {
     if (stopped == null) return false;
     if (!stopped) return running || waitingForPool;
-    return reason !== 'userRequest' && !overheated;
+    return reason !== 'userRequest' && !needsClear;
   }
   const startDisabled = startIsDisabled();
   // Stop does not consult running: it asserts the operator stop, which
@@ -151,7 +153,7 @@ export default function ActionMenu({ boardNotice }: ActionMenuProps) {
           class={'actItem' + (confirming ? ' hide' : '')}
           disabled={startDisabled}
           onClick={() => {
-            if (overheated) {
+            if (needsClear) {
               setConfirming('thermal');
               setMsg('');
               return;
@@ -162,7 +164,7 @@ export default function ActionMenu({ boardNotice }: ActionMenuProps) {
           <svg class="navIcon" aria-hidden="true">
             <use href="#iPlay" />
           </svg>
-          <span>{overheated ? 'Start…' : 'Start'}</span>
+          <span>{needsClear ? 'Start…' : 'Start'}</span>
         </button>
         <button
           type="button"
@@ -175,12 +177,6 @@ export default function ActionMenu({ boardNotice }: ActionMenuProps) {
           </svg>
           <span>Stop</span>
         </button>
-        {unreadable && (
-          <p class={'actMsg' + (confirming ? ' hide' : '')} role="status">
-            No temperature reading. This stop clears by itself when the sensor answers again or
-            when the board has nothing powered left to read.
-          </p>
-        )}
         <button
           type="button"
           class={'actItem' + (confirming ? ' hide' : '')}
@@ -196,20 +192,29 @@ export default function ActionMenu({ boardNotice }: ActionMenuProps) {
         </button>
 
         <div class={'actConfirm' + (confirming === 'thermal' ? '' : ' hide')}>
-          <p class="actConfirmText">
-            {noReading
-              ? 'The chip temperature stopped when the board stopped. It cannot show if the chips are cool now.' +
-                (temperature?.ambient != null
-                  ? ' The ambient temperature still updates, but it shows the air around the board and not the chips.'
-                  : '')
-              : 'The chips still report the temperature that tripped this stop.'}{' '}
-            Check the fans and the airflow by hand before clearing it. Mining starts again unless
-            another problem still stops it. If the chips are still hot, it stops again.
-          </p>
+          {unreadable ? (
+            <p class="actConfirmText">
+              The board stopped because it had no temperature reading. A board whose chips measure
+              the temperature cannot read it with the power off, so this stop does not end by
+              itself there. Mining starts again unless another problem still stops it. If no
+              reading arrives, it stops again.
+            </p>
+          ) : (
+            <p class="actConfirmText">
+              {noReading
+                ? 'The chip temperature stopped when the board stopped. It cannot show if the chips are cool now.' +
+                  (temperature?.ambient != null
+                    ? ' The ambient temperature still updates, but it shows the air around the board and not the chips.'
+                    : '')
+                : 'The chips still report the temperature that tripped this stop.'}{' '}
+              Check the fans and the airflow by hand before clearing it. Mining starts again unless
+              another problem still stops it. If the chips are still hot, it stops again.
+            </p>
+          )}
           <button
             type="button"
             class="actItem btnDanger"
-            onClick={() => act('/api/system/thermal/clear', 'Clear overheat stop')}
+            onClick={() => act('/api/system/thermal/clear', 'Clear stop')}
           >
             Clear and start mining
           </button>
