@@ -48,6 +48,8 @@ embassy-time     = { workspace = true, features = ["generic-queue-8", "mock-driv
 critical-section = { workspace = true, features = ["std"] }
 # The loop tests run the real config task over a `FileStorage`.
 ubos-config      = { workspace = true, default-features = false, features = ["std"] }
+# The tests of the flag read the events that it records.
+ubos-events      = { workspace = true, default-features = false, features = ["test-util"] }
 # The `run_thermal` tests take the thermal handle, which a process gives
 # out once, so each runs in a process of its own.
 rusty-fork       = { workspace = true }
