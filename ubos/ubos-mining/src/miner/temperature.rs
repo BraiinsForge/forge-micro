@@ -24,6 +24,11 @@
 use embassy_time::{Duration, Instant, Timer};
 use ubos_thermal::{Handle, PidTemperatureSubscription, SAMPLE_INTERVAL};
 
+/// How long the first temperature of a run may take after bring-up. A
+/// sensor answers within a sample of thermal, and the rest covers a late
+/// tick of the thermal task.
+pub(super) const FIRST_READING_GRACE: Duration = Duration::from_secs(5);
+
 /// How often the miner asks thermal whether a reading is left.
 const UNREADABLE_POLL_PERIOD: Duration = Duration::from_secs(1);
 
@@ -49,6 +54,16 @@ pub(super) async fn danger_raised(thermal: Handle) {
 pub(super) async fn danger_cleared(thermal: Handle) {
     let mut flag = thermal.subscribe_dangerous();
     flag.get_and(|set| !*set).await;
+}
+
+/// Wait for the missing PID temperature flag to be clear. A deployment
+/// with no thermal task publishes no flag, and it does not wait.
+pub(super) async fn temperature_present(thermal: Handle) {
+    if !thermal.is_missing_pid() {
+        return;
+    }
+    let mut flag = thermal.subscribe_missing_pid();
+    flag.get_and(|missing| !*missing).await;
 }
 
 /// How long thermal has had no reading to publish while mining.

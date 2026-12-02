@@ -698,7 +698,10 @@ rusty_fork_test! {
                 block_on_with(psu, join3(bring_up, run_a, run_b));
             assert!(matches!(primary_run, Ok(())));
             assert!(matches!(secondary_run, Ok(())));
-            assert!(matches!(bring_up_outcome, Some(MinerState::StartWork(_))));
+            assert!(matches!(
+                bring_up_outcome,
+                Some(MinerState::AwaitTemperature(_))
+            ));
             assert_eq!(
                 stats_handle.chain(HashboardIndex(0)).presence(),
                 ChainPresence::Present { chips: EXPECTED }

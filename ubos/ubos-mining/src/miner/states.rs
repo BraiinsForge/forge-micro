@@ -24,7 +24,7 @@ use core::mem::{Discriminant, discriminant};
 
 use embassy_futures::join::join_array;
 use embassy_futures::select::{Either, Either4, select, select4};
-use embassy_time::{Duration, Instant, Timer};
+use embassy_time::{Duration, Instant, Timer, with_timeout};
 use transitions::{State, successors};
 use ubos_config::{ConfigSubscription, Tuning};
 use ubos_logging::{Debug2Format, error, info, warn};
@@ -32,7 +32,9 @@ use ubos_logging::{Debug2Format, error, info, warn};
 use super::BRING_UP_CYCLES;
 use super::machine::Context;
 use super::pool::{POOL_POLL_PERIOD, PoolWatch};
-use super::temperature::{TemperatureWatch, danger_cleared, unreadable_grace};
+use super::temperature::{
+    FIRST_READING_GRACE, TemperatureWatch, danger_cleared, temperature_present, unreadable_grace,
+};
 use crate::chain::ChainHandle;
 use crate::control::Message;
 use crate::reset::ResetPin;
@@ -172,7 +174,9 @@ where
 /// Enumerate and configure every chain.
 pub(super) struct BringUp;
 
-successors! { pub(super) enum BringUpNext { Present(StartWork), Retry(Recover), Park(Stopped) } }
+successors! {
+    pub(super) enum BringUpNext { Present(AwaitTemperature), Retry(Recover), Park(Stopped) }
+}
 
 impl<R, T, const CHAINS: usize> State<Context<'_, R, T, CHAINS>> for BringUp
 where
@@ -203,7 +207,7 @@ where
                 u8::try_from(present).unwrap_or(u8::MAX),
                 u8::try_from(miner.chains.len()).unwrap_or(u8::MAX),
             );
-            return BringUpNext::Present(StartWork);
+            return BringUpNext::Present(AwaitTemperature);
         }
         if !miner.empty_cycle_spends_the_budget() {
             error!(
@@ -219,6 +223,37 @@ where
         );
         crate::events::chains_parked(BRING_UP_CYCLES);
         BringUpNext::Park(Stopped::until_start())
+    }
+}
+
+/// Wait for the temperature that the cooling PID follows before any chain
+/// is given work.
+pub(super) struct AwaitTemperature;
+
+successors! { pub(super) enum AwaitTemperatureNext { Read(StartWork), Missing(Recover) } }
+
+impl<R, T, const CHAINS: usize> State<Context<'_, R, T, CHAINS>> for AwaitTemperature
+where
+    R: ResetPin,
+    T: MachineTuner<CHAINS>,
+{
+    type Next = AwaitTemperatureNext;
+
+    /// The wait stands here because the chips of a board whose chips
+    /// measure the temperature answer only after [`BringUp`], and they hash
+    /// only after [`StartWork`]. No reading within
+    /// [`FIRST_READING_GRACE`] leads to [`Recover`], so a sensor that does
+    /// not answer gives the chips no work.
+    async fn run(self, context: &mut Context<'_, R, T, CHAINS>) -> AwaitTemperatureNext {
+        let thermal = context.miner.thermal;
+        if with_timeout(FIRST_READING_GRACE, temperature_present(thermal))
+            .await
+            .is_err()
+        {
+            report_no_temperature();
+            return AwaitTemperatureNext::Missing(Recover::unreadable());
+        }
+        AwaitTemperatureNext::Read(StartWork)
     }
 }
 
@@ -414,6 +449,12 @@ impl Recover {
     pub(super) const fn unreadable() -> Self {
         Self { unreadable: true }
     }
+}
+
+/// Report that no temperature came before the work of a run.
+fn report_no_temperature() {
+    error!("mining: no temperature reading; rail cut");
+    crate::events::temperature_unreadable();
 }
 
 successors! { pub(super) enum RecoverNext { Retry(Choose) } }

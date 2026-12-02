@@ -25,8 +25,8 @@ use crate::control::MiningState;
 use crate::miner::machine::{Context, INTERRUPT_TIMEOUT, MinerState};
 use crate::miner::pool::{POOL_POLL_PERIOD, PoolWatch};
 use crate::miner::states::{
-    BringUp, Choose, Enable, ExitReset, PLAN_FAILURE_BUDGET, Recover, Reset, Run, Selected, Settle,
-    StartWork, Step, Stopped, WaitForPool,
+    AwaitTemperature, BringUp, Choose, Enable, ExitReset, PLAN_FAILURE_BUDGET, Recover, Reset, Run,
+    Selected, Settle, StartWork, Step, Stopped, WaitForPool,
 };
 use crate::miner::temperature::TemperatureWatch;
 use crate::scheduler::{FeeScheduler, RatioScheduler};
@@ -1381,6 +1381,60 @@ rusty_fork_test! {
                 held.as_mut().poll(&mut context),
                 Poll::Ready(Some(MinerState::Choose(_)))
             ));
+        });
+    }
+
+    #[test]
+    fn the_wait_for_the_temperature_passes_when_the_flag_clears() {
+        use core::future::Future;
+        use core::task::{Context, Poll, Waker};
+        critical_section::with(|_| {
+            static ACTOR: Serial = Serial::new(HashboardIndex(0), 1);
+            static STATS: ChainStats = ChainStats::new();
+            static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
+            let (psu_driver, psu) = test_psu(TestPsu {
+                mining: mining_handle(),
+                log: &LOG,
+                disable_fails: false,
+                behavior: Cell::new(VoltageWrite::Succeed),
+            });
+            let mut miner = test_miner::<OnePlanTuner, 1>(psu_driver, psu, [&ACTOR], [&STATS]);
+            let mut subscription = test_config().0;
+            let thermal = thermal_runner();
+            thermal.publish_missing_pid(true);
+            let waiting = MinerState::AwaitTemperature(AwaitTemperature);
+            let mut held = core::pin::pin!(miner.advance(waiting, &mut subscription));
+            let mut context = Context::from_waker(Waker::noop());
+            assert!(held.as_mut().poll(&mut context).is_pending());
+            thermal.publish_missing_pid(false);
+            assert!(matches!(
+                held.as_mut().poll(&mut context),
+                Poll::Ready(Some(MinerState::StartWork(_)))
+            ));
+        });
+    }
+
+    #[test]
+    fn the_wait_for_the_temperature_cuts_the_rail_after_the_grace() {
+        critical_section::with(|_| {
+            static ACTOR: Serial = Serial::new(HashboardIndex(0), 1);
+            static STATS: ChainStats = ChainStats::new();
+            static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
+            let (psu_driver, psu) = test_psu(TestPsu {
+                mining: mining_handle(),
+                log: &LOG,
+                disable_fails: false,
+                behavior: Cell::new(VoltageWrite::Succeed),
+            });
+            let mut miner = test_miner::<OnePlanTuner, 1>(psu_driver, psu, [&ACTOR], [&STATS]);
+            let mut subscription = test_config().0;
+            let thermal = thermal_runner();
+            thermal.publish_missing_pid(true);
+            let waiting = MinerState::AwaitTemperature(AwaitTemperature);
+            let recover = block_on_with(psu, miner.advance(waiting, &mut subscription));
+            assert!(matches!(recover, Some(MinerState::Recover(_))));
+            assert_eq!(psu_driver.mining.state(), Some(MiningState::NoTemperature));
+            LOG.lock(|log| assert_eq!(log.borrow().as_slice(), &[Write::Disable]));
         });
     }
 

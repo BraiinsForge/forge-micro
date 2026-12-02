@@ -32,8 +32,8 @@ use ubos_logging::{info, warn};
 
 use super::Miner;
 use super::states::{
-    BringUp, Choose, Enable, ExitReset, NoTuner, Recover, Reset, Settle, StartWork, Step, Stopped,
-    WaitForPool,
+    AwaitTemperature, BringUp, Choose, Enable, ExitReset, NoTuner, Recover, Reset, Settle,
+    StartWork, Step, Stopped, WaitForPool,
 };
 use super::temperature::danger_raised;
 use crate::control::MiningState;
@@ -213,6 +213,7 @@ machine! {
         Enable(Enable),
         ExitReset(ExitReset),
         BringUp(BringUp),
+        AwaitTemperature(AwaitTemperature),
         StartWork(StartWork),
         Step(Step<T>),
         Settle(Settle<T>),
@@ -240,6 +241,7 @@ impl<T> MinerState<T> {
             | Self::Enable(_)
             | Self::ExitReset(_)
             | Self::BringUp(_)
+            | Self::AwaitTemperature(_)
             | Self::StartWork(_)
             | Self::Step(_)
             | Self::Settle(_) => true,
@@ -275,9 +277,11 @@ impl<T> MinerState<T> {
     pub(super) fn mining_state(&self) -> MiningState {
         match self {
             Self::Reset(_) | Self::WaitForPool(_) => MiningState::WaitingForPool,
-            Self::Enable(_) | Self::ExitReset(_) | Self::BringUp(_) | Self::StartWork(_) => {
-                MiningState::Starting
-            }
+            Self::Enable(_)
+            | Self::ExitReset(_)
+            | Self::BringUp(_)
+            | Self::AwaitTemperature(_)
+            | Self::StartWork(_) => MiningState::Starting,
             Self::Step(_) | Self::Settle(_) => MiningState::Running,
             Self::Recover(Recover { unreadable: true }) => MiningState::NoTemperature,
             Self::Choose(_) | Self::Recover(_) | Self::NoTuner(_) | Self::Stopped(_) => {
