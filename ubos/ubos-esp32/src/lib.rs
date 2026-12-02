@@ -37,18 +37,10 @@ mod cpu_idle;
 mod idle;
 mod reset;
 mod ring;
+mod rng;
 
 pub use idle::IdleAccounting;
 pub use reset::capture_reset_diag;
 pub use ring::PersistentRing;
+pub use rng::seed_from_rng;
 pub use watchdog::BoardWatchdog;
-
-/// Fill a 32-byte seed from the hardware RNG, one `u32` call at a time.
-#[must_use]
-pub fn seed_from_rng(rng: &mut esp_hal::rng::Rng) -> [u8; 32] {
-    let mut seed = [0u8; 32];
-    for chunk in seed.as_chunks_mut::<4>().0 {
-        *chunk = rng.random().to_le_bytes();
-    }
-    seed
-}
