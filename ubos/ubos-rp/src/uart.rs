@@ -28,6 +28,11 @@ use embassy_rp::uart::{BufferedUart, Error as UartError};
 use embedded_io_async::{ErrorKind, ErrorType, Read, Write};
 use serial_baudrate::BaudRate;
 
+/// Software ring buffer size per direction for the core-1 `BufferedUart`. The
+/// RP hardware FIFO is 32 bytes; 1 KiB gives slack for ETH-ISR jitter at the
+/// chip-serial baud rate.
+pub const UART_RING_BUFFER_SIZE: usize = 1024;
+
 /// The chip serial link: the unsplit `BufferedUart`.
 pub struct MinerUart {
     inner: BufferedUart,

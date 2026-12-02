@@ -44,9 +44,5 @@ mod reset;
 mod watchdog;
 
 pub use reset::capture_reset_diag;
+pub use uart::UART_RING_BUFFER_SIZE;
 pub use watchdog::BoardWatchdog;
-
-/// Software ring buffer size per direction for the core-1 `BufferedUart`. The
-/// RP hardware FIFO is 32 bytes; 1 KiB gives slack for ETH-ISR jitter at the
-/// chip-serial baud rate.
-pub const UART_RING_BUFFER_SIZE: usize = 1024;
