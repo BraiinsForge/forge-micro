@@ -287,7 +287,7 @@ struct Sample {
     output_voltage: Voltage,
 }
 
-/// What one poll hands the next.
+/// What one poll or one pulse hands the next.
 struct Poll {
     /// The last fully successful sample, republished with a fault flag
     /// when a later poll fails.
@@ -300,6 +300,9 @@ struct Poll {
     /// The status reads that failed in sequence, so the lost PSU is
     /// recorded once and its return is known.
     failed_status_reads: u8,
+    /// Set from a failed pulse to the next good one, so a heartbeat that
+    /// stays down is recorded once.
+    heartbeat_failed: bool,
     /// Cleared once the driver reports itself terminated, which it never
     /// recovers from.
     live: bool,
@@ -339,6 +342,7 @@ impl<P: Psu> PowerSupply<P> {
             status: StatusFlags::default(),
             status_hold: self.driver.status_hold(),
             failed_status_reads: 0,
+            heartbeat_failed: false,
             live: true,
             model_settled: false,
         };
@@ -376,17 +380,12 @@ impl<P: Psu> PowerSupply<P> {
                 Either3::Second(()) => {
                     let pulse = self.driver.heartbeat();
                     match embassy_time::with_timeout(HEARTBEAT_TIMEOUT, pulse).await {
-                        Ok(Ok(())) => {}
+                        Ok(Ok(())) => poll.record_heartbeat(None),
                         // A terminated supply takes no more heartbeats.
                         Ok(Err(Error::Terminated)) => heartbeat = None,
-                        Ok(Err(error)) => {
-                            ubos_logging::warn!(
-                                "psu heartbeat failed: {:?}",
-                                ubos_logging::Debug2Format(&error),
-                            );
-                        }
+                        Ok(Err(error)) => poll.record_heartbeat(Some(PsuFailure::from(&error))),
                         Err(embassy_time::TimeoutError) => {
-                            ubos_logging::warn!("psu heartbeat timed out");
+                            poll.record_heartbeat(Some(PsuFailure::Timeout));
                         }
                     }
                 }
@@ -520,6 +519,16 @@ impl Poll {
             timestamp_ms: embassy_time::Instant::now().as_millis(),
             sensor_fault,
         });
+    }
+
+    /// Record the result of a pulse, on the edges alone.
+    fn record_heartbeat(&mut self, failure: Option<PsuFailure>) {
+        match (failure, self.heartbeat_failed) {
+            (Some(cause), false) => crate::events::psu_heartbeat_failed(cause),
+            (None, true) => crate::events::psu_heartbeat_restored(),
+            _ => {}
+        }
+        self.heartbeat_failed = failure.is_some();
     }
 
     /// Record the status a poll read: push its gauges, record a fault

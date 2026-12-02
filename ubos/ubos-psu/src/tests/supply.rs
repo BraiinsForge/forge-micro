@@ -42,6 +42,7 @@ struct FakePsu {
     heartbeat_interval: Cell<Option<embassy_time::Duration>>,
     heartbeats: Cell<u32>,
     heartbeat_hangs: Cell<bool>,
+    heartbeat_fails: Cell<bool>,
     reads_hang: Cell<bool>,
     terminated: Cell<bool>,
     polls: Cell<u32>,
@@ -136,6 +137,9 @@ impl Psu for FakePsu {
         while self.heartbeat_hangs.get() {
             yield_now().await;
         }
+        if self.heartbeat_fails.get() {
+            return Err(Error::OutOfRange);
+        }
         self.read(())
     }
     async fn terminate(&self) {}
@@ -213,6 +217,7 @@ fn fresh_poll() -> Poll {
         status: StatusFlags::default(),
         status_hold: StatusHold::WhileReported,
         failed_status_reads: 0,
+        heartbeat_failed: false,
         live: true,
         model_settled: false,
     }
@@ -504,6 +509,27 @@ rusty_fork_test! {
         });
         assert!(disabled.is_ok());
         assert_eq!(*driver.calls.borrow(), ["disable"]);
+    }
+
+    #[test]
+    fn heartbeat_that_fails_and_works_again_records_one_pair() {
+        let (driver, psu, _, mut runner) = fake_supply();
+        ubos_events::test_util::install();
+        let failed = (
+            ubos_events::const_fnv1a("psu_heartbeat_failed"),
+            crate::PsuFailure::OutOfRange.code(),
+        );
+        driver.heartbeat_interval.set(Some(HEARTBEAT_INTERVAL));
+        driver.heartbeat_fails.set(true);
+        beside(psu, &mut runner, async {
+            poll_until(pending::<()>(), || driver.heartbeats.get() > 2).await;
+            assert_eq!(recorded_events(), [failed]);
+            driver.heartbeat_fails.set(false);
+            let failed_pulses = driver.heartbeats.get();
+            poll_until(pending::<()>(), || driver.heartbeats.get() > failed_pulses + 2).await;
+        });
+        let restored = (ubos_events::const_fnv1a("psu_heartbeat_restored"), 0);
+        assert_eq!(recorded_events(), [failed, restored]);
     }
 
     #[test]
