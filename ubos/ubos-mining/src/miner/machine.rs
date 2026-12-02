@@ -79,13 +79,13 @@ where
         state: MinerState<T>,
         config: &mut ConfigSubscription,
     ) -> Option<MinerState<T>> {
-        let rail = state.rail();
+        let powered = state.powers_rail();
         let status = state.mining_state();
         let unreadable = state.temperature_unreadable();
         let next = self.race(state, config).await;
-        let next_rail = next.as_ref().map(MinerState::rail);
-        let leaves_live = rail == Rail::Live && next_rail != Some(Rail::Live);
-        if leaves_live || next_rail == Some(Rail::Parked) {
+        let next_powered = next.as_ref().is_some_and(MinerState::powers_rail);
+        let cuts_on_entry = next.as_ref().is_some_and(MinerState::cuts_rail_on_entry);
+        if (powered && !next_powered) || cuts_on_entry {
             self.cut_rail().await;
         }
         let next_status = next
@@ -234,28 +234,12 @@ successors! {
     pub(super) enum Anywhere { Stop(Stopped) }
 }
 
-/// What a state does with the rail.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Rail {
-    /// The rail is up or about to be raised, so leaving for a state that
-    /// holds it off cuts it. [`Reset`] and [`WaitForPool`] are this with
-    /// the rail still off, so a stop or a shutdown during the pool wait cuts
-    /// it again.
-    Live,
-    Off,
-    /// The state holds the rail off for as long as it takes, and entering
-    /// it cuts the rail whatever state came before.
-    ///
-    /// [`NoTuner`] and [`Stopped`] can hold indefinitely on the first pass
-    /// after boot, where the only cut so far is the one in [`Miner::run`],
-    /// and that cut only logs a failed disable. Cutting again on entry
-    /// means a board that boots under an unusable tuning or a queued stop
-    /// never holds with a rail that nobody confirmed down.
-    Parked,
-}
-
 impl<T> MinerState<T> {
-    pub(super) fn rail(&self) -> Rail {
+    /// Whether the rail is up or about to be raised in this state, so
+    /// leaving for a state that holds it off cuts it. [`Reset`] and
+    /// [`WaitForPool`] count with the rail still off, so a stop or a
+    /// shutdown during the pool wait cuts it again.
+    pub(super) fn powers_rail(&self) -> bool {
         match self {
             Self::Reset(_)
             | Self::WaitForPool(_)
@@ -264,10 +248,21 @@ impl<T> MinerState<T> {
             | Self::BringUp(_)
             | Self::StartWork(_)
             | Self::Step(_)
-            | Self::Settle(_) => Rail::Live,
-            Self::Choose(_) | Self::Recover(_) => Rail::Off,
-            Self::NoTuner(_) | Self::Stopped(_) => Rail::Parked,
+            | Self::Settle(_) => true,
+            Self::Choose(_) | Self::Recover(_) | Self::NoTuner(_) | Self::Stopped(_) => false,
         }
+    }
+
+    /// Whether entering this state cuts the rail whatever state came
+    /// before.
+    ///
+    /// [`NoTuner`] and [`Stopped`] can hold indefinitely on the first pass
+    /// after boot, where the only cut so far is the one in [`Miner::run`],
+    /// and that cut only logs a failed disable. Cutting again on entry
+    /// means a board that boots under an unusable tuning or a queued stop
+    /// never holds with a rail that nobody confirmed down.
+    pub(super) fn cuts_rail_on_entry(&self) -> bool {
+        matches!(self, Self::NoTuner(_) | Self::Stopped(_))
     }
 
     /// Whether the select reads STOP while this state runs. [`Stopped`]
