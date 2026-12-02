@@ -31,6 +31,9 @@ ubos-logging      = { workspace = true }
 ubos-metrics      = { workspace = true, default-features = false }
 
 [dev-dependencies]
+# The worker tests serve a client over a network stack whose frames loop
+# back to it, so the accept loop runs on the socket type the boards use.
+embassy-net       = { workspace = true, features = ["tcp", "proto-ipv4", "medium-ethernet"] }
 # The idle bound is a wait, and its tests move the clock past it with no
 # real delay. `mock-driver` supplies that clock, and `generic-queue-8`
 # gives it the timer queue the wait is on.

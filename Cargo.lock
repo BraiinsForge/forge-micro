@@ -4434,6 +4434,7 @@ dependencies = [
  "edge-nal",
  "edge-nal-embassy",
  "embassy-futures",
+ "embassy-net",
  "embassy-time",
  "embedded-io-async 0.7.0",
  "heapless 0.9.4",
