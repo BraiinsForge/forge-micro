@@ -31,7 +31,7 @@ use embassy_time::MockDriver;
 use rusty_fork::rusty_fork_test;
 use transitions::{State, check};
 use ubos_core::units::{Efficiency, Power};
-use ubos_events::{const_fnv1a, test_ring};
+use ubos_events::{const_fnv1a, test_util};
 
 use super::{CONFIRM_WINDOW, Context, Pending, PendingNext, PreviewState, Settled, SettledNext};
 use crate::storage::CONFIG_KEY;
@@ -195,7 +195,7 @@ rusty_fork_test! {
     // target, so an update of another section records none.
     #[test]
     fn an_update_that_keeps_the_tuning_records_no_tuning_event() {
-        test_ring::install();
+        test_util::install();
         let (runner, handle) = take();
         let mut context = context(&runner);
         let new = Config {
@@ -206,12 +206,12 @@ rusty_fork_test! {
         send(handle, Message::Update(new));
         block_on(Settled.run(&mut context));
 
-        assert_eq!(test_ring::codes_after(0), [0u32; 0]);
+        assert_eq!(test_util::codes_after(0), [0u32; 0]);
     }
 
     #[test]
     fn an_update_of_the_tuning_records_its_event() {
-        test_ring::install();
+        test_util::install();
         let (runner, handle) = take();
         let mut context = context(&runner);
         let new = Config {
@@ -224,7 +224,7 @@ rusty_fork_test! {
         send(handle, Message::Update(new));
         block_on(Settled.run(&mut context));
 
-        assert_eq!(test_ring::codes_after(0), [TUNING_CHANGED_POWER]);
+        assert_eq!(test_util::codes_after(0), [TUNING_CHANGED_POWER]);
     }
 
     // A factory reset stores the defaults and publishes their network.

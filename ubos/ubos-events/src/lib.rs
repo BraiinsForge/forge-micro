@@ -178,7 +178,7 @@ mod macros;
 mod record;
 mod ring;
 #[cfg(feature = "test-util")]
-pub mod test_ring;
+pub mod test_util;
 
 pub use catalog::{
     ArgWidth, EventDef, MAX_CAUSE_JSON, MAX_FMT_LEN, catalogs, cause_json_len, codes_unique,

@@ -22,7 +22,7 @@
 
 use mining_protocol::{Error, SessionRejection};
 use rusty_fork::rusty_fork_test;
-use ubos_events::{const_fnv1a, test_ring};
+use ubos_events::{const_fnv1a, test_util};
 
 use super::{Outages, RECONNECT_DELAY, SESSION_REJECTED_DELAY, SessionEnd};
 use crate::connector::SessionError;
@@ -58,50 +58,50 @@ fn every_other_result_ends_a_session_as_lost() {
 rusty_fork_test! {
     #[test]
     fn a_pool_that_never_connects_records_one_event() {
-        test_ring::install();
+        test_util::install();
         let mut outages = Outages::default();
         for _ in 0..3 {
             outages.record(POOL, &"a", SessionEnd::Lost);
         }
-        assert_eq!(test_ring::codes_after(0), [UNREACHABLE]);
+        assert_eq!(test_util::codes_after(0), [UNREACHABLE]);
     }
 
     #[test]
     fn a_refused_login_records_its_own_event() {
-        test_ring::install();
+        test_util::install();
         let mut outages = Outages::default();
         outages.record(POOL, &"a", SessionEnd::Rejected);
         outages.record(POOL, &"a", SessionEnd::Rejected);
-        assert_eq!(test_ring::codes_after(0), [REJECTED]);
+        assert_eq!(test_util::codes_after(0), [REJECTED]);
     }
 
     // The two ends ask the operator for different actions, so a pool that
     // goes dark after it refused the login is told again.
     #[test]
     fn a_change_of_the_end_records_again() {
-        test_ring::install();
+        test_util::install();
         let mut outages = Outages::default();
         outages.record(POOL, &"a", SessionEnd::Rejected);
         outages.record(POOL, &"a", SessionEnd::Lost);
-        assert_eq!(test_ring::codes_after(0), [REJECTED, UNREACHABLE]);
+        assert_eq!(test_util::codes_after(0), [REJECTED, UNREACHABLE]);
     }
 
     #[test]
     fn a_new_entry_records_again() {
-        test_ring::install();
+        test_util::install();
         let mut outages = Outages::default();
         outages.record(POOL, &"a", SessionEnd::Lost);
         outages.record(POOL, &"b", SessionEnd::Lost);
-        assert_eq!(test_ring::codes_after(0), [UNREACHABLE, UNREACHABLE]);
+        assert_eq!(test_util::codes_after(0), [UNREACHABLE, UNREACHABLE]);
     }
 
     #[test]
     fn a_session_that_served_a_job_records_its_end_again() {
-        test_ring::install();
+        test_util::install();
         let mut outages = Outages::default();
         outages.record(POOL, &"a", SessionEnd::Lost);
         outages.served();
         outages.record(POOL, &"a", SessionEnd::Lost);
-        assert_eq!(test_ring::codes_after(0), [UNREACHABLE, UNREACHABLE]);
+        assert_eq!(test_util::codes_after(0), [UNREACHABLE, UNREACHABLE]);
     }
 }

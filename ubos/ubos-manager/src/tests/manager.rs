@@ -36,7 +36,7 @@ use core::task::{Context, Poll, Waker};
 use std::vec::Vec;
 
 use rusty_fork::rusty_fork_test;
-use ubos_events::{const_fnv1a, test_ring};
+use ubos_events::{const_fnv1a, test_util};
 use ubos_mining::test_util::next_message;
 
 use super::run_manager;
@@ -146,7 +146,7 @@ fn step<F: Future>(
     settle(task);
     Step {
         published: mask.try_changed(),
-        events: test_ring::codes_after(before),
+        events: test_util::codes_after(before),
         commands: mining_commands(miner),
     }
 }
@@ -155,7 +155,7 @@ fn step<F: Future>(
 /// each one made visible. It takes the handles a board takes in `main`,
 /// so the caller runs in a process of its own.
 fn run(messages: &[Message]) -> Vec<Step> {
-    test_ring::install();
+    test_util::install();
     let (mut runner, manager) = Handle::take();
     let (miner, mining) = ubos_mining::Handle::take();
     let mut mask = manager.subscribe();

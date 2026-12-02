@@ -22,7 +22,7 @@
 use embassy_time::Instant;
 use rusty_fork::rusty_fork_test;
 use ubos_core::units::{Efficiency, Frequency, Hashrate, Power, Voltage};
-use ubos_events::{const_fnv1a, test_ring};
+use ubos_events::{const_fnv1a, test_util};
 use ubos_machine::BMM101_HASHBOARD;
 use ubos_psu::PsuReading;
 use ubos_tuner::{ChainReadings, Plan, Readings, Tuner};
@@ -171,14 +171,14 @@ fn ramp_stops_at_the_chip_maximum_below_the_efficiency_limit() {
 rusty_fork_test! {
     #[test]
     fn ramp_stops_at_the_efficiency_limit() {
-        test_ring::install();
+        test_util::install();
         ramp_lowers_the_rail_after_reaching_the_target_and_stops_at(TARGET, EFFICIENCY_LIMIT);
-        assert_eq!(test_ring::codes_after(0), [RAMP_BEGAN, RAMP_FINISHED]);
+        assert_eq!(test_util::codes_after(0), [RAMP_BEGAN, RAMP_FINISHED]);
     }
 
     #[test]
     fn stale_telemetry_returns_to_safe_boot() {
-        test_ring::install();
+        test_util::install();
         let mut tuner = PowerRampTuner::new(&BMM101_HASHBOARD);
         let mut readings = safe_boot();
         let plan = tuner.step(TARGET, &readings, &());
@@ -199,12 +199,12 @@ rusty_fork_test! {
             plan = tuner.step(TARGET, &readings, &());
         }
         assert_eq!(readings.chains, safe_boot().chains);
-        assert_eq!(test_ring::codes_after(0), [RAMP_BEGAN, RAMP_RETREATED]);
+        assert_eq!(test_util::codes_after(0), [RAMP_BEGAN, RAMP_RETREATED]);
     }
 
     #[test]
     fn excess_power_returns_to_safe_boot_and_ends_the_ramp() {
-        test_ring::install();
+        test_util::install();
         let mut tuner = PowerRampTuner::new(&BMM101_HASHBOARD);
         let mut readings = safe_boot();
         let plan = tuner.step(TARGET, &readings, &());
@@ -223,12 +223,12 @@ rusty_fork_test! {
         assert_eq!(readings.voltage, BMM101_HASHBOARD.max_rail_voltage());
         apply(&mut readings, &plan, 10_000);
         assert!(is_empty(&tuner.step(TARGET, &readings, &())));
-        assert_eq!(test_ring::codes_after(0), [RAMP_BEGAN, RAMP_RETREATED]);
+        assert_eq!(test_util::codes_after(0), [RAMP_BEGAN, RAMP_RETREATED]);
     }
 
     #[test]
     fn zero_target_records_no_event() {
-        test_ring::install();
+        test_util::install();
         let mut tuner = PowerRampTuner::new(&BMM101_HASHBOARD);
         let readings = safe_boot();
         let zero = PowerTarget {
@@ -237,7 +237,7 @@ rusty_fork_test! {
         };
         assert!(is_empty(&tuner.step(zero, &readings, &())));
         assert!(is_empty(&tuner.step(zero, &readings, &())));
-        assert_eq!(test_ring::codes_after(0), [0u32; 0]);
+        assert_eq!(test_util::codes_after(0), [0u32; 0]);
     }
 }
 
