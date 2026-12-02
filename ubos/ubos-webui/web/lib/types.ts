@@ -92,17 +92,13 @@ export interface Temperature {
 export type PauseReason =
   | 'dangerousTemperature'
   | 'temperatureUnreadable'
-  | 'brokenFan'
   | 'otaUpdate'
-  | 'tunerFault'
   | 'userRequest';
 
 export const PAUSE_LABEL: Record<PauseReason, string> = {
   dangerousTemperature: 'Stopped - Overheating',
   temperatureUnreadable: 'Stopped - No temperature reading',
-  brokenFan: 'Stopped - Fan fault',
   otaUpdate: 'Stopped - Updating',
-  tunerFault: 'Stopped - Tuner fault',
   userRequest: 'Stopped - User',
 };
 

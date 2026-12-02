@@ -41,7 +41,7 @@ export default function ActionMenu({ boardNotice }: ActionMenuProps) {
   // Whether Start is inert, which depends on why mining is stopped.
   // Start answers alone only where `userRequest` is the dominant
   // reason. `dangerousTemperature` is the exception: it is the highest
-  // reason, so it can stand in front of a fan fault, and
+  // reason, so it can stand in front of a firmware update, and
   // Start stays live to open the confirm step. Every other reason
   // leaves it disabled. The severity order both tests rest on is in
   // the MINING.md section named above.
