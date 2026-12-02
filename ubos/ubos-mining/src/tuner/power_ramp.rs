@@ -55,6 +55,14 @@ const TARGET_POWER_LOWER_MARGIN_DIVISOR: u32 = 20; // 1 / 20 = 5%
 /// Maximum age of the last healthy PSU sample before tuning returns to safe boot.
 const PSU_READING_MAX_DELAY: Duration = Duration::from_secs(60);
 
+ubos_events::cause! {
+    /// Why a ramp gave up and returned to safe boot.
+    pub enum RetreatCause {
+        PsuStale = "psu_stale",
+        PowerCap = "power_cap",
+    }
+}
+
 /// Measured-power policy. Hardware state remains in the serial actors and PSU.
 pub struct PowerRampTuner {
     board: &'static HashboardDescriptor,
@@ -311,14 +319,15 @@ impl PowerRampTuner {
         })
     }
 
-    /// Give up the ramp at `point`: record it and start the walk to safe
-    /// boot.
+    /// Give up the ramp at `point`: record it with its `cause` and start
+    /// the walk to safe boot.
     fn retreat<const CHAINS: usize>(
         &self,
         point: OperatingPoint,
+        cause: RetreatCause,
         readings: &Readings<CHAINS>,
     ) -> (Phase, Plan<CHAINS>) {
-        crate::events::frequency_ramp_retreated(point.frequency);
+        crate::events::tuner_retreated(point.frequency, cause);
         let plan = self
             .walk_to_safe_boot(readings)
             .unwrap_or(Self::unchanged());
@@ -346,8 +355,7 @@ impl PowerRampTuner {
             progress.healthy_at = Instant::from_millis(psu.timestamp_ms);
         }
         if readings.now.saturating_duration_since(progress.healthy_at) > PSU_READING_MAX_DELAY {
-            warn!("power-ramp-tuner: PSU reading stale; stepping to safe boot");
-            return self.retreat(point, readings);
+            return self.retreat(point, RetreatCause::PsuStale, readings);
         }
         let Some(psu) =
             healthy.filter(|psu| Instant::from_millis(psu.timestamp_ms) > progress.commanded_at)
@@ -365,12 +373,8 @@ impl PowerRampTuner {
             target_reached,
         ) {
             TuningAction::PowerTooHigh => {
-                warn!(
-                    "power-ramp-tuner: measured {} mW above {} mW; stepping to safe boot",
-                    psu.input_power.mw(),
-                    limits.max_power.mw()
-                );
-                return self.retreat(point, readings);
+                crate::events::power_cap_exceeded(psu.input_power, limits.max_power);
+                return self.retreat(point, RetreatCause::PowerCap, readings);
             }
             TuningAction::MaxFrequencyBelowTarget => {
                 warn!(
