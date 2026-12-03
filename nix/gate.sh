@@ -522,10 +522,14 @@ run_ended() {
 # from a second terminal runs this beside the run's own tick, and a
 # list one of them empties while the other reads it shows every check
 # as built.
-summarize() {
+#
+# The body is a subshell so that the trap is its own: an interrupted
+# call still removes its directory, and the run's EXIT trap stays.
+summarize() (
   local lists invalid started running blocked
   fold_events
   lists="$(mktemp -d "$state/lists.XXXXXX")"
+  trap 'rm -r "$lists"' EXIT
   invalid="$lists/invalid"
   started="$lists/started"
   running="$lists/running"
@@ -554,8 +558,7 @@ summarize() {
       else                       state = "queued";
       printf "%s\t%s\n", state, name;
     }' "$invalid" "$started" "$running" "$blocked" "$plan"
-  rm -r "$lists"
-}
+)
 
 # The table. Every check is in exactly one state, so the counts
 # across the bottom always add up to the whole gate. Only what the
