@@ -43,7 +43,7 @@ the PSU handle: high during bring-up, and low when mining stops.
 `Miner::run` responds to `Handle::shutdown` with a rail cut.
 STOP and SHUTDOWN interrupt the state machine, as the section on it says.
 After STOP, the machine waits for the end of the stop or for `Handle::shutdown`.
-`Stopped` below says what ends each stop.
+The rustdoc of `Stopped` says what ends each stop.
 The end of the stop restarts bring-up, while SHUTDOWN ends the machine. On
 bare metal there is no `Handle::shutdown`, so if either task ever returns the
 task idles for 60 s between log lines, keeping the rest of the firmware
@@ -149,87 +149,31 @@ Frequency, voltage, and algorithm edits do not travel the command channel.
 `Miner::run` subscribes to the configuration handle that it receives.
 The miner reads the latest frequency and voltage target before each policy step.
 These edits do not restart mining or interrupt initialization.
-The state machine below sets when an algorithm change takes effect.
+The rustdoc of `StartWork` and of `Step` says when an algorithm change takes effect.
 Other configuration changes do not restart mining.
 
 ## Mining state machine
 
 One `Miner` owns the PSU rail and every chain of the machine.
+`Miner::run` is a state machine on the `transitions` crate, and each state is a type.
 
-`Miner::run` first cuts the rail: it puts every chain in reset and disables the PSU.
-If the PSU-disable command fails, it logs the error and continues with bring-up.
+The rustdoc of `ubos-mining` holds the rules of the machine.
+Each rule is on the item that implements it.
+The files are in `ubos/ubos-mining/src/`:
 
-`Miner::run` is a state machine on the `transitions` crate. Each state is a type.
-Its `run` function does the work of the state and returns the next state.
-The return type names every state that the state can go to.
-A test checks that every state is reachable from `Choose` and has a path back to it.
-The states are:
-
-1. `Choose`: check that the firmware's tuner set has a tuner for `miner.tuning`.
-   If it has none, go to `NoTuner` and hold until the configuration selects another tuning, then check again.
-2. `Reset`, `WaitForPool`: assert reset on every chain and hold it until the scheduler would dispatch work.
-3. `Enable`, `ExitReset`: enable the PSU and release reset, with a settle delay before and after each.
-4. `BringUp`: reset, enumerate, and configure all chains concurrently.
-   Retry failed attempts, then park absent or faulted chains in reset.
-   Read chip temperatures before a chain becomes present.
-   If no chain comes up, go to `Recover`, or park in `Stopped` once `BRING_UP_CYCLES` cycles in a row found none.
-5. `StartWork`: build the tuner from the configuration as it is now, set the open-core voltage,
-   and start work on every present chain.
-6. `Step`: read the latest target, feed readings to the tuner, bound its plan, and apply it.
-7. `Settle`: wait for the plan delay, then go to `Step`.
-   An algorithm change ends the wait and goes to `Choose`, which starts initialization with the new policy.
-   A scheduler with nothing to dispatch for `POOL_LOSS_GRACE` also goes to `Choose`, which waits for a pool again.
-   No temperature reading for one sample interval of thermal plus `UNREADABLE_MARGIN` goes to `Recover`.
-8. `Recover`: hold the rail off for the retry delay, then go to `Choose`.
-9. `Stopped`: hold the rail off, then go to `Choose`. A stop from the manager or a park holds until `Message::Start`.
-   A set dangerous temperature flag holds every stop until it clears.
-
-One select runs every state. It reads SHUTDOWN and STOP and waits for the state's work.
-STOP is `Message::Stop` or a set dangerous temperature flag.
-On STOP, go to `Stopped`. On SHUTDOWN, return from `Miner::run`.
-In `Stopped`, the select reads only SHUTDOWN, and `Stopped` reads the start and the flag itself.
-SHUTDOWN or STOP during `Step` allows up to 100 ms for the current plan.
-In every other state, SHUTDOWN or STOP ends the state's work immediately.
-Either one cuts the rail without a shutdown ramp or a voltage write.
-If requests arrive together, SHUTDOWN takes priority over STOP.
-An algorithm change during bring-up takes effect at `StartWork`, without another rail cut.
-An algorithm change during `Step` takes effect when the plan completes.
-
-`Choose`, `NoTuner`, `Recover` and `Stopped` hold the rail off.
-`Reset` and `WaitForPool` also keep the rail off, because `Enable` is the first
-state that raises it. The select treats every state except the first four as
-powered. When the machine goes from a powered state to one of those four, or SHUTDOWN
-ends it, the select cuts the rail after the state's work ends.
-Entry to `NoTuner` or `Stopped` also cuts the rail, from any state. The boot cut
-only logs a failed disable, and these two states can hold for an unlimited time.
-Nothing cancels the cut.
-The grace period bounds the wait for the plan, not the complete shutdown.
-PSU and reset commands can still wait for hardware access.
-
-The lifecycle status that the API reads follows from the state: `Reset` and
-`WaitForPool` report `WaitingForPool`; `Enable` through `StartWork` report
-`Starting`; `Step` and `Settle` report `Running`; every state that holds the rail
-off reports `Stopped`. The select publishes the status through the mining
-`Handle` after the cut, whenever a transition changes it.
-
-The executor clamps rail commands to the board ceiling and frequencies to the chip range.
-A failed plan is retried at the next step, planned from the confirmed hardware state.
-`PLAN_FAILURE_BUDGET` failures in a row emit a tuner fault, cut the rail, and retry
-initialization.
-A plan that writes to the hardware clears the count.
-A plan that writes nothing, such as one naming a value the chain or the PSU already
-holds, leaves it.
-SHUTDOWN and STOP can interrupt the retry delay without another rail cut,
-because `Recover` holds the rail off.
-
-A persistent chip-count mismatch parks the affected chain.
-The other present chains continue.
-If no chain becomes present, the miner cuts the rail and starts another
-cycle. It does this for `BRING_UP_CYCLES` cycles. After the last one it
-parks the machine, with the chains in reset and the rail off, and waits
-for a start. The manager sends one for a Start that finds nothing
-stopped, so an operator sends Start, or reboots the board. A cycle that
-brings a chain up gives the budget back.
+| Rule | Item | File |
+|------|------|------|
+| The order of the states | `MinerState` | `miner/machine.rs` |
+| The work of one state and the states that follow it | The type of the state and its `successors!` list | `miner/states.rs` |
+| How SHUTDOWN and STOP interrupt a state | `Miner::race` | `miner/machine.rs` |
+| The grace that an interrupted plan gets | `INTERRUPT_TIMEOUT` | `miner/machine.rs` |
+| The transitions that cut the rail | `MinerState::powers_rail` and `MinerState::cuts_rail_on_entry` | `miner/machine.rs` |
+| The lifecycle status that the API reads | `MinerState::mining_state` | `miner/machine.rs` |
+| What ends a stop | `Stopped` | `miner/states.rs` |
+| The budget of failed plans | `PLAN_FAILURE_BUDGET` | `miner/states.rs` |
+| The budget of bring-up cycles that find no chain | `BRING_UP_CYCLES` | `miner.rs` |
+| The loss of the pool | `PoolWatch` | `miner/pool.rs` |
+| The missing temperature readings | `TemperatureWatch` | `miner/temperature.rs` |
 
 ### Policy and hardware boundary
 
@@ -267,28 +211,22 @@ At boot, a stored tuning outside the accepted ranges is clamped into them, and o
 
 ## Chain presence
 
-A machine can have more hashboard connectors than boards plugged into
-them, so enumeration is a per-chain question. `Miner` resets and
-enumerates every chain at the same time, each over its own UART, and
-records one of four states in that chain's `ChainStats`:
+A machine can have more hashboard connectors than boards, so enumeration
+is a question for each chain. `Miner` resets and enumerates every chain at
+the same time, each over its own UART. It records the result in the
+`ChainStats` of that chain as a `ChainPresence`.
 
-| State | Meaning | What the miner does |
-|-------|---------|----------------------|
-| `Unknown` | No enumeration attempt has completed yet. | Not a resting state; only seen mid-attempt. |
-| `Present` | The chain answered with the board's expected chip count. | The miner tunes this chain. |
-| `Absent` | The chain answered zero chips on the last attempt of the retry budget: no hashboard is attached. | Parked in reset; left out of the ramp. |
-| `Faulted` | The chain answered a chip count other than expected, refused its safe-boot configuration, or answered no temperature read, on the last attempt of the retry budget. | Parked in reset; left out of the ramp. |
+The rustdoc of `ubos-mining` holds the rules, in `ubos/ubos-mining/src/`:
 
-A chain passes only on the chip count its descriptor claims. Every other
-answer gets `ENUMERATE_ATTEMPTS` attempts in all, an answer of zero chips
-included, in case the failure was a transient chain glitch. A receive
-error latched in the enumerate window leaves a populated chain mute for
-that attempt, and the empty answer it gives is the answer an empty
-connector gives. The budget bounds what the mistake costs either way.
-The chain waits `RETRY_SETTLE` between two attempts, because a chip that
-answered nothing can answer the attempt that follows a settle. Only a
-bring-up where no chain comes up present cuts the rail and starts
-another cycle; one absent or faulted chain does not stop the others.
+| Rule | Item | File |
+|------|------|------|
+| What each presence means | `ChainPresence` | `stats/presence.rs` |
+| The retry budget and what the miner does with each answer | `transition` and `ENUMERATE_ATTEMPTS` | `chain/presence.rs` |
+| What one bring-up attempt does | `ChainHandle::bring_up` | `chain.rs` |
+| The wait between two attempts | `RETRY_SETTLE` | `chain.rs` |
+
+Only a bring-up where no chain becomes present cuts the rail and starts
+another cycle. One absent or faulted chain does not stop the others.
 
 The temperature read is part of the budget because the first die of a
 chain is what starts that chain in the thermal task, which reads no

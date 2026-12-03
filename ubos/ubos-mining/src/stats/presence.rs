@@ -27,19 +27,19 @@ mod tests;
 /// A chain's enumeration outcome.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChainPresence {
+    /// No attempt has ended yet, or a rail cut voided the last answer of
+    /// a present chain.
     Unknown,
-    Present {
-        chips: u8,
-    },
+    /// The expected chip count answered and took its configuration, so
+    /// the miner tunes this chain.
+    Present { chips: u8 },
     /// Zero chips answered: no hashboard is attached.
     Absent,
     /// A wrong chip count, or the right count and then a refused
-    /// safe-boot configuration, on every attempt. `found` is the last
-    /// attempt's count, so it equals the expected count after a refused
-    /// configuration.
-    Faulted {
-        found: u8,
-    },
+    /// safe-boot configuration or a temperature read that no chip
+    /// answered, on every attempt. `found` is the last attempt's count,
+    /// so it equals the expected count after either.
+    Faulted { found: u8 },
 }
 
 /// Storage codes for [`ChainPresence`]; [`ChainPresence::payload`] is

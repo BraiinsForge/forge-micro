@@ -292,6 +292,10 @@ where
 {
     type Next = StepNext<T>;
 
+    /// A tuning that the running tuner does not serve leads to [`Choose`]
+    /// before another plan, so an algorithm change takes effect when the
+    /// plan before it is complete. A failed plan is planned again at the
+    /// next step, from the settings the hardware confirmed.
     async fn run(self, context: &mut Context<'_, R, T, CHAINS>) -> StepNext<T> {
         let mut run = self.run;
         let snapshot = context.config.get().await;

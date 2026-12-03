@@ -209,9 +209,10 @@ where
 }
 
 machine! {
-    /// The state the miner is in.
-    ///
-    /// Each state says what it does with the rail in [`MinerState::rail`].
+    /// The state the miner is in. A run takes the variants from `Choose`
+    /// to `Settle` in this order and then alternates `Step` and `Settle`,
+    /// and `Recover`, `NoTuner` and `Stopped` each end a run and lead back
+    /// to `Choose`.
     pub(super) enum MinerState<T> {
         Choose(Choose),
         Reset(Reset),
