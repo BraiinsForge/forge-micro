@@ -19,8 +19,9 @@
 
 //! Braiins hashboard EEPROM wire format, byte-for-byte compatible with
 //! the factory layout, so a hashboard already factory-programmed
-//! parses unchanged here. The board section is followed by the
-//! firmware section, each with its own magic and CRC-16/CCITT.
+//! parses unchanged here. The board section of 192 bytes is followed
+//! by the firmware section of 64 bytes, each with its own magic and
+//! CRC-16/CCITT, and together they fill the 256 bytes of the part.
 //!
 //! The parsed `&str` fields borrow out of the raw buffer, which the
 //! caller already owns for as long as it needs the parsed data.
@@ -191,7 +192,8 @@ pub struct HashboardEepromData<'a> {
 impl<'a> HashboardEepromData<'a> {
     /// Parse and fully validate a raw EEPROM dump. The checks run in
     /// the factory tooling's order, so a captured dump either parses or
-    /// fails the same way in both.
+    /// fails the same way in both: the two magics, the version, the two
+    /// CRCs, then the reserved padding.
     ///
     /// # Errors
     ///

@@ -55,78 +55,12 @@ Fixing this first kept the EEPROM work from naming the wrong board:
     accepted it. A register read off the racked board shows a W6100.
     The name is now `"W6100-EVB-Pico"`.
 
-## EEPROM wire format
+## Format and trait
 
-Matches BOS's braiinsminer hashboard EEPROM layout byte-for-byte, so
-boards already factory-programmed by the existing `bmm-flasher` tool read
-correctly and no second format/flasher exists:
-
-- 256 bytes total, two fixed-offset sections.
-- `BoardInfoSection` (192 bytes): magic `b"Br"`, a version byte
-  (`Version0`), product name/version/batch/serial (16-byte
-  NUL-terminated ASCII fields), ASIC type/bin, chip/domain/sensor
-  counts, default voltage/frequency/hashrate/power/temperature,
-  `0xFF`-padded reserved bytes, trailing CRC-16/CCITT
-  (`CRC_16_IBM_3740`) over the section.
-- `FirmwareInfoSection` (64 bytes): magic `b"Br"`, MCU firmware
-  version/compile date/device id/serial, reserved bytes, its own CRC.
-- Physical part in BOS: M24C02 (256 B, 16-byte pages) at base I2C
-  address `0x50`.
-
-Parsing is a fallible conversion (`TryFrom<[u8; 256]>`-shaped): length
-is enforced at compile time by the `&[u8; EEPROM_LEN]` parameter type;
-the parse validates both magics, the version enum, both CRCs, and the
-reserved-byte padding, in that order, matching BOS's validation order
-exactly so a real captured dump either parses or fails the same way in
-both codebases.
-
-A text field that fails to decode (invalid UTF-8, or non-ASCII) does
-not fail the whole record: it falls back to the literal string
-`"INVALID"`, matching BOS's own `StringText` helper. A real BMM101
-hashboard dump surfaced a CRC-verified record with one text field padded
-past its content with `0xFF` and no NUL terminator; an earlier, stricter
-pass here failed the whole record over that one field, which didn't match
-BOS's behavior on the same dump.
-
-## Bus-agnostic trait
-
-Other EEPROM chips (and buses other than I2C — 1-Wire in particular)
-are expected to show up on future hardware, so the format-parsing layer
-does not depend on I2C at all. This follows the same shape as
-`ubos_psu::Psu`: a plain trait with no bus type in its signature.
-
-```rust
-pub trait HashboardEeprom {
-    type Error;
-    async fn read(&mut self, buf: &mut [u8]) -> Result<(), Self::Error>;
-    async fn log_identity(&mut self) where Self::Error: core::fmt::Debug { ... }
-}
-```
-
-`log_identity` is a provided method: the whole read/parse/log boot path
-lives once on the trait, so each board contributes only its bus handle
-instead of carrying a per-firmware copy. It logs through the
-`ubos-logging` facade, because not every platform builds its `ubos-*`
-crates on the same logging backend: some use `log`, the rest `defmt`.
-The numeric
-fields are logged alongside the identity strings deliberately: the CRC
-validates bytes, not semantics, so a byte-order mistake would parse
-cleanly and only a human reading the values catches it.
-
-`ubos-eeprom` is `no_std`, sitting alongside `ubos-psu` /
-`ubos-temperature` in the [machine model](MACHINE.md):
-
-- `format` module: the wire-format types and the fallible parse.
-  Depends on nothing but `crc`; text fields borrow `&str` directly out
-  of the caller's buffer instead of copying into fixed-capacity
-  storage. Unit-tested on host against synthetic byte dumps — no
-  hardware needed.
-- `i2c` module: `I2cEeprom<I: embedded_hal_async::i2c::I2c>` (address
-  passed at construction like `ubos_temperature::lm75a::Lm75a`; reads
-  are not page-limited, the whole chip comes back in one transaction).
-- Gated in `flake.nix` checks (build + clippy + host test) alongside
-  `ubos-psu`/`ubos-temperature`, per the verification requirement that
-  every crate is gated.
+The wire format, the read trait and the checks of the parse are the
+rustdoc of `ubos-eeprom`: the `format` module for the layout of the
+hashboard EEPROM, `HashboardEeprom` for the trait and its boot-time
+read, and the `i2c` module for the part on the I2C bus.
 
 ## Boot-time wiring
 
@@ -156,61 +90,11 @@ batch=BATCH` — `"BMM101 P00"` is the exact product-name string
 BOS registers for `BRAIINS_MINI_BMM101_BM1362_4X1`, confirming the
 address, the wire format, and the `BMM101_HASHBOARD` rename all at once.
 
-## Forge EEPROM record
+## Forge Axe boards
 
-`ubos_eeprom::forge` parses the record of the Forge machines. One record
-sits on each board that has an EEPROM. A record fills the 256-byte
-EEPROM:
-
-| Field | Size | Content |
-|---|---|---|
-| `magic` | 2 B | `b"Br"` |
-| `eeprom_version` | 8 B | The schema hash of the layout |
-| layout | 246 B | The fields of the layout that `eeprom_version` names |
-
-Each layout holds these fields:
-
-| Field | Version 1 | Content |
-|---|---|---|
-| `hw_type` | 4 B | The kind of board as text: `HB`, `PSU`, `CB` or `FP` |
-| `hw_version` | 16 B | The board as text, for example `FAHB0001` |
-| `reserved` | 224 B | The data of the board, then erased bytes |
-| `crc` | 2 B | CRC-16 (`CRC_16_IBM_3740`) of all bytes before it, little-endian |
-
-Text fields hold ASCII, with NUL bytes after the text.
-
-`eeprom_version` is the postcard-schema hash of the layout. `ubos-config`
-writes the same kind of hash in front of its record. A literal in
-`forge.rs` holds the hash of each layout. A compile-time assertion
-compares each literal with the schema. A change to a layout thus stops
-the build. A board can store a layout already, so a change adds a layout
-and an arm to `Record::parse`.
-
-`Record::parse` checks the magic first. Then `eeprom_version` selects the
-layout, and that layout checks its CRC and parses its fields. The CRC is
-a field of the layout, so a later layout can use another check. The parse
-rejects a record of an unknown layout.
-
-### Reserved bytes
-
-The reserved bytes start with the data of the board. The descriptor of
-the board names the layout of that data. Each byte after the data must
-be erased, that is `0xFF`, as in the reserved bytes of the hashboard
-EEPROM. A board whose descriptor names no layout keeps all its reserved
-bytes erased. The CRC covers the reserved bytes too.
-
-Only the control board has data now. `ControlBoardDescriptor::eeprom_layout`
-names its layout, and version 1 of `ControlBoardEepromLayout` holds these
-fields:
-
-| Field | Size | Content |
-|---|---|---|
-| `mac_address` | 6 B | The MAC address of the board |
-| `brand_color` | 4 B | The brand color: red, green and blue, then a pad byte |
-| `brand_name` | 32 B | The brand name as text |
-| `device_name` | 32 B | The device name as text |
-
-### Forge Axe boards
+Each board of a Forge machine that has an EEPROM holds one record. The
+layout of a record, its versions, its checks and the data in its
+reserved bytes are the rustdoc of `ubos_eeprom::forge`.
 
 The `forge_axe` module of `ubos-machine` has one lookup for each kind of
 board: `forge_axe_hashboard`, `forge_axe_psu`, `forge_axe_control_board`
