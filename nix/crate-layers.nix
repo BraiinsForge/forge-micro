@@ -77,6 +77,15 @@ let
       "ubos-events"
       "ubos-logging"
     ];
+    # The PSU driver holds units, logs, and records its events and its
+    # metrics. The machine holds the sensors of a PSU, so an edge from
+    # here to ubos-temperature only puts thermal under every PSU build.
+    ubos-psu = [
+      "ubos-core"
+      "ubos-events"
+      "ubos-logging"
+      "ubos-metrics"
+    ];
     # The sensor drivers submit their readings to thermal, which owns
     # the reading types. A sensor records when it is down and pushes the
     # count of its failed samples.

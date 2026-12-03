@@ -57,6 +57,8 @@ The firmware framework is split along domain lines. `ubos-core` and
 on those three crates and on `transitions`, and it names no board.
 `ubos-metrics` depends on `ubos-core`, `ubos-events` and `ubos-logging`
 only.
+`ubos-psu` depends on `ubos-core`, `ubos-events`, `ubos-logging` and
+`ubos-metrics` only.
 `ubos-asic` depends on `ubos-core` only. A chip driver names no board.
 `nix/crate-layers.nix` lists the workspace crates that each of these
 base crates can depend on. It has a row for `ubos-eeprom` and
