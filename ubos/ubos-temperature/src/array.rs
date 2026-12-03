@@ -21,37 +21,28 @@
 //!
 //! A board describes its sensor topology as `&'static` [`SensorDescriptor`]
 //! entries, then instantiates [`SensorArray`] with them. On each sample,
-//! `SensorArray` reads every sensor through the drivers of this crate and
-//! submits every reading it took through the [`Handle`]. Boards supply
+//! `SensorArray` samples the [`TempSensor`] of every entry. Boards supply
 //! only the topology.
 
-use embassy_time::{Duration, with_timeout};
-use embedded_hal_async::i2c::{I2c, SevenBitAddress};
-use ubos_logging::{Debug2Format, error};
-
+use embedded_hal_async::i2c::I2c;
 use ubos_thermal::Handle;
 
-use crate::{I2cSensor, ReadingError, ReadingSource, Sensor, SensorDescriptor};
+use crate::{I2cSensor, ReadingSource, SensorDescriptor, TempSensor};
 
 #[cfg(test)]
 #[path = "tests/array.rs"]
 mod tests;
 
-/// The longest that the read of one sensor may take. A sensor that does not
-/// answer in this time is passed over, so it cannot stop the reads of the
-/// sensors behind it.
-const READ_TIMEOUT: Duration = Duration::from_millis(250);
-
 /// Multi-sensor hashboard aggregator over a board's sensor table of up
 /// to `N` sensors.
 pub struct SensorArray<const N: usize, Bus> {
-    sensors: heapless::Vec<I2cSensor<Bus>, N>,
-    thermal: Handle,
+    sensors: heapless::Vec<TempSensor<I2cSensor<Bus>>, N>,
 }
 
 impl<const N: usize, Bus: I2c> SensorArray<N, Bus> {
-    /// One [`I2cSensor`] for each of `sensors`, each read through a device
-    /// of its own from `bus_device`. Each reading goes to `thermal`.
+    /// One [`TempSensor`] for each of `sensors`, each read through a
+    /// device of its own from `bus_device`. Each reading goes to
+    /// `thermal`.
     ///
     /// # Panics
     ///
@@ -65,9 +56,10 @@ impl<const N: usize, Bus: I2c> SensorArray<N, Bus> {
         Self {
             sensors: sensors
                 .into_iter()
-                .map(|descriptor| I2cSensor::new(descriptor, bus_device()))
+                .map(|descriptor| {
+                    TempSensor::new(I2cSensor::new(descriptor, bus_device()), thermal)
+                })
                 .collect(),
-            thermal,
         }
     }
 }
@@ -78,32 +70,7 @@ where
 {
     async fn sample(&mut self) {
         for sensor in &mut self.sensors {
-            let address = sensor.address();
-            let Ok(readings) = with_timeout(READ_TIMEOUT, sensor.read()).await else {
-                error!(
-                    "temperature: {:#x} gave no answer in {} ms",
-                    address,
-                    READ_TIMEOUT.as_millis()
-                );
-                continue;
-            };
-            for result in readings {
-                let Ok(reading) = result.inspect_err(|error| log_fault(address, error)) else {
-                    continue;
-                };
-                self.thermal.submit(reading);
-            }
+            sensor.sample().await;
         }
     }
-}
-
-/// Log the fault that kept a channel of the sensor at `address` from a
-/// reading. Free because `ReadingError` belongs to `ubos-temperature`.
-fn log_fault<E: core::fmt::Debug>(address: SevenBitAddress, error: &ReadingError<E>) {
-    error!(
-        "temperature: {:?} {:#x} error: {:?}",
-        Debug2Format(&error.source),
-        address,
-        Debug2Format(&error.fault),
-    );
 }

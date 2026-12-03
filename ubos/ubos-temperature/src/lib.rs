@@ -19,11 +19,13 @@
 
 //! Board-temperature hardware drivers and the descriptor types a board
 //! uses to declare its sensor topology. A driver implements [`Sensor`],
-//! and [`I2cSensor`] is the driver that a descriptor names.
-//! [`SensorArray`] reads a board's table of them, and [`run`] samples a
-//! [`ReadingSource`] on each sample interval. A source submits each
-//! reading through the handle of `ubos-thermal`, which owns the reading
-//! types, filters the readings and writes every metric.
+//! and [`I2cSensor`] is the driver that a descriptor names. A
+//! [`TempSensor`] samples one driver and tells when it is down.
+//! [`SensorArray`] holds one for each entry of a board's table, and
+//! [`run`] samples a [`ReadingSource`] on each sample interval. A source
+//! submits each reading through the handle of `ubos-thermal`, which owns
+//! the reading types, filters the readings and writes the series of
+//! every reading.
 
 #![no_std]
 #![allow(clippy::missing_errors_doc)]
@@ -36,6 +38,7 @@ mod array;
 pub mod lm75a;
 mod sensor;
 mod source;
+mod temp_sensor;
 pub mod tmp102;
 pub mod tmp461;
 pub mod tmp464;
@@ -45,6 +48,14 @@ pub use sensor::{
     I2cSensor, MAX_READINGS, ReadingError, Readings, Sensor, SensorDescriptor, SensorFault,
 };
 pub use source::{ReadingSource, Runner, run};
+pub use temp_sensor::TempSensor;
+
+// An event shows an integer in decimal, so each text names the base
+// beside the address that the series and the log give in hex.
+ubos_events::events! {
+    sensor_down(address: u8)     warn = "Temperature sensor at decimal I2C address {} gives no reading",
+    sensor_restored(address: u8) info = "Temperature sensor at decimal I2C address {} reads again",
+}
 
 #[cfg(test)]
 #[path = "tests/run.rs"]

@@ -346,13 +346,15 @@ miner, independent of this metric.
 
 Code: `ubos/ubos-thermal/src/metrics.rs`,
 `ubos/ubos-thermal/src/chain.rs`, `ubos/ubos-temperature/src/array.rs`,
+`ubos/ubos-temperature/src/temp_sensor.rs`,
 `ubos/ubos-temperature/src/source.rs`.
 
 The series in this section carry a temperature. One more is the
 temperature the cooling PID follows, under "Cooling and fans".
 
 Each kind of reading has a series name of its own, and `ubos_thermal::run`
-writes every series. If the channel is full, a write drops that sample.
+writes the series of every reading. If the channel is full, a write
+drops that sample.
 
 A board gives `ubos_temperature::run` one `ReadingSource`, which is a pair
 of sources when the board has two. The task of `ubos-temperature` samples
@@ -415,6 +417,24 @@ hashboard series carries it.
 a hashboard that has one chip is chip 0. A chip has the same series
 whether a TMP461 diode read it or the chain did.
 The other series carry no label, because a board has one of each.
+
+### Sensor series
+
+Code: `ubos/ubos-temperature/src/temp_sensor.rs`.
+
+A `ubos_temperature::TempSensor` writes two state series for its sensor
+on each sample:
+
+| Series | Value |
+|--------|-------|
+| `temperature_sensor_failures{id="0x48"}` | the samples since boot in which no channel of the sensor gave a reading |
+| `temperature_sensor_down{id="0x48"}` | 1 from when the sensor has given no reading for `OUTAGE_AFTER` until it has read again for as long, 0 otherwise |
+
+`id` is the I2C address of the sensor in hex. An event shows the same
+address in decimal. The sensor records the event
+`sensor_down` when the second series becomes 1 and `sensor_restored`
+when it becomes 0 again. A read that fails now and then raises the
+count and records no event.
 
 ### Units
 

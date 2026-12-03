@@ -24,6 +24,8 @@ use ubos_core::units::Temperature;
 
 use super::*;
 use crate::lm75a::Lm75a;
+use crate::temp_sensor::READ_TIMEOUT;
+use embedded_hal_async::i2c::SevenBitAddress;
 use ubos_thermal::{Reading, TempSource};
 
 /// The address of the sensor that answers.
