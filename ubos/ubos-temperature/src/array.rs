@@ -31,7 +31,7 @@ use ubos_logging::{Debug2Format, error};
 
 use ubos_thermal::Handle;
 
-use crate::{ReadingError, ReadingSource, Sensor, SensorDescriptor};
+use crate::{I2cSensor, ReadingError, ReadingSource, Sensor, SensorDescriptor};
 
 #[cfg(test)]
 #[path = "tests/array.rs"]
@@ -45,12 +45,12 @@ const READ_TIMEOUT: Duration = Duration::from_millis(250);
 /// Multi-sensor hashboard aggregator over a board's sensor table of up
 /// to `N` sensors.
 pub struct SensorArray<const N: usize, Bus> {
-    sensors: heapless::Vec<Sensor<Bus>, N>,
+    sensors: heapless::Vec<I2cSensor<Bus>, N>,
     thermal: Handle,
 }
 
 impl<const N: usize, Bus: I2c> SensorArray<N, Bus> {
-    /// One [`Sensor`] for each of `sensors`, each read through a device
+    /// One [`I2cSensor`] for each of `sensors`, each read through a device
     /// of its own from `bus_device`. Each reading goes to `thermal`.
     ///
     /// # Panics
@@ -65,7 +65,7 @@ impl<const N: usize, Bus: I2c> SensorArray<N, Bus> {
         Self {
             sensors: sensors
                 .into_iter()
-                .map(|descriptor| Sensor::new(descriptor, bus_device()))
+                .map(|descriptor| I2cSensor::new(descriptor, bus_device()))
                 .collect(),
             thermal,
         }
@@ -78,8 +78,8 @@ where
 {
     async fn sample(&mut self) {
         for sensor in &mut self.sensors {
-            let address = sensor.descriptor().address();
-            let Ok(readings) = with_timeout(READ_TIMEOUT, sensor.read_temperatures()).await else {
+            let address = sensor.address();
+            let Ok(readings) = with_timeout(READ_TIMEOUT, sensor.read()).await else {
                 error!(
                     "temperature: {:#x} gave no answer in {} ms",
                     address,

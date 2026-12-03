@@ -18,8 +18,8 @@
 // shall be considered distinct from the grant above.
 
 //! Board-temperature hardware drivers and the descriptor types a board
-//! uses to declare its sensor topology. [`Sensor::read_temperatures`]
-//! takes the [`Readings`] of whichever driver a descriptor names.
+//! uses to declare its sensor topology. A driver implements [`Sensor`],
+//! and [`I2cSensor`] is the driver that a descriptor names.
 //! [`SensorArray`] reads a board's table of them, and [`run`] samples a
 //! [`ReadingSource`] on each sample interval. A source submits each
 //! reading through the handle of `ubos-thermal`, which owns the reading
@@ -41,7 +41,9 @@ pub mod tmp461;
 pub mod tmp464;
 
 pub use array::SensorArray;
-pub use sensor::{MAX_READINGS, ReadingError, Readings, Sensor, SensorDescriptor, SensorFault};
+pub use sensor::{
+    I2cSensor, MAX_READINGS, ReadingError, Readings, Sensor, SensorDescriptor, SensorFault,
+};
 pub use source::{ReadingSource, Runner, run};
 
 #[cfg(test)]

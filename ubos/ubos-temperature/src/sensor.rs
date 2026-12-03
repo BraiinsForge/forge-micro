@@ -56,28 +56,47 @@ impl SensorDescriptor {
     }
 }
 
-/// Each sensor owns its bus device, so a device that serialises a shared
-/// bus, such as embassy's `I2cDevice`, lets every sensor be read on its
-/// own.
-pub struct Sensor<Bus> {
+/// A driver of one sensor, which the temperature task reads on each
+/// sample.
+#[allow(async_fn_in_trait)]
+pub trait Sensor {
+    /// What a failed transfer on the bus of the driver gives.
+    type Error: core::fmt::Debug;
+
+    /// The I2C address of the sensor, which names it in its events and
+    /// its series. The address alone names it, so two sensors of one
+    /// machine with one address, each on a bus of its own, would write
+    /// one series and record one event.
+    fn address(&self) -> SevenBitAddress;
+
+    /// Read every channel, each tagged with what it measures, or with the
+    /// fault that kept it from a reading.
+    async fn read(&mut self) -> Readings<Self::Error>;
+}
+
+/// The sensor that a [`SensorDescriptor`] names. Each owns its bus
+/// device, so a device that serialises a shared bus, such as embassy's
+/// `I2cDevice`, lets every sensor be read on its own.
+pub struct I2cSensor<Bus> {
     descriptor: &'static SensorDescriptor,
     bus: Bus,
 }
 
-impl<Bus: I2c> Sensor<Bus> {
+impl<Bus> I2cSensor<Bus> {
     #[must_use]
     pub const fn new(descriptor: &'static SensorDescriptor, bus: Bus) -> Self {
         Self { descriptor, bus }
     }
+}
 
-    #[must_use]
-    pub const fn descriptor(&self) -> &'static SensorDescriptor {
-        self.descriptor
+impl<Bus: I2c> Sensor for I2cSensor<Bus> {
+    type Error = Bus::Error;
+
+    fn address(&self) -> SevenBitAddress {
+        self.descriptor.address()
     }
 
-    /// Read every channel, each tagged with what it measures, or with the
-    /// fault that kept it from a reading.
-    pub async fn read_temperatures(&mut self) -> Readings<Bus::Error> {
+    async fn read(&mut self) -> Readings<Bus::Error> {
         match self.descriptor {
             SensorDescriptor::Lm75a(driver) => driver.read_temperatures(&mut self.bus).await,
             SensorDescriptor::Tmp102(driver) => driver.read_temperatures(&mut self.bus).await,
@@ -86,6 +105,7 @@ impl<Bus: I2c> Sensor<Bus> {
         }
     }
 }
+
 pub(crate) fn add_source<E, F: Into<SensorFault<E>>>(
     source: TempSource,
     result: Result<Temperature, F>,

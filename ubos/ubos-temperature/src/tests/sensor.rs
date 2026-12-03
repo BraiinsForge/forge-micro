@@ -160,8 +160,8 @@ fn read(
     transactions: &[Transaction],
 ) -> Readings<ErrorKind> {
     let mut bus = Mock::new(transactions);
-    let mut sensor = Sensor::new(descriptor, bus.clone());
-    let readings = embassy_futures::block_on(sensor.read_temperatures());
+    let mut sensor = I2cSensor::new(descriptor, bus.clone());
+    let readings = embassy_futures::block_on(sensor.read());
     bus.done();
     readings
 }
@@ -185,14 +185,6 @@ fn a_descriptor_gives_the_address_of_its_part() {
     assert_eq!(TMP102.address(), 0x49);
     assert_eq!(TMP461.address(), 0x4c);
     assert_eq!(TMP464.address(), 0x4d);
-}
-
-#[test]
-fn a_sensor_keeps_the_descriptor_it_was_built_with() {
-    let mut bus = Mock::new(&[]);
-    let sensor = Sensor::new(&TMP461, bus.clone());
-    assert!(core::ptr::eq(sensor.descriptor(), &raw const TMP461));
-    bus.done();
 }
 
 // Each sensor is read at its own address by the driver its descriptor
