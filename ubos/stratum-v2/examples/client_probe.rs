@@ -220,7 +220,7 @@ async fn main() -> Result<()> {
                 nonce: 0,
                 ntime: 0x6044_9522,
                 version_bits: 0,
-                extranonce_2: &[],
+                extranonce_2: &heapless::Vec::new(),
             };
             match client.submit(&share) {
                 Ok(()) => println!("[submit] queued"),

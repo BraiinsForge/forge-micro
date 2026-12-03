@@ -368,7 +368,7 @@ async fn submit_rejects_unknown_job_id() {
         nonce: 0,
         ntime: 0,
         version_bits: 0,
-        extranonce_2: &[],
+        extranonce_2: &heapless::Vec::new(),
     };
     assert!(matches!(client.submit(&share), Err(Error::UnknownJobId),));
 }
@@ -394,7 +394,7 @@ async fn submit_encodes_mining_submit_with_wire_job_id() {
         nonce: 0xdead_beef,
         ntime: 0x6044_9522,
         version_bits: 0,
-        extranonce_2: &[0xaa, 0xbb, 0xcc, 0xdd],
+        extranonce_2: &extranonce_2(&[0xaa, 0xbb, 0xcc, 0xdd]),
     };
     client
         .submit(&share)
@@ -444,7 +444,7 @@ async fn answer_submit(reply: fn(u32) -> std::string::String) -> RecordingVisito
         nonce: 1,
         ntime: 1,
         version_bits: 0,
-        extranonce_2: &[0, 0, 0, 0],
+        extranonce_2: &extranonce_2(&[0, 0, 0, 0]),
     };
     client.submit(&share).expect("submit queues");
     let (a, _b) = tokio::io::duplex(4096);
@@ -848,7 +848,7 @@ async fn a_ping_never_overwrites_a_share_that_waits_to_be_sent() {
         nonce: 0xdead_beef,
         ntime: 0x6044_9522,
         version_bits: 0,
-        extranonce_2: &[],
+        extranonce_2: &heapless::Vec::new(),
     };
     client.submit(&share).expect("the outbound slot is free");
     client.accept(&mut RecordingVisitor::default());
@@ -913,14 +913,19 @@ async fn client_with_job<'cfg>(
     client
 }
 
-/// A share with an `extranonce_2` of `bytes` for `JobId(0)`.
-fn share_with_extranonce_2(bytes: &[u8]) -> Share<'_> {
+/// The `extranonce_2` of a share, holding `bytes`.
+fn extranonce_2(bytes: &[u8]) -> heapless::Vec<u8, MAX_EXTRANONCE_2> {
+    heapless::Vec::from_slice(bytes).expect("test fixture: the bytes fit MAX_EXTRANONCE_2")
+}
+
+/// A share with `extranonce_2` for `JobId(0)`.
+fn share_with_extranonce_2(extranonce_2: &heapless::Vec<u8, MAX_EXTRANONCE_2>) -> Share<'_> {
     Share {
         id: JobId(0),
         nonce: 0xdead_beef,
         ntime: 0x6044_9522,
         version_bits: 0x1fff_e000,
-        extranonce_2: bytes,
+        extranonce_2,
     }
 }
 
@@ -930,35 +935,17 @@ fn share_with_extranonce_2(bytes: &[u8]) -> Share<'_> {
 async fn submit_sends_the_longest_extranonce_2_complete() {
     let config = test_config();
     let mut client = client_with_job(&config, MAX_EXTRANONCE_2, NOTIFY_JOB_ID).await;
-    let extranonce_2: [u8; MAX_EXTRANONCE_2] = core::array::from_fn(|index| {
+    let bytes: [u8; MAX_EXTRANONCE_2] = core::array::from_fn(|index| {
         0xa0 + u8::try_from(index).expect("test fixture: the index fits a byte")
     });
     assert_eq!(
-        client.submit(&share_with_extranonce_2(&extranonce_2)),
+        client.submit(&share_with_extranonce_2(&extranonce_2(&bytes))),
         Ok(())
     );
     let line = flushed(&mut client).await;
     assert!(
         line.contains("\"a0a1a2a3a4a5a6a7a8a9aaabacadaeaf\""),
         "{line}"
-    );
-}
-
-// A share the adapter cannot encode ends as an error and leaves the
-// outbound slot free, because a cut `extranonce_2` is a share the pool
-// refuses.
-#[tokio::test]
-async fn submit_refuses_an_extranonce_2_past_the_share_buffer() {
-    let config = test_config();
-    let mut client = client_with_job(&config, MAX_EXTRANONCE_2, NOTIFY_JOB_ID).await;
-    let too_long = [0xa5u8; MAX_EXTRANONCE_2 + 1];
-    assert_eq!(
-        client.submit(&share_with_extranonce_2(&too_long)),
-        Err(Error::Adapter)
-    );
-    assert_eq!(
-        client.submit(&share_with_extranonce_2(&too_long[..MAX_EXTRANONCE_2])),
-        Ok(())
     );
 }
 
@@ -971,11 +958,8 @@ async fn submit_fits_the_longest_line_in_the_encode_buffer() {
     let config = Sv1Config::new(&user, "x").expect("test fixture: the user fits Sv1Config");
     let wire_job_id = "j".repeat(MAX_JOB_ID_CHARS);
     let mut client = client_with_job(&config, MAX_EXTRANONCE_2, &wire_job_id).await;
-    let extranonce_2 = [0xa5u8; MAX_EXTRANONCE_2];
-    assert_eq!(
-        client.submit(&share_with_extranonce_2(&extranonce_2)),
-        Ok(())
-    );
+    let longest = extranonce_2(&[0xa5u8; MAX_EXTRANONCE_2]);
+    assert_eq!(client.submit(&share_with_extranonce_2(&longest)), Ok(()));
     let line = flushed(&mut client).await;
     // The request id of this line has one digit, and the longest id has
     // as many as `u32::MAX`.

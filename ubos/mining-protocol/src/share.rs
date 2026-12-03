@@ -39,12 +39,13 @@ pub const MAX_EXTRANONCE_2: usize = 16;
 /// form by the adapter). `extranonce_2` is the bytes the miner used
 /// when assembling the coinbase that produced this nonce — empty for
 /// V2 standard channels (the channel's `extranonce_prefix` is the
-/// only contribution there).
+/// only contribution there). Its type holds it to
+/// [`MAX_EXTRANONCE_2`], so no adapter checks the length.
 #[derive(Debug, Clone, Copy)]
 pub struct Share<'a> {
     pub id: JobId,
     pub nonce: u32,
     pub ntime: u32,
     pub version_bits: u32,
-    pub extranonce_2: &'a [u8],
+    pub extranonce_2: &'a heapless::Vec<u8, MAX_EXTRANONCE_2>,
 }

@@ -235,10 +235,8 @@ impl MiningClient for StratumV1Client<'_> {
 
     /// Encode a `mining.submit` request into the outbound slot.
     /// Returns `Err(Error::UnknownJobId)` if `share.id` no longer
-    /// has a wire-form mapping (the `JobId` ring rotated past it),
-    /// `Err(Error::Busy)` if the outbound slot is busy,
-    /// `Err(Error::Adapter)` if `share.extranonce_2` is longer than
-    /// [`MAX_EXTRANONCE_2`].
+    /// has a wire-form mapping (the `JobId` ring rotated past it), or
+    /// `Err(Error::Busy)` if the outbound slot is busy.
     /// The next `drive()` flushes the encoded bytes.
     fn submit(&mut self, share: &Share<'_>) -> Result<(), Error> {
         if let V1State::Rejected(cause) = self.state {
@@ -259,14 +257,9 @@ impl MiningClient for StratumV1Client<'_> {
             .push_str(wire_borrow)
             .map_err(|_| Error::Adapter)?;
 
-        // A cut `extranonce_2` is a share the pool refuses, so a longer
-        // one ends here, before the request takes an id.
-        if share.extranonce_2.len() > MAX_EXTRANONCE_2 {
-            return Err(Error::Adapter);
-        }
         let mut extranonce_2_hex = String::<{ MAX_EXTRANONCE_2 * 2 }>::new();
         for byte in share.extranonce_2 {
-            // The guard above holds the hex to the capacity.
+            // The type of `extranonce_2` holds the hex to the capacity.
             let _ = write!(&mut extranonce_2_hex, "{byte:02x}");
         }
 

@@ -479,7 +479,7 @@ async fn submit_before_connect_returns_adapter_error() {
         nonce: 0,
         ntime: 0,
         version_bits: 0,
-        extranonce_2: &[],
+        extranonce_2: &heapless::Vec::new(),
     };
     assert_eq!(
         client.submit(&share),
@@ -688,7 +688,7 @@ async fn open_channel_success_fires_set_target_and_set_extranonce_then_submit_wo
         nonce: 0xDEAD_BEEF,
         ntime: FAKE_NTIME,
         version_bits: 0,
-        extranonce_2: &[],
+        extranonce_2: &heapless::Vec::new(),
     };
     assert_eq!(
         session.client.submit(&share),
@@ -966,7 +966,7 @@ async fn submit_after_channel_open_flushes_on_drive() {
         nonce: 0xDEAD_BEEF,
         ntime: FAKE_NTIME,
         version_bits: 0,
-        extranonce_2: &[],
+        extranonce_2: &heapless::Vec::new(),
     };
     session
         .client
@@ -1030,7 +1030,7 @@ async fn submit_reconstructs_full_version_from_rolled_bits() {
         nonce: 0xDEAD_BEEF,
         ntime: FAKE_NTIME,
         version_bits: 0x0009_0000,
-        extranonce_2: &[],
+        extranonce_2: &heapless::Vec::new(),
     };
     session
         .client
@@ -1155,7 +1155,7 @@ async fn zero_write_during_flush_returns_transport_error() {
         nonce: 0xCAFE,
         ntime: FAKE_NTIME,
         version_bits: 0,
-        extranonce_2: &[],
+        extranonce_2: &heapless::Vec::new(),
     };
     session
         .client
@@ -1311,7 +1311,7 @@ async fn partial_outbound_writes_flush_correctly() {
         nonce: 0x1234,
         ntime: FAKE_NTIME,
         version_bits: 0,
-        extranonce_2: &[],
+        extranonce_2: &heapless::Vec::new(),
     };
     session
         .client

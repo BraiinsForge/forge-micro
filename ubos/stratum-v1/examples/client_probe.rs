@@ -171,7 +171,8 @@ async fn main() -> Result<()> {
             // Submit a deliberately bad share to exercise the submit
             // encode path; the pool rejects it, observed via
             // visit_submit_result.
-            let zeros = [0u8; 4];
+            let zeros = heapless::Vec::from_slice(&[0u8; 4])
+                .map_err(|_| anyhow!("the extranonce_2 is past the share limit"))?;
             let share = Share {
                 id: JobId(0),
                 nonce: 0,
