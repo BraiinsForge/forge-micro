@@ -553,7 +553,9 @@ rusty_fork_test! {
             poll_until(pending::<()>(), || driver.heartbeats.get() > 0).await;
             embassy_time::Timer::after(HEARTBEAT_INTERVAL * 8).await;
             driver.heartbeat_hangs.set(false);
-            embassy_time::Timer::after(HEARTBEAT_INTERVAL / 2).await;
+            // Every pulse a ticker owes is sent in one poll of the task,
+            // so the count is final when the second pulse shows.
+            poll_until(pending::<()>(), || driver.heartbeats.get() > 1).await;
         });
         assert_eq!(driver.heartbeats.get(), 2);
     }
