@@ -344,6 +344,9 @@ async fn stratum_client_task(stack: Stack<'static>, config_handle: ubos_config::
     // Set once the slot has had a pool, as in the firmware session loop.
     let mut had_pool = false;
     let pool = ASIC_SESSION.pool_handle(0);
+    // One state for every session, so the assignment ids carry on: see
+    // `StratumState::restart`.
+    let mut state = stratum_client::StratumState::new(0);
 
     loop {
         // Never leave a previous session's job in the work cell while no
@@ -378,7 +381,7 @@ async fn stratum_client_task(stack: Stack<'static>, config_handle: ubos_config::
                 rx_buffer: &mut *rx_buffer,
                 tx_buffer: &mut *tx_buffer,
             };
-            let mut state = stratum_client::StratumState::new(0);
+            state.restart();
             let ntime_roll: NtimeRoll = config::CHIP.chip_descriptor().rolls_ntime.into();
 
             let result = match &entry.protocol {
