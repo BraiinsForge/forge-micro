@@ -51,8 +51,8 @@ use rand::rngs::SysRng;
 use static_cell::{ConstStaticCell, StaticCell};
 use stratum_client::{AsicSession, NoExtension};
 use stratum_client::{
-    NtimeRoll, PoolConnector, SOCKET_TIMEOUT, STRATUM_TCP_BUFFER_SIZE, SessionEnd, SessionError,
-    run_stratum_session,
+    ConnectError, NtimeRoll, PoolConnector, SOCKET_TIMEOUT, STRATUM_TCP_BUFFER_SIZE, SessionEnd,
+    SessionError, run_stratum_session,
 };
 use ubos_config::FileStorage;
 use ubos_mining::Handle as MiningHandle;
@@ -67,6 +67,10 @@ mod miner;
 mod miner_serial;
 mod psu;
 mod temperature;
+
+#[cfg(test)]
+#[path = "tests/main.rs"]
+mod tests;
 
 use hosted_network::HostDevice;
 
@@ -173,9 +177,8 @@ impl PoolConnector for TcpConnector<'_> {
         = embassy_net::tcp::TcpSocket<'c>
     where
         Self: 'c;
-    type Error = net::StratumConnectError;
 
-    async fn connect(&mut self) -> Result<Self::Conn<'_>, Self::Error> {
+    async fn connect(&mut self) -> Result<Self::Conn<'_>, ConnectError> {
         net::connect_stratum(
             self.stack,
             self.host,
@@ -185,10 +188,19 @@ impl PoolConnector for TcpConnector<'_> {
             self.tx_buffer,
         )
         .await
+        .map_err(|error| connect_error(&error))
     }
 }
 
-fn log_session_error(error: &SessionError<net::StratumConnectError>) {
+/// The cause that the pool events tell for a connect that failed.
+fn connect_error(error: &net::StratumConnectError) -> ConnectError {
+    match error {
+        net::StratumConnectError::DnsQueryFailed => ConnectError::Dns,
+        net::StratumConnectError::ConnectFailed => ConnectError::Tcp,
+    }
+}
+
+fn log_session_error(error: &SessionError) {
     match error {
         SessionError::Connect(error) => warn!("stratum-client: connect failed: {error:?}"),
         SessionError::Session(error) => warn!("stratum-client: session error {error:?}"),

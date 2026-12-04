@@ -52,7 +52,8 @@ pub enum SessionEnd {
 
 impl SessionEnd {
     /// The end that `result` of one session stands for.
-    pub fn of<E>(result: &Result<(), SessionError<E>>) -> Self {
+    #[must_use]
+    pub fn of(result: &Result<(), SessionError>) -> Self {
         match result {
             Err(error) if error.is_rejection() => Self::Rejected,
             _ => Self::Lost,

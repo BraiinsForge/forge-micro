@@ -34,8 +34,8 @@ use rand_chacha::ChaCha20Rng;
 use rand_chacha::rand_core::{Rng, SeedableRng};
 use static_cell::{ConstStaticCell, StaticCell};
 use stratum_client::{
-    NtimeRoll, Outages, PoolConnector, SOCKET_TIMEOUT, STRATUM_TCP_BUFFER_SIZE, SessionEnd,
-    SessionError, SessionExtension, StratumState,
+    ConnectError, NtimeRoll, Outages, PoolConnector, SOCKET_TIMEOUT, STRATUM_TCP_BUFFER_SIZE,
+    SessionEnd, SessionError, SessionExtension, StratumState,
 };
 use ubos_logging::{Debug2Format, info, warn};
 
@@ -136,9 +136,8 @@ impl PoolConnector for TcpConnector<'_> {
         = embassy_net::tcp::TcpSocket<'c>
     where
         Self: 'c;
-    type Error = ubos_net::net::StratumConnectError;
 
-    async fn connect(&mut self) -> Result<Self::Conn<'_>, Self::Error> {
+    async fn connect(&mut self) -> Result<Self::Conn<'_>, ConnectError> {
         ubos_net::net::connect_stratum(
             self.stack,
             self.host,
@@ -148,10 +147,14 @@ impl PoolConnector for TcpConnector<'_> {
             self.tx_buffer,
         )
         .await
+        .map_err(|error| match error {
+            ubos_net::net::StratumConnectError::DnsQueryFailed => ConnectError::Dns,
+            ubos_net::net::StratumConnectError::ConnectFailed => ConnectError::Tcp,
+        })
     }
 }
 
-fn log_session_error(slot: usize, error: &SessionError<ubos_net::net::StratumConnectError>) {
+fn log_session_error(slot: usize, error: &SessionError) {
     match error {
         SessionError::Connect(error) => {
             warn!(

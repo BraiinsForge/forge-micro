@@ -35,23 +35,19 @@ fn pool_refusals_are_rejections() {
         SessionRejection::SubscribeRefused,
         SessionRejection::AuthorizeRefused,
     ] {
-        let error = SessionError::<()>::Session(Error::SessionRejected(cause));
+        let error = SessionError::Session(Error::SessionRejected(cause));
         assert!(error.is_rejection());
     }
-    assert!(SessionError::<()>::Session(Error::AuthFailed).is_rejection());
+    assert!(SessionError::Session(Error::AuthFailed).is_rejection());
 }
 
 #[test]
 fn transient_failures_are_not_rejections() {
-    assert!(!SessionError::<()>::Connect(()).is_rejection());
+    assert!(!SessionError::Connect(ConnectError::Tcp).is_rejection());
     for error in [Error::Transport, Error::Decode, Error::Adapter] {
-        assert!(!SessionError::<()>::Session(error).is_rejection());
+        assert!(!SessionError::Session(error).is_rejection());
     }
 }
-
-/// The error of a connector that cannot reach its pool.
-#[derive(Debug, PartialEq, Eq)]
-struct Unreachable;
 
 /// A connector that yields a transport or fails, as its field says.
 struct ScriptedConnector {
@@ -60,20 +56,19 @@ struct ScriptedConnector {
 
 impl PoolConnector for ScriptedConnector {
     type Conn<'a> = NullTransport;
-    type Error = Unreachable;
 
-    async fn connect(&mut self) -> Result<Self::Conn<'_>, Self::Error> {
+    async fn connect(&mut self) -> Result<Self::Conn<'_>, ConnectError> {
         if self.reachable {
             Ok(NullTransport)
         } else {
-            Err(Unreachable)
+            Err(ConnectError::Dns)
         }
     }
 }
 
 /// Run one session attempt of a client whose pool refuses the
 /// authorisation, over a scripted connector.
-fn attempt(reachable: bool) -> (Result<(), SessionError<Unreachable>>, u32) {
+fn attempt(reachable: bool) -> (Result<(), SessionError>, u32) {
     let asic: AsicSession = AsicSession::new();
     let mut state = StratumState::new(0);
     let mut client = FailingClient::new(Error::SessionRejected(SessionRejection::AuthorizeRefused));
@@ -96,7 +91,7 @@ rusty_fork_test! {
     fn a_failed_connect_starts_no_session_and_is_not_a_rejection() {
         let (result, handshakes) = attempt(false);
         let error = result.expect_err("the connector failed");
-        assert!(matches!(error, SessionError::Connect(Unreachable)));
+        assert!(matches!(error, SessionError::Connect(ConnectError::Dns)));
         assert!(!error.is_rejection());
         assert_eq!(handshakes, 0);
     }

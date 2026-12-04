@@ -51,7 +51,8 @@ pub mod work_ring;
 
 pub use asic_session::{AsicSession, PoolHandle, SOLUTION_QUEUE_DEPTH};
 pub use connector::{
-    PoolConnector, SOCKET_TIMEOUT, STRATUM_TCP_BUFFER_SIZE, SessionError, run_stratum_session,
+    ConnectError, PoolConnector, SOCKET_TIMEOUT, STRATUM_TCP_BUFFER_SIZE, SessionError,
+    run_stratum_session,
 };
 pub use extension::{NoExtension, SessionExtension};
 pub use job_ring::{JOB_RING_DEPTH, JobRing, JobSlot, JobSlotError};

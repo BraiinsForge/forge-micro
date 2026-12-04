@@ -67,27 +67,37 @@ pub trait PoolConnector {
     type Conn<'a>: Read + Write
     where
         Self: 'a;
-    type Error: core::fmt::Debug;
-    async fn connect(&mut self) -> Result<Self::Conn<'_>, Self::Error>;
+    async fn connect(&mut self) -> Result<Self::Conn<'_>, ConnectError>;
+}
+
+/// Why [`PoolConnector::connect`] gave no transport.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub enum ConnectError {
+    /// The host name did not resolve to an address.
+    Dns,
+    /// The connection to the address failed.
+    Tcp,
 }
 
 /// Failure from [`run_stratum_session`]: either the connector could
 /// not produce a transport, or a connected session errored.
 #[derive(Debug)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
-pub enum SessionError<E> {
+pub enum SessionError {
     /// `PoolConnector::connect` failed before any session started.
-    Connect(E),
+    Connect(ConnectError),
     /// `run_stratum_client` returned an error over a connected transport.
     Session(Error),
 }
 
-impl<E> SessionError<E> {
+impl SessionError {
     /// True when the session ended in a permanent refusal — the pool
     /// rejected the session, or the authenticator declined the pool's
     /// certificate — rather than the transport or protocol failing.
     /// Callers retry these on [`crate::SESSION_REJECTED_DELAY`]
     /// instead of the transport cadence.
+    #[must_use]
     pub fn is_rejection(&self) -> bool {
         matches!(
             self,
@@ -116,7 +126,7 @@ pub async fn run_stratum_session<P, C, const N: usize, const CHAINS: usize>(
     state: &mut StratumState,
     ntime_roll_period_secs: Option<u32>,
     extension: &mut dyn SessionExtension,
-) -> Result<(), SessionError<P::Error>>
+) -> Result<(), SessionError>
 where
     P: PoolConnector,
     C: MiningClient,

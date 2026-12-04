@@ -25,7 +25,7 @@ use rusty_fork::rusty_fork_test;
 use ubos_events::{const_fnv1a, test_util};
 
 use super::{Outages, RECONNECT_DELAY, SESSION_REJECTED_DELAY, SessionEnd};
-use crate::connector::SessionError;
+use crate::connector::{ConnectError, SessionError};
 
 const UNREACHABLE: u32 = const_fnv1a("pool_unreachable");
 const REJECTED: u32 = const_fnv1a("pool_rejected");
@@ -36,7 +36,7 @@ const POOL: u8 = 1;
 #[test]
 fn a_refusal_ends_a_session_as_rejected() {
     let refused = Error::SessionRejected(SessionRejection::AuthorizeRefused);
-    let end = SessionEnd::of(&Err(SessionError::<()>::Session(refused)));
+    let end = SessionEnd::of(&Err(SessionError::Session(refused)));
     assert_eq!(end, SessionEnd::Rejected);
     assert_eq!(end.retry_delay(), SESSION_REJECTED_DELAY);
 }
@@ -45,7 +45,7 @@ fn a_refusal_ends_a_session_as_rejected() {
 fn every_other_result_ends_a_session_as_lost() {
     for result in [
         Ok(()),
-        Err(SessionError::<()>::Connect(())),
+        Err(SessionError::Connect(ConnectError::Tcp)),
         Err(SessionError::Session(Error::Transport)),
     ] {
         let end = SessionEnd::of(&result);
