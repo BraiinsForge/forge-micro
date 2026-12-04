@@ -142,11 +142,13 @@ where
         if let Some(updated) = config_subscription.try_changed() {
             cooling.reconfigure(&updated);
         }
-        cooling.set_dangerous(thermal_handle.is_dangerous());
-
-        let pwm = match &event {
-            Either::First(reading) => cooling.on_reading(*reading),
-            Either::Second(()) => cooling.on_tick(),
+        let pwm = if thermal_handle.is_dangerous() {
+            cooling.on_danger()
+        } else {
+            match &event {
+                Either::First(reading) => cooling.on_reading(*reading),
+                Either::Second(()) => cooling.on_tick(),
+            }
         };
         // The fan is commanded first: `read_rpms` can await a transfer
         // that never completes, and the duty must not wait on it.

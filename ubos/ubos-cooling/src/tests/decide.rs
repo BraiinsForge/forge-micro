@@ -126,18 +126,12 @@ fn the_dangerous_flag_holds_full_until_it_clears_and_a_reading_follows() {
         let mut cooling = Cooling::new(&config, PidTuning::FACTORY);
         let settled = cooling.on_reading(followed(&cooling, Some(COOL)));
 
-        cooling.set_dangerous(true);
-        assert_eq!(cooling.on_tick(), FanPwm::FULL);
+        assert_eq!(cooling.on_danger(), FanPwm::FULL);
         assert_eq!(cooling.state, State::Dangerous);
-        assert_eq!(
-            cooling.on_reading(followed(&cooling, Some(COOL))),
-            FanPwm::FULL
-        );
         assert_eq!(cooling.pid_input(), None);
 
         // The rail is off after the stop, so the fan cools the board
         // until something measures again.
-        cooling.set_dangerous(false);
         assert_eq!(cooling.on_tick(), FanPwm::FULL);
         assert_eq!(cooling.on_reading(followed(&cooling, Some(COOL))), settled);
         assert_ne!(cooling.state, State::Dangerous);
@@ -145,35 +139,30 @@ fn the_dangerous_flag_holds_full_until_it_clears_and_a_reading_follows() {
 }
 
 #[test]
-fn a_reading_takes_the_dangerous_flag_and_none_after_it_keeps_full() {
+fn no_pid_temperature_after_the_dangerous_flag_keeps_full() {
     // The flag arrives in `NoMeasurement`, and the fan stays at full
     // with no PID temperature after the flag.
     let mut cooling = Cooling::new(&default_config(), PidTuning::FACTORY);
     cooling.on_reading(followed(&cooling, None));
     assert_eq!(cooling.state, State::NoMeasurement);
-    cooling.set_dangerous(true);
-    assert_eq!(cooling.on_reading(followed(&cooling, None)), FanPwm::FULL);
+    assert_eq!(cooling.on_danger(), FanPwm::FULL);
     assert_eq!(cooling.state, State::Dangerous);
-    cooling.set_dangerous(false);
     assert_eq!(cooling.on_reading(followed(&cooling, None)), FanPwm::FULL);
     assert_eq!(cooling.state, State::NoMeasurement);
     assert_eq!(cooling.on_tick(), FanPwm::FULL);
 }
 
 #[test]
-fn a_reading_of_another_target_takes_the_dangerous_flag() {
+fn a_reading_of_another_target_does_not_end_dangerous() {
     let mut config = default_config();
     let mut cooling = Cooling::new(&config, PidTuning::FACTORY);
     let hashboard = followed(&cooling, Some(COOL));
     config.cooling.target.source = Source::Chip;
     cooling.reconfigure(&config);
 
-    cooling.set_dangerous(true);
-    assert_eq!(cooling.on_reading(hashboard), FanPwm::FULL);
+    assert_eq!(cooling.on_danger(), FanPwm::FULL);
 
-    // The reading of another target does not end the state, so the
-    // tick keeps the fan at full.
-    cooling.set_dangerous(false);
+    // The tick keeps the fan at full after it.
     assert_eq!(cooling.on_reading(hashboard), FanPwm::FULL);
     assert_eq!(cooling.on_tick(), FanPwm::FULL);
 }

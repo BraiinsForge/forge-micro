@@ -91,8 +91,7 @@ pub(crate) const CONTROL_INTERVAL: Duration = Duration::from_secs(1);
 /// ```
 ///
 /// A reading here is one of the target that the loop follows. A reading
-/// of another target takes the dangerous flag and changes no state
-/// otherwise, see [`Cooling::on_reading`].
+/// of another target changes no state, see [`Cooling::on_reading`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum State {
     /// The PID drives the fan, and this is the temperature of its last
@@ -128,8 +127,6 @@ pub(crate) struct Cooling {
     /// Survives between steps: a control tick in auto raises it to the
     /// floor and otherwise leaves it.
     pub(crate) pwm: FanPwm,
-    /// The dangerous temperature flag, as thermal last published it.
-    dangerous: bool,
 }
 
 impl Cooling {
@@ -147,14 +144,7 @@ impl Cooling {
             config: cooling,
             state: State::NoMeasurement,
             pwm,
-            dangerous: false,
         }
-    }
-
-    /// Take the dangerous temperature flag, which the loop reads before
-    /// each step.
-    pub(crate) fn set_dangerous(&mut self, dangerous: bool) {
-        self.dangerous = dangerous;
     }
 
     /// What the PID follows, for the metrics. `None` under
@@ -193,8 +183,7 @@ impl Cooling {
     /// The temperature the PID follows arrived from thermal. `None`
     /// means no reading of the target's kind is inside the window of the
     /// thermal filter, and the fan keeps its duty. A fixed duty ignores the
-    /// reading. The dangerous temperature flag holds the fan at full over
-    /// both.
+    /// reading.
     ///
     /// The reading names the kind and the statistic thermal selected it by.
     /// Thermal and this loop take a config change on their own schedules, so a
@@ -208,9 +197,6 @@ impl Cooling {
     /// value in either would drive the fan on every tick until its smoother
     /// caught up.
     pub(crate) fn on_reading(&mut self, reading: PidTemperature) -> FanPwm {
-        if self.dangerous {
-            return self.hold_for_danger();
-        }
         let PidTarget {
             source, statistic, ..
         } = self.config.target;
@@ -240,28 +226,24 @@ impl Cooling {
         self.pwm
     }
 
-    /// Hold the fan at full while the dangerous temperature flag is set.
-    fn hold_for_danger(&mut self) -> FanPwm {
+    /// The dangerous temperature flag is set, so the fan runs at full. The
+    /// loop takes this step in place of the two others while the flag is
+    /// set, so the fan answers the flag within one [`CONTROL_INTERVAL`].
+    pub(crate) fn on_danger(&mut self) -> FanPwm {
         self.state = State::Dangerous;
         self.pwm = FanPwm::FULL;
         self.pwm
     }
 
-    /// The control tick, independent of the thermal task: full while the
-    /// dangerous temperature flag is set, so the fan answers the flag
-    /// within one [`CONTROL_INTERVAL`].
-    ///
-    /// Otherwise this tick is fixed mode's only cadence, so a new fixed
-    /// duty reaches the fan within one [`CONTROL_INTERVAL`]. In auto it
-    /// raises the fan to the floor instead, which is what the transition
-    /// out of fixed needs: the PID commands nothing until the next
-    /// reading, so a low fixed duty would otherwise hold for a whole
-    /// sample interval after the operator left fixed mode. A duty above
-    /// the floor stands until that reading.
+    /// The control tick, independent of the thermal task. It is fixed
+    /// mode's only cadence, so a new fixed duty reaches the fan within
+    /// one [`CONTROL_INTERVAL`]. In auto it raises the fan to the floor
+    /// instead, which is what the transition out of fixed needs: the PID
+    /// commands nothing until the next reading, so a low fixed duty
+    /// would otherwise hold for a whole sample interval after the
+    /// operator left fixed mode. A duty above the floor stands until
+    /// that reading.
     pub(crate) fn on_tick(&mut self) -> FanPwm {
-        if self.dangerous {
-            return self.hold_for_danger();
-        }
         // `Dangerous` stands until a reading ends it. A fan that keeps
         // its duty for want of a measurement still takes a new fixed duty
         // and a raised floor.
