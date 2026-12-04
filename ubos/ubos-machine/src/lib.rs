@@ -38,7 +38,7 @@
 //! | [`MachineDescriptor`] | this crate | `MINIMINER_*`, [`HASHNODE`] |
 //! | [`forge_axe::ForgeAxePsuBoard`] | this crate | the one that [`forge_axe::forge_axe_psu`] returns for the PSU an EEPROM names |
 //! | [`ubos_asic::ChipDescriptor`] | `ubos-asic` | one for each chip model, from [`ubos_asic::Chip::chip_descriptor`] |
-//! | [`ubos_psu::BmmPsuDescriptor`], [`ubos_psu::BfmPsuDescriptor`] | `ubos-psu` | the `DEFAULT` of each |
+//! | [`ubos_psu::BmmPsuDescriptor`], [`ubos_psu::BfmPsuDescriptor`], [`ubos_psu::ForgeAxePsuDescriptor`] | `ubos-psu` | the `DEFAULT` of each |
 //! | [`ubos_temperature::SensorDescriptor`] | `ubos-temperature` | none: the `temp` field of a hashboard and the `psu_temp` field of a machine list the sensors |
 //!
 //! A chip, a PSU and a sensor each have a driver, and the descriptor is
