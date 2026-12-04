@@ -143,11 +143,15 @@ impl SessionEnd {
 /// the same pool again.
 pub struct Outages<K> {
     reported: Option<(K, SessionEnd)>,
+    list_empty: bool,
 }
 
 impl<K> Default for Outages<K> {
     fn default() -> Self {
-        Self { reported: None }
+        Self {
+            reported: None,
+            list_empty: false,
+        }
     }
 }
 
@@ -158,6 +162,21 @@ impl<K: Clone + PartialEq> Outages<K> {
     pub fn record_cut_short(&mut self, pool: u8) {
         self.reported = None;
         crate::events::pool_disconnected(pool, LostCause::Config);
+    }
+
+    /// Record that slot 0 has no entry. A config change that keeps the
+    /// list empty records nothing.
+    pub fn list_empty(&mut self) {
+        if !self.list_empty {
+            crate::events::pool_list_empty();
+        }
+        self.list_empty = true;
+    }
+
+    /// Note that the slot has an entry again, so the next empty list
+    /// records.
+    pub fn list_filled(&mut self) {
+        self.list_empty = false;
     }
 
     /// Record that a session of `entry` that the log told as connected

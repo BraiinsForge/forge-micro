@@ -241,6 +241,7 @@ pub async fn run_stratum_session<const N: usize>(
             // are the normal single-pool configuration.
             if slot == 0 {
                 warn!("stratum-client: pool list empty, awaiting config update");
+                outages.list_empty();
             }
             if had_pool {
                 select(
@@ -254,6 +255,7 @@ pub async fn run_stratum_session<const N: usize>(
             continue;
         };
         had_pool = true;
+        outages.list_filled();
 
         let one_session = async {
             // An attempt made before the stack has a link and an address

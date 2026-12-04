@@ -30,6 +30,7 @@ use super::{
 use crate::connector::{ConnectError, SessionError};
 
 const CONNECT_FAILED: u32 = const_fnv1a("pool_connect_failed");
+const LIST_EMPTY: u32 = const_fnv1a("pool_list_empty");
 const DISCONNECTED: u32 = const_fnv1a("pool_disconnected");
 const REFUSED: u32 = const_fnv1a("pool_session_refused");
 
@@ -235,5 +236,17 @@ rusty_fork_test! {
         let mut outages = Outages::default();
         outages.record_served(POOL, &"a", SessionEnd::Rejected(RefusalCause::Authorize));
         assert_eq!(test_util::codes_after(0), [REFUSED]);
+    }
+
+    // A config change that keeps the list empty must not fill the ring.
+    #[test]
+    fn an_empty_list_records_once_until_an_entry_comes() {
+        test_util::install();
+        let mut outages = Outages::<&str>::default();
+        outages.list_empty();
+        outages.list_empty();
+        outages.list_filled();
+        outages.list_empty();
+        assert_eq!(test_util::codes_after(0), [LIST_EMPTY, LIST_EMPTY]);
     }
 }
