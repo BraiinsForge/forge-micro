@@ -58,13 +58,15 @@ pub use extension::{NoExtension, SessionExtension};
 pub use job_ring::{JOB_RING_DEPTH, JobRing, JobSlot, JobSlotError};
 pub use metrics::PoolCountersHandle;
 pub use ntime::{NTIME_ROLL_PERIOD_SECS, NtimeRoll};
-pub use outage::{Outages, RECONNECT_DELAY, SESSION_REJECTED_DELAY, SessionEnd};
+pub use outage::{
+    LostCause, Outages, RECONNECT_DELAY, RefusalCause, SESSION_REJECTED_DELAY, SessionEnd,
+};
 pub use run::{NTIME_ROLL_MAX_SECS, run_stratum_client};
 pub use state::StratumState;
 pub use work::{MAX_EXTRANONCE_2, OutstandingWork, Solution, WorkAssignment};
 pub use work_ring::{WORK_RING_DEPTH, WorkRing};
 
 ubos_events::events! {
-    pool_unreachable(pool: u8) warn = "Pool {} unreachable",
-    pool_rejected(pool: u8)    warn = "Pool {} refused the session",
+    pool_connect_failed(pool: u8, cause: LostCause)       warn = "Pool {} gave no session: {}",
+    pool_session_refused(pool: u8, cause: RefusalCause)   warn = "Pool {} refused the session: {}",
 }

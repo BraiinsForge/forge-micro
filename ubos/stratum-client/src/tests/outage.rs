@@ -24,33 +24,105 @@ use mining_protocol::{Error, SessionRejection};
 use rusty_fork::rusty_fork_test;
 use ubos_events::{const_fnv1a, test_util};
 
-use super::{Outages, RECONNECT_DELAY, SESSION_REJECTED_DELAY, SessionEnd};
+use super::{
+    LostCause, Outages, RECONNECT_DELAY, RefusalCause, SESSION_REJECTED_DELAY, SessionEnd,
+};
 use crate::connector::{ConnectError, SessionError};
 
-const UNREACHABLE: u32 = const_fnv1a("pool_unreachable");
-const REJECTED: u32 = const_fnv1a("pool_rejected");
+const CONNECT_FAILED: u32 = const_fnv1a("pool_connect_failed");
+const REFUSED: u32 = const_fnv1a("pool_session_refused");
 
 /// The number the operator reads for the first pool.
 const POOL: u8 = 1;
 
 #[test]
-fn a_refusal_ends_a_session_as_rejected() {
+fn a_refusal_ends_a_session_as_rejected_and_waits_long() {
     let refused = Error::SessionRejected(SessionRejection::AuthorizeRefused);
     let end = SessionEnd::of(&Err(SessionError::Session(refused)));
-    assert_eq!(end, SessionEnd::Rejected);
+    assert_eq!(end, SessionEnd::Rejected(RefusalCause::Authorize));
     assert_eq!(end.retry_delay(), SESSION_REJECTED_DELAY);
 }
 
+// The rejection split lives twice, in `is_rejection` and in the end of a
+// result, and the retry delay of a caller follows the first.
 #[test]
-fn every_other_result_ends_a_session_as_lost() {
-    for result in [
-        Ok(()),
-        Err(SessionError::Connect(ConnectError::Tcp)),
-        Err(SessionError::Session(Error::Transport)),
+fn the_end_of_a_result_agrees_with_is_rejection() {
+    let mut errors = std::vec![SessionError::Connect(ConnectError::Dns)];
+    errors.extend(
+        [
+            Error::Transport,
+            Error::Busy,
+            Error::BufferTooSmall,
+            Error::Decode,
+            Error::SessionRejected(SessionRejection::SubscribeRefused),
+            Error::AuthFailed,
+            Error::UnknownJobId,
+            Error::NotImplemented,
+            Error::Adapter,
+        ]
+        .map(SessionError::Session),
+    );
+    for error in errors {
+        let rejected = error.is_rejection();
+        let end = SessionEnd::of(&Err(error));
+        assert_eq!(matches!(end, SessionEnd::Rejected(_)), rejected, "{end:?}");
+    }
+}
+
+#[test]
+fn every_other_result_ends_a_session_as_lost_with_its_cause() {
+    for (result, cause) in [
+        (Ok(()), LostCause::Closed),
+        (
+            Err(SessionError::Connect(ConnectError::Dns)),
+            LostCause::Dns,
+        ),
+        (
+            Err(SessionError::Connect(ConnectError::Tcp)),
+            LostCause::Connect,
+        ),
+        (
+            Err(SessionError::Session(Error::Transport)),
+            LostCause::Transport,
+        ),
+        (
+            Err(SessionError::Session(Error::Decode)),
+            LostCause::Protocol,
+        ),
     ] {
         let end = SessionEnd::of(&result);
-        assert_eq!(end, SessionEnd::Lost);
+        assert_eq!(end, SessionEnd::Lost(cause));
         assert_eq!(end.retry_delay(), RECONNECT_DELAY);
+    }
+}
+
+#[test]
+fn a_refusal_ends_a_session_with_the_cause_of_the_refusal() {
+    for (error, cause) in [
+        (Error::AuthFailed, RefusalCause::PoolKey),
+        (
+            Error::SessionRejected(SessionRejection::SubscribeRefused),
+            RefusalCause::Subscribe,
+        ),
+        (
+            Error::SessionRejected(SessionRejection::SetupConnectionError),
+            RefusalCause::SetupConnection,
+        ),
+        (
+            Error::SessionRejected(SessionRejection::OpenMiningChannelError),
+            RefusalCause::OpenChannel,
+        ),
+        (
+            Error::SessionRejected(SessionRejection::ExtranonceTooLarge),
+            RefusalCause::Extranonce,
+        ),
+        (
+            Error::SessionRejected(SessionRejection::VersionRollingRefused),
+            RefusalCause::VersionRolling,
+        ),
+    ] {
+        let end = SessionEnd::of(&Err(SessionError::Session(error)));
+        assert_eq!(end, SessionEnd::Rejected(cause));
     }
 }
 
@@ -61,18 +133,35 @@ rusty_fork_test! {
         test_util::install();
         let mut outages = Outages::default();
         for _ in 0..3 {
-            outages.record(POOL, &"a", SessionEnd::Lost);
+            outages.record(POOL, &"a", SessionEnd::Lost(LostCause::Dns));
         }
-        assert_eq!(test_util::codes_after(0), [UNREACHABLE]);
+        assert_eq!(test_util::codes_after(0), [CONNECT_FAILED]);
     }
 
     #[test]
     fn a_refused_login_records_its_own_event() {
         test_util::install();
         let mut outages = Outages::default();
-        outages.record(POOL, &"a", SessionEnd::Rejected);
-        outages.record(POOL, &"a", SessionEnd::Rejected);
-        assert_eq!(test_util::codes_after(0), [REJECTED]);
+        outages.record(POOL, &"a", SessionEnd::Rejected(RefusalCause::Authorize));
+        outages.record(POOL, &"a", SessionEnd::Rejected(RefusalCause::Authorize));
+        assert_eq!(test_util::codes_after(0), [REFUSED]);
+    }
+
+    // The operator sees which part of the login the pool refused.
+    #[test]
+    fn a_wrong_pool_user_records_the_cause_authorize() {
+        test_util::install();
+        let mut outages = Outages::default();
+        let refused = Error::SessionRejected(SessionRejection::AuthorizeRefused);
+        let end = SessionEnd::of(&Err(SessionError::Session(refused)));
+        outages.record(POOL, &"a", end);
+        let records = test_util::records_after(0);
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].code, REFUSED);
+        assert_eq!(
+            records[0].args[..2],
+            [POOL, RefusalCause::Authorize as u8]
+        );
     }
 
     // The two ends ask the operator for different actions, so a pool that
@@ -81,27 +170,39 @@ rusty_fork_test! {
     fn a_change_of_the_end_records_again() {
         test_util::install();
         let mut outages = Outages::default();
-        outages.record(POOL, &"a", SessionEnd::Rejected);
-        outages.record(POOL, &"a", SessionEnd::Lost);
-        assert_eq!(test_util::codes_after(0), [REJECTED, UNREACHABLE]);
+        outages.record(POOL, &"a", SessionEnd::Rejected(RefusalCause::Authorize));
+        outages.record(POOL, &"a", SessionEnd::Lost(LostCause::Dns));
+        assert_eq!(test_util::codes_after(0), [REFUSED, CONNECT_FAILED]);
     }
 
     #[test]
     fn a_new_entry_records_again() {
         test_util::install();
         let mut outages = Outages::default();
-        outages.record(POOL, &"a", SessionEnd::Lost);
-        outages.record(POOL, &"b", SessionEnd::Lost);
-        assert_eq!(test_util::codes_after(0), [UNREACHABLE, UNREACHABLE]);
+        outages.record(POOL, &"a", SessionEnd::Lost(LostCause::Dns));
+        outages.record(POOL, &"b", SessionEnd::Lost(LostCause::Dns));
+        assert_eq!(test_util::codes_after(0), [CONNECT_FAILED, CONNECT_FAILED]);
+    }
+
+    // A resolver that fails on one attempt and answers on the next gives
+    // a dead pool a new cause each time, which must not fill the ring.
+    #[test]
+    fn a_change_of_the_cause_records_nothing() {
+        test_util::install();
+        let mut outages = Outages::default();
+        outages.record(POOL, &"a", SessionEnd::Lost(LostCause::Dns));
+        outages.record(POOL, &"a", SessionEnd::Lost(LostCause::Connect));
+        outages.record(POOL, &"a", SessionEnd::Lost(LostCause::Transport));
+        assert_eq!(test_util::codes_after(0), [CONNECT_FAILED]);
     }
 
     #[test]
     fn a_session_that_served_a_job_records_its_end_again() {
         test_util::install();
         let mut outages = Outages::default();
-        outages.record(POOL, &"a", SessionEnd::Lost);
+        outages.record(POOL, &"a", SessionEnd::Lost(LostCause::Dns));
         outages.served();
-        outages.record(POOL, &"a", SessionEnd::Lost);
-        assert_eq!(test_util::codes_after(0), [UNREACHABLE, UNREACHABLE]);
+        outages.record(POOL, &"a", SessionEnd::Lost(LostCause::Dns));
+        assert_eq!(test_util::codes_after(0), [CONNECT_FAILED, CONNECT_FAILED]);
     }
 }

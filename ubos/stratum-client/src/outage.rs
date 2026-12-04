@@ -20,10 +20,14 @@
 //! The pool events of a reconnect loop: how a session ended, and one
 //! event for each change of that, so a dead pool does not fill the ring.
 
+use core::mem::discriminant;
+
 use embassy_time::Duration;
+
+use mining_protocol::{Error, SessionRejection};
 use ubos_logging::warn;
 
-use crate::connector::SessionError;
+use crate::connector::{ConnectError, SessionError};
 
 /// Delay between reconnect attempts when the TCP session drops or the
 /// stratum loop returns. Same cadence for every board.
@@ -39,15 +43,55 @@ pub const SESSION_REJECTED_DELAY: Duration = Duration::from_secs(30);
 #[path = "tests/outage.rs"]
 mod tests;
 
+ubos_events::cause! {
+    /// Why a session was lost. `Dns` and `Connect` happen before any
+    /// session exists, so only a record of a failed connect carries them.
+    /// The words only grow at the end, because a record stores the number
+    /// of its word.
+    pub enum LostCause {
+        /// The host name did not resolve.
+        Dns = "dns",
+        /// The connection to the address failed.
+        Connect = "connect",
+        /// The transport failed after it connected.
+        Transport = "transport",
+        /// The pool sent data that the client could not use.
+        Protocol = "protocol",
+        /// The pool closed the session.
+        Closed = "closed",
+    }
+}
+
+ubos_events::cause! {
+    /// What the pool refused. The words only grow at the end, because a
+    /// record stores the number of its word.
+    pub enum RefusalCause {
+        /// The pool refused the subscribe request.
+        Subscribe = "subscribe",
+        /// The pool refused the user of the login.
+        Authorize = "authorize",
+        /// The pool refused the setup of the connection.
+        SetupConnection = "setup_connection",
+        /// The pool refused to open a channel.
+        OpenChannel = "open_channel",
+        /// The pool gave an extranonce that is too large.
+        Extranonce = "extranonce",
+        /// The pool gave no version rolling.
+        VersionRolling = "version_rolling",
+        /// The key of the pool failed the check.
+        PoolKey = "pool_key",
+    }
+}
+
 /// How a session ended, as the operator acts on it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SessionEnd {
     /// The pool answered and refused the session, so the operator
     /// corrects the login.
-    Rejected,
+    Rejected(RefusalCause),
     /// The transport or the protocol failed, or the pool closed the
     /// session, so the operator looks at the network and the address.
-    Lost,
+    Lost(LostCause),
 }
 
 impl SessionEnd {
@@ -55,8 +99,27 @@ impl SessionEnd {
     #[must_use]
     pub fn of(result: &Result<(), SessionError>) -> Self {
         match result {
-            Err(error) if error.is_rejection() => Self::Rejected,
-            _ => Self::Lost,
+            Ok(()) => Self::Lost(LostCause::Closed),
+            Err(SessionError::Connect(ConnectError::Dns)) => Self::Lost(LostCause::Dns),
+            Err(SessionError::Connect(ConnectError::Tcp)) => Self::Lost(LostCause::Connect),
+            Err(SessionError::Session(error)) => match error {
+                Error::Transport => Self::Lost(LostCause::Transport),
+                Error::AuthFailed => Self::Rejected(RefusalCause::PoolKey),
+                Error::SessionRejected(cause) => Self::Rejected(match cause {
+                    SessionRejection::SubscribeRefused => RefusalCause::Subscribe,
+                    SessionRejection::AuthorizeRefused => RefusalCause::Authorize,
+                    SessionRejection::SetupConnectionError => RefusalCause::SetupConnection,
+                    SessionRejection::OpenMiningChannelError => RefusalCause::OpenChannel,
+                    SessionRejection::ExtranonceTooLarge => RefusalCause::Extranonce,
+                    SessionRejection::VersionRollingRefused => RefusalCause::VersionRolling,
+                }),
+                Error::Busy
+                | Error::BufferTooSmall
+                | Error::Decode
+                | Error::UnknownJobId
+                | Error::NotImplemented
+                | Error::Adapter => Self::Lost(LostCause::Protocol),
+            },
         }
     }
 
@@ -65,8 +128,8 @@ impl SessionEnd {
     #[must_use]
     pub const fn retry_delay(self) -> Duration {
         match self {
-            Self::Rejected => SESSION_REJECTED_DELAY,
-            Self::Lost => RECONNECT_DELAY,
+            Self::Rejected(_) => SESSION_REJECTED_DELAY,
+            Self::Lost(_) => RECONNECT_DELAY,
         }
     }
 }
@@ -94,20 +157,23 @@ impl<K: Clone + PartialEq> Outages<K> {
     }
 
     /// Record that a session of `entry` ended with `end`, as pool `pool`
-    /// of the operator. An end that the last event told of the same
-    /// entry records nothing.
+    /// of the operator. A refusal after a refusal of the same entry
+    /// records nothing, and a loss after a loss the same, because a dead
+    /// pool whose cause changes with each attempt would fill the ring.
     pub fn record(&mut self, pool: u8, entry: &K, end: SessionEnd) {
-        if matches!(&self.reported, Some((told, last)) if told == entry && *last == end) {
+        if matches!(&self.reported, Some((told, last))
+            if told == entry && discriminant(last) == discriminant(&end))
+        {
             return;
         }
         match end {
-            SessionEnd::Rejected => {
+            SessionEnd::Rejected(cause) => {
                 warn!("stratum-client: pool {} refused the session", pool);
-                crate::events::pool_rejected(pool);
+                crate::events::pool_session_refused(pool, cause);
             }
-            SessionEnd::Lost => {
+            SessionEnd::Lost(cause) => {
                 warn!("stratum-client: pool {} unreachable", pool);
-                crate::events::pool_unreachable(pool);
+                crate::events::pool_connect_failed(pool, cause);
             }
         }
         self.reported = Some((entry.clone(), end));
