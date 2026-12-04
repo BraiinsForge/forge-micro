@@ -2053,7 +2053,7 @@
                 "type": "null"
               }
             ],
-            "description": "The kind of reading the cooling PID follows, or `null` under a\nfixed duty and while a hold keeps the PID from the fan."
+            "description": "The kind of reading the cooling PID follows, or `null` under a\nfixed duty, without a PID temperature and under the dangerous\ntemperature flag."
           }
         },
         "required": [
