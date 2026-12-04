@@ -131,9 +131,9 @@ back to the best available slot (see the work-scheduler section).
 ### `run_stratum_client` / `run_stratum_session` (stratum-client)
 
 Both take a `PoolHandle` instead of `&'static AsicSession`, plus the
-slot index. The session loop shape, a `select4` over the drive, the
-solution, the work tick and the session extension's wake, is
-unchanged by switching, which added nothing to it:
+slot index. The session loop shape, a `select5` over the drive, the
+solution, the work tick, the session extension's wake and the connected
+hold, is unchanged by switching, which added nothing to it:
 
 - `set_pool_alive(slot, ...)` replaces the hardcoded
   `PRIMARY_POOL_INDEX`.
@@ -709,7 +709,7 @@ pools are configured.
   packed into the id's top bits, activation signal + republish select
   arm so a switch takes effect under `ntime_roll_period = None`):
   consumer-side selection makes all of that machinery unnecessary —
-  sessions stay policy-free, the session loop keeps its select4, and
+  sessions stay policy-free, the session loop keeps its select, and
   no bits are packed into ids. Costs one watch per slot and a
   slot-aware dispatch path in `ubos-mining`, which is where the
   decision belongs anyway.

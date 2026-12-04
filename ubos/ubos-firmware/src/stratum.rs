@@ -314,16 +314,17 @@ pub async fn run_stratum_session<const N: usize>(
                 log_session_error(slot, error);
             }
             let end = SessionEnd::of(&result);
-            // A session that held a job was serving work, so its end is the
-            // pool going down and the chains moving to a backup pool.
-            if state.job_ring.current().is_some() {
-                outages.served();
-            }
+            // The log told a session that held a job past the hold as
+            // connected, so its end is the pool going down.
             if let Ok(pool) = u8::try_from(slot + 1) {
-                outages.record(pool, &entry, end);
+                if state.connected {
+                    outages.record_served(pool, &entry, end);
+                } else {
+                    outages.record(pool, &entry, end);
+                }
             }
             // The end is told, so a config change during the delay below
-            // must not read this session as one cut short while serving.
+            // must not read this session as one cut short while connected.
             state.restart();
             Timer::after(end.retry_delay()).await;
         };
@@ -336,11 +337,14 @@ pub async fn run_stratum_session<const N: usize>(
             .await,
             Either3::Second(_)
         ) {
-            // A session cut short while it served a job never reached its
-            // own end, and the next failure of this pool is the pool going
-            // down.
-            if state.job_ring.current().is_some() {
-                outages.served();
+            // A session cut short while connected never reached its own
+            // end. The restart keeps a second change, which comes before
+            // the next session starts, from telling the end twice.
+            if state.connected
+                && let Ok(pool) = u8::try_from(slot + 1)
+            {
+                outages.record_cut_short(pool);
+                state.restart();
             }
             info!("stratum-client: pool {} config changed, reconnecting", slot);
         }

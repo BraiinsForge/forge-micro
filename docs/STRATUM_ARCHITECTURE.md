@@ -51,15 +51,16 @@ disagree, the code wins and this file needs a patch.
    │      [crate: stratum-client — protocol-agnostic from here on]       │
    │                                                                     │
    │   ┌─────────────────────────────────────────────────────────┐       │
-   │   │ run_stratum_client — one loop per pool session, four    │       │
+   │   │ run_stratum_client — one loop per pool session, five    │       │
    │   │ wake sources (asic = PoolHandle for this pool's slot)   │       │
    │   │   loop {                                                │       │
    │   │     offer extension.outbound() → client.send_extension  │       │
-   │   │     select4(                                            │       │
+   │   │     select5(                                            │       │
    │   │       client.drive(t)       → client.accept(state, ext) │       │
    │   │       asic.take_solution()  → handle_solution(state)    │       │
    │   │       work_ticker → state.publish_work(asic, step)      │       │
    │   │       wake (ext deadline)   → extension.tick()          │       │
+   │   │       hold_over             → record pool_connected     │       │
    │   │     )                                                   │       │
    │   │   }                                                     │       │
    │   └─────────────────────────────────────────────────────────┘       │
@@ -254,10 +255,11 @@ pool job never has the key it is still echoing retired under it.
 
 | Loop | Period | Driver |
 |------|--------|--------|
-| Pool I/O | event-driven | network bytes arriving / Solution arriving in `select4` |
+| Pool I/O | event-driven | network bytes arriving / Solution arriving in `select5` |
 | Stratum visitor dispatch | per frame | inside `accept()` |
-| Work publish | 1 Hz with `NtimeRoll::Host`, once per job with `Chip` | `work_ticker` arm of the same `select4` loop |
-| Extension wake | the extension's deadline while it has no pending frame | fourth arm of `select4` |
+| Work publish | 1 Hz with `NtimeRoll::Host`, once per job with `Chip` | `work_ticker` arm of the same `select5` loop |
+| Extension wake | the extension's deadline while it has no pending frame | fourth arm of `select5` |
+| Connected hold | once per session, `CONNECTED_HOLD` after the first job | fifth arm of `select5` |
 | Pool counter push | 2 s | `PoolHandle::push_counters_periodically`, selected beside each session by the pool session task |
 | ASIC poll for work change | ~100 ms | yield boundary in CPU mock; polling cadence in real driver |
 | ASIC produces solutions | as found | non-blocking `try_send` into the channel |
@@ -310,7 +312,7 @@ mining dispatch. `SessionExtension` in `stratum-client` is the hook
 the loop drives. The loop tells it when the session connects and as
 which user, hands it each foreign frame, offers the frame it holds to
 the adapter when no share waits for the slot, and wakes it at its own
-deadline through the fourth arm of `select4` while it holds no frame.
+deadline through the fourth arm of `select5` while it holds no frame.
 A session that carries nothing names `NoExtension`. The adapter never
 reads a frame it carries, so the protocol stays with the code that
 owns it.

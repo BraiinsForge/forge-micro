@@ -62,9 +62,24 @@ pub struct StratumState {
     /// The version-rolling mask the pool granted, zero until the
     /// connection handshake reports one.
     pub version_mask: u32,
+    /// Set once the event log told this session as connected, so that its
+    /// end records as a disconnect.
+    pub connected: bool,
+}
+
+/// The number the operator reads for `slot`, or `None` for a slot past
+/// what the number holds.
+pub(crate) fn pool_number(slot: usize) -> Option<u8> {
+    u8::try_from(slot + 1).ok()
 }
 
 impl StratumState {
+    /// The number the operator reads for this slot, or `None` for a slot
+    /// past what the number holds.
+    pub(crate) fn pool(&self) -> Option<u8> {
+        pool_number(self.slot)
+    }
+
     /// Build the next `WorkAssignment` from the current ring slot,
     /// record an `OutstandingWork` so the eventual `Solution` can be
     /// translated back to a `Share`, and publish into the handle's slot.
@@ -150,6 +165,7 @@ impl StratumState {
             next_assignment_id: 0,
             slot: slot.min(POOL_INDEX_SPACE - 1),
             version_mask: 0,
+            connected: false,
         }
     }
 

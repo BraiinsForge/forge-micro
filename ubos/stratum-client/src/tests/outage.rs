@@ -30,6 +30,7 @@ use super::{
 use crate::connector::{ConnectError, SessionError};
 
 const CONNECT_FAILED: u32 = const_fnv1a("pool_connect_failed");
+const DISCONNECTED: u32 = const_fnv1a("pool_disconnected");
 const REFUSED: u32 = const_fnv1a("pool_session_refused");
 
 /// The number the operator reads for the first pool.
@@ -197,12 +198,42 @@ rusty_fork_test! {
     }
 
     #[test]
-    fn a_session_that_served_a_job_records_its_end_again() {
+    fn a_session_cut_short_records_disconnected_and_its_next_end() {
         test_util::install();
         let mut outages = Outages::default();
         outages.record(POOL, &"a", SessionEnd::Lost(LostCause::Dns));
-        outages.served();
+        outages.record_cut_short(POOL);
         outages.record(POOL, &"a", SessionEnd::Lost(LostCause::Dns));
-        assert_eq!(test_util::codes_after(0), [CONNECT_FAILED, CONNECT_FAILED]);
+        assert_eq!(
+            test_util::codes_after(0),
+            [CONNECT_FAILED, DISCONNECTED, CONNECT_FAILED]
+        );
+        let records = test_util::records_after(0);
+        assert_eq!(records[1].args[..2], [POOL, LostCause::Config as u8]);
+    }
+
+    // The hold of the session loop limits how often a pool is told as
+    // connected, so each end of such a session records.
+    #[test]
+    fn a_session_told_as_connected_records_disconnected_then_one_failure() {
+        test_util::install();
+        let mut outages = Outages::default();
+        outages.record_served(POOL, &"a", SessionEnd::Lost(LostCause::Transport));
+        outages.record_served(POOL, &"a", SessionEnd::Lost(LostCause::Transport));
+        for _ in 0..3 {
+            outages.record(POOL, &"a", SessionEnd::Lost(LostCause::Transport));
+        }
+        assert_eq!(
+            test_util::codes_after(0),
+            [DISCONNECTED, DISCONNECTED, CONNECT_FAILED]
+        );
+    }
+
+    #[test]
+    fn a_refusal_after_a_served_job_records_as_a_refusal() {
+        test_util::install();
+        let mut outages = Outages::default();
+        outages.record_served(POOL, &"a", SessionEnd::Rejected(RefusalCause::Authorize));
+        assert_eq!(test_util::codes_after(0), [REFUSED]);
     }
 }

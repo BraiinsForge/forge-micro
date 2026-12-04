@@ -749,6 +749,53 @@ rusty_fork_test! {
 }
 
 rusty_fork_test! {
+    // A pool that sends jobs and drops the session before the hold is over
+    // is not connected, so a pool that does it on each attempt records
+    // nothing here.
+    #[test]
+    fn a_session_that_ends_before_the_hold_records_nothing() {
+        ubos_events::test_util::install();
+        let asic = AsicSession::new();
+        run_feed(
+            &asic,
+            &[Feed::Idle, Feed::Job(1), Feed::Job(2), Feed::Idle],
+            None,
+        );
+        assert_eq!(ubos_events::test_util::codes_after(0), []);
+    }
+}
+
+rusty_fork_test! {
+    // The first tick of the ticker comes one second after the job, which
+    // is past the hold of this test.
+    #[test]
+    fn a_session_that_holds_a_job_past_the_hold_records_pool_connected_once() {
+        const HOLD: Duration = Duration::from_millis(10);
+        ubos_events::test_util::install();
+        let asic = AsicSession::new();
+        let feed = [Feed::Job(1), Feed::UntilPublished(2)];
+        let mut client = FeedClient::new(&asic, &feed);
+        let mut state = StratumState::new(0);
+        let result = super::run_stratum_client_inner(
+            &mut client,
+            &mut NullTransport,
+            asic.pool_handle(0),
+            &mut state,
+            Some(0),
+            &mut NoExtension,
+            HOLD,
+        )
+        .block_on_mock();
+        assert_eq!(result, Err(Error::Transport));
+        assert!(state.connected);
+        let records = ubos_events::test_util::records_after(0);
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].code, ubos_events::const_fnv1a("pool_connected"));
+        assert_eq!(records[0].args[0], 1);
+    }
+}
+
+rusty_fork_test! {
     // A period of zero is run as one second, and each tick republishes the
     // current job with ntime one second further on.
     #[test]

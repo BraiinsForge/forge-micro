@@ -35,11 +35,11 @@
 //!
 //! Single-task design: drive / accept / submit / work-generation and
 //! the session extension's wake all multiplex through
-//! `embassy_futures::select4`. No mutex over `StratumState` because
+//! `embassy_futures::select5`. No mutex over `StratumState` because
 //! nothing else holds a borrow.
 
-use embassy_futures::select::{Either4, select4};
-use embassy_time::{Duration, Ticker, Timer};
+use embassy_futures::select::{Either5, select5};
+use embassy_time::{Duration, Instant, Ticker, Timer};
 use embedded_io_async::{Read, Write};
 use mining_protocol::{
     DriveEvent, Error, ExtensionFrame, JobId, MiningClient, MiningClientVisitor, MiningJob,
@@ -66,6 +66,11 @@ mod tests;
 /// similar cap. Bounding the offset here keeps a wedged stratum task
 /// from drifting `ntime` into rejection territory.
 pub const NTIME_ROLL_MAX_SECS: u32 = 7_200;
+
+/// How long a session holds a job before the event log tells the pool as
+/// connected. A pool that sends a job and drops the session on each
+/// attempt then records as one pool that failed, and cannot fill the ring.
+const CONNECTED_HOLD: Duration = Duration::from_secs(60);
 
 /// Run the integration loop until the transport errors.
 ///
@@ -134,6 +139,7 @@ where
         state,
         ntime_roll_period_secs,
         extension,
+        CONNECTED_HOLD,
     )
     .await;
     asic.set_alive(false);
@@ -150,10 +156,11 @@ where
 /// bookkeeping to the wrapper, so a new `return` added inside cannot
 /// forget it.
 ///
-/// The six parameters are peers: the client is the protocol adapter,
-/// the transport is the socket, the ASIC handle is where work goes, the
-/// state is the visitor, and the extension is the protocol riding the
-/// session, if any. The caller owns each separately.
+/// The first six parameters are peers: the client is the protocol
+/// adapter, the transport is the socket, the ASIC handle is where work
+/// goes, the state is the visitor, and the extension is the protocol
+/// riding the session, if any. The caller owns each separately.
+/// `connected_hold` is [`CONNECTED_HOLD`], which a test shortens.
 async fn run_stratum_client_inner<C, T, const N: usize, const CHAINS: usize>(
     client: &mut C,
     transport: &mut T,
@@ -161,6 +168,7 @@ async fn run_stratum_client_inner<C, T, const N: usize, const CHAINS: usize>(
     state: &mut StratumState,
     ntime_roll_period_secs: Option<u32>,
     extension: &mut dyn SessionExtension,
+    connected_hold: Duration,
 ) -> Result<(), Error>
 where
     C: MiningClient,
@@ -178,6 +186,7 @@ where
 
     let mut last_published: Option<JobId> = None;
     let mut pending_solution = None;
+    let mut connected_due: Option<Instant> = None;
 
     loop {
         pending_solution = pending_solution.or_else(|| asic.try_take_solution());
@@ -213,6 +222,12 @@ where
                 None => core::future::pending::<()>().await,
             }
         };
+        let hold_over = async {
+            match connected_due.filter(|_| !state.connected) {
+                Some(at) => Timer::at(at).await,
+                None => core::future::pending::<()>().await,
+            }
+        };
         let solution = async {
             if pending_solution.is_some() {
                 core::future::pending::<()>().await;
@@ -220,13 +235,19 @@ where
             asic.take_solution().await
         };
 
-        match select4(client.drive(transport), solution, tick, wake).await {
-            Either4::First(drive_result) => {
+        match select5(client.drive(transport), solution, tick, wake, hold_over).await {
+            Either5::First(drive_result) => {
                 if drive_result? == DriveEvent::OutboundFlushed {
                     continue;
                 }
                 client.accept(&mut SessionVisitor { state, extension });
-                asic.set_alive(state.job_ring.current().is_some());
+                let alive = state.job_ring.current().is_some();
+                asic.set_alive(alive);
+                // The hold starts at the first job of the session,
+                // because a socket without work is not a pool.
+                if alive && connected_due.is_none() {
+                    connected_due = Some(Instant::now() + connected_hold);
+                }
                 if asic.counters() != pushed {
                     pushed = asic.push_counters();
                 }
@@ -238,14 +259,20 @@ where
                     last_published = Some(current_job_id);
                 }
             }
-            Either4::Second(solution) => {
+            Either5::Second(solution) => {
                 pending_solution = Some(solution);
             }
-            Either4::Third(()) => {
+            Either5::Third(()) => {
                 state.publish_work(asic, 1);
             }
-            Either4::Fourth(()) => {
+            Either5::Fourth(()) => {
                 extension.tick();
+            }
+            Either5::Fifth(()) => {
+                state.connected = true;
+                if let Some(pool) = state.pool() {
+                    crate::events::pool_connected(pool);
+                }
             }
         }
     }

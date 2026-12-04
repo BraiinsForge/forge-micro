@@ -59,6 +59,8 @@ ubos_events::cause! {
         Protocol = "protocol",
         /// The pool closed the session.
         Closed = "closed",
+        /// A change of the config ended the session.
+        Config = "config",
     }
 }
 
@@ -150,10 +152,23 @@ impl<K> Default for Outages<K> {
 }
 
 impl<K: Clone + PartialEq> Outages<K> {
-    /// Forget the last event, because the session served a job and its
-    /// end is the pool going down.
-    pub fn served(&mut self) {
+    /// Record that a change of the config cut short a session that the
+    /// log told as connected. The next failure of the pool then records
+    /// again, because it is the pool going down.
+    pub fn record_cut_short(&mut self, pool: u8) {
         self.reported = None;
+        crate::events::pool_disconnected(pool, LostCause::Config);
+    }
+
+    /// Record that a session of `entry` that the log told as connected
+    /// ended with `end`. The next failure of the pool then records again,
+    /// because it is the pool going down.
+    pub fn record_served(&mut self, pool: u8, entry: &K, end: SessionEnd) {
+        self.reported = None;
+        match end {
+            SessionEnd::Lost(cause) => crate::events::pool_disconnected(pool, cause),
+            SessionEnd::Rejected(_) => self.record(pool, entry, end),
+        }
     }
 
     /// Record that a session of `entry` ended with `end`, as pool `pool`
