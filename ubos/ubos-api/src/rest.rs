@@ -132,6 +132,31 @@ const CONFIG_RESPONSE_BUFFER_SIZE: usize = 3072;
 /// request answers 413.
 const BODY_READ_BUFFER_SIZE: usize = CONFIG_RESPONSE_BUFFER_SIZE;
 
+ubos_events::cause! {
+    /// Why `POST /api/config` refused an update. The words only grow at the
+    /// end, because a record stores the number of its word.
+    #[cfg_attr(feature = "defmt", derive(defmt::Format))]
+    pub enum ConfigRejection {
+        /// The body is not a config update.
+        Json = "invalid_json",
+        /// The update does not pass validation.
+        Value = "invalid_value",
+        /// The body does not fit the read buffer.
+        TooLarge = "too_large",
+    }
+}
+
+/// Records the rejection of a body that does not fit the read buffer, for
+/// the one endpoint whose rejections are events.
+fn record_oversized_body(outcome: &DispatchOutcome) {
+    if matches!(
+        outcome,
+        DispatchOutcome::Found(Endpoint::Dashboard(Dashboard::ConfigUpdate))
+    ) {
+        crate::events::config_update_rejected(ConfigRejection::TooLarge);
+    }
+}
+
 pub struct RestApiService {
     /// The control board's product name, e.g. `"W6100-EVB-Pico2"`.
     pub(crate) board_name: &'static str,
@@ -328,6 +353,7 @@ impl RestApiService {
             serde_json_core::de::from_slice::<ubos_config::ConfigUpdate>(body)
         else {
             warn!("config: rejected POST /api/config with invalid JSON");
+            crate::events::config_update_rejected(ConfigRejection::Json);
             return write_message(
                 connection,
                 Status::BAD_REQUEST.with_message("invalid config update JSON"),
@@ -348,6 +374,7 @@ impl RestApiService {
 
         if let Err(reason) = update.validate(&current, self.bounds) {
             warn!("config: rejected POST /api/config: {}", reason);
+            crate::events::config_update_rejected(ConfigRejection::Value);
             return write_message(connection, Status::BAD_REQUEST.with_message(reason)).await;
         }
 
@@ -423,19 +450,18 @@ impl Service for RestApiService {
         // oversized payload returns 413 without consuming the token.
         let mut body_buffer = [0u8; BODY_READ_BUFFER_SIZE];
         let body: &[u8] = if is_mutating && !streams_body {
-            match read_body(connection, &mut body_buffer, content_length).await {
-                Some(bytes) => bytes,
-                None => {
-                    return write_status_only(
-                        connection,
-                        Status::PAYLOAD_TOO_LARGE,
-                        "text/plain",
-                        &[],
-                        b"payload too large",
-                    )
-                    .await;
-                }
-            }
+            let Some(bytes) = read_body(connection, &mut body_buffer, content_length).await else {
+                record_oversized_body(&outcome);
+                return write_status_only(
+                    connection,
+                    Status::PAYLOAD_TOO_LARGE,
+                    "text/plain",
+                    &[],
+                    b"payload too large",
+                )
+                .await;
+            };
+            bytes
         } else {
             &[]
         };

@@ -63,3 +63,5 @@ ubos-http         = { workspace = true, default-features = false, features = ["m
 ubos-thermal = { workspace = true, default-features = false, features = ["test-util"] }
 # The start tests publish the lifecycle status of mining as the miner does.
 ubos-mining  = { workspace = true, default-features = false, features = ["test-util"] }
+# The tests read the events that a request records.
+ubos-events  = { workspace = true, default-features = false, features = ["test-util"] }

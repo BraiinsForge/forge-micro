@@ -50,8 +50,8 @@ pub use ota::{
     register_ota_target,
 };
 pub use rest::{
-    PATH_PREFIX, REST_API_SERVICE, RestApiService, run_ota_session_watchdog, run_sync_credentials,
-    seed_api_credentials,
+    ConfigRejection, PATH_PREFIX, REST_API_SERVICE, RestApiService, run_ota_session_watchdog,
+    run_sync_credentials, seed_api_credentials,
 };
 
 #[cfg(all(test, feature = "schema"))]
@@ -74,4 +74,5 @@ ubos_events::events! {
     user_requested_start()      info = "User requested mining start",
     user_restart()              warn = "User-requested restart",
     user_cleared_thermal_halt() warn = "User cleared the dangerous-temperature stop",
+    config_update_rejected(cause: ConfigRejection) warn = "A config update was rejected: {}",
 }

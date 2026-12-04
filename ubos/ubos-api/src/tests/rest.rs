@@ -33,6 +33,7 @@ use ubos_core::units::{
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
+use crate::ConfigRejection;
 use crate::board::{
     BASIC_ROOT, BOARD, LAN_PEER, MINING_INFO, Task, body, get, panic_message, poll, post, request,
     service, settle, stop_reasons,
@@ -43,6 +44,7 @@ use crate::rest::{API_INFO_BODY_BUFFER_SIZE, CONFIG_RESPONSE_BUFFER_SIZE};
 use crate::schema::info::{ApiInfo, ApiInfoChain, ApiInfoOta};
 use crate::schema::state::{ApiChainState, ApiMiningState, ApiStopReason};
 use rusty_fork::rusty_fork_test;
+use ubos_events::Cause as _;
 use ubos_http::Method;
 use ubos_manager::{Message, StopReason, StopReasons};
 use ubos_mining::MiningState;
@@ -1254,6 +1256,27 @@ rusty_fork_test! {
             "{\"message\":\"api.username must not be empty\"}"
         );
         assert_eq!(committed(), before);
+    }
+
+    #[test]
+    fn a_rejected_config_update_records_its_cause() {
+        ubos_events::test_util::install();
+        post("/api/config", b"{\"api\":");
+        post("/api/config", b"{\"api\":{\"username\":\"\",\"password\":\"\"}}");
+        post("/api/config", &std::vec![b'x'; CONFIG_RESPONSE_BUFFER_SIZE + 1]);
+        settle();
+        let causes: std::vec::Vec<u8> = ubos_events::test_util::records_after(0)
+            .iter()
+            .map(|record| record.args[0])
+            .collect();
+        assert_eq!(
+            causes,
+            [
+                ConfigRejection::Json.code(),
+                ConfigRejection::Value.code(),
+                ConfigRejection::TooLarge.code(),
+            ]
+        );
     }
 
     #[test]
