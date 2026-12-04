@@ -20,6 +20,7 @@
 //! Tests of work publication, session teardown and outbound arbitration.
 
 use super::*;
+use crate::tests_doubles::BlockOnMock as _;
 use embassy_time::{Duration, Instant};
 use rusty_fork::rusty_fork_test;
 
@@ -204,14 +205,14 @@ rusty_fork_test! {
         let receiver = asic.work_receiver(0).expect("slot 0 has a receiver");
         assert!(receiver.contains_value());
 
-        let result = embassy_futures::block_on(run_stratum_client(
+        let result = run_stratum_client(
             &mut FailingClient::new(Error::Transport),
             &mut NullTransport,
             asic.pool_handle(0),
             &mut state,
             None,
             &mut NoExtension,
-        ));
+        ).block_on_mock();
 
         assert_eq!(result, Err(Error::Transport));
         assert!(!receiver.contains_value());
@@ -476,14 +477,15 @@ fn run_script_refusing(steps: &[DriveStep], submit_error: Option<Error>) -> heap
         remaining: 2,
         results: heapless::Vec::new(),
     };
-    let result = embassy_futures::block_on(run_stratum_client(
+    let result = run_stratum_client(
         &mut client,
         &mut NullTransport,
         asic.pool_handle(0),
         &mut state,
         None,
         &mut extension,
-    ));
+    )
+    .block_on_mock();
     assert_eq!(result, Err(Error::Transport));
     assert_eq!(extension.results.as_slice(), &[Ok(()), Ok(())]);
     assert!(asic.pool_handle(0).try_take_solution().is_none());
@@ -703,14 +705,15 @@ fn run_feed<'a>(
 ) -> FeedClient<'a> {
     let mut client = FeedClient::new(asic, feed);
     let mut state = StratumState::new(0);
-    let result = embassy_futures::block_on(run_stratum_client(
+    let result = run_stratum_client(
         &mut client,
         &mut NullTransport,
         asic.pool_handle(0),
         &mut state,
         ntime_roll_period_secs,
         &mut NoExtension,
-    ));
+    )
+    .block_on_mock();
     assert_eq!(result, Err(Error::Transport));
     client
 }
@@ -815,14 +818,15 @@ fn run_timed(
         occupied,
         ..ScriptedClient::new(&asic, steps)
     };
-    let result = embassy_futures::block_on(run_stratum_client(
+    let result = run_stratum_client(
         &mut client,
         &mut NullTransport,
         asic.pool_handle(0),
         &mut state,
         None,
         extension,
-    ));
+    )
+    .block_on_mock();
     assert_eq!(result, Err(Error::Transport));
     client.submitted
 }

@@ -19,8 +19,33 @@
 
 //! Test doubles that the tests of several modules share.
 
+use core::future::Future;
+use core::pin::pin;
+use core::task::Poll;
+use embassy_time::{Duration, MockDriver};
 use embedded_io_async::{Read, Write};
 use mining_protocol::{DriveEvent, Error, MiningClient, MiningClientVisitor, Share};
+
+/// How far the clock moves each time a future is still pending.
+const CLOCK_STEP: Duration = Duration::from_millis(1);
+
+/// Run a future on the mock clock.
+pub(crate) trait BlockOnMock: Future + Sized {
+    /// Poll `self` to completion, and move the mock clock by `CLOCK_STEP`
+    /// each time it is pending, so a timer inside it ends with no real
+    /// wait.
+    fn block_on_mock(self) -> Self::Output {
+        let mut future = pin!(self);
+        loop {
+            if let Poll::Ready(output) = embassy_futures::poll_once(future.as_mut()) {
+                return output;
+            }
+            MockDriver::get().advance(CLOCK_STEP);
+        }
+    }
+}
+
+impl<F: Future> BlockOnMock for F {}
 
 /// A transport that carries nothing, for a client that never uses it.
 pub(crate) struct NullTransport;

@@ -21,6 +21,7 @@
 //! and for how one session attempt reaches each side of it.
 
 use super::*;
+use crate::tests_doubles::BlockOnMock as _;
 use rusty_fork::rusty_fork_test;
 
 use crate::asic_session::AsicSession;
@@ -76,14 +77,15 @@ fn attempt(reachable: bool) -> (Result<(), SessionError<Unreachable>>, u32) {
     let asic: AsicSession = AsicSession::new();
     let mut state = StratumState::new(0);
     let mut client = FailingClient::new(Error::SessionRejected(SessionRejection::AuthorizeRefused));
-    let result = embassy_futures::block_on(run_stratum_session(
+    let result = run_stratum_session(
         &mut ScriptedConnector { reachable },
         &mut client,
         asic.pool_handle(0),
         &mut state,
         None,
         &mut NoExtension,
-    ));
+    )
+    .block_on_mock();
     (result, client.handshakes)
 }
 
