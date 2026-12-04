@@ -495,6 +495,11 @@ pub fn mark_booted<const FLASH_SIZE: usize>(flash: &'static SharedFlashMutex<FLA
             info!("OTA boot: bootloader swapped in a new image, confirming");
             true
         }
+        Ok(State::Revert) => {
+            info!("OTA boot: bootloader reverted an image that was not confirmed");
+            record_confirm(ConfirmOutcome::Reverted);
+            false
+        }
         Ok(state) => {
             info!("OTA boot: bootloader state {:?}", state);
             false

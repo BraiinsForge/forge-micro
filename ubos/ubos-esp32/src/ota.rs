@@ -316,7 +316,12 @@ pub fn confirm_running(flash: EspSharedFlash) {
             info!("OTA boot: image was pending verify, confirmed");
             record_confirm(ConfirmOutcome::Confirmed);
         }
-        Ok(state) => info!("OTA boot: image state {:?}", defmt::Debug2Format(&state)),
+        Ok(state) => {
+            info!("OTA boot: image state {:?}", defmt::Debug2Format(&state));
+            if state == OtaImageState::Aborted {
+                record_confirm(ConfirmOutcome::Reverted);
+            }
+        }
         Err((step, error)) => {
             warn!(
                 "OTA boot: {} failed: {:?}",

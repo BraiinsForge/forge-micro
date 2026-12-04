@@ -118,4 +118,48 @@ rusty_fork_test! {
             [const_fnv1a("ota_confirmed"), const_fnv1a("ota_confirm_failed")]
         );
     }
+
+    #[test]
+    fn a_revert_is_recorded_once() {
+        test_util::install();
+        record_confirm(ConfirmOutcome::Reverted);
+        record_confirm(ConfirmOutcome::Reverted);
+
+        assert_eq!(test_util::codes_after(0), [const_fnv1a("ota_reverted")]);
+    }
+
+    #[test]
+    fn a_revert_after_an_update_is_recorded_again() {
+        test_util::install();
+        record_confirm(ConfirmOutcome::Reverted);
+        ota_session().begin();
+        record_confirm(ConfirmOutcome::Reverted);
+
+        assert_eq!(
+            test_util::codes_after(0),
+            [
+                const_fnv1a("ota_reverted"),
+                const_fnv1a("ota_started"),
+                const_fnv1a("ota_reverted")
+            ]
+        );
+    }
+
+    // The scan reads the ring in batches, so the revert has to be found
+    // behind more records than one batch holds.
+    #[test]
+    fn a_revert_behind_many_records_is_recorded_once() {
+        test_util::install();
+        record_confirm(ConfirmOutcome::Reverted);
+        for _ in 0..40 {
+            record_confirm(ConfirmOutcome::Confirmed);
+        }
+        record_confirm(ConfirmOutcome::Reverted);
+
+        let reverts = test_util::codes_after(0)
+            .into_iter()
+            .filter(|code| *code == const_fnv1a("ota_reverted"))
+            .count();
+        assert_eq!(reverts, 1);
+    }
 }

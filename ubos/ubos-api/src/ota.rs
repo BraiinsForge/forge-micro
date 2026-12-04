@@ -401,6 +401,9 @@ pub enum ConfirmOutcome {
     Confirmed,
     /// The boot could not confirm the image, so the bootloader may revert it.
     Failed,
+    /// The bootloader reverted an image that was not confirmed, and this
+    /// boot runs the image before it.
+    Reverted,
 }
 
 /// Records the outcome of the confirm that a board makes at boot.
@@ -411,8 +414,46 @@ pub fn record_confirm(outcome: ConfirmOutcome) {
     match outcome {
         ConfirmOutcome::Confirmed => crate::events::ota_confirmed(),
         ConfirmOutcome::Failed => crate::events::ota_confirm_failed(),
+        ConfirmOutcome::Reverted => {
+            if !revert_recorded() {
+                crate::events::ota_reverted();
+            }
+        }
     }
 }
+
+/// Whether the ring holds a revert that no update followed.
+///
+/// The bootloader keeps the state of a reverted image until the next
+/// update, so every boot after the revert reads it again. The ring
+/// survives a warm reset, so one event stands for the revert until an
+/// update starts or installs, or a power cycle clears the ring.
+fn revert_recorded() -> bool {
+    let reverted = ubos_events::const_fnv1a("ota_reverted");
+    let started = ubos_events::const_fnv1a("ota_started");
+    let installed = ubos_events::const_fnv1a("ota_installed");
+    let mut records = [ubos_events::EventRecord::EMPTY; REVERT_SCAN_BATCH];
+    let mut recorded = false;
+    let mut after = 0;
+    loop {
+        let count = ubos_events::snapshot_after(&mut records, after);
+        let Some(last) = records[..count].last() else {
+            return recorded;
+        };
+        for record in &records[..count] {
+            if record.code == reverted {
+                recorded = true;
+            } else if record.code == started || record.code == installed {
+                recorded = false;
+            }
+        }
+        after = last.seq;
+    }
+}
+
+/// Records that [`revert_recorded`] reads at one time, so the scan costs a
+/// small stack at boot whatever the size of the ring.
+const REVERT_SCAN_BATCH: usize = 16;
 
 ubos_events::cause! {
     /// Why an update failed, one word for each [`OtaError`] in the same

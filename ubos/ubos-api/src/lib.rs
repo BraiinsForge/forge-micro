@@ -81,4 +81,5 @@ ubos_events::events! {
     ota_installed()             info = "Update installed, the board reboots",
     ota_confirmed()             info = "The new image booted and is confirmed",
     ota_confirm_failed()        error = "The new image booted and cannot be confirmed",
+    ota_reverted()              warn = "The new image was not confirmed and the bootloader reverted it",
 }
