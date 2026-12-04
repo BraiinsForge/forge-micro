@@ -27,6 +27,8 @@
 
 extern crate std;
 
+use std::vec::Vec;
+
 use embassy_futures::block_on;
 use rusty_fork::rusty_fork_test;
 use ubos_core::units::{Efficiency, Frequency, Power, Temperature, Voltage};
@@ -39,7 +41,8 @@ use crate::tests_fixture::{BOUNDS, DEFAULTS, FIXED_ONLY_BOUNDS, INFO, default_co
 use crate::tests_memory::{Fault, Memory};
 use crate::{
     ApiConfig, CONFIG_KEY, Config, DefaultTuning, FrequencyVoltageTarget, MiningInfo, NetworkMode,
-    PowerTarget, Seed, SeedField, Source, TemperatureDescriptor, Tuning, decode_blob, encode_blob,
+    PowerTarget, Seed, SeedFailure, SeedField, Source, TemperatureDescriptor, Tuning, decode_blob,
+    encode_blob,
 };
 
 /// The mining metadata of a machine with a fixed tuner alone.
@@ -310,7 +313,104 @@ fn stored_cooling_target_of_an_unread_kind_takes_the_board_target() {
     assert_eq!(boot(&mut storage, &INFO, None), expected);
 }
 
+/// The code and the first argument byte of each event recorded so far.
+fn events() -> Vec<(u32, u8)> {
+    test_util::records_after(0)
+        .iter()
+        .map(|record| (record.code, record.args[0]))
+        .collect()
+}
+
 rusty_fork_test! {
+    // The seed event comes once for the boot, whatever number of fields
+    // it set.
+    #[test]
+    fn a_seed_that_applies_records_one_event() {
+        test_util::install();
+        let mut storage = store_with(&operator());
+
+        boot(&mut storage, &INFO, Some(&seed()));
+
+        assert_eq!(test_util::codes_after(0), [const_fnv1a("config_seeded")]);
+    }
+
+    #[test]
+    fn a_seed_that_changes_nothing_records_no_event() {
+        test_util::install();
+        let mut storage = store_with(&seeded(operator()));
+
+        boot(&mut storage, &INFO, Some(&seed()));
+
+        assert_eq!(test_util::codes_after(0), Vec::<u32>::new());
+    }
+
+    #[test]
+    fn a_seed_that_fails_validation_records_its_cause() {
+        test_util::install();
+        let mut storage = store_with(&operator());
+        let invalid = Seed {
+            api: Some(SeedField { value: login(""), fingerprint: SOURCE }),
+            ..Seed::default()
+        };
+
+        boot(&mut storage, &INFO, Some(&invalid));
+
+        assert_eq!(
+            events(),
+            [(const_fnv1a("config_seed_failed"), SeedFailure::Invalid as u8)]
+        );
+    }
+
+    #[test]
+    fn an_unreadable_seed_record_records_its_cause() {
+        test_util::install();
+        let mut storage = store_with(&operator());
+        storage.unreadable = Some(SEED_KEY);
+
+        boot(&mut storage, &INFO, Some(&seed()));
+
+        assert_eq!(
+            events(),
+            [(const_fnv1a("config_seed_failed"), SeedFailure::Read as u8)]
+        );
+    }
+
+    #[test]
+    fn a_seed_record_that_does_not_store_records_its_cause() {
+        test_util::install();
+        let mut storage = store_with(&operator());
+        storage.unwritable = Some(SEED_KEY);
+
+        boot(&mut storage, &INFO, Some(&seed()));
+
+        assert_eq!(
+            events(),
+            [
+                (const_fnv1a("config_seeded"), 0),
+                (const_fnv1a("config_seed_failed"), SeedFailure::Store as u8),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_seed_that_does_not_store_records_no_seed() {
+        test_util::install();
+        let mut storage = Memory {
+            unwritable: Some(CONFIG_KEY),
+            ..Memory::default()
+        };
+
+        boot(&mut storage, &INFO, Some(&seed()));
+
+        assert_eq!(
+            events(),
+            [
+                (const_fnv1a("config_save_failed"), 0),
+                (const_fnv1a("config_seed_failed"), SeedFailure::Store as u8),
+            ]
+        );
+    }
+
     // The operator reads the event to learn that a value of the stored
     // config is not the one in use.
     #[test]

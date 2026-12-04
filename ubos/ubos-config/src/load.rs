@@ -26,8 +26,8 @@ use crate::commit::persist;
 use crate::seed::Taken;
 use crate::storage::{LOAD_BUFFER_SIZE, SEED_KEY, TAKEN_BUFFER_SIZE};
 use crate::{
-    CONFIG_KEY, Config, HashboardDefaults, LoadError, MiningBounds, MiningInfo, Seed, Storage,
-    decode_blob, versions,
+    CONFIG_KEY, Config, HashboardDefaults, LoadError, MiningBounds, MiningInfo, Seed, SeedFailure,
+    Storage, decode_blob, versions,
 };
 
 #[cfg(test)]
@@ -106,8 +106,13 @@ pub(crate) async fn load_initial<S: Storage>(
     // The fingerprints are saved only once the config is stored, so a power
     // cut or a failed write between the two takes the seed again on the
     // next boot rather than losing it.
-    if store && !persist(&config, storage).await {
-        return config;
+    if store {
+        if !persist(&config, storage).await {
+            crate::events::config_seed_failed(SeedFailure::Store);
+            return config;
+        }
+        // A seed that left the config as it was changed nothing to record.
+        crate::events::config_seeded();
     }
     persist_taken(&taken, storage).await;
     config
@@ -250,6 +255,7 @@ fn seeded(
     }
     if config.validate(bounds).is_err() {
         warn!("config: the config with the seed is not valid, seed not used");
+        crate::events::config_seed_failed(SeedFailure::Invalid);
         return None;
     }
     Some((config, now_taken))
@@ -266,6 +272,7 @@ async fn load_taken<S: Storage>(storage: &mut S) -> Option<Taken> {
     let mut buffer = [0u8; TAKEN_BUFFER_SIZE];
     let Ok(record) = storage.load(SEED_KEY, &mut buffer).await else {
         warn!("config: cannot read the seed record, seed not used");
+        crate::events::config_seed_failed(SeedFailure::Read);
         return None;
     };
     let Some(record) = record else {
@@ -283,10 +290,12 @@ async fn persist_taken<S: Storage>(taken: &Taken, storage: &mut S) {
     let mut buffer = [0u8; TAKEN_BUFFER_SIZE];
     let Ok(record) = postcard::to_slice(taken, &mut buffer) else {
         warn!("config: cannot encode the seed record");
+        crate::events::config_seed_failed(SeedFailure::Store);
         return;
     };
     if storage.store(SEED_KEY, record).await.is_err() {
         warn!("config: cannot store the seed record");
+        crate::events::config_seed_failed(SeedFailure::Store);
     }
 }
 

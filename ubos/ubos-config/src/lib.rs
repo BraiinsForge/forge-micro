@@ -115,7 +115,7 @@ pub use pool::{
     MAX_POOL_WEIGHT, NAME_CAPACITY, POOL_SLOTS, PoolEntry, ProtocolKind,
 };
 pub use run::run;
-pub use seed::{Seed, SeedField};
+pub use seed::{Seed, SeedFailure, SeedField};
 pub use storage::{CONFIG_KEY, LoadError, Storage, decode_blob, encode_blob};
 pub use sync_flash::SyncFlash;
 pub use thermal::{
@@ -148,6 +148,8 @@ ubos_events::events! {
     config_tuning_adjusted()                             warn = "Stored tuning does not fit this firmware and is adjusted",
     config_thermal_adjusted()                            warn = "Stored dangerous temperatures do not fit this machine and are replaced",
     config_cooling_adjusted()                            warn = "Stored cooling target does not fit this machine and is replaced",
+    config_seeded()                                      info = "Config set from the settings of the replaced firmware",
+    config_seed_failed(cause: SeedFailure)               warn = "Config not set from the replaced firmware: {}",
     config_downgraded(from: u16, to: u16)                info = "Configuration converted from version {} to version {} for the update",
     config_downgrade_failed(from: u16, to: u16)           warn = "Cannot convert the configuration from version {} to version {} for the update",
 }

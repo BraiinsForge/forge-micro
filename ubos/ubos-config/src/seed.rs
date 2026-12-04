@@ -34,6 +34,20 @@ use ubos_logging::info;
 
 use crate::{ApiConfig, Config, NetworkMode, PoolEntry, pool};
 
+ubos_events::cause! {
+    /// Why the config did not take the seed. The words only grow at the
+    /// end, because a record stores the number of its word.
+    #[cfg_attr(feature = "defmt", derive(defmt::Format))]
+    pub enum SeedFailure {
+        /// The config with the seed does not pass validation.
+        Invalid = "invalid",
+        /// The record of the taken fingerprints cannot be read.
+        Read = "read",
+        /// The config or the record of fingerprints cannot be stored.
+        Store = "store",
+    }
+}
+
 /// One setting a board recovered.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SeedField<T> {
