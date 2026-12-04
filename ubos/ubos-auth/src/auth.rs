@@ -138,6 +138,7 @@ pub fn warn_if_default_credentials() {
             "default credentials root/root are in use; \
              change them via POST /api/config"
         );
+        crate::events::default_credentials_used();
     }
 }
 

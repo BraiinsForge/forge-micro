@@ -4248,6 +4248,8 @@ dependencies = [
  "heapless 0.9.4",
  "portable-atomic",
  "rand_chacha",
+ "rusty-fork",
+ "ubos-events",
  "ubos-logging",
 ]
 
@@ -4412,6 +4414,7 @@ dependencies = [
  "stratum-v1",
  "stratum-v2",
  "ubos-api",
+ "ubos-auth",
  "ubos-config",
  "ubos-cooling",
  "ubos-eeprom",

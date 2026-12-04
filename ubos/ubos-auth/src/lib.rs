@@ -22,6 +22,10 @@
 
 #![no_std]
 
+// The host test binary links std for the `rusty-fork` macro.
+#[cfg(test)]
+extern crate std;
+
 pub mod allow_list;
 pub mod auth;
 pub mod csprng;
@@ -30,6 +34,10 @@ pub mod gate;
 pub mod session;
 
 pub use gate::{Policy, Rejection, check_csrf, gate_identity};
+
+ubos_events::events! {
+    default_credentials_used() warn = "Default credentials are in use. Change them",
+}
 
 #[cfg(test)]
 #[path = "tests/time_stubs.rs"]

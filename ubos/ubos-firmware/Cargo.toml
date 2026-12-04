@@ -21,6 +21,7 @@ defmt = [
     "stratum-v1/defmt",
     "stratum-v2/defmt",
     "ubos-api/defmt",
+    "ubos-auth/defmt",
     "ubos-config/defmt",
     "ubos-cooling/defmt",
     "ubos-eeprom/defmt",
@@ -62,6 +63,7 @@ stratum-v2     = { workspace = true }
 # consumer building without it must not get defmt back in through feature
 # unification via this crate's edges.
 ubos-api       = { workspace = true, default-features = false }
+ubos-auth      = { workspace = true, default-features = false }
 ubos-config    = { workspace = true, default-features = false }
 ubos-cooling   = { workspace = true, default-features = false }
 ubos-eeprom    = { workspace = true, default-features = false }

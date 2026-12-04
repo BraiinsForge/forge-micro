@@ -45,6 +45,11 @@ let
     ubos-logging = [ ];
     # The event catalog logs each event that it records.
     ubos-events = [ "ubos-logging" ];
+    # The credential store logs, and records the events of a login.
+    ubos-auth = [
+      "ubos-events"
+      "ubos-logging"
+    ];
     # The config schema holds units, logs, and records its events. Its
     # task runs the network preview as a state machine of `transitions`,
     # and that crate lists no workspace crate.

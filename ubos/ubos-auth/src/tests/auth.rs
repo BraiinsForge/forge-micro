@@ -21,8 +21,12 @@
 
 extern crate std;
 
+use rusty_fork::rusty_fork_test;
+use ubos_events::{const_fnv1a, test_util};
+
 use crate::auth::{
     AuthCtx, AuthError, authenticate, constant_time_eq, extract_session_cookie_from_str,
+    set_credentials, warn_if_default_credentials,
 };
 
 // --- basic auth via Authorization header ---
@@ -196,4 +200,27 @@ fn constant_time_eq_rejects_oversize_inputs() {
         oversize,
         "abcdefghijklmnopqrstuvwxyz012345"
     ));
+}
+
+// The ring and the latch are of the process, so each test runs in its own.
+rusty_fork_test! {
+    #[test]
+    fn the_default_pair_records_one_event_for_each_boot() {
+        test_util::install();
+        crate::auth::init_credentials();
+        warn_if_default_credentials();
+        warn_if_default_credentials();
+        assert_eq!(
+            test_util::codes_after(0),
+            [const_fnv1a("default_credentials_used")]
+        );
+    }
+
+    #[test]
+    fn a_changed_pair_records_nothing() {
+        test_util::install();
+        set_credentials("operator", "secret");
+        warn_if_default_credentials();
+        assert_eq!(test_util::codes_after(0), []);
+    }
 }

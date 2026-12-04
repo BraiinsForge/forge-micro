@@ -61,8 +61,8 @@ only.
 `ubos-metrics` only.
 `ubos-asic` depends on `ubos-core` only. A chip driver names no board.
 `nix/crate-layers.nix` lists the workspace crates that each of these
-base crates can depend on. It has a row for `ubos-eeprom` and
-`ubos-temperature` too. The `crate-layers` check fails when the
+base crates can depend on. It has a row for `ubos-auth`, `ubos-eeprom`
+and `ubos-temperature` too. The `crate-layers` check fails when the
 manifest of a crate with a row lists a workspace crate that the row
 does not name.
 
@@ -88,8 +88,9 @@ reads both through the mining handle and the thermal handle, and
 `ubos-metrics` holds the metric store and no state of another
 crate.
 
-`ubos-auth` depends on `ubos-logging` only and holds the shared HTTP
-middleware (allow-list, auth, sessions, CSRF, CSPRNG). Both handler
+`ubos-auth` depends on `ubos-events` and `ubos-logging` only and holds
+the shared HTTP middleware (allow-list, auth, sessions, CSRF, CSPRNG).
+Both handler
 crates `ubos-webui` and `ubos-api` depend on `ubos-auth`, `ubos-http`
 and `ubos-mdns`, and `ubos-api` also depends on `ubos-net`; neither
 handler crate depends on the other. They share

@@ -36,6 +36,7 @@ const EVENT_REGISTRY: &[&[EventDef]] = &[
     ubos_psu::events::CATALOG,
     ubos_manager::events::CATALOG,
     ubos_api::events::CATALOG,
+    ubos_auth::events::CATALOG,
     ubos_net::events::CATALOG,
     stratum_client::events::CATALOG,
     crate::boot::events::CATALOG,

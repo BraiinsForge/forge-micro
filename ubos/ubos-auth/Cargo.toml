@@ -10,7 +10,7 @@ workspace = true
 
 [features]
 default    = ["defmt"]
-defmt      = ["dep:defmt", "ubos-logging/defmt"]
+defmt      = ["dep:defmt", "ubos-events/defmt", "ubos-logging/defmt"]
 
 [dependencies]
 embassy-sync    = { workspace = true }
@@ -18,11 +18,14 @@ embassy-time    = { workspace = true }
 heapless        = { workspace = true, features = ["serde"] }
 portable-atomic = { workspace = true }
 rand_chacha     = { workspace = true }
+ubos-events     = { workspace = true, default-features = false }
 ubos-logging    = { workspace = true }
 defmt           = { workspace = true, optional = true }
 
 [dev-dependencies]
 critical-section = { workspace = true, features = ["std"] }
+rusty-fork       = { workspace = true }
+ubos-events      = { workspace = true, default-features = false, features = ["test-util"] }
 
 [package.metadata.cargo-shear]
 ignored = ["defmt"]
