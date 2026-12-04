@@ -43,9 +43,12 @@ Conventions for the firmware crates and the shared `ubos/` libraries.
   `ubos_rp::boot::flash_unique_id` does.
 - A library crate's `lib.rs` holds the crate docs, the crate attributes,
   the `mod` declarations and the `pub use` lines of the public API, and
-  no item of its own. Each item lives in a module named for what it is,
-  so a reader finds it by the file name, and the `pub use` lines keep
-  the public paths at the crate root. A module's tests live in
+  no item of its own but the `events!` catalog of the crate. The catalog
+  stands there because the macro puts `events` where it is called, so
+  the path is `<crate>::events` and a reader finds every event of a
+  crate in one file. Each other item lives in a module named for what
+  it is, so a reader finds it by the file name, and the `pub use` lines
+  keep the public paths at the crate root. A module's tests live in
   `src/tests/<module>.rs`, attached with `#[path]`, and a fixture that
   several modules' tests share is a test module of its own, as in
   `ubos/transitions`. A `#[macro_export]` macro lives in its module too,
