@@ -23,7 +23,8 @@ use embedded_hal_mock::eh1::i2c::{Mock, Transaction};
 use rusty_fork::rusty_fork_test;
 
 fn run<F: core::future::Future>(future: F) -> F::Output {
-    embassy_futures::block_on(future)
+    use crate::clock::BlockOnMock as _;
+    future.block_on_mock()
 }
 
 /// Build a `Shared` over a mock bus, and return a second handle on the

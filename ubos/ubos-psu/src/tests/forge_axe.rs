@@ -19,9 +19,11 @@
 
 use super::*;
 use embedded_hal_mock::eh1::i2c::{Mock, Transaction};
+use rusty_fork::rusty_fork_test;
 
 fn run<F: core::future::Future>(future: F) -> F::Output {
-    embassy_futures::block_on(future)
+    use crate::clock::BlockOnMock as _;
+    future.block_on_mock()
 }
 
 fn leak<T: 'static>(value: T) -> &'static T {
@@ -137,41 +139,45 @@ fn heartbeat_pulses_only_an_initialized_supply() {
     bus.done();
 }
 
-#[test]
-fn gated_enable_raises_pwr_en_only_after_a_heartbeat() {
-    use crate::tps53647::{CLEAR_FAULTS, OPERATION, STATUS_BYTE, Tps53647Config};
-    use crate::{GatedPsu, InnerGate};
-    use embedded_hal_mock::eh1::digital::{Mock as Pin, State, Transaction as PinTransaction};
-    let address = Tps53647Config::DEFAULT.address;
-    let mut transactions = init_transactions();
-    transactions.push(Transaction::write_read(
-        address,
-        vec![STATUS_BYTE],
-        vec![0x00],
-    ));
-    transactions.extend(pulse_transactions());
-    transactions.extend([
-        Transaction::write_read(address, vec![OPERATION], vec![0x00]),
-        Transaction::write(address, vec![OPERATION, 0x80]),
-        Transaction::write(address, vec![CLEAR_FAULTS]),
-    ]);
-    let (inner, mut bus) = make_handle(Mock::new(&transactions));
-    let mut pwr_en = Pin::new(&[]);
-    let psu = GatedPsu::new(
-        inner,
-        [pwr_en.clone()],
-        None::<Pin>,
-        None,
-        InnerGate::DriveOperation,
-    );
-    let mut enable = core::pin::pin!(psu.enable());
-    // The enable holds the heartbeat high, and PWR_EN, which expects nothing
-    // yet, would panic if it rose before the pulse.
-    assert!(embassy_futures::poll_once(enable.as_mut()).is_pending());
-    pwr_en.update_expectations(&[PinTransaction::set(State::High)]);
-    run(enable).expect("enable should succeed");
-    bus.done();
-    pwr_en.done();
+rusty_fork_test! {
+    // The test asserts that a wait is still pending, so it owns the mock
+    // clock: another test moving it would end the wait.
+    #[test]
+    fn gated_enable_raises_pwr_en_only_after_a_heartbeat() {
+        use crate::tps53647::{CLEAR_FAULTS, OPERATION, STATUS_BYTE, Tps53647Config};
+        use crate::{GatedPsu, InnerGate};
+        use embedded_hal_mock::eh1::digital::{Mock as Pin, State, Transaction as PinTransaction};
+        let address = Tps53647Config::DEFAULT.address;
+        let mut transactions = init_transactions();
+        transactions.push(Transaction::write_read(
+            address,
+            vec![STATUS_BYTE],
+            vec![0x00],
+        ));
+        transactions.extend(pulse_transactions());
+        transactions.extend([
+            Transaction::write_read(address, vec![OPERATION], vec![0x00]),
+            Transaction::write(address, vec![OPERATION, 0x80]),
+            Transaction::write(address, vec![CLEAR_FAULTS]),
+        ]);
+        let (inner, mut bus) = make_handle(Mock::new(&transactions));
+        let mut pwr_en = Pin::new(&[]);
+        let psu = GatedPsu::new(
+            inner,
+            [pwr_en.clone()],
+            None::<Pin>,
+            None,
+            InnerGate::DriveOperation,
+        );
+        let mut enable = core::pin::pin!(psu.enable());
+        // The enable holds the heartbeat high, and PWR_EN, which expects nothing
+        // yet, would panic if it rose before the pulse.
+        assert!(embassy_futures::poll_once(enable.as_mut()).is_pending());
+        pwr_en.update_expectations(&[PinTransaction::set(State::High)]);
+        run(enable).expect("enable should succeed");
+        bus.done();
+        pwr_en.done();
+    }
 }
 
 #[test]

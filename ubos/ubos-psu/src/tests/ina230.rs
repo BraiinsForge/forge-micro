@@ -23,7 +23,8 @@ use embedded_hal_mock::eh1::i2c::{Mock, Transaction};
 use ubos_core::units::{Current, Power, Voltage};
 
 fn run<F: core::future::Future>(future: F) -> F::Output {
-    embassy_futures::block_on(future)
+    use crate::clock::BlockOnMock as _;
+    future.block_on_mock()
 }
 
 fn init_expectations(address: u8, max_current: Current, shunt_microohm: u32) -> [Transaction; 2] {

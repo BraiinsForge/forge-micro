@@ -43,6 +43,9 @@
 
 pub mod bfm;
 pub mod bmm;
+#[cfg(test)]
+#[path = "tests/clock.rs"]
+mod clock;
 pub mod config;
 mod error;
 pub mod forge_axe;

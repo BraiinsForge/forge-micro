@@ -208,7 +208,8 @@ mod bus_tests {
     use embedded_hal_mock::eh1::i2c::{Mock, Transaction};
 
     fn run<F: core::future::Future>(future: F) -> F::Output {
-        embassy_futures::block_on(future)
+        use crate::clock::BlockOnMock as _;
+        future.block_on_mock()
     }
 
     /// Build the full init sequence for the default config.

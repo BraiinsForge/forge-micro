@@ -24,7 +24,7 @@ use core::cell::{Cell, RefCell};
 use core::convert::Infallible;
 use std::rc::Rc;
 
-use embassy_futures::block_on;
+use crate::clock::BlockOnMock as _;
 use embedded_hal::digital::{ErrorType, InputPin, OutputPin};
 
 use super::*;
@@ -198,7 +198,7 @@ fn gated(
 fn enable_raises_the_lines_in_order_before_the_inner_supply() {
     let (psu, log) = gated(false, Some(true), InnerGate::DriveOperation);
 
-    assert!(block_on(psu.enable()).is_ok());
+    assert!(psu.enable().block_on_mock().is_ok());
 
     assert_eq!(
         *log.borrow(),
@@ -217,7 +217,7 @@ fn enable_raises_the_lines_in_order_before_the_inner_supply() {
 fn enable_raises_no_line_when_the_status_read_fails() {
     let (psu, log) = gated(true, Some(true), InnerGate::DriveOperation);
 
-    assert!(matches!(block_on(psu.enable()), Err(Error::Timeout)));
+    assert!(matches!(psu.enable().block_on_mock(), Err(Error::Timeout)));
 
     assert_eq!(*log.borrow(), ["status"]);
 }
@@ -227,7 +227,7 @@ fn enable_drops_the_lines_in_reverse_when_the_inner_enable_fails() {
     let (psu, log) = gated(false, Some(true), InnerGate::DriveOperation);
     psu.inner.enable_fails.set(true);
 
-    assert!(matches!(block_on(psu.enable()), Err(Error::Timeout)));
+    assert!(matches!(psu.enable().block_on_mock(), Err(Error::Timeout)));
 
     assert_eq!(
         *log.borrow(),
@@ -250,7 +250,7 @@ rusty_fork_test! {
         ubos_events::test_util::install();
         let (psu, log) = gated(false, Some(false), InnerGate::PinsOnly);
 
-        assert!(block_on(psu.enable()).is_ok());
+        assert!(psu.enable().block_on_mock().is_ok());
 
         assert_eq!(
             *log.borrow(),
@@ -273,7 +273,7 @@ rusty_fork_test! {
 fn disable_drops_the_lines_in_reverse_after_the_inner_supply() {
     let (psu, log) = gated(false, None, InnerGate::DriveOperation);
 
-    assert!(block_on(psu.disable()).is_ok());
+    assert!(psu.disable().block_on_mock().is_ok());
 
     assert_eq!(*log.borrow(), ["inner disable", "second low", "first low"]);
 }
@@ -282,7 +282,7 @@ fn disable_drops_the_lines_in_reverse_after_the_inner_supply() {
 fn disable_drops_the_lines_when_the_inner_supply_fails() {
     let (psu, log) = gated(true, None, InnerGate::DriveOperation);
 
-    assert!(matches!(block_on(psu.disable()), Err(Error::Timeout)));
+    assert!(matches!(psu.disable().block_on_mock(), Err(Error::Timeout)));
 
     assert_eq!(*log.borrow(), ["inner disable", "second low", "first low"]);
 }
@@ -291,7 +291,7 @@ fn disable_drops_the_lines_when_the_inner_supply_fails() {
 fn pins_only_disable_leaves_the_inner_supply_alone() {
     let (psu, log) = gated(true, None, InnerGate::PinsOnly);
 
-    assert!(block_on(psu.disable()).is_ok());
+    assert!(psu.disable().block_on_mock().is_ok());
 
     assert_eq!(*log.borrow(), ["second low", "first low"]);
 }
@@ -300,7 +300,7 @@ fn pins_only_disable_leaves_the_inner_supply_alone() {
 fn terminate_drops_the_lines_before_the_inner_supply_ends() {
     let (psu, log) = gated(true, None, InnerGate::DriveOperation);
 
-    block_on(psu.terminate());
+    psu.terminate().block_on_mock();
 
     assert_eq!(
         *log.borrow(),
@@ -317,7 +317,7 @@ fn terminate_drops_the_lines_before_the_inner_supply_ends() {
 fn pins_only_terminate_sends_no_inner_disable() {
     let (psu, log) = gated(false, None, InnerGate::PinsOnly);
 
-    block_on(psu.terminate());
+    psu.terminate().block_on_mock();
 
     assert_eq!(
         *log.borrow(),
@@ -329,22 +329,30 @@ fn pins_only_terminate_sends_no_inner_disable() {
 fn every_other_call_reaches_the_inner_supply_unchanged() {
     let (psu, log) = gated(false, None, InnerGate::DriveOperation);
 
-    assert_eq!(block_on(psu.set_voltage(LANDED)).ok(), Some(LANDED));
-    assert_eq!(block_on(psu.read_input_power()).ok(), Some(INPUT_POWER));
-    assert_eq!(block_on(psu.read_output_power()).ok(), Some(OUTPUT_POWER));
+    assert_eq!(psu.set_voltage(LANDED).block_on_mock().ok(), Some(LANDED));
     assert_eq!(
-        block_on(psu.read_output_voltage()).ok(),
+        psu.read_input_power().block_on_mock().ok(),
+        Some(INPUT_POWER)
+    );
+    assert_eq!(
+        psu.read_output_power().block_on_mock().ok(),
+        Some(OUTPUT_POWER)
+    );
+    assert_eq!(
+        psu.read_output_voltage().block_on_mock().ok(),
         Some(OUTPUT_VOLTAGE)
     );
     assert_eq!(
-        block_on(psu.read_secondary_voltage()).and_then(Result::ok),
+        psu.read_secondary_voltage()
+            .block_on_mock()
+            .and_then(Result::ok),
         Some(FEEDBACK_VOLTAGE)
     );
     assert_eq!(psu.voltage_source(), VoltageSource::Feedback);
-    assert!(block_on(psu.read_status()).is_ok());
-    assert_eq!(block_on(psu.model()).as_deref(), Some("fake"));
-    assert_eq!(block_on(psu.heartbeat_interval()), Some(HEARTBEAT));
-    assert!(block_on(psu.heartbeat()).is_ok());
+    assert!(psu.read_status().block_on_mock().is_ok());
+    assert_eq!(psu.model().block_on_mock().as_deref(), Some("fake"));
+    assert_eq!(psu.heartbeat_interval().block_on_mock(), Some(HEARTBEAT));
+    assert!(psu.heartbeat().block_on_mock().is_ok());
 
     assert_eq!(
         *log.borrow(),

@@ -19,6 +19,7 @@
 
 use super::*;
 use crate::StatusFlags;
+use crate::clock::BlockOnMock as _;
 use core::cell::{Cell, RefCell};
 use core::convert::Infallible;
 use core::future::{Future, pending, poll_fn};
@@ -176,7 +177,7 @@ fn beside<F: Future>(
     runner: &mut Runner,
     future: F,
 ) -> F::Output {
-    match embassy_futures::block_on(select(future, psu.run(runner))) {
+    match select(future, psu.run(runner)).block_on_mock() {
         Either::First(output) => output,
         Either::Second(never) => never,
     }
