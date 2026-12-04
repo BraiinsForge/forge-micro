@@ -306,6 +306,65 @@ fn the_pid_input_names_its_target_while_a_temperature_arrives() {
 }
 
 #[test]
+fn a_new_setpoint_reaches_the_pid_input_at_once() {
+    let mut config = default_config();
+    let mut cooling = Cooling::new(&config, PidTuning::FACTORY);
+    cooling.on_reading(followed(&cooling, Some(COOL)));
+
+    config.cooling.target.temp = Temperature::from_celsius(70);
+    cooling.reconfigure(&config);
+    cooling.on_tick();
+    assert_eq!(
+        cooling.pid_input().map(|input| (input.temp, input.target)),
+        Some((COOL, Temperature::from_celsius(70)))
+    );
+}
+
+#[test]
+fn a_new_target_has_no_pid_input_until_a_reading_of_it_arrives() {
+    let mut config = default_config();
+    let mut cooling = Cooling::new(&config, PidTuning::FACTORY);
+    cooling.on_reading(followed(&cooling, Some(COOL)));
+
+    config.cooling.target.source = Source::Chip;
+    cooling.reconfigure(&config);
+    cooling.on_tick();
+    assert_eq!(cooling.pid_input(), None);
+    cooling.on_reading(followed(&cooling, Some(COOL)));
+    assert!(cooling.pid_input().is_some());
+}
+
+#[test]
+fn a_new_statistic_has_no_pid_input_and_reaches_the_pid_unsmoothed() {
+    let mut config = reads_back();
+    let mut cooling = Cooling::new(&config, READS_BACK);
+    cooling.on_reading(followed(&cooling, Some(Temperature::from_celsius(80))));
+
+    config.cooling.target.statistic = Statistic::Mean;
+    cooling.reconfigure(&config);
+    cooling.on_tick();
+    assert_eq!(cooling.pid_input(), None);
+    assert_eq!(
+        cooling.on_reading(followed(&cooling, Some(Temperature::from_celsius(30)))),
+        FanPwm::from_percent(30)
+    );
+}
+
+#[test]
+fn auto_mode_has_no_pid_input_after_a_spell_in_fixed_mode() {
+    let config = default_config();
+    let mut cooling = Cooling::new(&config, PidTuning::FACTORY);
+    cooling.on_reading(followed(&cooling, Some(COOL)));
+
+    cooling.reconfigure(&fixed(30));
+    cooling.reconfigure(&config);
+    cooling.on_tick();
+    assert_eq!(cooling.pid_input(), None);
+    cooling.on_reading(followed(&cooling, Some(COOL)));
+    assert!(cooling.pid_input().is_some());
+}
+
+#[test]
 fn a_fixed_duty_has_no_pid_input() {
     let mut cooling = Cooling::new(&fixed(30), PidTuning::FACTORY);
     cooling.on_reading(followed(&cooling, Some(COOL)));

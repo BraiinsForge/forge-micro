@@ -85,6 +85,7 @@ pub(crate) const CONTROL_INTERVAL: Duration = Duration::from_secs(1);
 /// ```text
 /// NoMeasurement -(PID temperature, in auto)-> Pid
 /// Pid -(no PID temperature)-> NoMeasurement
+/// Pid -(a new kind, statistic or mode)-> NoMeasurement
 /// any -(dangerous flag)-> Dangerous
 /// Dangerous -(flag clear, then a reading)-> Pid or NoMeasurement
 /// ```
@@ -99,7 +100,8 @@ enum State {
     Pid(Temperature),
     /// The PID has no temperature of its target, so it commands nothing
     /// and the control tick alone moves the duty, see [`Cooling::on_tick`].
-    /// A fixed duty, a boot and an idle board are in this state.
+    /// A fixed duty, a boot and an idle board are in this state, and so
+    /// is auto mode after [`Cooling::reconfigure`] replaced the target.
     NoMeasurement,
     /// The dangerous temperature flag is set, so the fan runs at full
     /// until the flag clears and a reading follows. Mining cuts the rail
@@ -156,11 +158,8 @@ impl Cooling {
     }
 
     /// What the PID follows, for the metrics. `None` under
-    /// [`FanMode::Fixed`] and under `NoMeasurement` or `Dangerous`.
+    /// `NoMeasurement` and `Dangerous`.
     pub(crate) fn pid_input(&self) -> Option<PidInput> {
-        if self.config.mode != FanMode::Auto {
-            return None;
-        }
         let State::Pid(temp) = self.state else {
             return None;
         };
@@ -179,11 +178,14 @@ impl Cooling {
 
     pub(crate) fn reconfigure(&mut self, updated: &Config) {
         refresh_control(&mut self.control, &self.config, &updated.cooling);
-        // The first reading of another kind would reach the input smoother
-        // as a jump, so the smoother starts afresh, as on a return to
-        // `State::Pid`.
-        if updated.cooling.target.source != self.config.target.source {
-            self.control.forget_input();
+        // No reading of the new kind or statistic has arrived, and none
+        // has since the mode changed, so the PID follows nothing.
+        let old = &self.config.target;
+        let new = &updated.cooling.target;
+        let replaced = (new.source, new.statistic) != (old.source, old.statistic)
+            || updated.cooling.mode != self.config.mode;
+        if replaced && matches!(self.state, State::Pid(_)) {
+            self.state = State::NoMeasurement;
         }
         self.config = updated.cooling.clone();
     }
