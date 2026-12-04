@@ -28,7 +28,9 @@
 extern crate std;
 
 use embassy_futures::block_on;
+use rusty_fork::rusty_fork_test;
 use ubos_core::units::{Efficiency, Frequency, Power, Temperature, Voltage};
+use ubos_events::{const_fnv1a, test_util};
 
 use super::load_initial;
 use crate::storage::LOAD_BUFFER_SIZE;
@@ -306,6 +308,43 @@ fn stored_cooling_target_of_an_unread_kind_takes_the_board_target() {
     let mut expected = saved;
     expected.cooling.target = DEFAULTS.cooling_target;
     assert_eq!(boot(&mut storage, &INFO, None), expected);
+}
+
+rusty_fork_test! {
+    // The operator reads the event to learn that a value of the stored
+    // config is not the one in use.
+    #[test]
+    fn replaced_thresholds_record_their_event() {
+        test_util::install();
+        let mut saved = operator();
+        saved.thermal.dangerous = TemperatureDescriptor {
+            chip: Some(Temperature::from_celsius(110)),
+            hashboard: Some(Temperature::from_celsius(80)),
+        };
+        let mut storage = store_with(&saved);
+
+        boot(&mut storage, &INFO, None);
+
+        assert_eq!(
+            test_util::codes_after(0),
+            [const_fnv1a("config_thermal_adjusted")]
+        );
+    }
+
+    #[test]
+    fn replaced_cooling_target_records_its_event() {
+        test_util::install();
+        let mut saved = operator();
+        saved.cooling.target.source = Source::Chip;
+        let mut storage = store_with(&saved);
+
+        boot(&mut storage, &INFO, None);
+
+        assert_eq!(
+            test_util::codes_after(0),
+            [const_fnv1a("config_cooling_adjusted")]
+        );
+    }
 }
 
 // An empty store boots on the board defaults and stays empty.

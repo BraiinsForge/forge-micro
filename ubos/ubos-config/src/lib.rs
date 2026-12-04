@@ -146,6 +146,8 @@ ubos_events::events! {
     config_version_unknown()                             warn = "Stored configuration has an unknown version, defaults in use",
     config_unusable()                                    warn = "Cannot use the stored configuration, defaults in use",
     config_tuning_adjusted()                             warn = "Stored tuning does not fit this firmware and is adjusted",
+    config_thermal_adjusted()                            warn = "Stored dangerous temperatures do not fit this machine and are replaced",
+    config_cooling_adjusted()                            warn = "Stored cooling target does not fit this machine and is replaced",
     config_downgraded(from: u16, to: u16)                info = "Configuration converted from version {} to version {} for the update",
     config_downgrade_failed(from: u16, to: u16)           warn = "Cannot convert the configuration from version {} to version {} for the update",
 }

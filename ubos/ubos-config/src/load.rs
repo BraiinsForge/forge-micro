@@ -167,6 +167,7 @@ fn decode_stored<E>(
         warn!(
             "config: stored dangerous temperatures name other reading kinds than the machine, using the default ones"
         );
+        crate::events::config_thermal_adjusted();
         config.thermal.dangerous = dangerous;
     }
     // The target follows one kind, so a target of a kind the machine does
@@ -180,6 +181,7 @@ fn decode_stored<E>(
         warn!(
             "config: stored cooling target follows a reading kind the machine does not measure, using the default target"
         );
+        crate::events::config_cooling_adjusted();
         config.cooling.target = defaults.cooling_target;
     }
     if config.validate(info.bounds).is_err() {
