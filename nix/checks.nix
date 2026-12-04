@@ -129,6 +129,12 @@ let
       crate = "ubos-http";
       tests = false;
     };
+    # The tests link only without defmt, and with them clippy reads the
+    # mock socket, which the row above leaves out.
+    clippy-ubos-http-tests = {
+      crate = "ubos-http";
+      noDefaultFeatures = true;
+    };
     # The schema feature adds the JsonSchema derives the OpenAPI
     # document is built from, so clippy reads them too.
     clippy-ubos-api = {
