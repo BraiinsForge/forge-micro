@@ -72,7 +72,7 @@ use embassy_rp::pac;
 use embassy_rp::peripherals::FLASH;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embedded_storage::nor_flash::ReadNorFlash;
-use ubos_api::{OtaError as ApiError, OtaWritePhase};
+use ubos_api::{ConfirmOutcome, OtaError as ApiError, OtaWritePhase, record_confirm};
 
 use ubos_ota::OtaBackend;
 use ubos_ota::OtaEngine;
@@ -490,19 +490,31 @@ impl<const FLASH_SIZE: usize, const PARK_POLL_DELAY_CYCLES: u32> OtaBackend
 pub fn mark_booted<const FLASH_SIZE: usize>(flash: &'static SharedFlashMutex<FLASH_SIZE>) {
     let mut scratch = [0u8; STATE_SCRATCH_LEN];
     let mut updater = build_updater(flash, &mut scratch);
-    match updater.get_state() {
-        Ok(State::Swap) => info!("OTA boot: bootloader swapped in a new image, confirming"),
-        Ok(state) => info!("OTA boot: bootloader state {:?}", state),
-        Err(error) => warn!(
-            "OTA boot: get_state failed: {:?}",
-            defmt::Debug2Format(&error)
-        ),
-    }
+    let swapped = match updater.get_state() {
+        Ok(State::Swap) => {
+            info!("OTA boot: bootloader swapped in a new image, confirming");
+            true
+        }
+        Ok(state) => {
+            info!("OTA boot: bootloader state {:?}", state);
+            false
+        }
+        Err(error) => {
+            warn!(
+                "OTA boot: get_state failed: {:?}",
+                defmt::Debug2Format(&error)
+            );
+            false
+        }
+    };
     if let Err(error) = updater.mark_booted() {
         warn!(
             "OTA boot: mark_booted failed: {:?}",
             defmt::Debug2Format(&error)
         );
+        record_confirm(ConfirmOutcome::Failed);
+    } else if swapped {
+        record_confirm(ConfirmOutcome::Confirmed);
     }
 }
 

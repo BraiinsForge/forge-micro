@@ -20,7 +20,7 @@
 use rusty_fork::rusty_fork_test;
 use ubos_events::{Cause, const_fnv1a, test_util};
 
-use crate::ota::{OtaCause, OtaError, ota_session};
+use crate::ota::{ConfirmOutcome, OtaCause, OtaError, ota_session, record_confirm};
 
 /// Every error with the word of its cause.
 const CAUSES: [(OtaError, &str); 9] = [
@@ -104,6 +104,18 @@ rusty_fork_test! {
                 const_fnv1a("ota_failed"),
                 const_fnv1a("ota_failed")
             ]
+        );
+    }
+
+    #[test]
+    fn a_confirm_records_its_outcome() {
+        test_util::install();
+        record_confirm(ConfirmOutcome::Confirmed);
+        record_confirm(ConfirmOutcome::Failed);
+
+        assert_eq!(
+            test_util::codes_after(0),
+            [const_fnv1a("ota_confirmed"), const_fnv1a("ota_confirm_failed")]
         );
     }
 }

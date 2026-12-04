@@ -52,7 +52,7 @@ use esp_bootloader_esp_idf::ota_updater::OtaUpdater;
 use esp_bootloader_esp_idf::partitions::{
     AppPartitionSubType, Error as PtError, PARTITION_TABLE_MAX_LEN,
 };
-use ubos_api::{OtaError as ApiError, OtaWritePhase};
+use ubos_api::{ConfirmOutcome, OtaError as ApiError, OtaWritePhase, record_confirm};
 use ubos_ota::{OtaBackend, OtaEngine};
 
 /// Microseconds spun per core-1 park-ack poll, matching the per-poll delay
@@ -314,13 +314,17 @@ pub fn confirm_running(flash: EspSharedFlash) {
     match outcome {
         Ok(OtaImageState::New | OtaImageState::PendingVerify) => {
             info!("OTA boot: image was pending verify, confirmed");
+            record_confirm(ConfirmOutcome::Confirmed);
         }
         Ok(state) => info!("OTA boot: image state {:?}", defmt::Debug2Format(&state)),
-        Err((step, error)) => warn!(
-            "OTA boot: {} failed: {:?}",
-            step,
-            defmt::Debug2Format(&error)
-        ),
+        Err((step, error)) => {
+            warn!(
+                "OTA boot: {} failed: {:?}",
+                step,
+                defmt::Debug2Format(&error)
+            );
+            record_confirm(ConfirmOutcome::Failed);
+        }
     }
 }
 

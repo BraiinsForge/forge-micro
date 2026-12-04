@@ -46,8 +46,8 @@ pub use hw_info::{
     publish_nominal_hashrate, publish_product_name,
 };
 pub use ota::{
-    OtaCause, OtaError, OtaTarget, OtaWritePhase, ResetReason, StagedConfig, publish_reset_diag,
-    register_ota_target,
+    ConfirmOutcome, OtaCause, OtaError, OtaTarget, OtaWritePhase, ResetReason, StagedConfig,
+    publish_reset_diag, record_confirm, register_ota_target,
 };
 pub use rest::{
     ConfigRejection, PATH_PREFIX, REST_API_SERVICE, RestApiService, run_ota_session_watchdog,
@@ -79,4 +79,6 @@ ubos_events::events! {
     ota_failed(cause: OtaCause) error = "Update failed: {}",
     ota_timed_out()             warn = "Update upload stopped after it was idle",
     ota_installed()             info = "Update installed, the board reboots",
+    ota_confirmed()             info = "The new image booted and is confirmed",
+    ota_confirm_failed()        error = "The new image booted and cannot be confirmed",
 }

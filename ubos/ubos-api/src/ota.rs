@@ -394,6 +394,26 @@ pub enum OtaError {
     ShortChunk = 9,
 }
 
+/// What a boot found when it confirmed a new image.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConfirmOutcome {
+    /// The boot confirmed the image that an update installed.
+    Confirmed,
+    /// The boot could not confirm the image, so the bootloader may revert it.
+    Failed,
+}
+
+/// Records the outcome of the confirm that a board makes at boot.
+///
+/// A free function, because each board calls it from its own confirm and
+/// the session state stays private to this module.
+pub fn record_confirm(outcome: ConfirmOutcome) {
+    match outcome {
+        ConfirmOutcome::Confirmed => crate::events::ota_confirmed(),
+        ConfirmOutcome::Failed => crate::events::ota_confirm_failed(),
+    }
+}
+
 ubos_events::cause! {
     /// Why an update failed, one word for each [`OtaError`] in the same
     /// order. The codes of the error start at 1 and a cause starts at 0.
