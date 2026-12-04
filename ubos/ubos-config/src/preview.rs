@@ -151,6 +151,18 @@ impl<S: Storage> Context<'_, S> {
     /// never carries a pending preview into the store.
     async fn update(&mut self, new: Config) {
         apply_update(self.runner, &new, &mut self.storage).await;
+        if new.pool != self.committed.pool {
+            crate::events::config_pool_changed();
+        }
+        if new.cooling != self.committed.cooling {
+            crate::events::config_cooling_changed();
+        }
+        if new.thermal != self.committed.thermal {
+            crate::events::config_thermal_changed();
+        }
+        if new.api != self.committed.api {
+            crate::events::config_credentials_changed();
+        }
         if new.miner.tuning != self.committed.miner.tuning {
             match &new.miner.tuning {
                 Tuning::Fixed(target) => {

@@ -30,7 +30,7 @@ use embassy_futures::block_on;
 use embassy_time::MockDriver;
 use rusty_fork::rusty_fork_test;
 use transitions::{State, check};
-use ubos_core::units::{Efficiency, Power};
+use ubos_core::units::{Efficiency, Power, Temperature};
 use ubos_events::{const_fnv1a, test_util};
 
 use super::{CONFIRM_WINDOW, Context, Pending, PendingNext, PreviewState, Settled, SettledNext};
@@ -38,11 +38,15 @@ use crate::storage::CONFIG_KEY;
 use crate::tests_fixture::{DEFAULTS, default_config};
 use crate::tests_memory::Memory;
 use crate::{
-    Config, DefaultTuning, Handle, Message, MinerConfig, NetworkConfig, NetworkMode, PowerTarget,
-    Runner, StagedConfig, Tuning, decode_blob,
+    Config, DefaultTuning, FanMode, Handle, Message, MinerConfig, NetworkConfig, NetworkMode,
+    PowerTarget, Runner, StagedConfig, Tuning, decode_blob,
 };
 
 const TUNING_CHANGED_POWER: u32 = const_fnv1a("tuning_changed_power");
+const POOL_CHANGED: u32 = const_fnv1a("config_pool_changed");
+const COOLING_CHANGED: u32 = const_fnv1a("config_cooling_changed");
+const THERMAL_CHANGED: u32 = const_fnv1a("config_thermal_changed");
+const CREDENTIALS_CHANGED: u32 = const_fnv1a("config_credentials_changed");
 
 /// A power target that differs from the tuning of the defaults.
 const OTHER_TARGET: PowerTarget = PowerTarget {
@@ -207,6 +211,44 @@ rusty_fork_test! {
         block_on(Settled.run(&mut context));
 
         assert_eq!(test_util::codes_after(0), [0u32; 0]);
+    }
+
+    // Each section has its own event, so a changed fan mode names the
+    // cooling section only.
+    #[test]
+    fn an_update_records_one_event_for_each_changed_section() {
+        test_util::install();
+        let (runner, handle) = take();
+        let mut context = context(&runner);
+        let mut new = default_config();
+        new.cooling.mode = match new.cooling.mode {
+            FanMode::Fixed => FanMode::Auto,
+            FanMode::Auto => FanMode::Fixed,
+        };
+
+        send(handle, Message::Update(new));
+        block_on(Settled.run(&mut context));
+
+        assert_eq!(test_util::codes_after(0), [COOLING_CHANGED]);
+    }
+
+    #[test]
+    fn an_update_of_pool_thermal_and_credentials_records_each() {
+        test_util::install();
+        let (runner, handle) = take();
+        let mut context = context(&runner);
+        let mut new = default_config();
+        new.pool.clear();
+        new.thermal.cooldown_temp = Temperature::from_celsius(50);
+        new.api.username.clear();
+
+        send(handle, Message::Update(new));
+        block_on(Settled.run(&mut context));
+
+        assert_eq!(
+            test_util::codes_after(0),
+            [POOL_CHANGED, THERMAL_CHANGED, CREDENTIALS_CHANGED]
+        );
     }
 
     #[test]

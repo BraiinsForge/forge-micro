@@ -127,6 +127,10 @@ use ubos_core::units::{Efficiency, Frequency, Power, Voltage};
 ubos_events::events! {
     tuning_changed_fixed(frequency: Frequency, voltage: Voltage) info = "Configuration changed: {} MHz, {} V",
     tuning_changed_power(power: Power, efficiency: Efficiency)  info = "Configuration changed: {} W, {} J/TH",
+    config_pool_changed()                                info = "Pool list changed",
+    config_cooling_changed()                             info = "Cooling config changed",
+    config_thermal_changed()                             info = "Thermal config changed",
+    config_credentials_changed()                         info = "Login credentials changed",
     factory_reset()                                      warn = "Factory reset to defaults",
     network_applied()                                    info = "Network config applied",
     network_reverted()                                   warn = "Network config reverted",
