@@ -4304,6 +4304,7 @@ dependencies = [
  "ubos-logging",
  "ubos-machine",
  "ubos-metrics",
+ "ubos-psu",
  "ubos-thermal",
 ]
 

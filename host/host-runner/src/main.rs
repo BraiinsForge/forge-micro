@@ -642,7 +642,13 @@ fn main() {
                             .expect("BUG: temperature_task token"),
                     );
                     spawner.spawn(
-                        fan::pid_fan_task(controller, cooling_runner, thermal_handle, config_handle)
+                        fan::pid_fan_task(
+                            controller,
+                            cooling_runner,
+                            thermal_handle,
+                            psu_handle,
+                            config_handle,
+                        )
                             .expect("BUG: pid_fan_task token"),
                     );
                 }

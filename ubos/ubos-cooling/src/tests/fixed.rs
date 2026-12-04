@@ -79,6 +79,7 @@ rusty_fork_test! {
             FakeTach,
             &mut runners.fan,
             rig.thermal,
+            rig.psu,
             rig.config,
             PidTuning::FACTORY,
         ));

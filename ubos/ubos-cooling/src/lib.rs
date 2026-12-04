@@ -26,6 +26,8 @@
 //! whose fans sit behind a fan controller chip takes its driver from
 //! here: [`emc2302_1`] drives the EMC2302-1.
 //!
+//! The task also holds the PSU handle, which publishes the rail state.
+//!
 //! The duty comes from the PID under `FanMode::Auto` and from the
 //! configured constant under `FanMode::Fixed`. The dangerous temperature
 //! flag is not part of that choice: it forces the fan to full in either
