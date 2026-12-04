@@ -138,7 +138,7 @@ The rustdoc of each crate holds its part of the rules:
 | The states that stop when the flag becomes set | `MinerState::watches_temperature` | `ubos/ubos-mining/src/miner/machine.rs` |
 | What ends the stop | `Stopped` | `ubos/ubos-mining/src/miner/states.rs` |
 | The dies that thermal drops on a rail cut | `Handle::forget_chains` | `ubos/ubos-thermal/src/handle.rs` |
-| What the fan does without a PID temperature | `Hold` | `ubos/ubos-cooling/src/control.rs` |
+| What the fan does without a PID temperature | `State` | `ubos/ubos-cooling/src/control.rs` |
 
 A board whose chips measure the temperature has no reading while its
 rail is off, so its stop does not end by itself. The operator ends it

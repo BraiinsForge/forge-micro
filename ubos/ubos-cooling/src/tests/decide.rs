@@ -26,7 +26,7 @@ use ubos_config::{PidTarget, Source, Statistic};
 use ubos_core::units::{FanPwm, Temperature};
 use ubos_machine::PidTuning;
 
-use super::{Cooling, Hold, PidInput};
+use super::{Cooling, PidInput, State};
 use crate::tests_harness::default_config;
 use ubos_thermal::PidTemperature;
 
@@ -70,7 +70,7 @@ fn auto_starts_at_the_floor_and_a_measurement_hands_the_fan_to_the_pid() {
     let config = default_config();
     let mut cooling = Cooling::new(&config, PidTuning::FACTORY);
     assert_eq!(cooling.pwm, floor(&config));
-    assert_eq!(cooling.hold, Hold::None);
+    assert_eq!(cooling.state, State::NoMeasurement);
 
     // A control tick before any reading keeps the floor.
     assert_eq!(cooling.on_tick(), floor(&config));
@@ -79,7 +79,7 @@ fn auto_starts_at_the_floor_and_a_measurement_hands_the_fan_to_the_pid() {
     // held.
     let step = cooling.on_reading(followed(&cooling, Some(COOL)));
     assert_eq!(step, floor(&config));
-    assert_eq!(cooling.hold, Hold::None);
+    assert_eq!(cooling.state, State::Pid(COOL));
 }
 
 #[test]
@@ -95,12 +95,12 @@ fn a_reading_with_no_measurement_keeps_the_duty_until_one_arrives() {
         duty
     );
     assert_eq!(cooling.on_reading(followed(&cooling, None)), duty);
-    assert_eq!(cooling.hold, Hold::NoMeasurement);
+    assert_eq!(cooling.state, State::NoMeasurement);
     assert_eq!(cooling.on_tick(), duty);
 
     // The next measurement releases the hold.
     cooling.on_reading(followed(&cooling, Some(COOL)));
-    assert_eq!(cooling.hold, Hold::None);
+    assert_eq!(cooling.state, State::Pid(COOL));
 }
 
 #[test]
@@ -112,7 +112,7 @@ fn an_idle_board_keeps_its_starting_duty_and_follows_a_raised_floor() {
     config.cooling.pid.min_fan_pwm += 10;
     cooling.reconfigure(&config);
     assert_eq!(cooling.on_tick(), floor(&config));
-    assert_eq!(cooling.hold, Hold::NoMeasurement);
+    assert_eq!(cooling.state, State::NoMeasurement);
 }
 
 #[test]
@@ -123,7 +123,7 @@ fn the_dangerous_flag_holds_full_until_it_clears_and_a_reading_follows() {
 
         cooling.set_dangerous(true);
         assert_eq!(cooling.on_tick(), FanPwm::FULL);
-        assert_eq!(cooling.hold, Hold::Dangerous);
+        assert_eq!(cooling.state, State::Dangerous);
         assert_eq!(
             cooling.on_reading(followed(&cooling, Some(COOL))),
             FanPwm::FULL
@@ -135,7 +135,7 @@ fn the_dangerous_flag_holds_full_until_it_clears_and_a_reading_follows() {
         cooling.set_dangerous(false);
         assert_eq!(cooling.on_tick(), FanPwm::FULL);
         assert_eq!(cooling.on_reading(followed(&cooling, Some(COOL))), settled);
-        assert_eq!(cooling.hold, Hold::None);
+        assert_ne!(cooling.state, State::Dangerous);
     }
 }
 

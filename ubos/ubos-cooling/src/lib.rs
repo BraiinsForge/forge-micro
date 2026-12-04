@@ -33,8 +33,8 @@
 //! flag is not part of that choice: it forces the fan to full in either
 //! mode. A reading with no measurement leaves the fan at the duty it has.
 //!
-//! Each rule of the loop is on the item that keeps it: the holds on
-//! `Hold`, the switch between the modes on `Cooling::on_tick`, and the
+//! Each rule of the loop is on the item that keeps it: the states on
+//! `State`, the switch between the modes on `Cooling::on_tick`, and the
 //! series the loop publishes on `publish_state` and `publish_pid`.
 
 #![no_std]

@@ -17,7 +17,7 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! Integration test for the holds of the fan in [`super::run_cooling`].
+//! Integration test for the states of the fan in [`super::run_cooling`].
 //!
 //! Drives the real `run_cooling` task against `embassy_time::MockDriver`
 //! so a control tick passes without a real clock, on the shared harness
@@ -112,7 +112,7 @@ rusty_fork_test! {
         assert_eq!(
             rig.fan.current().expect("published").pwm,
             FanPwm::FULL,
-            "a clear flag must not lift the hold before a reading"
+            "a clear flag must not end the full fan before a reading"
         );
 
         publish_reading(&rig, &mut runners.thermal, driver, moderate_reading(false), || drive!(cooling, ingest));

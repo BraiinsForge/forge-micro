@@ -122,7 +122,7 @@ rusty_fork_test! {
             "a reading with no measurement must leave the fan on the fixed duty"
         );
 
-        // Fixed mode picks the steady-state duty and keeps the hold.
+        // The dangerous flag overrides the fixed duty.
         runners.thermal.publish_dangerous(true);
         driver.advance(CONTROL_INTERVAL);
         drive!(config_task, cooling, ingest);
@@ -138,7 +138,7 @@ rusty_fork_test! {
         assert_eq!(
             rig.fan.current().expect("published").pwm,
             FanPwm::FULL,
-            "a clear flag must not lift the hold before a reading"
+            "a clear flag must not end the full fan before a reading"
         );
 
         publish_reading(&rig, &mut runners.thermal, driver, moderate_reading(false), || drive!(config_task, cooling, ingest));

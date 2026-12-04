@@ -17,7 +17,7 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! The fan decision: the duty of each step, the holds that keep the PID
+//! The fan decision: the duty of each step, the states that keep the PID
 //! from the fan, and the config the loop runs on.
 
 use embassy_time::Duration;
@@ -79,16 +79,27 @@ pub(crate) fn log_cooling(prefix: &str, config: &CoolingConfig) {
 /// temperature flag and a new fixed duty.
 pub(crate) const CONTROL_INTERVAL: Duration = Duration::from_secs(1);
 
-/// Why the PID does not drive the fan. A hold at full overrides the PID
-/// and the fixed duty alike, so a low fixed duty costs hashrate, not the
-/// board.
+/// What the PID has to follow. `Dangerous` overrides the PID and the
+/// fixed duty alike, so a low fixed duty costs hashrate, not the board.
+///
+/// ```text
+/// NoMeasurement -(PID temperature, in auto)-> Pid
+/// Pid -(no PID temperature)-> NoMeasurement
+/// any -(dangerous flag)-> Dangerous
+/// Dangerous -(flag clear, then a reading)-> Pid or NoMeasurement
+/// ```
+///
+/// A reading here is one of the target that the loop follows. A reading
+/// of another target takes the dangerous flag and changes no state
+/// otherwise, see [`Cooling::on_reading`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Hold {
-    None,
-    /// The last reading carried no measurement, so the fan keeps the duty
-    /// it has. Mining stops on the missing temperature, so the heat that
-    /// the duty answers decreases. An idle board is in this state, because
-    /// the window of its thermal filter holds no reading.
+enum State {
+    /// The PID drives the fan, and this is the temperature of its last
+    /// step.
+    Pid(Temperature),
+    /// The PID has no temperature of its target, so it commands nothing
+    /// and the control tick alone moves the duty, see [`Cooling::on_tick`].
+    /// A fixed duty, a boot and an idle board are in this state.
     NoMeasurement,
     /// The dangerous temperature flag is set, so the fan runs at full
     /// until the flag clears and a reading follows. Mining cuts the rail
@@ -111,12 +122,10 @@ pub(crate) struct PidInput {
 pub(crate) struct Cooling {
     pub(crate) config: CoolingConfig,
     control: TempControl,
-    hold: Hold,
+    state: State,
     /// Survives between steps: a control tick in auto raises it to the
     /// floor and otherwise leaves it.
     pub(crate) pwm: FanPwm,
-    /// What the PID followed on the last measurement.
-    pid_input: Option<PidInput>,
     /// The dangerous temperature flag, as thermal last published it.
     dangerous: bool,
 }
@@ -134,9 +143,8 @@ impl Cooling {
         Self {
             control: TempControl::from_config(&cooling, tuning),
             config: cooling,
-            hold: Hold::None,
+            state: State::NoMeasurement,
             pwm,
-            pid_input: None,
             dangerous: false,
         }
     }
@@ -148,16 +156,32 @@ impl Cooling {
     }
 
     /// What the PID follows, for the metrics. `None` under
-    /// [`FanMode::Fixed`] and under a hold.
+    /// [`FanMode::Fixed`] and under `NoMeasurement` or `Dangerous`.
     pub(crate) fn pid_input(&self) -> Option<PidInput> {
-        let driving = self.config.mode == FanMode::Auto && self.hold == Hold::None;
-        self.pid_input.filter(|_| driving)
+        if self.config.mode != FanMode::Auto {
+            return None;
+        }
+        let State::Pid(temp) = self.state else {
+            return None;
+        };
+        let PidTarget {
+            source,
+            statistic,
+            temp: target,
+        } = self.config.target;
+        Some(PidInput {
+            source,
+            statistic,
+            temp,
+            target,
+        })
     }
 
     pub(crate) fn reconfigure(&mut self, updated: &Config) {
         refresh_control(&mut self.control, &self.config, &updated.cooling);
         // The first reading of another kind would reach the input smoother
-        // as a jump, so the smoother starts afresh, as after a hold.
+        // as a jump, so the smoother starts afresh, as on a return to
+        // `State::Pid`.
         if updated.cooling.target.source != self.config.target.source {
             self.control.forget_input();
         }
@@ -177,18 +201,17 @@ impl Cooling {
     /// reach the PID as its input.
     ///
     /// A run of readings without a measurement skips the PID update. The
-    /// input smoother and the derivative restart after any hold, because a
-    /// stale value in either would drive the fan on every tick until its
-    /// smoother caught up.
+    /// input smoother and the derivative restart on the return to
+    /// `Pid` from `NoMeasurement` or `Dangerous`, because a stale
+    /// value in either would drive the fan on every tick until its smoother
+    /// caught up.
     pub(crate) fn on_reading(&mut self, reading: PidTemperature) -> FanPwm {
-        let PidTarget {
-            source,
-            statistic,
-            temp: target,
-        } = self.config.target;
         if self.dangerous {
             return self.hold_for_danger();
         }
+        let PidTarget {
+            source, statistic, ..
+        } = self.config.target;
         if (reading.source, reading.statistic) != (source, statistic) {
             return self.pwm;
         }
@@ -197,23 +220,19 @@ impl Cooling {
             // mode transition back to auto rebuilds the controller, so no
             // state is carried across.
             (FanMode::Fixed, _) => {
-                self.leave_hold();
+                self.state = State::NoMeasurement;
                 fixed_pwm(&self.config)
             }
             (FanMode::Auto, None) => {
-                self.hold = Hold::NoMeasurement;
+                self.state = State::NoMeasurement;
                 self.pwm
             }
             (FanMode::Auto, Some(temp)) => {
-                self.leave_hold();
-                let pid_input = PidInput {
-                    source,
-                    statistic,
-                    temp,
-                    target,
-                };
-                self.pid_input = Some(pid_input);
-                self.control.update(pid_input.temp)
+                if !matches!(self.state, State::Pid(_)) {
+                    self.control.forget_input();
+                }
+                self.state = State::Pid(temp);
+                self.control.update(temp)
             }
         };
         self.pwm
@@ -221,18 +240,9 @@ impl Cooling {
 
     /// Hold the fan at full while the dangerous temperature flag is set.
     fn hold_for_danger(&mut self) -> FanPwm {
-        self.hold = Hold::Dangerous;
+        self.state = State::Dangerous;
         self.pwm = FanPwm::FULL;
         self.pwm
-    }
-
-    /// Leave a hold on a reading that measured, restarting the input
-    /// smoother and the derivative, see [`Self::on_reading`].
-    fn leave_hold(&mut self) {
-        if self.hold != Hold::None {
-            self.control.forget_input();
-        }
-        self.hold = Hold::None;
     }
 
     /// The control tick, independent of the thermal task: full while the
@@ -250,10 +260,10 @@ impl Cooling {
         if self.dangerous {
             return self.hold_for_danger();
         }
-        // A hold at full stands until a reading ends it. A fan that keeps
+        // `Dangerous` stands until a reading ends it. A fan that keeps
         // its duty for want of a measurement still takes a new fixed duty
         // and a raised floor.
-        if self.hold != Hold::Dangerous {
+        if self.state != State::Dangerous {
             self.pwm = match self.config.mode {
                 FanMode::Fixed => fixed_pwm(&self.config),
                 FanMode::Auto => self

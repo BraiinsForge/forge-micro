@@ -28,8 +28,8 @@ mod tests;
 
 /// Board-supplied fan PWM sink. `set_pwm` is async for the reason
 /// [`TachReader::read_rpms`] is; unlike the tach read, the write carries
-/// the duty itself, so one that never returns stalls [`crate::run_cooling`] with
-/// its holds.
+/// the duty itself, so one that never returns stalls [`crate::run_cooling`] and
+/// its answer to the dangerous temperature flag.
 #[allow(async_fn_in_trait)]
 pub trait FanOutput {
     async fn set_pwm(&mut self, pwm: FanPwm);
