@@ -69,7 +69,7 @@ pub use state::{Device, RawMutex, Ready, Shared, State};
 pub use status::{FaultKind, StatusFlags};
 pub use supply::{
     COMMAND_GRACE, HEARTBEAT_TIMEOUT, Handle, POWER_STATS_INTERVAL, PowerSupply, PsuReading,
-    PsuSubscription, Runner,
+    PsuSubscription, RailState, RailSubscription, Runner,
 };
 
 ubos_events::events! {

@@ -644,6 +644,56 @@ rusty_fork_test! {
     }
 
     #[test]
+    fn rail_follows_the_commands() {
+        let (_, psu, handle, mut runner) = fake_supply();
+        let mut edges = handle.subscribe_rail();
+        assert_eq!(handle.rail(), RailState::On);
+        assert_eq!(edges.try_changed(), None);
+        assert!(beside(psu, &mut runner, handle.disable()).is_ok());
+        assert_eq!(handle.rail(), RailState::Off);
+        assert_eq!(edges.try_changed(), Some(RailState::Off));
+        assert!(beside(psu, &mut runner, handle.enable()).is_ok());
+        assert_eq!(handle.rail(), RailState::On);
+        assert_eq!(edges.try_changed(), Some(RailState::On));
+        assert_eq!(edges.try_changed(), None);
+    }
+
+    #[test]
+    fn failed_disable_keeps_the_rail_on() {
+        let (driver, psu, handle, mut runner) = fake_supply();
+        driver.terminated.set(true);
+        let disabled = beside(psu, &mut runner, handle.disable());
+        assert!(matches!(disabled, Err(Error::Terminated)));
+        assert_eq!(handle.rail(), RailState::On);
+    }
+
+    #[test]
+    fn rail_reads_on_before_the_driver_enables() {
+        let (driver, psu, handle, mut runner) = fake_supply();
+        assert!(beside(psu, &mut runner, handle.disable()).is_ok());
+        driver.enable_hangs.set(true);
+        beside(
+            psu,
+            &mut runner,
+            poll_until(handle.enable(), || driver.calls.borrow().len() > 1),
+        );
+        assert_eq!(*driver.calls.borrow(), ["disable", "enable"]);
+        assert_eq!(handle.rail(), RailState::On);
+    }
+
+    #[test]
+    fn repeated_enable_is_not_an_edge() {
+        let (_, psu, handle, mut runner) = fake_supply();
+        assert!(beside(psu, &mut runner, handle.disable()).is_ok());
+        let mut edges = handle.subscribe_rail();
+        assert_eq!(edges.try_changed(), Some(RailState::Off));
+        assert!(beside(psu, &mut runner, handle.enable()).is_ok());
+        assert!(beside(psu, &mut runner, handle.enable()).is_ok());
+        assert_eq!(edges.try_changed(), Some(RailState::On));
+        assert_eq!(edges.try_changed(), None);
+    }
+
+    #[test]
     fn driver_that_reports_no_model_is_asked_once() {
         let (driver, psu, _, mut runner) = fake_supply();
         beside(psu, &mut runner, poll_until(pending::<()>(), || driver.polls.get() > 2));

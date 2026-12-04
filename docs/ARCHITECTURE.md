@@ -61,7 +61,7 @@ map and the dependency direction.
      the handle is not, so the handle and the runner follow the same
      rule as the others and the `PowerSupply` holds only the driver. A
      board with no supply takes the handle and spawns no task, so a read
-     answers `None` and a command waits.
+     answers `None`, the rail reads on, and a command waits.
    - **Tests.** A test takes the handles as a firmware does. A process
      can take a handle once, so each test that takes one runs in a forked
      process through `rusty-fork`. A test that only reads a handle may
