@@ -38,7 +38,7 @@ use core::cell::RefCell;
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use heapless::String;
-use portable_atomic::{AtomicBool, Ordering};
+use portable_atomic::{AtomicBool, AtomicU32, Ordering};
 
 use ubos_logging::warn;
 
@@ -89,6 +89,14 @@ pub(crate) static CREDENTIALS: Mutex<CriticalSectionRawMutex, RefCell<Credential
 
 /// Latches the default-credentials warning to once per boot.
 static DEFAULT_CREDS_WARNED: AtomicBool = AtomicBool::new(false);
+
+/// Logins of the dashboard that failed since the last
+/// [`record_failure_counts`].
+static FAILED_LOGINS: AtomicU32 = AtomicU32::new(0);
+
+/// `Authorization` headers that failed since the last
+/// [`record_failure_counts`]. A request with no header is not one.
+static FAILED_HEADERS: AtomicU32 = AtomicU32::new(0);
 
 /// Replace the stored pair. Called at boot and on every config publish.
 pub fn set_credentials(username: &str, password: &str) {
@@ -156,6 +164,7 @@ pub fn login(username: &str, password: &str, cookie_header: Option<&str>) -> Opt
     // Bitwise `&` (not `&&`) so the branch timing does not depend on
     // which field mismatched first.
     if !(username_ok & password_ok) {
+        FAILED_LOGINS.fetch_add(1, Ordering::Relaxed);
         return None;
     }
     if let Some(existing) = extract_session_cookie_from_str(cookie_header) {
@@ -176,6 +185,21 @@ pub fn logout(cookie_header: Option<&str>) {
     if crate::session::validate_session(token) {
         crate::session::invalidate_session(token);
         crate::events::user_logged_out();
+    }
+}
+
+/// Record the failed logins and the failed headers since the last call,
+/// one event for each count that is not zero, and start the counts again.
+/// A client that guesses a password would write one record for each guess
+/// otherwise, so the caller runs this once for each period.
+pub fn record_failure_counts() {
+    let logins = FAILED_LOGINS.swap(0, Ordering::Relaxed);
+    if logins > 0 {
+        crate::events::login_failed(logins);
+    }
+    let headers = FAILED_HEADERS.swap(0, Ordering::Relaxed);
+    if headers > 0 {
+        crate::events::api_auth_failed(headers);
     }
 }
 
@@ -262,12 +286,14 @@ fn authenticate_basic(authorization: &str) -> Result<AuthCtx, AuthError> {
         None => {
             // Consumed so the optimizer cannot elide the compares.
             let _ = core::hint::black_box(username_ok & password_ok);
+            FAILED_HEADERS.fetch_add(1, Ordering::Relaxed);
             Err(AuthError::BadFormat)
         }
         Some(_) => {
             if username_ok & password_ok {
                 Ok(AuthCtx::Basic)
             } else {
+                FAILED_HEADERS.fetch_add(1, Ordering::Relaxed);
                 Err(AuthError::BadCredentials)
             }
         }

@@ -39,6 +39,8 @@ ubos_events::events! {
     default_credentials_used() warn = "Default credentials are in use. Change them",
     user_logged_in()           info = "User logged in",
     user_logged_out()          info = "User logged out",
+    login_failed(count: u32)   warn = "{} logins failed",
+    api_auth_failed(count: u32) warn = "{} requests failed to authenticate",
 }
 
 #[cfg(test)]

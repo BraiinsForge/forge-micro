@@ -26,7 +26,7 @@ use ubos_events::{const_fnv1a, test_util};
 
 use crate::auth::{
     AuthCtx, AuthError, authenticate, constant_time_eq, extract_session_cookie_from_str, login,
-    logout, set_credentials, warn_if_default_credentials,
+    logout, record_failure_counts, set_credentials, warn_if_default_credentials,
 };
 
 // --- basic auth via Authorization header ---
@@ -258,5 +258,43 @@ rusty_fork_test! {
         let second = login("operator", "secret", Some(cookie.as_str())).expect("the pair matches");
         assert!(!crate::session::validate_session(first.as_str()));
         assert!(crate::session::validate_session(second.as_str()));
+    }
+
+    #[test]
+    fn ten_wrong_logins_record_one_event_with_the_count() {
+        test_util::install();
+        set_credentials("operator", "secret");
+        for _ in 0..10 {
+            assert!(login("operator", "wrong", None).is_none());
+        }
+        record_failure_counts();
+        record_failure_counts();
+        let records = test_util::records_after(0);
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].code, const_fnv1a("login_failed"));
+        assert_eq!(records[0].args[..4], 10u32.to_le_bytes());
+    }
+
+    // A request with no header is anonymous, which is not a failure.
+    #[test]
+    fn a_failed_header_counts_and_an_absent_header_does_not() {
+        test_util::install();
+        set_credentials("operator", "secret");
+        assert!(authenticate(None, None).is_ok());
+        assert!(authenticate(Some("Basic !!!notbase64!!!"), None).is_err());
+        // "operator:wrong" in base64 is "b3BlcmF0b3I6d3Jvbmc="
+        assert!(authenticate(Some("Basic b3BlcmF0b3I6d3Jvbmc="), None).is_err());
+        record_failure_counts();
+        let records = test_util::records_after(0);
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].code, const_fnv1a("api_auth_failed"));
+        assert_eq!(records[0].args[..4], 2u32.to_le_bytes());
+    }
+
+    #[test]
+    fn a_period_without_failures_records_nothing() {
+        test_util::install();
+        record_failure_counts();
+        assert_eq!(test_util::codes_after(0), []);
     }
 }

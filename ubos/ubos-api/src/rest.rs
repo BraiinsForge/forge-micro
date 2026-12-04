@@ -27,8 +27,9 @@
 use edge_http::io::Error as HttpError;
 use edge_http::io::server::Connection;
 use edge_nal::TcpSplit;
+use embassy_futures::select::{Either, select};
 use embassy_net::Stack;
-use embassy_time::{Duration, Instant, Timer};
+use embassy_time::{Duration, Instant, Ticker, Timer};
 use embedded_io_async::{Read, Write};
 use ubos_core::index::HashboardIndex;
 use ubos_core::units::{FanPwm, FanRpm, Power, Voltage};
@@ -546,17 +547,28 @@ pub async fn seed_api_credentials(config: ubos_config::Handle) {
     ubos_auth::auth::warn_if_default_credentials();
 }
 
+/// Period of the events that tell the failed logins and the failed
+/// headers.
+const AUTH_COUNT_PERIOD: Duration = Duration::from_secs(60);
+
 /// Update the credential store on each config publish, so a credential
 /// change takes effect without a reboot. The future holds only the two
 /// strings across the await, not the `Config` snapshot.
+///
+/// It also records the failed logins and headers each
+/// [`AUTH_COUNT_PERIOD`]. Every product that serves a login runs this
+/// task, and `ubos-auth` has no task of its own.
 pub async fn run_sync_credentials(config: ubos_config::Handle) -> ! {
     let mut subscription = config.subscribe();
+    let mut ticker = Ticker::every(AUTH_COUNT_PERIOD);
     loop {
-        let credentials = {
-            let snapshot = subscription.changed().await;
-            snapshot.api
-        };
-        ubos_auth::auth::set_credentials(&credentials.username, &credentials.password);
+        match select(subscription.changed(), ticker.next()).await {
+            Either::First(snapshot) => {
+                let credentials = snapshot.api;
+                ubos_auth::auth::set_credentials(&credentials.username, &credentials.password);
+            }
+            Either::Second(()) => ubos_auth::auth::record_failure_counts(),
+        }
     }
 }
 
