@@ -12,7 +12,7 @@ and so the assigned IPv4 address is observed in exactly one place.
 
 - **`ubos-config`** owns intent and the confirm-or-revert window. It runs
   the timer, exposes the pending status, and fires the
-  `network_applied` / `network_reverted` events.
+  `network_previewed`, `network_applied` and `network_reverted` events.
 - **`ubos-net`** is the single owner of IP assignment. It is the only
   crate that calls `set_config_v4` and the only crate that observes the
   assigned address. It reacts to config; it decides no policy.
@@ -107,10 +107,10 @@ publishing the same address is safe.
 
 ## Events
 
-`network_applied` and `network_reverted` belong to `ubos-config`, beside
-the state machine that decides them. `ip_assigned` and `ip_lost` belong
-to `ubos-net`, and the `Publisher` records them when the published
-address changes. The record format and the design
+`network_previewed`, `network_applied` and `network_reverted` belong to
+`ubos-config`, beside the state machine that decides them. `ip_assigned`
+and `ip_lost` belong to `ubos-net`, and the `Publisher` records them
+when the published address changes. The record format and the design
 rationale are in `ubos/ubos-events/src/lib.rs`. The served catalog is
 `GET /api/system/events/catalog`, described in [`ubos/ubos-api/openapi.json`](../ubos/ubos-api/openapi.json).
 

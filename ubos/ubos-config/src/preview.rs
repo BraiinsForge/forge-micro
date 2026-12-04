@@ -236,6 +236,7 @@ impl Pending {
         runner.arm_pending(&network, deadline);
         runner.publish_network(network.clone());
         info!("config: network preview applied, awaiting confirm");
+        crate::events::network_previewed();
         Self { network, deadline }
     }
 }

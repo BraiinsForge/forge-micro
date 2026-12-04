@@ -45,6 +45,7 @@ use crate::{
 const TUNING_CHANGED_POWER: u32 = const_fnv1a("tuning_changed_power");
 const SAVE_FAILED: u32 = const_fnv1a("config_save_failed");
 const CHANGE_DROPPED: u32 = const_fnv1a("config_change_dropped");
+const NETWORK_PREVIEWED: u32 = const_fnv1a("network_previewed");
 const POOL_CHANGED: u32 = const_fnv1a("config_pool_changed");
 const COOLING_CHANGED: u32 = const_fnv1a("config_cooling_changed");
 const THERMAL_CHANGED: u32 = const_fnv1a("config_thermal_changed");
@@ -141,6 +142,21 @@ rusty_fork_test! {
         assert_eq!(context.committed.network, NetworkConfig::default());
         assert_eq!(handle.pending_seconds_remaining(), CONFIRM_WINDOW.as_secs());
         assert_eq!(handle.pending_mode_is_static(), Some(true));
+    }
+
+    #[test]
+    fn a_preview_records_its_event() {
+        test_util::install();
+        let (runner, handle) = take();
+        let mut context = context(&runner);
+
+        send(
+            handle,
+            Message::ApplyNetwork { network: static_network(50), confirm: true },
+        );
+        block_on(Settled.run(&mut context));
+
+        assert_eq!(test_util::codes_after(0), [NETWORK_PREVIEWED]);
     }
 
     // A change without a confirm is stored and published at once.

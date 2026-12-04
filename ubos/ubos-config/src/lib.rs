@@ -138,6 +138,7 @@ ubos_events::events! {
     config_save_failed()                                 error = "Cannot save the config, it is not kept after a reboot",
     config_change_dropped()                              warn = "A config change is dropped while an update installs",
     factory_reset()                                      warn = "Factory reset to defaults",
+    network_previewed()                                  info = "Network config previewed, waiting for the confirm",
     network_applied()                                    info = "Network config applied",
     network_reverted()                                   warn = "Network config reverted",
     config_upgraded(from: u16, to: u16)                  info = "Configuration upgraded from version {} to version {}",
