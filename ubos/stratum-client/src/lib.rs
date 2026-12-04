@@ -68,6 +68,7 @@ pub use work_ring::{WORK_RING_DEPTH, WorkRing};
 
 ubos_events::events! {
     pool_list_empty()                                      warn = "Pool list is empty",
+    pool_reconnect_requested(pool: u8)                     info = "Pool {} asked for a reconnect",
     pool_connected(pool: u8)                               info = "Pool {} connected",
     pool_disconnected(pool: u8, cause: LostCause)         warn = "Pool {} disconnected: {}",
     pool_connect_failed(pool: u8, cause: LostCause)       warn = "Pool {} gave no session: {}",

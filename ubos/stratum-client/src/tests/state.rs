@@ -315,6 +315,46 @@ rusty_fork_test! {
 }
 
 rusty_fork_test! {
+    // The redirect has no effect, so the record is the only trace of it.
+    #[test]
+    fn a_reconnect_request_records_the_pool_that_sent_it() {
+        ubos_events::test_util::install();
+        let mut state = StratumState::new(1);
+        state.visit_session_update(SessionUpdate::Reconnect {
+            host: "pool.example",
+            port: 3333,
+            wait_seconds: 5,
+        });
+        let records = ubos_events::test_util::records_after(0);
+        assert_eq!(records.len(), 1);
+        assert_eq!(
+            records[0].code,
+            ubos_events::const_fnv1a("pool_reconnect_requested")
+        );
+        assert_eq!(records[0].args[0], 2);
+    }
+}
+
+rusty_fork_test! {
+    #[test]
+    fn a_repeated_reconnect_request_records_once_for_each_session() {
+        ubos_events::test_util::install();
+        let mut state = StratumState::new(1);
+        let request = || SessionUpdate::Reconnect {
+            host: "pool.example",
+            port: 3333,
+            wait_seconds: 5,
+        };
+        state.visit_session_update(request());
+        state.visit_session_update(request());
+        assert_eq!(ubos_events::test_util::records_after(0).len(), 1);
+        state.restart();
+        state.visit_session_update(request());
+        assert_eq!(ubos_events::test_util::records_after(0).len(), 2);
+    }
+}
+
+rusty_fork_test! {
     // A session that holds no job publishes nothing and spends no
     // assignment id, so the chip is never handed an empty header.
     #[test]

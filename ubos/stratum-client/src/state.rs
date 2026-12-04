@@ -65,6 +65,10 @@ pub struct StratumState {
     /// Set once the event log told this session as connected, so that its
     /// end records as a disconnect.
     pub connected: bool,
+    /// Set once this session recorded a reconnect request. The request
+    /// leaves the session open, so a pool that repeats it would fill the
+    /// ring.
+    reconnect_told: bool,
 }
 
 /// The number the operator reads for `slot`, or `None` for a slot past
@@ -166,6 +170,7 @@ impl StratumState {
             slot: slot.min(POOL_INDEX_SPACE - 1),
             version_mask: 0,
             connected: false,
+            reconnect_told: false,
         }
     }
 
@@ -287,7 +292,12 @@ impl MiningClientVisitor for StratumState {
                     "stratum-client: pool {} reconnect request host={} port={} wait={}",
                     self.slot, host, port, wait_seconds,
                 );
-                // Only logged, so a redirect to a different endpoint has
+                if !core::mem::replace(&mut self.reconnect_told, true)
+                    && let Some(pool) = self.pool()
+                {
+                    crate::events::pool_reconnect_requested(pool);
+                }
+                // Only recorded, so a redirect to a different endpoint has
                 // no effect: the retry cycle stays on the configured host.
             }
         }
