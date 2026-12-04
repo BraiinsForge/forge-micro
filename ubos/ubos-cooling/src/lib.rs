@@ -80,3 +80,7 @@ mod tests_fixed;
 #[cfg(test)]
 #[path = "tests/publish.rs"]
 mod tests_publish;
+
+#[cfg(test)]
+#[path = "tests/timeout.rs"]
+mod tests_timeout;

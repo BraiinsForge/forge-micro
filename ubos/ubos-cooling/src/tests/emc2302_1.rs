@@ -149,6 +149,23 @@ fn duty_reaches_the_second_fan_when_the_first_write_fails() {
     bus.done();
 }
 
+#[test]
+fn the_fan_written_first_changes_on_each_call() {
+    let [a, b] = &CHANNELS;
+    let setting = duty_to_setting(FanPwm::from_percent(40));
+    let write = |channel: &Channel| Transaction::write(ADDRESS, vec![channel.setting, setting]);
+    let mut transfers = Vec::new();
+    transfers.extend(set_range_transfers(a, CONFIG_POWER_ON));
+    transfers.extend(set_range_transfers(b, CONFIG_POWER_ON));
+    transfers.extend([write(a), write(b), write(b), write(a)]);
+    let (mut fan, _tach, mut bus) = build(Range::POWER_ON, &transfers);
+
+    block_on(fan.set_pwm(FanPwm::from_percent(40)));
+    block_on(fan.set_pwm(FanPwm::from_percent(40)));
+
+    bus.done();
+}
+
 // The vendor's own example: 3000 RPM is a TACH target of 1296, 51h in
 // the TACH Target Register.
 #[test]

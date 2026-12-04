@@ -20,11 +20,11 @@
 //! The loop of the cooling task and the series it publishes.
 
 use embassy_futures::select::{Either, select};
-use embassy_time::Ticker;
+use embassy_time::{Duration, Ticker, with_timeout};
 use ubos_config::Handle as ConfigHandle;
 use ubos_config::{Source, Statistic};
 use ubos_core::units::{FanPwm, FanRpm};
-use ubos_logging::{Debug2Format, info};
+use ubos_logging::{Debug2Format, info, warn};
 use ubos_metrics::catalog::{STAT_LABEL, TYPE_LABEL};
 use ubos_metrics::metric;
 use ubos_metrics::value::Flag;
@@ -32,6 +32,71 @@ use ubos_thermal::Handle as ThermalHandle;
 
 use crate::control::{CONTROL_INTERVAL, Cooling, PidInput, log_cooling};
 use crate::{FanOutput, FanState, PidTuning, Runner, TachReader};
+
+/// The longest the loop awaits one fan write or one tach read. Both calls
+/// must end inside one `CONTROL_INTERVAL`, so a call that does not return
+/// cannot stop the next pass of the loop.
+pub(crate) const CALL_TIMEOUT: Duration = Duration::from_millis(250);
+
+/// Whether the call before was late, so a warning shows once for each
+/// outage.
+struct Outage(bool);
+
+impl Outage {
+    /// Await `call` for at most `CALL_TIMEOUT`, and give `None` if it is
+    /// late.
+    async fn bound<R>(
+        &mut self,
+        warning: &str,
+        call: impl core::future::Future<Output = R>,
+    ) -> Option<R> {
+        let output = with_timeout(CALL_TIMEOUT, call).await.ok();
+        if output.is_none() && !self.0 {
+            warn!("cooling: {}", warning);
+        }
+        self.0 = output.is_none();
+        output
+    }
+}
+
+/// The fan and the tach, each awaited for at most `CALL_TIMEOUT`.
+struct BoundedIo<F, T> {
+    fan: F,
+    tach: T,
+    fan_outage: Outage,
+    tach_outage: Outage,
+}
+
+impl<F: FanOutput, T> BoundedIo<F, T> {
+    fn new(fan: F, tach: T) -> Self {
+        Self {
+            fan,
+            tach,
+            fan_outage: Outage(false),
+            tach_outage: Outage(false),
+        }
+    }
+
+    /// Write `pwm` to the fan. A write that is late is dropped, and the
+    /// loop writes the duty again on its next pass.
+    async fn write(&mut self, pwm: FanPwm) {
+        self.fan_outage
+            .bound("the fan write was late", self.fan.set_pwm(pwm))
+            .await;
+    }
+
+    /// Read the tach. A read that is late gives speeds of 0, as a tach
+    /// that does not answer does.
+    async fn read<const N: usize>(&mut self) -> [FanRpm; N]
+    where
+        T: TachReader<N>,
+    {
+        self.tach_outage
+            .bound("the tach read was late", self.tach.read_rpms())
+            .await
+            .unwrap_or([FanRpm::from_rpm(0); N])
+    }
+}
 
 /// Publish the [`FanState`] and the per-fan metrics. The caller passes
 /// the most recent tach readings, so a thermal wake republishes fresh
@@ -108,8 +173,8 @@ fn publish_pid(pid: Option<PidInput>) {
 /// temperature flag: see `State` for the states and their
 /// transitions.
 pub async fn run_cooling<F, T, const N: usize>(
-    mut fan: F,
-    mut tach: T,
+    fan: F,
+    tach: T,
     runner: &mut Runner,
     thermal_handle: ThermalHandle,
     _psu_handle: ubos_psu::Handle,
@@ -125,10 +190,12 @@ where
 
     let tach_labels = T::LABELS;
 
-    // Published at once, so the display shows fan state from boot.
-    fan.set_pwm(cooling.pwm).await;
+    let mut io = BoundedIo::new(fan, tach);
 
-    let mut last_rpms = tach.read_rpms().await;
+    // Published at once, so the display shows fan state from boot.
+    io.write(cooling.pwm).await;
+
+    let mut last_rpms = io.read().await;
     publish_state(runner, cooling.pwm, None, &last_rpms, &tach_labels);
     log_cooling("cooling: started", &cooling.config);
     // The stored config holds no gain, so this line is the only place
@@ -151,15 +218,13 @@ where
                 Either::Second(()) => cooling.on_tick(),
             }
         };
-        // The fan is commanded first: `read_rpms` can await a transfer
-        // that never completes, and the duty must not wait on it.
-        // TODO: Is it safe to await this write with no timeout? Currently
-        // there is no continuous watchdog.
-        fan.set_pwm(pwm).await;
+        // The fan is commanded first, so the duty does not wait on the
+        // tach read.
+        io.write(pwm).await;
         // Once per control tick, so the edge count has a fixed window;
         // see `TachReader`.
         if let Either::Second(()) = event {
-            last_rpms = tach.read_rpms().await;
+            last_rpms = io.read().await;
         }
         publish_state(runner, pwm, cooling.pid_input(), &last_rpms, &tach_labels);
     }

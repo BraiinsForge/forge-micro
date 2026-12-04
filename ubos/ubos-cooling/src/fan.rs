@@ -27,9 +27,9 @@ use ubos_core::units::{FanPwm, FanRpm};
 mod tests;
 
 /// Board-supplied fan PWM sink. `set_pwm` is async for the reason
-/// [`TachReader::read_rpms`] is; unlike the tach read, the write carries
-/// the duty itself, so one that never returns stalls [`crate::run_cooling`] and
-/// its answer to the dangerous temperature flag.
+/// [`TachReader::read_rpms`] is. [`crate::run_cooling`] drops a write that
+/// takes more than 250 ms, warns once, and writes the duty again on its
+/// next pass, so a write must leave the fan as it was when it is dropped.
 #[allow(async_fn_in_trait)]
 pub trait FanOutput {
     async fn set_pwm(&mut self, pwm: FanPwm);
@@ -43,10 +43,10 @@ pub trait FanOutput {
 /// `LABELS[i]` is fan `i`'s `fan` label; `None` keeps the unlabelled
 /// series a single-fan board has always published.
 ///
-/// Async so a tach behind a bus can await its transfer. An
-/// implementation that can block must bound itself, though the loop
-/// commands the fan before it reads, so a read that never returns stalls
-/// the telemetry and not the duty.
+/// Async so a tach behind a bus can await its transfer.
+/// [`crate::run_cooling`] drops a read that takes more than 250 ms and
+/// takes the speeds as 0, so a read must leave the counter right for the
+/// next call when it is dropped.
 #[allow(async_fn_in_trait)]
 pub trait TachReader<const N: usize> {
     const LABELS: [Option<&'static str>; N];

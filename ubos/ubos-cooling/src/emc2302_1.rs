@@ -267,14 +267,23 @@ fn duty_to_setting(pwm: FanPwm) -> u8 {
 }
 
 /// Writes the cooling loop's duty to both fans. Pass into the cooling task.
-pub struct Fan<I>(I);
+pub struct Fan<I> {
+    i2c: I,
+    /// The index in `CHANNELS` of the fan the next call writes first.
+    first: usize,
+}
 
 impl<I: I2c> FanOutput for Fan<I> {
     /// Write the duty to both fans on every call, changed or not, so a chip
     /// that reset since the last call gets its duty back within one call.
     async fn set_pwm(&mut self, pwm: FanPwm) {
-        for channel in &CHANNELS {
-            channel.set_duty(&mut self.0, pwm).await;
+        // The cooling loop drops a call that is late, so the fan that goes
+        // first changes on each call and a slow bus cannot keep the duty
+        // from one fan.
+        let first = self.first;
+        self.first = (first + 1) % FANS;
+        for channel in CHANNELS.iter().cycle().skip(first).take(FANS) {
+            channel.set_duty(&mut self.i2c, pwm).await;
         }
     }
 }
@@ -295,7 +304,8 @@ pub async fn new_with_range<I: I2c>(range: Range, mut i2c: impl FnMut() -> I) ->
         CHANNELS[0].set_range(&mut bus, range).await,
         CHANNELS[1].set_range(&mut bus, range).await,
     ];
-    (Fan(bus), Tach { i2c: i2c(), ranges })
+    let fan = Fan { i2c: bus, first: 0 };
+    (fan, Tach { i2c: i2c(), ranges })
 }
 
 impl<I: I2c> TachReader<FANS> for Tach<I> {
