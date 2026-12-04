@@ -425,31 +425,16 @@ impl Service for DashboardService {
             }
             (Method::Post, "/login") => {
                 // An empty string stands in for a missing or malformed
-                // field, so the constant-time compare below still runs.
+                // field, so the constant-time compare still runs.
                 let body_str = core::str::from_utf8(body).unwrap_or("");
                 let supplied_username = form_field(body_str, "username").unwrap_or_default();
                 let supplied_password = form_field(body_str, "password").unwrap_or_default();
 
-                let stored = ubos_auth::auth::current_credentials();
-                let username_ok = ubos_auth::auth::constant_time_eq(
-                    stored.username.as_str(),
+                if let Some(token) = ubos_auth::auth::login(
                     supplied_username.as_str(),
-                );
-                let password_ok = ubos_auth::auth::constant_time_eq(
-                    stored.password.as_str(),
                     supplied_password.as_str(),
-                );
-                // Bitwise `&` (not `&&`) so the branch timing does not
-                // depend on which field mismatched first.
-                if username_ok & password_ok {
-                    // A stale cookie from a prior login must not outlive
-                    // the login happening now.
-                    let existing_session = ubos_auth::auth::extract_session_cookie_from_str(cookie);
-                    if let Some(existing) = existing_session {
-                        ubos_auth::session::invalidate_session(existing);
-                    }
-                    let token = ubos_auth::csprng::random_token();
-                    ubos_auth::session::create_session(token.clone());
+                    cookie,
+                ) {
                     // `Secure` is omitted because the device runs HTTP
                     // only, with no TLS terminator. `SameSite=Strict`
                     // would withhold the cookie on a link from another
@@ -475,9 +460,7 @@ impl Service for DashboardService {
                 // browser's native credential prompt instead of the login
                 // page. Invalidating a session that is not there is a
                 // no-op.
-                if let Some(token) = ubos_auth::auth::extract_session_cookie_from_str(cookie) {
-                    ubos_auth::session::invalidate_session(token);
-                }
+                ubos_auth::auth::logout(cookie);
                 write_logout_redirect(connection).await
             }
             (Method::Get, "/dashboard-logo.svg") => {

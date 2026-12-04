@@ -25,8 +25,8 @@ use rusty_fork::rusty_fork_test;
 use ubos_events::{const_fnv1a, test_util};
 
 use crate::auth::{
-    AuthCtx, AuthError, authenticate, constant_time_eq, extract_session_cookie_from_str,
-    set_credentials, warn_if_default_credentials,
+    AuthCtx, AuthError, authenticate, constant_time_eq, extract_session_cookie_from_str, login,
+    logout, set_credentials, warn_if_default_credentials,
 };
 
 // --- basic auth via Authorization header ---
@@ -222,5 +222,41 @@ rusty_fork_test! {
         set_credentials("operator", "secret");
         warn_if_default_credentials();
         assert_eq!(test_util::codes_after(0), []);
+    }
+
+    #[test]
+    fn a_login_and_its_logout_record_one_event_each() {
+        test_util::install();
+        set_credentials("operator", "secret");
+        crate::csprng::seed_csprng([0x42; 32]);
+        let token = login("operator", "secret", None).expect("the pair matches");
+        let cookie = std::format!("session={}", token.as_str());
+        logout(Some(cookie.as_str()));
+        logout(Some(cookie.as_str()));
+        assert_eq!(
+            test_util::codes_after(0),
+            [const_fnv1a("user_logged_in"), const_fnv1a("user_logged_out")]
+        );
+    }
+
+    #[test]
+    fn a_wrong_login_starts_no_session_and_records_nothing() {
+        test_util::install();
+        set_credentials("operator", "secret");
+        assert!(login("operator", "wrong", None).is_none());
+        assert!(login("", "", None).is_none());
+        assert_eq!(test_util::codes_after(0), []);
+    }
+
+    #[test]
+    fn a_login_ends_the_session_of_the_cookie_it_carries() {
+        test_util::install();
+        set_credentials("operator", "secret");
+        crate::csprng::seed_csprng([0x42; 32]);
+        let first = login("operator", "secret", None).expect("the pair matches");
+        let cookie = std::format!("session={}", first.as_str());
+        let second = login("operator", "secret", Some(cookie.as_str())).expect("the pair matches");
+        assert!(!crate::session::validate_session(first.as_str()));
+        assert!(crate::session::validate_session(second.as_str()));
     }
 }

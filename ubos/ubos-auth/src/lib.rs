@@ -37,6 +37,8 @@ pub use gate::{Policy, Rejection, check_csrf, gate_identity};
 
 ubos_events::events! {
     default_credentials_used() warn = "Default credentials are in use. Change them",
+    user_logged_in()           info = "User logged in",
+    user_logged_out()          info = "User logged out",
 }
 
 #[cfg(test)]

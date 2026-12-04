@@ -142,6 +142,43 @@ pub fn warn_if_default_credentials() {
     }
 }
 
+/// Check a login of the dashboard form. On a match, a new session starts
+/// and its token returns, and a session cookie of an earlier login ends
+/// because it must not outlive the login happening now.
+///
+/// An empty string stands in for a missing field, so both compares run
+/// whatever the form held.
+#[must_use]
+pub fn login(username: &str, password: &str, cookie_header: Option<&str>) -> Option<String<32>> {
+    let stored = current_credentials();
+    let username_ok = constant_time_eq(stored.username.as_str(), username);
+    let password_ok = constant_time_eq(stored.password.as_str(), password);
+    // Bitwise `&` (not `&&`) so the branch timing does not depend on
+    // which field mismatched first.
+    if !(username_ok & password_ok) {
+        return None;
+    }
+    if let Some(existing) = extract_session_cookie_from_str(cookie_header) {
+        crate::session::invalidate_session(existing);
+    }
+    let token = crate::csprng::random_token();
+    crate::session::create_session(token.clone());
+    crate::events::user_logged_in();
+    Some(token)
+}
+
+/// End the session of the cookie. A cookie with no live session ends
+/// nothing and records nothing, because a logout is not gated on auth.
+pub fn logout(cookie_header: Option<&str>) {
+    let Some(token) = extract_session_cookie_from_str(cookie_header) else {
+        return;
+    };
+    if crate::session::validate_session(token) {
+        crate::session::invalidate_session(token);
+        crate::events::user_logged_out();
+    }
+}
+
 /// Snapshot of the current pair.
 #[must_use]
 pub fn current_credentials() -> Credentials {
