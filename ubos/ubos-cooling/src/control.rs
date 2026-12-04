@@ -21,8 +21,7 @@
 //! from the fan, and the config the loop runs on.
 
 use embassy_time::Duration;
-use ubos_config::{Config, CoolingConfig, FanMode};
-use ubos_config::{PidTarget, Source, Statistic};
+use ubos_config::{Config, CoolingConfig, FanMode, PidTarget};
 use ubos_core::units::{FanPwm, Temperature};
 use ubos_logging::info;
 use ubos_thermal::PidTemperature;
@@ -90,14 +89,12 @@ enum State {
     Dangerous,
 }
 
-/// What the PID follows on a reading: a statistic of one kind of
-/// reading, its value, and the setpoint it is held at.
+/// What the PID follows on a reading: its target and the value that
+/// thermal measured for it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct PidInput {
-    pub(crate) source: Source,
-    pub(crate) statistic: Statistic,
-    pub(crate) temp: Temperature,
-    pub(crate) target: Temperature,
+    pub(crate) target: PidTarget,
+    pub(crate) measured: Temperature,
 }
 
 /// The fan decision, apart from the hardware. Nothing
@@ -132,19 +129,12 @@ impl Cooling {
     /// What the PID follows, for the metrics. `None` under
     /// `NoMeasurement` and `Dangerous`.
     pub(crate) fn pid_input(&self) -> Option<PidInput> {
-        let State::Pid(temp) = self.state else {
+        let State::Pid(measured) = self.state else {
             return None;
         };
-        let PidTarget {
-            source,
-            statistic,
-            temp: target,
-        } = self.config.target;
         Some(PidInput {
-            source,
-            statistic,
-            temp,
-            target,
+            target: self.config.target,
+            measured,
         })
     }
 

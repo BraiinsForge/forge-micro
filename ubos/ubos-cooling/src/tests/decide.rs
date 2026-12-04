@@ -277,10 +277,8 @@ fn the_pid_input_names_its_target_while_a_temperature_arrives() {
     assert_eq!(
         cooling.pid_input(),
         Some(PidInput {
-            source: Source::Chip,
-            statistic: Statistic::Mean,
-            temp: COOL,
-            target: config.cooling.target.temp,
+            target: config.cooling.target,
+            measured: COOL,
         })
     );
 
@@ -304,7 +302,9 @@ fn a_new_setpoint_reaches_the_pid_input_at_once() {
     cooling.reconfigure(&config);
     cooling.on_tick();
     assert_eq!(
-        cooling.pid_input().map(|input| (input.temp, input.target)),
+        cooling
+            .pid_input()
+            .map(|input| (input.measured, input.target.temp)),
         Some((COOL, Temperature::from_celsius(70)))
     );
 }

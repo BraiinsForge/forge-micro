@@ -56,7 +56,7 @@ fn publish_state<const N: usize>(
     runner.publish(FanState {
         pwm,
         rpm: fastest,
-        pid_source: pid.map(|input| input.source),
+        pid_source: pid.map(|input| input.target.source),
     });
 
     metric!("fan_speed_control", pwm).try_push();
@@ -81,7 +81,7 @@ fn publish_state<const N: usize>(
 /// exposition when their TTL passes.
 fn publish_pid(pid: Option<PidInput>) {
     if let Some(input) = pid {
-        for (role, temp) in [("measured", input.temp), ("target", input.target)] {
+        for (role, temp) in [("measured", input.measured), ("target", input.target.temp)] {
             metric!("pid_temperature_celsius", temp)
                 .label(TYPE_LABEL, role)
                 .try_push();
@@ -89,8 +89,9 @@ fn publish_pid(pid: Option<PidInput>) {
     }
     for source in [Source::Chip, Source::Hashboard] {
         for statistic in [Statistic::Max, Statistic::Mean] {
-            let followed =
-                pid.is_some_and(|input| (input.source, input.statistic) == (source, statistic));
+            let followed = pid.is_some_and(|input| {
+                (input.target.source, input.target.statistic) == (source, statistic)
+            });
             metric!("pid_source", Flag(followed))
                 .label("source", source.as_str())
                 .label(STAT_LABEL, statistic.as_str())
