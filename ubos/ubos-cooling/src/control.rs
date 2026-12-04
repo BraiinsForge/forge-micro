@@ -41,24 +41,6 @@ fn fixed_pwm(config: &CoolingConfig) -> FanPwm {
     FanPwm::from_percent(config.fixed_fan_pwm)
 }
 
-/// Fold a published cooling config into the controller. A mode or floor
-/// change rebuilds it, since the accumulated integral describes a loop
-/// that no longer exists; anything else only moves the setpoint, which
-/// is idempotent. An unchanged cooling section returns before logging,
-/// so an unrelated config update is silent here.
-fn refresh_control(control: &mut TempControl, old: &CoolingConfig, new: &CoolingConfig) {
-    if new == old {
-        return;
-    }
-    let rebuild = new.mode != old.mode || new.pid.min_fan_pwm != old.pid.min_fan_pwm;
-    if rebuild {
-        control.reconfigure(new);
-    } else {
-        control.set_target(new.target.temp);
-    }
-    log_cooling("cooling: updated", new);
-}
-
 /// Log the whole resulting state, not the field that moved: it is what
 /// an operator reading the log wants, and it needs no branching.
 pub(crate) fn log_cooling(prefix: &str, config: &CoolingConfig) {
@@ -166,18 +148,33 @@ impl Cooling {
         })
     }
 
+    /// Take a published config. An unchanged cooling section returns
+    /// before logging, so an unrelated config update is silent here.
     pub(crate) fn reconfigure(&mut self, updated: &Config) {
-        refresh_control(&mut self.control, &self.config, &updated.cooling);
+        let new = &updated.cooling;
+        let old = &self.config;
+        if new == old {
+            return;
+        }
+        let mode_changed = new.mode != old.mode;
+        // The accumulated integral describes a loop that a new mode or
+        // floor ends, so either rebuilds the controller. Anything else
+        // only moves the setpoint.
+        if mode_changed || new.pid.min_fan_pwm != old.pid.min_fan_pwm {
+            self.control.reconfigure(new);
+        } else {
+            self.control.set_target(new.target.temp);
+        }
+        log_cooling("cooling: updated", new);
         // No reading of the new kind or statistic has arrived, and none
         // has since the mode changed, so the PID follows nothing.
-        let old = &self.config.target;
-        let new = &updated.cooling.target;
-        let replaced = (new.source, new.statistic) != (old.source, old.statistic)
-            || updated.cooling.mode != self.config.mode;
+        let replaced = mode_changed
+            || (new.target.source, new.target.statistic)
+                != (old.target.source, old.target.statistic);
         if replaced && matches!(self.state, State::Pid(_)) {
             self.state = State::NoMeasurement;
         }
-        self.config = updated.cooling.clone();
+        self.config = new.clone();
     }
 
     /// The temperature the PID follows arrived from thermal. `None`
