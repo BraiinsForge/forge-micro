@@ -51,8 +51,8 @@ use rand::rngs::SysRng;
 use static_cell::{ConstStaticCell, StaticCell};
 use stratum_client::{AsicSession, NoExtension};
 use stratum_client::{
-    ConnectError, NtimeRoll, PoolConnector, SOCKET_TIMEOUT, STRATUM_TCP_BUFFER_SIZE, SessionEnd,
-    SessionError, run_stratum_session,
+    ConnectError, CountsTold, NtimeRoll, PoolConnector, SOCKET_TIMEOUT, STRATUM_TCP_BUFFER_SIZE,
+    SessionEnd, SessionError, run_stratum_session,
 };
 use ubos_config::FileStorage;
 use ubos_mining::Handle as MiningHandle;
@@ -359,6 +359,7 @@ async fn stratum_client_task(stack: Stack<'static>, config_handle: ubos_config::
     // One state for every session, so the assignment ids carry on: see
     // `StratumState::restart`.
     let mut state = stratum_client::StratumState::new(0);
+    let mut counts_told = CountsTold::default();
 
     loop {
         // Never leave a previous session's job in the work cell while no
@@ -374,7 +375,7 @@ async fn stratum_client_task(stack: Stack<'static>, config_handle: ubos_config::
             if had_pool {
                 select(
                     config_generation.changed(),
-                    pool.push_counters_periodically(),
+                    pool.push_counters_periodically(&mut counts_told),
                 )
                 .await;
             } else {
@@ -440,7 +441,7 @@ async fn stratum_client_task(stack: Stack<'static>, config_handle: ubos_config::
             select3(
                 one_session,
                 config_generation.changed(),
-                pool.push_counters_periodically(),
+                pool.push_counters_periodically(&mut counts_told),
             )
             .await,
             Either3::Second(_)

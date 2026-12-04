@@ -34,8 +34,8 @@ use rand_chacha::ChaCha20Rng;
 use rand_chacha::rand_core::{Rng, SeedableRng};
 use static_cell::{ConstStaticCell, StaticCell};
 use stratum_client::{
-    ConnectError, NtimeRoll, Outages, PoolConnector, SOCKET_TIMEOUT, STRATUM_TCP_BUFFER_SIZE,
-    SessionEnd, SessionError, SessionExtension, StratumState,
+    ConnectError, CountsTold, NtimeRoll, Outages, PoolConnector, SOCKET_TIMEOUT,
+    STRATUM_TCP_BUFFER_SIZE, SessionEnd, SessionError, SessionExtension, StratumState,
 };
 use ubos_logging::{Debug2Format, info, warn};
 
@@ -223,6 +223,7 @@ pub async fn run_stratum_session<const N: usize>(
     // keeps its counter series current instead of leaving a stale sample.
     let mut had_pool = false;
     let mut outages = Outages::<ubos_config::PoolEntry>::default();
+    let mut counts_told = CountsTold::default();
 
     loop {
         // Teardown boundary: the slot's work cell must not offer a
@@ -246,7 +247,7 @@ pub async fn run_stratum_session<const N: usize>(
             if had_pool {
                 select(
                     config_generation.changed(),
-                    handle.push_counters_periodically(),
+                    handle.push_counters_periodically(&mut counts_told),
                 )
                 .await;
             } else {
@@ -334,7 +335,7 @@ pub async fn run_stratum_session<const N: usize>(
             select3(
                 one_session,
                 config_generation.changed(),
-                handle.push_counters_periodically(),
+                handle.push_counters_periodically(&mut counts_told),
             )
             .await,
             Either3::Second(_)

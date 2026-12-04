@@ -350,6 +350,7 @@ fn handle_solution<C: MiningClient>(
             "stratum-client: pool {} solution drop, assignment_id={} not in ring",
             state.slot, solution.assignment_id,
         );
+        state.record_solution_stale();
         return Ok(());
     };
     if !state.job_ring.is_valid(outstanding.job_id) {
@@ -358,6 +359,7 @@ fn handle_solution<C: MiningClient>(
             "stratum-client: pool {} solution drop, job {} invalidated by clean_jobs",
             state.slot, outstanding.job_id.0,
         );
+        state.record_solution_stale();
         return Ok(());
     }
 

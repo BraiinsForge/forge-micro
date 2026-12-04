@@ -84,6 +84,13 @@ impl StratumState {
         pool_number(self.slot)
     }
 
+    /// Count one solution dropped before the wire.
+    pub(crate) fn record_solution_stale(&self) {
+        if let Some(metrics) = crate::metrics::for_slot(self.slot) {
+            metrics.record_solution_stale();
+        }
+    }
+
     /// Build the next `WorkAssignment` from the current ring slot,
     /// record an `OutstandingWork` so the eventual `Solution` can be
     /// translated back to a `Share`, and publish into the handle's slot.
@@ -201,6 +208,9 @@ impl MiningClientVisitor for StratumState {
                 "stratum-client: pool {} new job dropped, {:?}",
                 self.slot, e
             );
+            if let Some(metrics) = crate::metrics::for_slot(self.slot) {
+                metrics.record_job_dropped();
+            }
         }
     }
 

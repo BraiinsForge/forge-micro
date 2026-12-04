@@ -38,7 +38,7 @@ use embassy_sync::channel::Channel;
 use embassy_sync::watch::{DynReceiver, Watch};
 use embassy_time::Ticker;
 
-use crate::metrics::PoolMetricsSnapshot;
+use crate::metrics::{CountsTold, PoolMetricsSnapshot};
 use crate::work::{Solution, WorkAssignment};
 use ubos_metrics::catalog::{POOL_LABEL, TYPE_LABEL};
 use ubos_metrics::metric;
@@ -185,11 +185,23 @@ impl<const N: usize, const CHAINS: usize> PoolHandle<'_, N, CHAINS> {
     /// [`PUSH_PERIOD`](crate::metrics::PUSH_PERIOD), forever. It runs
     /// beside the whole session, connect and backoff included, because a
     /// pool that never answers never reaches the session loop.
-    pub async fn push_counters_periodically(&self) -> ! {
+    ///
+    /// It also records the counts of rejected shares, dropped jobs and
+    /// stale solutions every
+    /// [`COUNT_EVENT_PERIOD`](crate::metrics::COUNT_EVENT_PERIOD). The
+    /// caller drops this future with each session, so `told` is the
+    /// caller's and carries the period over a reconnect.
+    pub async fn push_counters_periodically(&self, told: &mut CountsTold) -> ! {
         let mut ticker = Ticker::every(crate::metrics::PUSH_PERIOD);
+        let pool = crate::state::pool_number(self.slot);
         loop {
             ticker.next().await;
             self.push_counters();
+            if told.push_is_period_end()
+                && let (Some(pool), Some(now)) = (pool, self.counters())
+            {
+                told.record(pool, &now);
+            }
         }
     }
 

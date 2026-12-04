@@ -37,6 +37,15 @@ use crate::run::POOL_INDEX_SPACE;
 /// Period of the counter pushes from the pool session task.
 pub(crate) const PUSH_PERIOD: Duration = Duration::from_secs(2);
 
+/// Period of the events that tell how many shares, jobs and solutions a
+/// pool cost. A pool that rejects each share writes one record each
+/// period, where one record for each share would fill the ring.
+pub(crate) const COUNT_EVENT_PERIOD: Duration = Duration::from_secs(60);
+
+#[cfg(test)]
+#[path = "tests/metrics.rs"]
+mod tests;
+
 /// One pool slot's lifetime counters.
 pub struct PoolMetrics {
     shares_accepted: AtomicU64,
@@ -45,6 +54,10 @@ pub struct PoolMetrics {
     work_accepted: AtomicU64,
     /// Sum of the `work` of the rejected submits, in diff-1 share units.
     work_rejected: AtomicU64,
+    /// Jobs the ring refused, since boot.
+    jobs_dropped: AtomicU64,
+    /// Solutions dropped before the wire because their work was gone.
+    solutions_stale: AtomicU64,
     /// Difficulty of the target the pool last sent, `0` before the first
     /// and for a target outside the approximation.
     difficulty: AtomicU64,
@@ -62,6 +75,8 @@ impl PoolMetrics {
             shares_rejected: AtomicU64::new(0),
             work_accepted: AtomicU64::new(0),
             work_rejected: AtomicU64::new(0),
+            jobs_dropped: AtomicU64::new(0),
+            solutions_stale: AtomicU64::new(0),
             difficulty: AtomicU64::new(0),
             reconnects: AtomicU32::new(0),
             first_reconnect_attempt: AtomicBool::new(true),
@@ -80,6 +95,17 @@ impl PoolMetrics {
     pub(crate) fn record_share_rejected(&self, work: u64) {
         self.shares_rejected.fetch_add(1, Ordering::Relaxed);
         self.work_rejected.fetch_add(work, Ordering::Relaxed);
+    }
+
+    /// Record one job that the ring refused.
+    pub(crate) fn record_job_dropped(&self) {
+        self.jobs_dropped.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Record one solution dropped before the wire, because the work it
+    /// answers is gone.
+    pub(crate) fn record_solution_stale(&self) {
+        self.solutions_stale.fetch_add(1, Ordering::Relaxed);
     }
 
     /// Record the difficulty of the target the pool sent, or `0` for a
@@ -122,6 +148,8 @@ impl PoolMetrics {
             shares_rejected: self.shares_rejected.load(Ordering::Relaxed),
             work_accepted: Shares::new(self.work_accepted.load(Ordering::Relaxed)),
             work_rejected: Shares::new(self.work_rejected.load(Ordering::Relaxed)),
+            jobs_dropped: self.jobs_dropped.load(Ordering::Relaxed),
+            solutions_stale: self.solutions_stale.load(Ordering::Relaxed),
             difficulty: Difficulty::new(self.difficulty.load(Ordering::Relaxed)),
             reconnects: self.reconnects.load(Ordering::Relaxed),
             alive: self.alive.load(Ordering::Relaxed),
@@ -136,9 +164,72 @@ pub struct PoolMetricsSnapshot {
     pub shares_rejected: u64,
     pub work_accepted: Shares,
     pub work_rejected: Shares,
+    pub jobs_dropped: u64,
+    pub solutions_stale: u64,
     pub difficulty: Difficulty,
     pub reconnects: u32,
     pub alive: bool,
+}
+
+/// Pushes of the counters in one period of the count events.
+const COUNT_EVENT_PUSHES: u64 = COUNT_EVENT_PERIOD.as_secs() / PUSH_PERIOD.as_secs();
+
+/// What the count events of a pool slot already told, so each period
+/// tells only what came after. The session task of the slot holds it
+/// across its sessions, so a session shorter than a period still counts.
+#[derive(Default)]
+pub struct CountsTold {
+    shares_rejected: u64,
+    jobs_dropped: u64,
+    solutions_stale: u64,
+    pushes: u64,
+}
+
+impl CountsTold {
+    /// Count one push of the counters. True once for each
+    /// [`COUNT_EVENT_PERIOD`], when the caller records.
+    pub(crate) fn push_is_period_end(&mut self) -> bool {
+        self.pushes += 1;
+        if self.pushes < COUNT_EVENT_PUSHES {
+            return false;
+        }
+        self.pushes = 0;
+        true
+    }
+
+    /// Record one event for each count that grew since the last call. A
+    /// count of zero records nothing.
+    pub(crate) fn record(&mut self, pool: u8, now: &PoolMetricsSnapshot) {
+        tell(
+            &mut self.shares_rejected,
+            now.shares_rejected,
+            pool,
+            crate::events::pool_shares_rejected,
+        );
+        tell(
+            &mut self.jobs_dropped,
+            now.jobs_dropped,
+            pool,
+            crate::events::pool_jobs_dropped,
+        );
+        tell(
+            &mut self.solutions_stale,
+            now.solutions_stale,
+            pool,
+            crate::events::pool_stale_solutions,
+        );
+    }
+}
+
+/// Record `event` with the growth of a counter since `told`, which then
+/// moves to `now`. No growth records nothing, and a growth past what an
+/// event argument holds saturates.
+fn tell(told: &mut u64, now: u64, pool: u8, event: fn(u8, u32)) {
+    let growth = now.saturating_sub(*told);
+    *told = now;
+    if growth > 0 {
+        event(pool, u32::try_from(growth).unwrap_or(u32::MAX));
+    }
 }
 
 /// Every pool slot's counters, indexed by pool index; see

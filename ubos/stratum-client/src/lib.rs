@@ -56,7 +56,7 @@ pub use connector::{
 };
 pub use extension::{NoExtension, SessionExtension};
 pub use job_ring::{JOB_RING_DEPTH, JobRing, JobSlot, JobSlotError};
-pub use metrics::PoolCountersHandle;
+pub use metrics::{CountsTold, PoolCountersHandle};
 pub use ntime::{NTIME_ROLL_PERIOD_SECS, NtimeRoll};
 pub use outage::{
     LostCause, Outages, RECONNECT_DELAY, RefusalCause, SESSION_REJECTED_DELAY, SessionEnd,
@@ -69,6 +69,9 @@ pub use work_ring::{WORK_RING_DEPTH, WorkRing};
 ubos_events::events! {
     pool_list_empty()                                      warn = "Pool list is empty",
     pool_reconnect_requested(pool: u8)                     info = "Pool {} asked for a reconnect",
+    pool_shares_rejected(pool: u8, count: u32)             warn = "Pool {} rejected {} shares",
+    pool_jobs_dropped(pool: u8, count: u32)                warn = "Pool {} sent {} jobs that were dropped",
+    pool_stale_solutions(pool: u8, count: u32)             warn = "Pool {} had {} solutions dropped as stale",
     pool_connected(pool: u8)                               info = "Pool {} connected",
     pool_disconnected(pool: u8, cause: LostCause)         warn = "Pool {} disconnected: {}",
     pool_connect_failed(pool: u8, cause: LostCause)       warn = "Pool {} gave no session: {}",
