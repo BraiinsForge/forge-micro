@@ -62,6 +62,13 @@ pub struct ApiInfo {
     /// carries it as integer milliwatts under `power_out_mw`.
     #[serde(rename = "power_out_mw")]
     pub power_out: Power,
+    /// The input power the power tuner plans for: the configured target
+    /// scaled to the chains that are present. `null` until the tuner plans
+    /// its first step of a run, after the rail is cut, and under a tuning
+    /// with no power target. The body carries it as integer milliwatts
+    /// under `power_target_mw`.
+    #[serde(rename = "power_target_mw")]
+    pub power_target: Option<Power>,
     /// Output voltage the supply was set to. The body carries it as
     /// integer millivolts under `psu_voltage_set_mv`.
     #[serde(rename = "psu_voltage_set_mv")]

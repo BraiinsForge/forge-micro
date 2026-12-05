@@ -54,7 +54,7 @@ use ubos_mining::stats::ChainPresence;
 
 /// Pinned exactly, so a field addition that still fits the buffer is
 /// noticed here.
-const WORST_CASE_INFO_BODY_LEN: usize = 1697;
+const WORST_CASE_INFO_BODY_LEN: usize = 1726;
 
 /// A `&'static str` of `len` copies of `text`. [`ApiInfo`] takes
 /// `&'static str`, and a leak in a test costs nothing.
@@ -86,6 +86,7 @@ fn api_info_body_fits_in_buffer() {
         fan_pwm: FanPwm::FULL,
         power_in: Power::from_mw(u32::MAX),
         power_out: Power::from_mw(u32::MAX),
+        power_target: Some(Power::from_mw(u32::MAX)),
         psu_voltage_set: Voltage::from_mv(u32::MAX),
         psu_voltage_measured: Voltage::from_mv(u32::MAX),
         psu_fault: true,
@@ -140,6 +141,7 @@ fn api_info_body_fits_in_buffer() {
          \"fan_pwm\":100,\
          \"power_in_mw\":{max_u32},\
          \"power_out_mw\":{max_u32},\
+         \"power_target_mw\":{max_u32},\
          \"psu_voltage_set_mv\":{max_u32},\
          \"psu_voltage_measured_mv\":{max_u32},\
          \"psu_fault\":true,\
@@ -219,6 +221,7 @@ fn api_info_without_ota_leaves_the_key_out() {
         fan_pwm: FanPwm::default(),
         power_in: Power::default(),
         power_out: Power::default(),
+        power_target: None,
         psu_voltage_set: Voltage::default(),
         psu_voltage_measured: Voltage::default(),
         psu_fault: false,

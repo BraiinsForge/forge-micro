@@ -238,6 +238,15 @@
             "minimum": 0,
             "type": "integer"
           },
+          "power_target_mw": {
+            "description": "The input power the power tuner plans for: the configured target\nscaled to the chains that are present. `null` until the tuner plans\nits first step of a run, after the rail is cut, and under a tuning\nwith no power target. The body carries it as integer milliwatts\nunder `power_target_mw`.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "product_name": {
             "description": "The machine's product name as its maker names the model, or `null`\nbefore a board publishes one.",
             "maxLength": 40,
@@ -301,6 +310,7 @@
           "fan_pwm",
           "power_in_mw",
           "power_out_mw",
+          "power_target_mw",
           "psu_voltage_set_mv",
           "psu_voltage_measured_mv",
           "psu_fault",
