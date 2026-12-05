@@ -24,7 +24,7 @@
 //! a board that overheated does not start again on its own. The flag is
 //! `true` while mining must stay stopped.
 
-use crate::{Reading, TempSource};
+use crate::Reading;
 use portable_atomic::{AtomicI32, Ordering};
 use ubos_config::TemperatureDescriptor;
 use ubos_core::units::Temperature;
@@ -35,16 +35,6 @@ use crate::temps::FlagWatch;
 #[cfg(test)]
 #[path = "tests/danger.rs"]
 mod tests;
-
-/// The kind that a reading of `source` is judged as, or `None` for a
-/// source that the flag does not judge.
-const fn kind_of(source: TempSource) -> Option<Source> {
-    match source {
-        TempSource::Chip { .. } => Some(Source::Chip),
-        TempSource::Hashboard { .. } => Some(Source::Hashboard),
-        TempSource::Ambient | TempSource::Mcu | TempSource::ControlBoard | TempSource::Psu => None,
-    }
-}
 
 /// The hottest reading of each kind that found the input channel full,
 /// so a die at its limit sets the flag although its reading was dropped.
@@ -67,7 +57,7 @@ impl Dropped {
 
     /// Keep `reading` if it is the hottest of its kind so far.
     pub(crate) fn record(&self, reading: Reading) {
-        let slot = match kind_of(reading.source) {
+        let slot = match reading.source.kind() {
             Some(Source::Chip) => &self.chip,
             Some(Source::Hashboard) => &self.hashboard,
             None => return,
@@ -135,7 +125,7 @@ impl Danger {
     /// Set the flag if `reading` reaches the limit of its kind. A hot
     /// reading does not wait for a tick.
     pub(crate) fn on_reading(&mut self, reading: Reading) {
-        if let Some(kind) = kind_of(reading.source) {
+        if let Some(kind) = reading.source.kind() {
             self.on_value(kind, reading.value);
         }
     }

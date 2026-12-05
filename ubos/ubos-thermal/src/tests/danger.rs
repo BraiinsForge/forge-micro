@@ -20,6 +20,7 @@
 //! Unit tests for the dangerous temperature flag.
 
 use super::*;
+use crate::TempSource;
 use rusty_fork::rusty_fork_test;
 use ubos_core::index::{ChipAddress, HashboardIndex};
 use ubos_events::{const_fnv1a, test_util};

@@ -21,6 +21,7 @@
 //! measures.
 
 use embedded_hal_async::i2c::SevenBitAddress;
+use ubos_config::Source;
 use ubos_core::index::{ChipAddress, HashboardIndex};
 use ubos_core::units::Temperature;
 
@@ -58,6 +59,17 @@ impl TempSource {
     #[must_use]
     pub const fn chip(chain: HashboardIndex, chip: ChipAddress) -> Self {
         Self::Chip { chain, chip }
+    }
+
+    /// The kind that a reading of this source is judged as, or `None`
+    /// for a source that no dangerous temperature judges.
+    #[must_use]
+    pub const fn kind(&self) -> Option<Source> {
+        match self {
+            Self::Chip { .. } => Some(Source::Chip),
+            Self::Hashboard { .. } => Some(Source::Hashboard),
+            Self::Ambient | Self::Mcu | Self::ControlBoard | Self::Psu => None,
+        }
     }
 }
 
