@@ -136,6 +136,7 @@ ubos_events::events! {
     config_thermal_changed()                             info = "Thermal config changed",
     config_credentials_changed()                         info = "Login credentials changed",
     config_save_failed()                                 error = "Cannot save the config, it is not kept after a reboot",
+    config_change_dropped()                              warn = "A config change is dropped while an update installs",
     factory_reset()                                      warn = "Factory reset to defaults",
     network_applied()                                    info = "Network config applied",
     network_reverted()                                   warn = "Network config reverted",

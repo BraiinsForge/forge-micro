@@ -216,9 +216,13 @@ impl<S: Storage> Context<'_, S> {
     async fn downgrade(&mut self, staged: StagedConfig) -> ! {
         store_downgraded(&self.committed, staged, &mut self.storage).await;
         self.runner.downgrade_done();
+        // One event stands for every dropped change, so a client that keeps
+        // posting cannot push the update events out of the ring.
+        let _ = self.runner.next_message().await;
+        crate::events::config_change_dropped();
         loop {
-            let _ = self.runner.next_message().await;
             warn!("config: an update is installing, the change is not saved");
+            let _ = self.runner.next_message().await;
         }
     }
 }

@@ -44,6 +44,7 @@ use crate::{
 
 const TUNING_CHANGED_POWER: u32 = const_fnv1a("tuning_changed_power");
 const SAVE_FAILED: u32 = const_fnv1a("config_save_failed");
+const CHANGE_DROPPED: u32 = const_fnv1a("config_change_dropped");
 const POOL_CHANGED: u32 = const_fnv1a("config_pool_changed");
 const COOLING_CHANGED: u32 = const_fnv1a("config_cooling_changed");
 const THERMAL_CHANGED: u32 = const_fnv1a("config_thermal_changed");
@@ -458,5 +459,27 @@ rusty_fork_test! {
         block_on(Settled.run(&mut context));
 
         assert_eq!(test_util::codes_after(0), [SAVE_FAILED]);
+    }
+
+    #[test]
+    fn the_changes_after_a_downgrade_record_one_drop() {
+        test_util::install();
+        let (runner, handle) = take();
+        let mut context = context(&runner);
+
+        send(handle, Message::Downgrade(StagedConfig::Unrecognized));
+        let mut run = pin!(Settled.run(&mut context));
+        let mut task = Task::from_waker(Waker::noop());
+        assert!(run.as_mut().poll(&mut task).is_pending());
+        for _ in 0..2 {
+            assert!(handle.try_send(Message::Update(default_config())));
+            assert!(run.as_mut().poll(&mut task).is_pending());
+        }
+
+        let drops = test_util::codes_after(0)
+            .into_iter()
+            .filter(|&code| code == CHANGE_DROPPED)
+            .count();
+        assert_eq!(drops, 1);
     }
 }
