@@ -327,7 +327,7 @@ impl PowerRampTuner {
         cause: RetreatCause,
         readings: &Readings<CHAINS>,
     ) -> (Phase, Plan<CHAINS>) {
-        crate::events::tuner_retreated(point.frequency, cause);
+        crate::events::frequency_ramp_retreated(point.frequency, cause);
         let plan = self
             .walk_to_safe_boot(readings)
             .unwrap_or(Self::unchanged());
@@ -370,7 +370,7 @@ impl PowerRampTuner {
         // A sample above the limit ends the ramp, so it reaches no target.
         let newly_reached = reached && !target_reached;
         if newly_reached && action != TuningAction::PowerTooHigh {
-            crate::events::tuner_target_reached(psu.input_power);
+            crate::events::frequency_ramp_target_reached(psu.input_power);
         }
         let next = match action {
             TuningAction::PowerTooHigh => {
@@ -378,7 +378,7 @@ impl PowerRampTuner {
                 return self.retreat(point, RetreatCause::PowerCap, readings);
             }
             TuningAction::MaxFrequencyBelowTarget => {
-                crate::events::tuner_target_unreachable(psu.input_power, target);
+                crate::events::frequency_ramp_target_unreachable(psu.input_power, target);
                 return (Phase::Complete, unchanged);
             }
             TuningAction::MaxFrequencyAtTarget => return (Phase::Complete, unchanged),
