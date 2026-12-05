@@ -21,7 +21,9 @@
 //! safety guarantees.
 
 use crate::ring::Ring;
-use crate::{EventRecord, RetainedHeader, RetainedRing, Severity, record, snapshot_after};
+use crate::{
+    EventRecord, RetainedHeader, RetainedRing, Severity, record, recorded, snapshot_after,
+};
 
 fn make_clock() -> fn() -> u64 {
     fn clock() -> u64 {
@@ -34,11 +36,7 @@ fn make_ring(capacity: usize) -> Ring {
     let header: &'static mut RetainedHeader = Box::leak(Box::new(RetainedHeader::FRESH));
     let entries: &'static mut [EventRecord] =
         Box::leak(vec![EventRecord::EMPTY; capacity].into_boxed_slice());
-    Ring {
-        header,
-        entries,
-        clock: make_clock(),
-    }
+    Ring::new(header, entries, make_clock())
 }
 
 #[test]
@@ -235,11 +233,7 @@ fn retained_ring_adopts_a_valid_prior_session() {
 
     let RetainedRing { header, entries } = backing;
     let entries: &'static mut [EventRecord] = entries;
-    let ring = Ring {
-        header,
-        entries,
-        clock: make_clock(),
-    };
+    let ring = Ring::new(header, entries, make_clock());
     let mut out = [EventRecord::EMPTY; 8];
     assert_eq!(ring.snapshot_after(&mut out, 0), 3);
     assert_eq!(out[0].seq, 1);
@@ -282,4 +276,53 @@ fn pre_init_snapshot_returns_zero() {
     // See `pre_init_record_does_not_panic`.
     let mut out = [EventRecord::EMPTY; 4];
     assert_eq!(snapshot_after(&mut out, 0), 0);
+}
+
+#[test]
+fn recorded_counts_the_records_that_the_ring_overwrote() {
+    const CAPACITY: usize = 4;
+    const INFO: u32 = 5;
+    const WARN: u32 = 3;
+    const ERROR: u32 = 2;
+    let mut ring = make_ring(CAPACITY);
+    for _ in 0..INFO {
+        ring.push(1, Severity::Info, &[]);
+    }
+    for _ in 0..WARN {
+        ring.push(2, Severity::Warn, &[]);
+    }
+    for _ in 0..ERROR {
+        ring.push(3, Severity::Error, &[]);
+    }
+
+    assert_eq!(ring.recorded(Severity::Info), INFO);
+    assert_eq!(ring.recorded(Severity::Warn), WARN);
+    assert_eq!(ring.recorded(Severity::Error), ERROR);
+}
+
+#[test]
+fn recorded_starts_at_zero_over_a_header_that_holds_records() {
+    const KEPT: u32 = 3;
+    let mut ring = make_ring(8);
+    ring.header.seq = KEPT;
+    ring.header.set_head_len(KEPT as usize, KEPT as usize);
+
+    for severity in Severity::ALL {
+        assert_eq!(ring.recorded(severity), 0);
+    }
+
+    ring.push(1, Severity::Warn, &[]);
+    assert_eq!(ring.latest_seq(), KEPT + 1);
+    assert_eq!(ring.recorded(Severity::Warn), 1);
+    assert_eq!(ring.recorded(Severity::Info), 0);
+}
+
+#[test]
+fn recorded_is_zero_before_init() {
+    // See `pre_init_record_does_not_panic`: a record here has no ring
+    // to count in.
+    record(crate::const_fnv1a("test_event"), Severity::Error, &[]);
+    for severity in Severity::ALL {
+        assert_eq!(recorded(severity), 0);
+    }
 }

@@ -72,6 +72,10 @@
 //! Unix time of the boot, and the reader adds it to each uptime `ts` of
 //! the same boot. A boot with no `ntp_synced` has no wall time.
 //!
+//! [`recorded`] counts the records of each severity since boot. A ring that
+//! survived a warm reset holds records of the boot before, and the counts
+//! leave them out.
+//!
 //! A cause records why an event fired, as one `u8` that numbers a word.
 //! The catalog serves the words, so the browser shows the word and a
 //! record keeps its 24 bytes. The words of a cause only grow at the end,
@@ -179,6 +183,7 @@ compile_error!("`test-util` makes test helpers public. Do not enable it for a ba
 
 mod catalog;
 mod cause;
+mod counts;
 mod macros;
 mod record;
 mod ring;
@@ -190,5 +195,5 @@ pub use catalog::{
 };
 pub use cause::{Cause, words_valid};
 pub use record::{Arg, EventRecord, Severity, const_fnv1a};
-pub use ring::{RetainedHeader, RetainedRing, init, latest_seq, record, snapshot_after};
+pub use ring::{RetainedHeader, RetainedRing, init, latest_seq, record, recorded, snapshot_after};
 pub use ubos_logging;

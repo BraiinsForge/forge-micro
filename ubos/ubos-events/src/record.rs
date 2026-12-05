@@ -49,6 +49,21 @@ pub enum Severity {
     Error = 2,
 }
 
+impl Severity {
+    /// Every severity, in the order of the discriminants.
+    pub const ALL: [Self; 3] = [Self::Info, Self::Warn, Self::Error];
+
+    /// `info`, `warn` or `error`.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Info => "info",
+            Self::Warn => "warn",
+            Self::Error => "error",
+        }
+    }
+}
+
 /// A single encoded argument value.
 ///
 /// Passed to [`crate::record`] and the generated emit functions to encode

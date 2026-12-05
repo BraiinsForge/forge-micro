@@ -22,6 +22,7 @@ use core::cell::RefCell;
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 
+use crate::counts::Counts;
 use crate::record::encode_args;
 use crate::{Arg, EventRecord, Severity};
 
@@ -135,7 +136,7 @@ impl<const N: usize> Default for RetainedRing<N> {
 }
 
 /// Operating view over a [`RetainedRing`]: borrows the retained header and
-/// entries plus the volatile clock.
+/// entries plus the volatile clock and counts.
 ///
 /// Factored out of the global so its logic can be exercised in host unit tests
 /// without touching the global `RING` state. `head`/`len`/`seq` live in the
@@ -149,9 +150,26 @@ pub(crate) struct Ring {
     /// Clock returning seconds since boot or Unix epoch. Matches
     /// `ubos_net::wall_clock_secs`, so firmware passes it directly.
     clock: fn() -> u64,
+    /// The records of each severity that this view wrote.
+    recorded: Counts,
 }
 
 impl Ring {
+    /// A view that has written no record yet, over a header that can hold
+    /// the records of an earlier boot.
+    pub(crate) fn new(
+        header: &'static mut RetainedHeader,
+        entries: &'static mut [EventRecord],
+        clock: fn() -> u64,
+    ) -> Self {
+        Self {
+            header,
+            entries,
+            clock,
+            recorded: Counts::new(),
+        }
+    }
+
     /// Pushes a new event into the ring, overwriting the oldest on overflow.
     pub(crate) fn push(&mut self, code: u32, severity: Severity, args: &[Arg]) {
         let capacity = self.entries.len();
@@ -183,6 +201,13 @@ impl Ring {
         let new_head = (head + 1) % capacity;
         let new_len = if len < capacity { len + 1 } else { len };
         self.header.set_head_len(new_head, new_len);
+
+        self.recorded.add(severity);
+    }
+
+    /// The records of `severity` that this view wrote.
+    pub(crate) fn recorded(&self, severity: Severity) -> u32 {
+        self.recorded.get(severity)
     }
 
     /// Copies live records with `seq` greater than `after_seq` into `out`,
@@ -252,11 +277,7 @@ pub fn init<const N: usize>(ring: &'static mut RetainedRing<N>, clock: fn() -> u
         // overwriting the global with a second borrow of the backing, so a
         // double init cannot corrupt the live state.
         if slot.is_none() {
-            *slot = Some(Ring {
-                header,
-                entries,
-                clock,
-            });
+            *slot = Some(Ring::new(header, entries, clock));
         }
     });
 }
@@ -290,6 +311,16 @@ pub fn snapshot_after(out: &mut [EventRecord], after_seq: u32) -> usize {
 #[must_use]
 pub fn latest_seq() -> u32 {
     RING.lock(|cell| cell.borrow().as_ref().map_or(0, Ring::latest_seq))
+}
+
+/// The records of `severity` that this boot wrote. Zero before [`init`].
+#[must_use]
+pub fn recorded(severity: Severity) -> u32 {
+    RING.lock(|cell| {
+        cell.borrow()
+            .as_ref()
+            .map_or(0, |ring| ring.recorded(severity))
+    })
 }
 
 #[cfg(test)]
