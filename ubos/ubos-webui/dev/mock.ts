@@ -42,6 +42,7 @@ function info() {
     fan_pwm: 65,
     power_in_mw: powerIn * 1000,
     power_out_mw: (powerIn - 180) * 1000,
+    power_target_mw: 3200 * 1000,
     psu_voltage_set_mv: 12000,
     psu_voltage_measured_mv: 11940,
     psu_fault: false,

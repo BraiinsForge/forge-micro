@@ -40,6 +40,8 @@ export interface Info {
   fan_pwm?: number;
   power_in_mw?: number;
   power_out_mw?: number;
+  /** The input power the power tuner plans for; `null` until it plans its first step. */
+  power_target_mw?: number | null;
   psu_voltage_set_mv?: number;
   psu_voltage_measured_mv?: number;
   psu_fault?: boolean;
