@@ -22,9 +22,10 @@
 use ubos_api::{Boot, BootReason, Crash};
 
 ubos_events::events! {
-    boot(reason: BootReason)  info  = "Boot after reset: {}",
-    previous_boot_panicked()  error = "The firmware panicked before this boot",
-    previous_boot_faulted()   error = "A hardware fault stopped the firmware before this boot",
+    boot(reason: BootReason)     info  = "Boot after reset: {}",
+    previous_boot_panicked()     error = "The firmware panicked before this boot",
+    previous_boot_faulted()      error = "A hardware fault stopped the firmware before this boot",
+    event_code_shared(code: u32) error = "Two events share the code {}",
 }
 
 /// Records `boot`, and then the crash of the run before it. `boot` comes

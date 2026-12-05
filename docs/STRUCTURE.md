@@ -101,10 +101,9 @@ it has its own listener on port 8081.
 
 `ubos-firmware` sits above everything above: it is the single library
 the `firmware/<board>` binaries depend on, and the only crate that may
-name the whole subsystem tier at once. The event-catalog registry and
-the shared stratum session live there because each references all the
-subsystem crates, which downward-only dependency edges forbid lower in
-the graph. It is integration-level by nature — it pulls in
+name the whole subsystem tier at once. The shared stratum session
+lives there because it references all the subsystem crates, which
+downward-only dependency edges forbid lower in the graph. It is integration-level by nature — it pulls in
 hardware-coupled crates such as `ubos-mining`, so it does not host-build
 and carries no unit tests; anything worth testing stays in the
 subsystem crates below. What cannot be hoisted stays in each board
