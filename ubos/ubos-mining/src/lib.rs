@@ -100,7 +100,7 @@ ubos_events::events! {
                                                    warn  = "The ramp ended at {} W, below the target of {} W",
     tuner_point_restored(frequency: Frequency, voltage: Voltage)
                                                    warn  = "Power fell after the target. The tuner restored {} MHz, {} V",
-    power_cap_exceeded(measured: Power, limit: Power)
+    tuner_power_limit_exceeded(measured: Power, limit: Power)
                                                    warn  = "Input power {} W is above the limit of {} W",
     frequency_ramp_retreated(frequency: Frequency, cause: RetreatCause)
                                                    warn  = "The ramp gave up at {} MHz: {}. It returns to the safe point",

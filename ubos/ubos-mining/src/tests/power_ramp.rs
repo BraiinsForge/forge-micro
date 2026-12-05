@@ -93,7 +93,7 @@ const RAMP_RETREATED: u32 = const_fnv1a("frequency_ramp_retreated");
 const TARGET_REACHED: u32 = const_fnv1a("frequency_ramp_target_reached");
 const TARGET_UNREACHABLE: u32 = const_fnv1a("frequency_ramp_target_unreachable");
 const POINT_RESTORED: u32 = const_fnv1a("tuner_point_restored");
-const POWER_CAP_EXCEEDED: u32 = const_fnv1a("power_cap_exceeded");
+const POWER_LIMIT_EXCEEDED: u32 = const_fnv1a("tuner_power_limit_exceeded");
 
 #[test]
 fn zero_target_stays_at_safe_boot() {
@@ -227,7 +227,7 @@ rusty_fork_test! {
         assert_eq!(readings.voltage, BMM101_HASHBOARD.max_rail_voltage());
         apply(&mut readings, &plan, 10_000);
         assert!(is_empty(&tuner.step(TARGET, &readings, &())));
-        assert_eq!(test_util::codes_after(0), [RAMP_BEGAN, POWER_CAP_EXCEEDED, RAMP_RETREATED]);
+        assert_eq!(test_util::codes_after(0), [RAMP_BEGAN, POWER_LIMIT_EXCEEDED, RAMP_RETREATED]);
     }
 
     #[test]

@@ -59,7 +59,7 @@ ubos_events::cause! {
     /// Why a ramp gave up and returned to safe boot.
     pub enum RetreatCause {
         PsuStale = "psu_stale",
-        PowerCap = "power_cap",
+        PowerLimit = "power_limit",
     }
 }
 
@@ -374,8 +374,8 @@ impl PowerRampTuner {
         }
         let next = match action {
             TuningAction::PowerTooHigh => {
-                crate::events::power_cap_exceeded(psu.input_power, limits.max_power);
-                return self.retreat(point, RetreatCause::PowerCap, readings);
+                crate::events::tuner_power_limit_exceeded(psu.input_power, limits.max_power);
+                return self.retreat(point, RetreatCause::PowerLimit, readings);
             }
             TuningAction::MaxFrequencyBelowTarget => {
                 crate::events::frequency_ramp_target_unreachable(psu.input_power, target);
