@@ -60,11 +60,10 @@ way.
 CAUTION: `OnceLock::init` stores the value and then marks the slot ready
 with a relaxed store, and `try_get` reads that flag relaxed too. A relaxed
 store does not publish the value to another core, so a second core can in
-principle see the flag set before it sees the value. Every use here is safe
-only because the board starts its second core after the install, and a core
-start orders memory between the two. A new `OnceLock` read from more than
-one core must record that reason at the site, as `CATALOGS` in
-`ubos/ubos-events/src/catalog.rs` does.
+principle see the flag set before it sees the value. A `OnceLock` read from
+more than one core is safe only when the board starts its second core after
+the install, because a core start orders memory between the two, and it must
+record that reason at the site.
 
 ## Choosing the raw mutex
 

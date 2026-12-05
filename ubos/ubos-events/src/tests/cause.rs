@@ -45,7 +45,10 @@ fn a_cause_numbers_its_words_in_declaration_order() {
 
 #[test]
 fn the_catalog_serves_the_words_of_a_cause() {
-    let def = &emitter::events::CATALOG[0];
+    let def = crate::catalog()
+        .iter()
+        .find(|def| def.fmt == "Update failed: {} at {}")
+        .expect("BUG: the catalog holds the event of `emitter`");
     assert_eq!(def.args, [ArgWidth::Cause(Reason::WORDS), ArgWidth::U8]);
 }
 

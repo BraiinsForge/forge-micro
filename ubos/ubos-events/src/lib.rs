@@ -77,8 +77,11 @@
 //! record keeps its 24 bytes. The words of a cause only grow at the end,
 //! because a record written by older firmware stores the number.
 //!
-//! A board adds the catalogs of its own crates to the open list through
-//! `ubos-firmware`, which stops the build when a code occurs in both lists.
+//! No crate lists the events of another. The macro puts each definition in
+//! the link section `ubos_events`, and [`catalog`] reads the section of the
+//! image, so the catalog of a board holds the events of every crate that
+//! the board links. Two events of one name fail the link of the image,
+//! and `ubos-firmware` records at each boot two names that share a code.
 //!
 //! # Usage
 //!
@@ -143,9 +146,8 @@
 //! | `args` | The values of the event as 22 lower-case hex digits, 11 bytes.        |
 //!
 //! `GET /api/system/events/catalog` answers an array with one [`EventDef`]
-//! for each event that the firmware can record. The answer is `[]` before
-//! the firmware installs the catalogs. An entry has `code`, `sev`, `fmt` and
-//! `args`. The text `fmt` has one `{}` for each entry of `args`, in order.
+//! for each event that the firmware can record. An entry has `code`, `sev`,
+//! `fmt` and `args`. The text `fmt` has one `{}` for each entry of `args`, in order.
 //! Each entry of `args` is one [`ArgWidth`], and it gives the width of one
 //! value in the `args` of a record:
 //!
@@ -181,8 +183,7 @@ mod ring;
 pub mod test_util;
 
 pub use catalog::{
-    ArgWidth, EventDef, MAX_CAUSE_JSON, MAX_FMT_LEN, catalog, catalogs, cause_json_len,
-    codes_unique, codes_unique_with, duplicate_code, set_catalogs,
+    ArgWidth, EventDef, MAX_CAUSE_JSON, MAX_FMT_LEN, catalog, cause_json_len, duplicate_code,
 };
 pub use cause::{Cause, words_valid};
 pub use record::{Arg, EventRecord, Severity, const_fnv1a};

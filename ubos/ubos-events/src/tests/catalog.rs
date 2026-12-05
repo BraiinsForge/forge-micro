@@ -17,11 +17,9 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! Tests for catalog code uniqueness across a representative set of event
-//! declarations, verifying that `const_fnv1a` produces no collisions.
+//! Tests for the catalog that the link section holds, and for the widths
+//! and values of the unit arguments.
 
-// The generated emit functions are only used via CATALOG in the uniqueness
-// test below, so suppress the dead-code lint for the inner module.
 #[allow(dead_code)]
 mod inner {
     crate::events! {
@@ -107,49 +105,6 @@ fn a_unit_is_catalogued_as_its_kind_and_stored_as_its_integer() {
     );
 }
 
-#[test]
-fn catalog_codes_are_unique() {
-    let codes: Vec<u32> = inner::events::CATALOG.iter().map(|def| def.code).collect();
-    let mut deduped = codes.clone();
-    deduped.sort_unstable();
-    deduped.dedup();
-    assert_eq!(
-        codes.len(),
-        deduped.len(),
-        "duplicate event codes in CATALOG"
-    );
-}
-
-/// Firmware-style aggregation of per-crate catalogs into one registry,
-/// expressed in a `const` to prove `CATALOG` composes in a const context.
-const REGISTRY: &[&[crate::EventDef]] = &[inner::events::CATALOG];
-
-#[test]
-fn registry_codes_are_globally_unique() {
-    assert!(crate::codes_unique(REGISTRY));
-
-    let dup: &[&[crate::EventDef]] = &[inner::events::CATALOG, inner::events::CATALOG];
-    assert!(!crate::codes_unique(dup));
-}
-
-#[test]
-fn board_list_is_checked_against_the_open_list() {
-    let board: &[&[crate::EventDef]] = &[inner::events::CATALOG];
-    assert!(!crate::codes_unique_with(REGISTRY, board));
-    assert!(crate::codes_unique_with(REGISTRY, &[]));
-    assert!(crate::codes_unique_with(&[], board));
-}
-
-#[test]
-fn set_and_get_catalogs() {
-    assert_eq!(crate::catalogs().count(), 0);
-    crate::set_catalogs(REGISTRY, &[other::events::CATALOG]);
-    let catalogs: Vec<_> = crate::catalogs().collect();
-    assert_eq!(catalogs.len(), 2);
-    assert_eq!(catalogs[0].len(), inner::events::CATALOG.len());
-    assert_eq!(catalogs[1].len(), other::events::CATALOG.len());
-}
-
 /// The definition in the catalog whose text is `fmt`.
 fn held(fmt: &str) -> crate::EventDef {
     let found: Vec<_> = crate::catalog()
@@ -181,6 +136,11 @@ fn the_catalog_holds_every_event_the_binary_declares() {
     ] {
         held(fmt);
     }
+}
+
+#[test]
+fn the_catalog_of_the_binary_has_each_code_once() {
+    assert_eq!(crate::duplicate_code(crate::catalog()), None);
 }
 
 #[test]

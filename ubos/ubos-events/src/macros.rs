@@ -169,7 +169,8 @@ macro_rules! __log_sev {
     (error, $fmt:expr $(, $arg:expr)*) => { $crate::ubos_logging::error!($fmt $(, $arg)*) };
 }
 
-/// Declares a group of typed events, generating typed emit functions and a catalog.
+/// Declares a group of typed events, generating typed emit functions and their
+/// catalog entries.
 ///
 /// # Syntax
 ///
@@ -191,7 +192,6 @@ macro_rules! __log_sev {
 /// # Output
 ///
 /// Expands to `pub mod events { ... }` containing:
-/// - `pub const CATALOG: &[EventDef]` — one entry per declared event.
 /// - One [`EventDef`](crate::EventDef) per entry in the link section that
 ///   [`catalog`](crate::catalog) reads.
 /// - One `pub fn fn_name(arg0: ty0, ...)` per entry that calls [`crate::record`]
@@ -207,22 +207,6 @@ macro_rules! events {
         pub mod events {
             #[allow(unused_imports)]
             use super::*;
-
-            /// Event definitions for the enclosing module, one entry per declared event.
-            ///
-            /// A `const`, not a `static`, so firmware can aggregate the
-            /// per-crate catalogs into one `&[&[EventDef]]` in a `const`
-            /// initialiser; a `static` referring to another `static` is rejected.
-            pub const CATALOG: &[$crate::EventDef] = &[
-                $(
-                    $crate::EventDef {
-                        code:     $crate::const_fnv1a(stringify!($fn_name)),
-                        severity: $crate::__severity!($sev),
-                        fmt:      $fmt,
-                        args:     &[ $( $crate::__arg_width!($arg_type) ),* ],
-                    },
-                )*
-            ];
 
             // `ubos_events::catalog` reads this section. A `static` holds
             // each definition, because a section takes no `const`. The

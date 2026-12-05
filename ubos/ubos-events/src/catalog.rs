@@ -17,8 +17,6 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-use embassy_sync::once_lock::OnceLock;
-
 use crate::Severity;
 
 /// Width of a single argument as stored in the [`crate::EventRecord`] payload.
@@ -96,10 +94,8 @@ pub const MAX_FMT_LEN: usize = 160;
 
 /// Static descriptor for one event type, used by the HTTP `/catalog` endpoint.
 ///
-/// One `EventDef` is generated per entry by the [`crate::events!`] macro and
-/// collected into a `pub static CATALOG` slice in the generated `events`
-/// module. Firmware assembles per-crate catalogs into a single registry
-/// served to the browser.
+/// The [`crate::events!`] macro generates one `EventDef` per entry, and
+/// [`catalog`] holds those of every crate of the image.
 #[derive(Clone, Copy, Debug)]
 pub struct EventDef {
     /// Matches the [`crate::EventRecord::code`] recorded for this event.
@@ -110,115 +106,6 @@ pub struct EventDef {
     pub fmt: &'static str,
     /// Argument widths in declaration order, used by the browser decoder.
     pub args: &'static [ArgWidth],
-}
-
-/// The event catalogs the firmware installed: the list of the open crates
-/// and the list of the board.
-#[derive(Clone, Copy)]
-struct Installed {
-    open: &'static [&'static [EventDef]],
-    board: &'static [&'static [EventDef]],
-}
-
-/// The per-crate event catalogs, injected by firmware at boot.
-///
-/// Each subsystem crate's `events!` macro emits a `CATALOG`; firmware
-/// assembles those into two `&[&[EventDef]]` lists, one of the open crates
-/// and one of the board, and installs them here so the `/catalog` HTTP
-/// endpoint can serve the decode table. See [`catalogs`] for its behaviour
-/// before `set_catalogs` runs.
-///
-/// A `OnceLock` rather than a `Mutex`, because the slot is written once and
-/// read many times, and `catalogs()` should not pay a critical section for
-/// every read of a value that never changes after boot. `OnceLock::init`
-/// stores the value and then marks the slot ready with a relaxed store, and
-/// `try_get` reads that flag relaxed too, so a relaxed store does not by
-/// itself publish the value to another core. That is safe here only because
-/// every board starts its second core after `set_catalogs` runs, and a core
-/// start orders memory between the two cores.
-static CATALOGS: OnceLock<Installed> = OnceLock::new();
-
-/// Installs the open list and the board list. Called once at boot.
-///
-/// Installs once: a stray second call keeps the first catalogs rather than
-/// replacing them, mirroring [`crate::init`]'s install-once discipline. `init`
-/// returns `Err` on a second call; that error is deliberately discarded.
-pub fn set_catalogs(open: &'static [&'static [EventDef]], board: &'static [&'static [EventDef]]) {
-    let _ = CATALOGS.init(Installed { open, board });
-}
-
-/// Returns the installed catalogs, the open list first, or none before
-/// `set_catalogs`.
-///
-/// Uses `try_get`, not `get`: `get` returns a future that busy-polls the
-/// executor until the slot is filled, which is only useful for a value
-/// installed after other tasks start awaiting it. `try_get` is a single
-/// relaxed load and returns immediately either way.
-pub fn catalogs() -> impl Iterator<Item = &'static [EventDef]> {
-    let installed = CATALOGS.try_get().copied().unwrap_or(Installed {
-        open: &[],
-        board: &[],
-    });
-    installed.open.iter().chain(installed.board).copied()
-}
-
-/// Returns `true` if every event `code` across all catalogs in `registry` is
-/// unique. Codes are [`crate::const_fnv1a`] hashes assembled from several crates
-/// at the firmware site, so a collision would silently merge two events in
-/// the decode table; `const` so this can run inside a compile-time
-/// `assert!` over the assembled registry.
-#[must_use]
-pub const fn codes_unique(registry: &[&[EventDef]]) -> bool {
-    codes_unique_with(registry, &[])
-}
-
-/// Returns `true` if every event `code` across the catalogs of `open` and
-/// of `board` is unique. A board list is checked against the open list, so
-/// a board event cannot take the code of an open event.
-#[must_use]
-pub const fn codes_unique_with(open: &[&[EventDef]], board: &[&[EventDef]]) -> bool {
-    each_code_once(open, open, board) && each_code_once(board, open, board)
-}
-
-/// Returns `true` if every code in `registry` occurs once across `open` and
-/// `board` together.
-const fn each_code_once(
-    registry: &[&[EventDef]],
-    open: &[&[EventDef]],
-    board: &[&[EventDef]],
-) -> bool {
-    let mut catalog = 0;
-    while catalog < registry.len() {
-        let events = registry[catalog];
-        let mut index = 0;
-        while index < events.len() {
-            let code = events[index].code;
-            if count_code(open, code) + count_code(board, code) > 1 {
-                return false;
-            }
-            index += 1;
-        }
-        catalog += 1;
-    }
-    true
-}
-
-/// Counts how many events across all catalogs in `registry` carry `code`.
-const fn count_code(registry: &[&[EventDef]], code: u32) -> usize {
-    let mut total = 0;
-    let mut catalog = 0;
-    while catalog < registry.len() {
-        let events = registry[catalog];
-        let mut index = 0;
-        while index < events.len() {
-            if events[index].code == code {
-                total += 1;
-            }
-            index += 1;
-        }
-        catalog += 1;
-    }
-    total
 }
 
 /// Keeps the link section in an image that declares no event, so its two
