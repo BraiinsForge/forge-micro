@@ -1190,3 +1190,40 @@ async fn check_plan_bounds(miner: &mut TestMiner<crate::tuner::Tuners, 3>, log: 
         );
     });
 }
+
+rusty_fork_test! {
+    #[test]
+    fn a_power_scales_to_the_present_of_the_expected_chains() {
+        static A: Serial = Serial::new(HashboardIndex(0), 3);
+        static B: Serial = Serial::new(HashboardIndex(1), 3);
+        static C: Serial = Serial::new(HashboardIndex(2), 3);
+        static STATS: [ChainStats; 3] = [const { ChainStats::new() }; 3];
+        static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
+        let (psu_driver, psu) = test_psu(TestPsu {
+            mining: mining_handle(),
+            log: &LOG,
+            disable_fails: false,
+            behavior: Cell::new(VoltageWrite::Succeed),
+        });
+        let miner = test_miner::<crate::tuner::Tuners, 3>(
+            psu_driver,
+            psu,
+            [&A, &B, &C],
+            STATS.each_ref(),
+        );
+        assert_eq!(miner.expected_chains(), 3);
+        let power = Power::from_mw(900_000);
+
+        // Every chain present keeps the power whole, to the milliwatt.
+        assert_eq!(
+            miner.scale_power_to_chains(Power::from_mw(900_001), 3),
+            Power::from_mw(900_001)
+        );
+        assert_eq!(miner.scale_power_to_chains(power, 2), Power::from_mw(600_000));
+        assert_eq!(miner.scale_power_to_chains(power, 1), Power::from_mw(300_000));
+        assert_eq!(
+            miner.scale_power_to_chains(Power::from_mw(u32::MAX), 2),
+            Power::from_mw(u32::MAX / 3 * 2)
+        );
+    }
+}
