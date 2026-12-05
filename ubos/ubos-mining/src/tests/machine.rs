@@ -1062,6 +1062,113 @@ rusty_fork_test! {
     }
 }
 
+/// The tunings that [`RecordingTuner`] was asked to plan for. The test
+/// that reads it runs in a process of its own.
+static PLANNED: std::sync::Mutex<std::vec::Vec<ubos_config::Tuning>> =
+    std::sync::Mutex::new(std::vec::Vec::new());
+
+/// A tuner of a machine with three chains that records each tuning and
+/// commands nothing.
+struct RecordingTuner;
+
+impl MachineTuner<3> for RecordingTuner {
+    type PlatformReadings = ();
+
+    // The miner never reads the list.
+    const TUNERS: &'static [TunerInfo] = &[];
+
+    fn select(_: &ubos_config::Tuning, _: &'static HashboardDescriptor) -> Option<Self> {
+        Some(Self)
+    }
+
+    fn step(&mut self, tuning: &ubos_config::Tuning, _: &Readings<3>, (): &()) -> Plan<3> {
+        PLANNED
+            .lock()
+            .expect("no test panics under the lock")
+            .push(*tuning);
+        Plan {
+            rail: None,
+            frequencies: [None; 3],
+            delay: Duration::from_secs(1),
+        }
+    }
+}
+
+rusty_fork_test! {
+    #[test]
+    fn a_power_target_reaches_the_tuner_scaled_to_the_present_chains() {
+        ubos_events::test_util::install();
+        critical_section::with(|_| {
+            static A: Serial = Serial::new(HashboardIndex(0), 3);
+            static ABSENT: Serial = Serial::new(HashboardIndex(1), 3);
+            static B: Serial = Serial::new(HashboardIndex(2), 3);
+            static STATS: [ChainStats; 3] = [const { ChainStats::new() }; 3];
+            static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
+            let (psu_driver, psu) = test_psu(TestPsu {
+                mining: mining_handle(),
+                log: &LOG,
+                disable_fails: false,
+                behavior: Cell::new(VoltageWrite::Succeed),
+            });
+            let present = ChainPresence::Present {
+                chips: BMM101_HASHBOARD.num_chips,
+            };
+            STATS[0].set_presence(present);
+            STATS[1].set_presence(ChainPresence::Absent);
+            STATS[2].set_presence(present);
+            seed_voltage(psu_driver, psu, BMM101_HASHBOARD.max_rail_voltage());
+            let mut miner = test_miner(psu_driver, psu, [&A, &ABSENT, &B], STATS.each_ref());
+            let target = ubos_config::PowerTarget {
+                input_power: Power::from_mw(900_000),
+                efficiency: BMM101_HASHBOARD.defaults.efficiency,
+            };
+            let two_thirds = Power::from_mw(600_000);
+            let tuning = ubos_config::Tuning::Power(target);
+            let (mut subscription, publish) = test_config();
+            publish(ubos_config::Config {
+                miner: ubos_config::MinerConfig { tuning },
+                ..crate::fixture::default_config()
+            });
+            let state = MinerState::Step(Step {
+                run: Run {
+                    tuner: RecordingTuner,
+                    selected: Selected::of(&tuning),
+                    failures: 0,
+                    pool: PoolWatch::default(),
+                },
+            });
+            assert!(matches!(
+                block_on_with(psu, miner.advance(state, &mut subscription)),
+                Some(MinerState::Settle(_))
+            ));
+            let scaled = ubos_config::Tuning::Power(ubos_config::PowerTarget {
+                input_power: two_thirds,
+                ..target
+            });
+            assert_eq!(
+                PLANNED.lock().expect("no test panics under the lock").as_slice(),
+                [scaled]
+            );
+            assert_eq!(psu_driver.mining.power_target(), Some(two_thirds));
+
+            // The same share at a later step records no second event.
+            let readings = miner.readings(None);
+            assert_eq!(miner.scaled_tuning(tuning, &readings), scaled);
+
+            // A fixed tuning has no power to scale.
+            let fixed = crate::fixture::default_config().miner.tuning;
+            assert_eq!(miner.scaled_tuning(fixed, &readings), fixed);
+
+            block_on_with(psu, miner.cut_rail());
+            assert_eq!(psu_driver.mining.power_target(), None);
+        });
+        assert_eq!(
+            ubos_events::test_util::codes_after(0),
+            [ubos_events::const_fnv1a("tuner_power_target_scaled")]
+        );
+    }
+}
+
 /// Exercise the production policy with a shorter delay between steps.
 struct LiveTuner(crate::tuner::fixed::FixedTuner);
 impl MachineTuner<1> for LiveTuner {
