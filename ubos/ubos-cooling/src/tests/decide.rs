@@ -217,6 +217,25 @@ fn no_pid_temperature_after_the_dangerous_flag_keeps_full() {
 }
 
 #[test]
+fn a_temperature_after_the_dangerous_flag_returns_the_fan_to_the_pid() {
+    let mut cooling = Driven::new(&default_config(), PidTuning::FACTORY);
+    cooling.on_danger();
+    cooling.on_reading(followed(&cooling, Some(COOL)));
+    assert_eq!(cooling.state(), FanMachine::Pid(Pid { measured: COOL }));
+}
+
+#[test]
+fn the_dangerous_flag_in_fixed_mode_ends_in_fixed() {
+    let mut cooling = Driven::new(&fixed(30), PidTuning::FACTORY);
+    cooling.on_danger();
+    assert_eq!(
+        cooling.on_reading(followed(&cooling, None)),
+        FanPwm::from_percent(30)
+    );
+    assert_eq!(cooling.state(), FanMachine::Fixed(Fixed));
+}
+
+#[test]
 fn a_reading_of_another_target_does_not_end_dangerous() {
     let mut config = default_config();
     let mut cooling = Driven::new(&config, PidTuning::FACTORY);
@@ -330,6 +349,19 @@ fn a_fixed_duty_change_lands_on_the_next_tick() {
 }
 
 #[test]
+fn a_change_to_fixed_mode_without_a_measurement_ends_in_fixed() {
+    let config = default_config();
+    let mut cooling = Driven::new(&config, PidTuning::FACTORY);
+    assert_eq!(cooling.state(), FanMachine::NoMeasurement(NoMeasurement));
+
+    // The tick is what carries the fixed duty to the fan.
+    cooling.reconfigure(&fixed(30));
+    assert_eq!(cooling.state(), FanMachine::Fixed(Fixed));
+    assert_eq!(cooling.pwm(), floor(&config));
+    assert_eq!(cooling.on_tick(), FanPwm::from_percent(30));
+}
+
+#[test]
 fn leaving_fixed_mode_raises_the_fan_to_the_floor_on_the_next_tick() {
     let auto = default_config();
     // A fixed duty below the floor, which the PID would not command.
@@ -382,6 +414,7 @@ fn a_new_setpoint_reaches_the_pid_input_at_once() {
     config.cooling.target.temp = Temperature::from_celsius(70);
     cooling.reconfigure(&config);
     cooling.on_tick();
+    assert_eq!(cooling.state(), FanMachine::Pid(Pid { measured: COOL }));
     assert_eq!(
         cooling
             .pid_input()
@@ -398,6 +431,7 @@ fn a_new_target_has_no_pid_input_until_a_reading_of_it_arrives() {
 
     config.cooling.target.source = Source::Chip;
     cooling.reconfigure(&config);
+    assert_eq!(cooling.state(), FanMachine::NoMeasurement(NoMeasurement));
     cooling.on_tick();
     assert_eq!(cooling.pid_input(), None);
     cooling.on_reading(followed(&cooling, Some(COOL)));
