@@ -987,7 +987,7 @@ impl RestApiService {
             }
             Err(error) => {
                 warn!("OTA begin failed: {:?}", error);
-                ota_session().record_error(error);
+                ota_session().begin_failed(error);
                 self.manager.send(ManagerMessage::OtaEnd).await;
                 return write_message(connection, error.into()).await;
             }
@@ -1178,7 +1178,7 @@ impl RestApiService {
                 }
                 Err(error) => {
                     warn!("OTA chunk begin failed: {:?}", error);
-                    ota_session().record_error(error);
+                    ota_session().begin_failed(error);
                     self.manager.send(ManagerMessage::OtaEnd).await;
                     return write_message(connection, error.into()).await;
                 }

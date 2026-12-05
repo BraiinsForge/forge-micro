@@ -43,6 +43,10 @@ use ubos_http::{Status, StatusMessage};
 
 use crate::schema::system_info::OtaInfo;
 
+#[cfg(test)]
+#[path = "tests/ota.rs"]
+mod tests;
+
 /// The config that [`OtaTarget::staged_config`] reports, re-exported so a
 /// target names it without depending on `ubos-config`.
 pub use ubos_config::StagedConfig;
@@ -131,11 +135,20 @@ impl OtaSession {
     }
 
     pub(crate) fn begin(&self) {
+        crate::events::ota_started();
         self.bytes_written.store(0, Ordering::Relaxed);
         self.chunk_count.store(0, Ordering::Relaxed);
         self.last_error.store(0, Ordering::Relaxed);
         self.phase
             .store(OtaPhase::Uploading as u8, Ordering::Relaxed);
+    }
+
+    /// Records that the target refused to begin. The phase is reset first,
+    /// because the error of an earlier upload would otherwise hide this
+    /// failure from the log.
+    pub(crate) fn begin_failed(&self, error: OtaError) {
+        self.phase.store(OtaPhase::Idle as u8, Ordering::Relaxed);
+        self.record_error(error);
     }
 
     /// `total_bytes_written` is absolute, not a delta.
@@ -149,7 +162,10 @@ impl OtaSession {
     /// the progress at the time of failure.
     pub(crate) fn record_error(&self, error: OtaError) {
         self.last_error.store(error as u8, Ordering::Relaxed);
-        self.phase.store(OtaPhase::Error as u8, Ordering::Relaxed);
+        let before = self.phase.swap(OtaPhase::Error as u8, Ordering::Relaxed);
+        if before != OtaPhase::Error as u8 {
+            crate::events::ota_failed(OtaCause::from(error));
+        }
     }
 
     /// Records the error and aborts the target's in-progress write, in
@@ -161,6 +177,7 @@ impl OtaSession {
     }
 
     pub(crate) fn rebooting(&self) {
+        crate::events::ota_installed();
         self.phase
             .store(OtaPhase::Rebooting as u8, Ordering::Relaxed);
     }
@@ -168,6 +185,7 @@ impl OtaSession {
     /// Called by the session watcher once an idle upload has been aborted.
     /// Bytes and chunk count stay for the post-mortem.
     pub(crate) fn timeout(&self) {
+        crate::events::ota_timed_out();
         self.phase.store(OtaPhase::Idle as u8, Ordering::Relaxed);
     }
 }
@@ -374,6 +392,42 @@ pub enum OtaError {
     /// write one sector per chunk, so the handler ends the session and
     /// answers it as a bad request.
     ShortChunk = 9,
+}
+
+ubos_events::cause! {
+    /// Why an update failed, one word for each [`OtaError`] in the same
+    /// order. The codes of the error start at 1 and a cause starts at 0.
+    /// The words only grow at the end, because a record stores the number
+    /// of its word.
+    #[cfg_attr(feature = "defmt", derive(defmt::Format))]
+    pub enum OtaCause {
+        NoPartitionTable = "no_table",
+        SlotOverflow = "slot_overflow",
+        Flash = "flash",
+        ShortUpload = "short_upload",
+        WrongHardware = "hardware",
+        Connection = "connection",
+        InvalidImage = "invalid_image",
+        OffsetMismatch = "offset",
+        ShortChunk = "short_chunk",
+    }
+}
+
+/// A new [`OtaError`] does not compile until its cause is chosen.
+impl From<OtaError> for OtaCause {
+    fn from(error: OtaError) -> Self {
+        match error {
+            OtaError::NoPartitionTable => Self::NoPartitionTable,
+            OtaError::SlotOverflow => Self::SlotOverflow,
+            OtaError::Flash => Self::Flash,
+            OtaError::ShortUpload => Self::ShortUpload,
+            OtaError::WrongHardware => Self::WrongHardware,
+            OtaError::Connection => Self::Connection,
+            OtaError::InvalidImage => Self::InvalidImage,
+            OtaError::OffsetMismatch => Self::OffsetMismatch,
+            OtaError::ShortChunk => Self::ShortChunk,
+        }
+    }
 }
 
 /// The status and the message that the handler answers an OTA error

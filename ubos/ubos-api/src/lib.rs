@@ -46,7 +46,7 @@ pub use hw_info::{
     publish_nominal_hashrate, publish_product_name,
 };
 pub use ota::{
-    OtaError, OtaTarget, OtaWritePhase, ResetReason, StagedConfig, publish_reset_diag,
+    OtaCause, OtaError, OtaTarget, OtaWritePhase, ResetReason, StagedConfig, publish_reset_diag,
     register_ota_target,
 };
 pub use rest::{
@@ -75,4 +75,8 @@ ubos_events::events! {
     user_restart()              warn = "User-requested restart",
     user_cleared_thermal_halt() warn = "User cleared the dangerous-temperature stop",
     config_update_rejected(cause: ConfigRejection) warn = "A config update was rejected: {}",
+    ota_started()               info = "Update upload started",
+    ota_failed(cause: OtaCause) error = "Update failed: {}",
+    ota_timed_out()             warn = "Update upload stopped after it was idle",
+    ota_installed()             info = "Update installed, the board reboots",
 }
