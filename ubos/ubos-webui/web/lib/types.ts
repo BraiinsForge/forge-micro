@@ -276,9 +276,11 @@ export interface AsicDefaults {
 }
 
 export interface ThermalBounds {
-  dangerousHashboardTemp: Range;
+  /** `null` on a machine that reads no hashboard temperature. */
+  dangerousHashboardTemp: Range | null;
   cooldownTemp: Range;
-  dangerousChipTemp: Range;
+  /** `null` on a machine that reads no die temperature. */
+  dangerousChipTemp: Range | null;
 }
 
 export interface CoolingBounds {

@@ -56,7 +56,7 @@ export default function ConfigThermal({ thermal, cooling, thermalBounds, cooling
   );
 
   // The bounds arrive in millicelsius and the fields show degrees.
-  const celsius = (range?: Range): Partial<Range> =>
+  const celsius = (range?: Range | null): Partial<Range> =>
     range ? { start: range.start / MC_PER_C, end: range.end / MC_PER_C } : {};
   const hashboard = celsius(thermalBounds.dangerousHashboardTemp);
   const chip = celsius(thermalBounds.dangerousChipTemp);

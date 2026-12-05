@@ -2074,12 +2074,26 @@
             "description": "Accepted range for `cooldown_temp`."
           },
           "dangerousChipTemp": {
-            "$ref": "#/components/schemas/Range_of_Temperature",
-            "description": "Accepted range for `dangerous_chip_temp`."
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Range_of_Temperature"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Accepted range for `dangerous_chip_temp`, or `null` on a machine\nthat reads no die temperature."
           },
           "dangerousHashboardTemp": {
-            "$ref": "#/components/schemas/Range_of_Temperature",
-            "description": "Accepted range for `dangerous_hashboard_temp`."
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Range_of_Temperature"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Accepted range for `dangerous_hashboard_temp`, or `null` on a\nmachine that reads no hashboard temperature."
           }
         },
         "required": [

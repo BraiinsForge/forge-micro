@@ -25,6 +25,10 @@ use ubos_core::units::Temperature;
 
 pub use crate::versions::live::{Source, TemperatureDescriptor, ThermalConfig};
 
+#[cfg(test)]
+#[path = "tests/thermal.rs"]
+mod tests;
+
 impl Source {
     /// The `source` label of this kind in the metrics.
     #[must_use]
@@ -68,16 +72,16 @@ pub(crate) const DEFAULT_COOLDOWN_TEMP: Temperature = Temperature::from_celsius(
 impl ThermalConfig {
     /// # Errors
     ///
-    /// A field outside [`BOUNDS`], a cooldown not below the highest
+    /// A field outside its accepted range, a cooldown not below the highest
     /// dangerous temperature, or a hashboard threshold above the chip one.
     pub fn validate(&self) -> Result<(), &'static str> {
         if let Some(hashboard) = self.dangerous.hashboard
-            && !BOUNDS.dangerous_hashboard_temp.contains(&hashboard)
+            && !DANGEROUS_HASHBOARD_TEMP.contains(&hashboard)
         {
             return Err("thermal.dangerous_hashboard_temp must be between 50000 and 110000");
         }
         if let Some(chip) = self.dangerous.chip
-            && !BOUNDS.dangerous_chip_temp.contains(&chip)
+            && !DANGEROUS_CHIP_TEMP.contains(&chip)
         {
             return Err("thermal.dangerous_chip_temp must be between 50000 and 115000");
         }
@@ -88,7 +92,7 @@ impl ThermalConfig {
                 "thermal.dangerous_hashboard_temp must not exceed thermal.dangerous_chip_temp",
             );
         }
-        if !BOUNDS.cooldown_temp.contains(&self.cooldown_temp) {
+        if !COOLDOWN_TEMP.contains(&self.cooldown_temp) {
             return Err("thermal.cooldown_temp must be between 20000 and 90000");
         }
         // TODO: UBOS-380. Nothing reads the cooldown: the flag clears only
@@ -104,25 +108,35 @@ impl ThermalConfig {
     }
 }
 
+const DANGEROUS_HASHBOARD_TEMP: RangeInclusive<Temperature> =
+    Temperature::from_celsius(50)..=Temperature::from_celsius(110);
+const DANGEROUS_CHIP_TEMP: RangeInclusive<Temperature> =
+    Temperature::from_celsius(50)..=Temperature::from_celsius(115);
+const COOLDOWN_TEMP: RangeInclusive<Temperature> =
+    Temperature::from_celsius(20)..=Temperature::from_celsius(90);
+
 /// Accepted ranges for each thermal field. The API reports them beside
 /// the current config.
-#[derive(serde::Serialize)]
+#[derive(Debug, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ThermalBounds {
-    /// Accepted range for `dangerous_hashboard_temp`.
-    pub dangerous_hashboard_temp: RangeInclusive<Temperature>,
-    /// Accepted range for `dangerous_chip_temp`.
-    pub dangerous_chip_temp: RangeInclusive<Temperature>,
+    /// Accepted range for `dangerous_hashboard_temp`, or `null` on a
+    /// machine that reads no hashboard temperature.
+    pub dangerous_hashboard_temp: Option<RangeInclusive<Temperature>>,
+    /// Accepted range for `dangerous_chip_temp`, or `null` on a machine
+    /// that reads no die temperature.
+    pub dangerous_chip_temp: Option<RangeInclusive<Temperature>>,
     /// Accepted range for `cooldown_temp`.
     pub cooldown_temp: RangeInclusive<Temperature>,
 }
 
+/// The ranges of a machine that reads both kinds.
 pub const BOUNDS: ThermalBounds = ThermalBounds {
-    dangerous_hashboard_temp: Temperature::from_celsius(50)..=Temperature::from_celsius(110),
-    dangerous_chip_temp: Temperature::from_celsius(50)..=Temperature::from_celsius(115),
-    cooldown_temp: Temperature::from_celsius(20)..=Temperature::from_celsius(90),
+    dangerous_hashboard_temp: Some(DANGEROUS_HASHBOARD_TEMP),
+    dangerous_chip_temp: Some(DANGEROUS_CHIP_TEMP),
+    cooldown_temp: COOLDOWN_TEMP,
 };
 
 /// Static bounds metadata for the thermal config section.
@@ -130,12 +144,31 @@ pub const BOUNDS: ThermalBounds = ThermalBounds {
 /// Carries the accepted ranges of the thermal fields so a client can
 /// take its input limits from the same source the firmware validates
 /// against.
-#[derive(serde::Serialize)]
+#[derive(Debug, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ThermalInfo {
     /// Accepted ranges for the thermal fields.
-    pub bounds: &'static ThermalBounds,
+    pub bounds: ThermalBounds,
 }
 
-pub const INFO: ThermalInfo = ThermalInfo { bounds: &BOUNDS };
+pub const INFO: ThermalInfo = ThermalInfo { bounds: BOUNDS };
+
+/// The thermal info of a machine that reads `kinds`. A dangerous range
+/// is `None` for a kind that the machine does not read.
+#[must_use]
+pub const fn thermal_info(kinds: &TemperatureDescriptor) -> ThermalInfo {
+    ThermalInfo {
+        bounds: ThermalBounds {
+            dangerous_hashboard_temp: match kinds.hashboard {
+                Some(_) => Some(DANGEROUS_HASHBOARD_TEMP),
+                None => None,
+            },
+            dangerous_chip_temp: match kinds.chip {
+                Some(_) => Some(DANGEROUS_CHIP_TEMP),
+                None => None,
+            },
+            cooldown_temp: COOLDOWN_TEMP,
+        },
+    }
+}
