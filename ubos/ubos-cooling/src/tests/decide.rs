@@ -168,6 +168,21 @@ fn a_reading_of_another_target_does_not_end_dangerous() {
 }
 
 #[test]
+fn a_config_change_does_not_end_dangerous() {
+    let mut chip = default_config();
+    chip.cooling.target.source = Source::Chip;
+    for changed in [fixed(0), chip] {
+        let mut cooling = Cooling::new(&default_config(), PidTuning::FACTORY);
+        cooling.on_reading(followed(&cooling, Some(COOL)));
+        cooling.on_danger();
+
+        cooling.reconfigure(&changed);
+        assert_eq!(cooling.state, State::Dangerous);
+        assert_eq!(cooling.on_tick(), FanPwm::FULL);
+    }
+}
+
+#[test]
 fn a_temperature_after_no_measurement_reaches_the_pid_unsmoothed() {
     // The smoother would blend 80 into 40.
     let mut cooling = Cooling::new(&reads_back(), READS_BACK);
@@ -227,6 +242,7 @@ fn a_fixed_duty_ignores_the_temperature_and_the_lack_of_one() {
     let duty = FanPwm::from_percent(30);
     let mut cooling = Cooling::new(&fixed(30), PidTuning::FACTORY);
     assert_eq!(cooling.pwm, duty);
+    assert_eq!(cooling.state, State::Fixed);
 
     // A temperature does not move the duty and the tick carries it.
     assert_eq!(cooling.on_reading(followed(&cooling, Some(COOL))), duty);
@@ -239,7 +255,7 @@ fn a_fixed_duty_ignores_the_temperature_and_the_lack_of_one() {
     // Nor does a reading with no temperature.
     assert_eq!(cooling.on_reading(followed(&cooling, None)), duty);
     assert_eq!(cooling.on_tick(), duty);
-    assert_eq!(cooling.state, State::NoMeasurement);
+    assert_eq!(cooling.state, State::Fixed);
 }
 
 #[test]
@@ -257,6 +273,7 @@ fn leaving_fixed_mode_raises_the_fan_to_the_floor_on_the_next_tick() {
     assert_eq!(cooling.on_tick(), FanPwm::from_percent(0));
 
     cooling.reconfigure(&auto);
+    assert_eq!(cooling.state, State::NoMeasurement);
     // The PID commands nothing until the next reading, so the tick is
     // what lifts the fan off the fixed duty.
     assert_eq!(cooling.on_tick(), floor(&auto));
@@ -346,6 +363,7 @@ fn auto_mode_has_no_pid_input_after_a_spell_in_fixed_mode() {
     cooling.on_reading(followed(&cooling, Some(COOL)));
 
     cooling.reconfigure(&fixed(30));
+    assert_eq!(cooling.state, State::Fixed);
     cooling.reconfigure(&config);
     cooling.on_tick();
     assert_eq!(cooling.pid_input(), None);

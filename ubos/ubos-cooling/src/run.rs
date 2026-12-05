@@ -106,7 +106,7 @@ fn publish_pid(pid: Option<PidInput>) {
 /// its own `CONTROL_INTERVAL` tick. The tick is the cadence of a fixed
 /// duty and of the tach, and it is what answers the dangerous
 /// temperature flag: see `State` for the states and their
-/// transitions, which apply in both fan modes.
+/// transitions.
 pub async fn run_cooling<F, T, const N: usize>(
     mut fan: F,
     mut tach: T,

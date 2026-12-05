@@ -60,15 +60,17 @@ pub(crate) fn log_cooling(prefix: &str, config: &CoolingConfig) {
 /// temperature flag and a new fixed duty.
 pub(crate) const CONTROL_INTERVAL: Duration = Duration::from_secs(1);
 
-/// What the PID has to follow. `Dangerous` overrides the PID and the
-/// fixed duty alike, so a low fixed duty costs hashrate, not the board.
+/// What drives the fan. `Dangerous` overrides the PID and the fixed
+/// duty alike, so a low fixed duty costs hashrate, not the board.
 ///
 /// ```text
-/// NoMeasurement -(PID temperature, in auto)-> Pid
+/// NoMeasurement -(PID temperature)-> Pid
 /// Pid -(no PID temperature)-> NoMeasurement
-/// Pid -(a new kind, statistic or mode)-> NoMeasurement
+/// Pid -(a new kind or statistic)-> NoMeasurement
+/// Pid or NoMeasurement -(fixed mode)-> Fixed
+/// Fixed -(auto mode)-> NoMeasurement
 /// any -(dangerous flag)-> Dangerous
-/// Dangerous -(flag clear, then a reading)-> Pid or NoMeasurement
+/// Dangerous -(flag clear, then a reading)-> Pid, NoMeasurement or Fixed
 /// ```
 ///
 /// A reading here is one of the target that the loop follows. A reading
@@ -78,15 +80,28 @@ enum State {
     /// The PID drives the fan, and this is the temperature of its last
     /// step.
     Pid(Temperature),
-    /// The PID has no temperature of its target, so it commands nothing
-    /// and the control tick alone moves the duty, see [`Cooling::on_tick`].
-    /// A fixed duty, a boot and an idle board are in this state, and so
-    /// is auto mode after [`Cooling::reconfigure`] replaced the target.
+    /// Fixed mode: the configured duty drives the fan, whatever thermal
+    /// measures.
+    Fixed,
+    /// Auto mode with no temperature of the PID target, so the PID
+    /// commands nothing and the fan keeps its duty above the floor. A
+    /// boot and an idle board are in this state, and so is the step
+    /// after [`Cooling::reconfigure`] replaced the target.
     NoMeasurement,
     /// The dangerous temperature flag is set, so the fan runs at full
     /// until the flag clears and a reading follows. Mining cuts the rail
     /// on the flag, which stops the readings that the PID would follow.
     Dangerous,
+}
+
+impl State {
+    /// The state a mode is in before a reading of it arrives.
+    fn before_a_reading(mode: FanMode) -> Self {
+        match mode {
+            FanMode::Auto => Self::NoMeasurement,
+            FanMode::Fixed => Self::Fixed,
+        }
+    }
 }
 
 /// What the PID follows on a reading: its target and the value that
@@ -120,14 +135,14 @@ impl Cooling {
         };
         Self {
             control: TempControl::from_config(&cooling, tuning),
+            state: State::before_a_reading(cooling.mode),
             config: cooling,
-            state: State::NoMeasurement,
             pwm,
         }
     }
 
-    /// What the PID follows, for the metrics. `None` under
-    /// `NoMeasurement` and `Dangerous`.
+    /// What the PID follows, for the metrics. `None` in every state but
+    /// `Pid`.
     pub(crate) fn pid_input(&self) -> Option<PidInput> {
         let State::Pid(measured) = self.state else {
             return None;
@@ -156,13 +171,13 @@ impl Cooling {
             self.control.set_target(new.target.temp);
         }
         log_cooling("cooling: updated", new);
-        // No reading of the new kind or statistic has arrived, and none
-        // has since the mode changed, so the PID follows nothing.
+        // No reading of the new target or mode has arrived, so the PID
+        // follows nothing. `Dangerous` stands until a reading ends it.
         let replaced = mode_changed
             || (new.target.source, new.target.statistic)
                 != (old.target.source, old.target.statistic);
-        if replaced && matches!(self.state, State::Pid(_)) {
-            self.state = State::NoMeasurement;
+        if replaced && self.state != State::Dangerous {
+            self.state = State::before_a_reading(new.mode);
         }
         self.config = new.clone();
     }
@@ -195,7 +210,7 @@ impl Cooling {
             // mode transition back to auto rebuilds the controller, so no
             // state is carried across.
             (FanMode::Fixed, _) => {
-                self.state = State::NoMeasurement;
+                self.state = State::Fixed;
                 fixed_pwm(&self.config)
             }
             (FanMode::Auto, None) => {
@@ -231,17 +246,16 @@ impl Cooling {
     /// operator left fixed mode. A duty above the floor stands until
     /// that reading.
     pub(crate) fn on_tick(&mut self) -> FanPwm {
-        // `Dangerous` stands until a reading ends it. A fan that keeps
-        // its duty for want of a measurement still takes a new fixed duty
-        // and a raised floor.
-        if self.state != State::Dangerous {
-            self.pwm = match self.config.mode {
-                FanMode::Fixed => fixed_pwm(&self.config),
-                FanMode::Auto => self
-                    .pwm
-                    .max(FanPwm::from_percent(self.config.pid.min_fan_pwm)),
-            };
-        }
+        self.pwm = match self.state {
+            // Full stands until a reading ends the state.
+            State::Dangerous => self.pwm,
+            State::Fixed => fixed_pwm(&self.config),
+            // A fan that keeps its duty for want of a measurement still
+            // takes a raised floor.
+            State::Pid(_) | State::NoMeasurement => self
+                .pwm
+                .max(FanPwm::from_percent(self.config.pid.min_fan_pwm)),
+        };
         self.pwm
     }
 }
