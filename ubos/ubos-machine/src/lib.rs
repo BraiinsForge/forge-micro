@@ -23,10 +23,10 @@
 //! subsystem crates to the [`ControlBoardDescriptor`] and
 //! [`PlatformDescriptor`] for the board the firmware runs on.
 //!
-//! The crate is pure `const` data with no hardware or async
-//! dependencies, so the firmware binaries and the host runner build from
-//! the same definitions. The firmware binary supplies the typed
-//! peripheral bindings this data cannot express; see `docs/MACHINE.md`.
+//! The crate is pure `const` data with no hardware dependency, so the
+//! firmware binaries and the host runner build from the same definitions.
+//! The firmware binary supplies the typed peripheral bindings this data
+//! cannot express; see `docs/MACHINE.md`.
 //!
 //! # Where each descriptor lives
 //!
