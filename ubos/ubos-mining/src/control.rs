@@ -28,6 +28,7 @@ use embassy_sync::channel::Channel;
 use embassy_sync::signal::Signal;
 use embassy_sync::watch::{Receiver, Watch};
 use embassy_time::{Duration, Timer};
+use ubos_core::units::Power;
 
 use crate::stats::Chains;
 
@@ -57,6 +58,9 @@ static STATE_WATCH: StateWatch = Watch::new();
 /// crate read it. The metrics publisher sends it on its ticker, and the
 /// miner sends it when the presence of a chain changes.
 static CHAINS_WATCH: Watch<CSMutex, Chains, 0> = Watch::new();
+
+/// The input power a power tuner plans for, `None` while none runs.
+static POWER_TARGET_WATCH: Watch<CSMutex, Option<Power>, 0> = Watch::new();
 
 pub(crate) static COMMAND_CHANNEL: CommandChannel = Channel::new();
 
@@ -184,6 +188,15 @@ impl Handle {
         CHAINS_WATCH.try_get().unwrap_or_default()
     }
 
+    /// The input power the running power tuner plans for: the configured
+    /// target scaled to the chains that are present. `None` until the
+    /// tuner plans its first step of a run, after the rail is cut, and
+    /// under a tuning with no power target.
+    #[must_use]
+    pub fn power_target(&self) -> Option<Power> {
+        POWER_TARGET_WATCH.try_get().flatten()
+    }
+
     /// Queue a stop of the work loop. Idempotent.
     pub async fn stop(&self) {
         COMMAND_CHANNEL.send(Message::Stop).await;
@@ -225,6 +238,11 @@ impl Runner {
     /// the miner stays the only writer.
     pub(crate) fn publish(&self, state: MiningState) {
         STATE_WATCH.sender().send(state);
+    }
+
+    /// Publish `target` to the readers of [`Handle::power_target`].
+    pub(crate) fn publish_power_target(&self, target: Option<Power>) {
+        POWER_TARGET_WATCH.sender().send(target);
     }
 
     /// Wait for a shutdown request. The future holds nothing of the runner, so

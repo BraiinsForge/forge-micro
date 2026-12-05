@@ -112,7 +112,10 @@ map and the dependency direction.
     API and the display read through the handle. Two tasks of the crate
     send it, the metrics publisher on its ticker and the miner when the
     presence of a chain changes, and both send the snapshot of the one
-    accounting table.
+    accounting table. A third private watch carries the input power
+    that a power tuner plans for. The miner alone sends it, at each
+    step under a power tuning and when it cuts the rail, and the API
+    reads it through the handle.
 11. **One consumer per channel.** Exactly one task, `run`, drains each
     module's `COMMAND_CHANNEL` and owns that module's policy. Slow
     work delegates inside the module via a sibling `Signal` or worker

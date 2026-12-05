@@ -239,6 +239,7 @@ where
             }
         }
         crate::control::publish_chains();
+        self.mining.publish_power_target(None);
         if let Err(error) = self.psu_handle.disable().await {
             match error {
                 // A failed init has its own event, so each cut after it
@@ -340,6 +341,7 @@ where
             );
         }
         let input_power = self.scale_power_to_chains(target.input_power, present);
+        self.mining.publish_power_target(Some(input_power));
         Tuning::Power(PowerTarget {
             input_power,
             ..target
