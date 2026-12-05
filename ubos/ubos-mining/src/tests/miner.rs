@@ -961,6 +961,7 @@ fn test_miner<T: MachineTuner<CHAINS, PlatformReadings = ()>, const CHAINS: usiz
         mining: psu_driver.mining.runner(),
         thermal: test_thermal(),
         empty_cycles: 0,
+        scaled_to_chains: CHAINS,
     }
 }
 

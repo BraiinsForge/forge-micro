@@ -26,7 +26,8 @@
 //! a pool again.
 //!
 //! The miner applies bounded policy plans in decrease, rail, increase order.
-//! Live targets take effect at the next step. A shutdown or a stop allows the current
+//! Live targets take effect at the next step. A power target reaches a
+//! tuner scaled to the chains that are present. A shutdown or a stop allows the current
 //! plan a bounded wait, then cuts the rail without a shutdown ramp.
 //!
 //! [`Miner::run`] is a state machine on the `transitions` crate: each state
@@ -47,7 +48,8 @@ use core::cmp::Ordering;
 
 use crate::stats::ChainPresence;
 use embassy_time::{Duration, Instant};
-use ubos_core::units::{Frequency, Temperature, Voltage};
+use ubos_config::{PowerTarget, Tuning};
+use ubos_core::units::{Frequency, Power, Temperature, Voltage};
 use ubos_logging::{Debug2Format, info, warn};
 use ubos_machine::{HashboardDescriptor, MachineDescriptor};
 use ubos_psu::{Error as PsuError, Handle as PsuHandle, PsuFailure};
@@ -107,6 +109,10 @@ where
     /// Counts toward `BRING_UP_CYCLES`, and is cleared by every cycle
     /// that brings a chain up and by every start.
     empty_cycles: u8,
+    /// The present chains the power target was last scaled to. It
+    /// outlives a run, so the event of a change is recorded once and not
+    /// at every start.
+    scaled_to_chains: usize,
 }
 
 impl<R, T, P, const CHAINS: usize> Miner<R, T, P, CHAINS>
@@ -183,6 +189,7 @@ where
             mining,
             thermal,
             empty_cycles: 0,
+            scaled_to_chains: CHAINS,
         }
     }
 
@@ -284,6 +291,59 @@ where
                 })
             }),
         }
+    }
+
+    /// How many chains of `readings` are present.
+    fn present_chains(readings: &Readings<CHAINS>) -> usize {
+        readings.chains.iter().flatten().count()
+    }
+
+    /// How many chains make the machine whole.
+    fn expected_chains(&self) -> usize {
+        self.machine.num_chains
+    }
+
+    /// `power` scaled to `present` of the expected chains, rounded down.
+    ///
+    /// A power target is for the whole machine, so a machine with fewer
+    /// chains takes this share of it and no chain runs above its part.
+    fn scale_power_to_chains(&self, power: Power, present: usize) -> Power {
+        let expected = u64::try_from(self.expected_chains()).unwrap_or(u64::MAX);
+        let present = u64::try_from(present).unwrap_or(u64::MAX);
+        (u64::from(power.mw()) * present)
+            .checked_div(expected)
+            .and_then(|mw| u32::try_from(mw).ok())
+            .map_or(power, Power::from_mw)
+    }
+
+    /// The tuning a tuner plans for: a power target scaled to the chains
+    /// that `readings` holds, and any other tuning as it is.
+    ///
+    /// The scale takes the whole input power, and the power of the fans
+    /// and the controller does not fall with the chains, so the chains
+    /// get less than their share and never more.
+    ///
+    /// The scaled target has no floor. It can fall below the input power
+    /// range that the config accepts, and the chains that stay can then
+    /// sit at the lowest clock. That is the intended cost: a machine with
+    /// a chain absent runs low rather than load a chain above its part.
+    fn scaled_tuning(&mut self, tuning: Tuning, readings: &Readings<CHAINS>) -> Tuning {
+        let Tuning::Power(target) = tuning else {
+            return tuning;
+        };
+        let present = Self::present_chains(readings);
+        if present != self.scaled_to_chains {
+            self.scaled_to_chains = present;
+            crate::events::tuner_power_target_scaled(
+                u8::try_from(present).unwrap_or(u8::MAX),
+                u8::try_from(self.expected_chains()).unwrap_or(u8::MAX),
+            );
+        }
+        let input_power = self.scale_power_to_chains(target.input_power, present);
+        Tuning::Power(PowerTarget {
+            input_power,
+            ..target
+        })
     }
 
     /// Decreasing clocks precede the shared voltage change; increasing clocks follow it.

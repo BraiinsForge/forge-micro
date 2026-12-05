@@ -111,7 +111,9 @@ pub trait MachineTuner<const CHAINS: usize>: Sized {
     /// Plan the next move.
     ///
     /// `tuning` is read again before every step, so a new target reaches
-    /// the tuner here rather than through a restart. The miner passes
+    /// the tuner here rather than through a restart. A power target
+    /// arrives scaled to the chains that are present, so an implementation
+    /// plans for it as it is. The miner passes
     /// only the variant [`select`](Self::select) accepted, because it
     /// builds a new tuner when the variant changes. An implementation
     /// still answers for any variant, since this trait is public and the
