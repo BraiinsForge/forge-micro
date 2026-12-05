@@ -52,6 +52,8 @@ mod control;
 pub mod emc2302_1;
 mod fan;
 mod handle;
+#[allow(dead_code, reason = "the fan decision does not run the machine yet")]
+mod machine;
 mod pid;
 mod run;
 
