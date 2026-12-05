@@ -22,8 +22,8 @@
 //!
 //! Backend architecture: `../../../docs/MINING.md`.
 
-pub static CHAINS: [ubos_mining::serial::Serial; crate::config::CHAINS] =
-    ubos_mining::serial::Serial::table();
+pub static CHAINS: [ubos_mining::chain::Handle; crate::config::CHAINS] =
+    ubos_mining::chain::Handle::table();
 
 ubos_mining::serial_task!(
     chains = CHAINS,

@@ -54,7 +54,7 @@ pub struct Park {
     /// flash write parks around one erase, and an inner release cannot
     /// drop an outer park.
     requested: AtomicU32,
-    /// Count of serial actors currently running `Serial::run` on any core,
+    /// Count of serial actors currently running `chain::Handle::run` on any core,
     /// across every chain a board owns.
     ///
     /// A flash write that lands when this is `0` has nothing to park, and
@@ -78,7 +78,7 @@ pub struct Park {
     ///
     /// A `Watch` rather than a `Signal`, which keeps one waker, so two
     /// workers awaiting it would displace each other and only one would
-    /// wake. A worker holds its receiver only while `Serial::run` runs.
+    /// wake. A worker holds its receiver only while `chain::Handle::run` runs.
     wake: Watch<CriticalSectionRawMutex, u32, WAKE_RECEIVERS>,
 }
 

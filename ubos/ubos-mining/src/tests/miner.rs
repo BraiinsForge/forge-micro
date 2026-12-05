@@ -21,8 +21,8 @@
 //! decisions they drive the enumeration loop to, the reset pulse
 //! between retries, and the whole-machine `StartWork` / `Recover` split.
 //!
-//! Each test runs a real [`Serial`] actor concurrently with the
-//! bring-up call, the same way `tests/serial.rs` drives `Serial::run`:
+//! Each test runs a real [`chain::Handle`] actor concurrently with the
+//! bring-up call, the same way `tests/serial.rs` drives `chain::Handle::run`:
 //! one future is the actor's server loop, the other is the bring-up
 //! call itself, joined so both make progress. `BringUpDriver` scripts
 //! the chip-count and configure outcomes `reset_and_enumerate` and
@@ -64,10 +64,10 @@ use ubos_machine::{BMM101_HASHBOARD, HashboardDescriptor, MINIMINER_RP2350, Mach
 /// The miner the tests build: a miniminer of `CHAINS` chains.
 type TestMiner<T, const CHAINS: usize> = Miner<LoggingResetPin, T, ubos_psu::BmmPsu, CHAINS>;
 
+use crate::chain;
 use crate::chain::ChainHandle;
 use crate::reset::ResetPin;
 use crate::scheduler::Scheduler;
-use crate::serial::Serial;
 
 use stratum_client::AsicSession;
 
@@ -104,7 +104,7 @@ impl ResetPin for LoggingResetPin {
     }
 }
 
-/// No-op scheduler for driving `Serial::run` through bring-up, which
+/// No-op scheduler for driving `chain::Handle::run` through bring-up, which
 /// never dispatches work.
 struct NoWork;
 
@@ -273,12 +273,12 @@ impl serial_baudrate::BaudRate for QuietSerial {
     }
 }
 
-/// One chain's worth of test fixture: a `Serial` actor backed by
+/// One chain's worth of test fixture: a `chain::Handle` actor backed by
 /// `BringUpDriver`, its `ChainHandle` wired to a `LoggingResetPin` and
 /// a caller-owned `ChainStats` slot, and the `AsicSession` `run`
 /// needs.
 struct ChainFixture {
-    actor: &'static Serial,
+    chain: &'static chain::Handle,
     session: &'static AsicSession<1>,
     stats: &'static ChainStats,
 }
@@ -288,7 +288,7 @@ struct ChainFixture {
 /// the test to inspect.
 ///
 /// Runs inside `critical_section::with`, the same serialisation
-/// `tests/serial.rs` uses around every test that drives `Serial::run`:
+/// `tests/serial.rs` uses around every test that drives `chain::Handle::run`:
 /// under the `defmt` feature `run` writes through one global logger, so
 /// two runs live at once would interleave its frames.
 fn run_bring_up_chain(
@@ -298,16 +298,16 @@ fn run_bring_up_chain(
 ) -> ChainHandle<LoggingResetPin> {
     critical_section::with(|_| {
         let mut chain = ChainHandle {
-            serial: fixture.actor,
+            chain: fixture.chain,
             stats: fixture.stats,
             reset: LoggingResetPin::new(),
         };
         let bring_up = async {
             chain.bring_up(expected).await;
-            let terminate_result = fixture.actor.terminate().await;
+            let terminate_result = fixture.chain.terminate().await;
             assert!(matches!(terminate_result, Ok(())));
         };
-        let run = fixture.actor.run_with(
+        let run = fixture.chain.run_with(
             crate::fixture::park(),
             QuietSerial,
             fixture.session,
@@ -325,14 +325,14 @@ fn run_bring_up_chain(
 rusty_fork_test! {
     #[test]
     fn a_chain_answering_the_expected_count_becomes_present_and_stays_out_of_reset() {
-        static ACTOR: Serial = Serial::new(HashboardIndex(0), 1);
+        static CHAIN: chain::Handle = chain::Handle::new(HashboardIndex(0), 1);
         static SESSION: AsicSession<1> = AsicSession::new();
         static STATS: [ChainStats; 1] = [ChainStats::new()];
         static ACTIVE: AtomicU8 = AtomicU8::new(1);
 
         const EXPECTED: u8 = 4;
         let fixture = ChainFixture {
-            actor: &ACTOR,
+            chain: &CHAIN,
             session: &SESSION,
             stats: ChainStatsHandle::new(&STATS, &ACTIVE).chain(HashboardIndex(0)),
         };
@@ -354,14 +354,14 @@ rusty_fork_test! {
 rusty_fork_test! {
     #[test]
     fn a_chain_answering_zero_chips_is_retried_to_the_budget_then_absent_and_left_in_reset() {
-        static ACTOR: Serial = Serial::new(HashboardIndex(0), 1);
+        static CHAIN: chain::Handle = chain::Handle::new(HashboardIndex(0), 1);
         static SESSION: AsicSession<1> = AsicSession::new();
         static STATS: [ChainStats; 1] = [ChainStats::new()];
         static ACTIVE: AtomicU8 = AtomicU8::new(1);
 
         const EXPECTED: u8 = 4;
         let fixture = ChainFixture {
-            actor: &ACTOR,
+            chain: &CHAIN,
             session: &SESSION,
             stats: ChainStatsHandle::new(&STATS, &ACTIVE).chain(HashboardIndex(0)),
         };
@@ -387,7 +387,7 @@ rusty_fork_test! {
 rusty_fork_test! {
     #[test]
     fn a_wrong_non_zero_count_is_retried_up_to_the_attempt_budget_then_faulted_and_left_in_reset() {
-        static ACTOR: Serial = Serial::new(HashboardIndex(0), 1);
+        static CHAIN: chain::Handle = chain::Handle::new(HashboardIndex(0), 1);
         static SESSION: AsicSession<1> = AsicSession::new();
         static STATS: [ChainStats; 1] = [ChainStats::new()];
         static ACTIVE: AtomicU8 = AtomicU8::new(1);
@@ -395,7 +395,7 @@ rusty_fork_test! {
         const EXPECTED: u8 = 4;
         const WRONG: u8 = 2;
         let fixture = ChainFixture {
-            actor: &ACTOR,
+            chain: &CHAIN,
             session: &SESSION,
             stats: ChainStatsHandle::new(&STATS, &ACTIVE).chain(HashboardIndex(0)),
         };
@@ -426,14 +426,14 @@ rusty_fork_test! {
 rusty_fork_test! {
     #[test]
     fn a_refused_configure_spends_the_same_budget_and_ends_faulted_with_the_expected_count() {
-        static ACTOR: Serial = Serial::new(HashboardIndex(0), 1);
+        static CHAIN: chain::Handle = chain::Handle::new(HashboardIndex(0), 1);
         static SESSION: AsicSession<1> = AsicSession::new();
         static STATS: [ChainStats; 1] = [ChainStats::new()];
         static ACTIVE: AtomicU8 = AtomicU8::new(1);
 
         const EXPECTED: u8 = 4;
         let fixture = ChainFixture {
-            actor: &ACTOR,
+            chain: &CHAIN,
             session: &SESSION,
             stats: ChainStatsHandle::new(&STATS, &ACTIVE).chain(HashboardIndex(0)),
         };
@@ -460,14 +460,14 @@ rusty_fork_test! {
 rusty_fork_test! {
     #[test]
     fn a_chain_whose_pvt_sweep_reads_nothing_is_faulted_rather_than_present() {
-        static ACTOR: Serial = Serial::new(HashboardIndex(0), 1);
+        static CHAIN: chain::Handle = chain::Handle::new(HashboardIndex(0), 1);
         static SESSION: AsicSession<1> = AsicSession::new();
         static STATS: [ChainStats; 1] = [ChainStats::new()];
         static ACTIVE: AtomicU8 = AtomicU8::new(1);
 
         const EXPECTED: u8 = 4;
         let fixture = ChainFixture {
-            actor: &ACTOR,
+            chain: &CHAIN,
             session: &SESSION,
             stats: ChainStatsHandle::new(&STATS, &ACTIVE).chain(HashboardIndex(0)),
         };
@@ -497,7 +497,7 @@ rusty_fork_test! {
 rusty_fork_test! {
     #[test]
     fn between_two_attempts_the_chains_reset_is_pulsed_enter_then_exit() {
-        static ACTOR: Serial = Serial::new(HashboardIndex(0), 1);
+        static CHAIN: chain::Handle = chain::Handle::new(HashboardIndex(0), 1);
         static SESSION: AsicSession<1> = AsicSession::new();
         static STATS: [ChainStats; 1] = [ChainStats::new()];
         static ACTIVE: AtomicU8 = AtomicU8::new(1);
@@ -505,7 +505,7 @@ rusty_fork_test! {
         const EXPECTED: u8 = 4;
         const WRONG: u8 = 2;
         let fixture = ChainFixture {
-            actor: &ACTOR,
+            chain: &CHAIN,
             session: &SESSION,
             stats: ChainStatsHandle::new(&STATS, &ACTIVE).chain(HashboardIndex(0)),
         };
@@ -527,10 +527,10 @@ rusty_fork_test! {
     #[test]
     fn a_bring_up_with_no_chain_present_recovers() {
         // See the doc comment on `run_bring_up_chain`: the two actors
-        // driven here must not overlap another test's `Serial::run`.
+        // driven here must not overlap another test's `chain::Handle::run`.
         critical_section::with(|_| {
-            static ACTOR_A: Serial = Serial::new(HashboardIndex(0), 2);
-            static ACTOR_B: Serial = Serial::new(HashboardIndex(1), 2);
+            static CHAIN_A: chain::Handle = chain::Handle::new(HashboardIndex(0), 2);
+            static CHAIN_B: chain::Handle = chain::Handle::new(HashboardIndex(1), 2);
             static SESSION: AsicSession<1, 2> = AsicSession::new();
             static STATS: [ChainStats; 2] = [ChainStats::new(), ChainStats::new()];
             static ACTIVE: AtomicU8 = AtomicU8::new(2);
@@ -545,7 +545,7 @@ rusty_fork_test! {
             let mut miner = test_miner::<crate::tuner::Tuners, 2>(
                 psu_driver,
                     psu,
-                [&ACTOR_A, &ACTOR_B],
+                [&CHAIN_A, &CHAIN_B],
                 [
                     stats_handle.chain(HashboardIndex(0)),
                     stats_handle.chain(HashboardIndex(1)),
@@ -557,13 +557,13 @@ rusty_fork_test! {
                 let bring_up_outcome = miner
                     .advance(MinerState::BringUp(BringUp), &mut subscription)
                     .await;
-                let terminate_a = ACTOR_A.terminate().await;
-                let terminate_b = ACTOR_B.terminate().await;
+                let terminate_a = CHAIN_A.terminate().await;
+                let terminate_b = CHAIN_B.terminate().await;
                 assert!(matches!(terminate_a, Ok(())));
                 assert!(matches!(terminate_b, Ok(())));
                 bring_up_outcome
             };
-            let run_a = ACTOR_A.run_with(
+            let run_a = CHAIN_A.run_with(
                 crate::fixture::park(),
                 QuietSerial,
                 &SESSION,
@@ -572,7 +572,7 @@ rusty_fork_test! {
                 NoWork,
                 stats_handle.chain(HashboardIndex(0)),
             );
-            let run_b = ACTOR_B.run_with(
+            let run_b = CHAIN_B.run_with(
                 crate::fixture::park(),
                 QuietSerial,
                 &SESSION,
@@ -598,7 +598,7 @@ rusty_fork_test! {
     // again, so an occasional empty cycle never reaches the park.
     #[test]
     fn empty_cycles_spend_the_outer_budget_and_a_good_cycle_starts_it_again() {
-        static ACTOR: Serial = Serial::new(HashboardIndex(0), 1);
+        static CHAIN: chain::Handle = chain::Handle::new(HashboardIndex(0), 1);
         static STATS: [ChainStats; 1] = [ChainStats::new()];
         static ACTIVE: AtomicU8 = AtomicU8::new(1);
 
@@ -613,7 +613,7 @@ rusty_fork_test! {
         let mut miner = test_miner::<crate::tuner::Tuners, 1>(
             psu_driver,
                     psu,
-            [&ACTOR],
+            [&CHAIN],
             [stats_handle.chain(HashboardIndex(0))],
         );
 
@@ -642,8 +642,8 @@ rusty_fork_test! {
     fn a_bring_up_with_one_chain_present_starts_work() {
         // See the doc comment on `run_bring_up_chain`.
         critical_section::with(|_| {
-            static ACTOR_A: Serial = Serial::new(HashboardIndex(0), 2);
-            static ACTOR_B: Serial = Serial::new(HashboardIndex(1), 2);
+            static CHAIN_A: chain::Handle = chain::Handle::new(HashboardIndex(0), 2);
+            static CHAIN_B: chain::Handle = chain::Handle::new(HashboardIndex(1), 2);
             static SESSION: AsicSession<1, 2> = AsicSession::new();
             static STATS: [ChainStats; 2] = [ChainStats::new(), ChainStats::new()];
             static ACTIVE: AtomicU8 = AtomicU8::new(2);
@@ -659,7 +659,7 @@ rusty_fork_test! {
             let mut miner = test_miner::<crate::tuner::Tuners, 2>(
                 psu_driver,
                     psu,
-                [&ACTOR_A, &ACTOR_B],
+                [&CHAIN_A, &CHAIN_B],
                 [
                     stats_handle.chain(HashboardIndex(0)),
                     stats_handle.chain(HashboardIndex(1)),
@@ -671,14 +671,14 @@ rusty_fork_test! {
                 let bring_up_outcome = miner
                     .advance(MinerState::BringUp(BringUp), &mut subscription)
                     .await;
-                let terminate_a = ACTOR_A.terminate().await;
-                let terminate_b = ACTOR_B.terminate().await;
+                let terminate_a = CHAIN_A.terminate().await;
+                let terminate_b = CHAIN_B.terminate().await;
                 assert!(matches!(terminate_a, Ok(())));
                 assert!(matches!(terminate_b, Ok(())));
                 bring_up_outcome
             };
-            // Chain A comes up present; chain B stays absent.
-            let run_a = ACTOR_A.run_with(
+            // chain::Handle A comes up present; chain B stays absent.
+            let run_a = CHAIN_A.run_with(
                 crate::fixture::park(),
                 QuietSerial,
                 &SESSION,
@@ -687,7 +687,7 @@ rusty_fork_test! {
                 NoWork,
                 stats_handle.chain(HashboardIndex(0)),
             );
-            let run_b = ACTOR_B.run_with(
+            let run_b = CHAIN_B.run_with(
                 crate::fixture::park(),
                 QuietSerial,
                 &SESSION,
@@ -942,7 +942,7 @@ fn seed_voltage(psu_driver: &'static TestPsu, psu: &'static TestSupply, voltage:
 fn test_miner<T: MachineTuner<CHAINS, PlatformReadings = ()>, const CHAINS: usize>(
     psu_driver: &'static TestPsu,
     psu: &'static TestSupply,
-    actors: [&'static Serial; CHAINS],
+    chains: [&'static chain::Handle; CHAINS],
     stats: [&'static ChainStats; CHAINS],
 ) -> TestMiner<T, CHAINS> {
     Miner {
@@ -953,7 +953,7 @@ fn test_miner<T: MachineTuner<CHAINS, PlatformReadings = ()>, const CHAINS: usiz
             ..MINIMINER_RP2350
         })),
         chains: core::array::from_fn(|index| ChainHandle {
-            serial: actors[index],
+            chain: chains[index],
             stats: stats[index],
             reset: LoggingResetPin::new(),
         }),
@@ -1013,9 +1013,9 @@ rusty_fork_test! {
     #[test]
     fn plans_order_shared_rail_writes_and_preserve_successful_partial_progress() {
         critical_section::with(|_| {
-            static A: Serial = Serial::new(HashboardIndex(0), 3);
-            static ABSENT: Serial = Serial::new(HashboardIndex(1), 3);
-            static B: Serial = Serial::new(HashboardIndex(2), 3);
+            static A: chain::Handle = chain::Handle::new(HashboardIndex(0), 3);
+            static ABSENT: chain::Handle = chain::Handle::new(HashboardIndex(1), 3);
+            static B: chain::Handle = chain::Handle::new(HashboardIndex(2), 3);
             static STATS: [ChainStats; 3] = [const { ChainStats::new() }; 3];
             static SESSION: AsicSession<1, 3> = AsicSession::new();
             static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
@@ -1205,9 +1205,9 @@ async fn check_plan_bounds(miner: &mut TestMiner<crate::tuner::Tuners, 3>, log: 
 rusty_fork_test! {
     #[test]
     fn a_power_scales_to_the_present_of_the_expected_chains() {
-        static A: Serial = Serial::new(HashboardIndex(0), 3);
-        static B: Serial = Serial::new(HashboardIndex(1), 3);
-        static C: Serial = Serial::new(HashboardIndex(2), 3);
+        static A: chain::Handle = chain::Handle::new(HashboardIndex(0), 3);
+        static B: chain::Handle = chain::Handle::new(HashboardIndex(1), 3);
+        static C: chain::Handle = chain::Handle::new(HashboardIndex(2), 3);
         static STATS: [ChainStats; 3] = [const { ChainStats::new() }; 3];
         static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
         let (psu_driver, psu) = test_psu(TestPsu {

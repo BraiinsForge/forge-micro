@@ -114,7 +114,7 @@ where
 
     async fn run(self, context: &mut Context<'_, R, T, P, CHAINS>) -> WaitForPoolNext {
         info!("mining: waiting for a pool to hold a job");
-        while !context.miner.pool_serial().work_available().await {
+        while !context.miner.pool_chain().work_available().await {
             Timer::after(POOL_POLL_PERIOD).await;
         }
         crate::events::pool_available();
@@ -413,7 +413,7 @@ where
         match select3(
             Timer::at(until),
             run.selected.superseded(context.config),
-            run.pool.lost(context.miner.pool_serial()),
+            run.pool.lost(context.miner.pool_chain()),
         )
         .await
         {

@@ -23,7 +23,7 @@ the bring-up sequence, and the per-chip differences.
   `Bm1362` / `Bm1366` / `Bm1370` recipes) implementing `ChainDriver` as
   `Bm13xxDriver`. Other vendor drivers implement the same `ChainDriver`
   from their own crates; the consumer injects one concrete driver.
-- **`ubos-mining`** — owns the per-chain serial actor (`Serial`) that
+- **`ubos-mining`** — owns the per-chain serial actor (`chain::Handle`) that
   drives the UART halves and implements `Transport` over them, the miner that
   applies bring-up and synchronous tuner plans, and the work dispatch / share
   verification path.
@@ -207,7 +207,7 @@ ubos-mining
 
 `ChainDriver` has async methods and is not `dyn`-compatible, so dispatch
 is **static**: the consumer picks one concrete driver type and injects it
-into the actor by value (`Serial::run` is generic over `C: ChainDriver`),
+into the actor by value (`chain::Handle::run` is generic over `C: ChainDriver`),
 rather than a closed enum naming every vendor. Within `bm13xx`, the
 `Chip` enum dispatches `ChipProtocol` across `Bm1362` / `Bm1366` /
 `Bm1370` — a within-family enum, not a cross-vendor one.
@@ -223,7 +223,7 @@ from.
 
 ### The serial actor
 
-A board owns a static array of `Serial`, one actor per chain. Each actor
+A board owns a static array of `chain::Handle`, one actor per chain. Each actor
 owns its chain's UART read and write halves, implements `Transport` over
 them, and runs a `select` loop over four arms: a work tick (periodic work
 send via `ChainDriver::send_work`), a result arm (a UART read fed to

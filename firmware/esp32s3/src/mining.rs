@@ -24,8 +24,8 @@
 //! `CriticalSectionRawMutex`, so that cross-core share needs no extra pipe.
 
 /// The board's single hashboard chain.
-pub static CHAINS: [ubos_mining::serial::Serial; crate::config::CHAINS] =
-    ubos_mining::serial::Serial::table();
+pub static CHAINS: [ubos_mining::chain::Handle; crate::config::CHAINS] =
+    ubos_mining::chain::Handle::table();
 
 /// EXIO5 on the carrier's TCA9554 drives the hashboard reset line. The EXIO
 /// labels are 1-based on the silkscreen and the TCA9554 pins are 0-based,

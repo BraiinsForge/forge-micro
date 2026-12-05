@@ -234,14 +234,14 @@ pub trait Scheduler<const N: usize> {
 }
 ```
 
-All call sites live inside the single `Serial::run` task —
+All call sites live inside the single `chain::Handle::run` task —
 `evaluate` at the top of `dispatch_work` on each work tick, and again to
 answer the miner's pool gate, which asks whether it picks any slot;
 `accumulate_share` in `process_solution` right after the diff-1
 `record_share`, before the pool-target check, so all real chip work
 counts. The scheduler is therefore a plain `&mut` value owned by the
 serial worker: no atomics, no locking, no shared accumulator type.
-`Serial::run` gains a `Sch: Scheduler<N>` generic and takes the
+`chain::Handle::run` gains a `Sch: Scheduler<N>` generic and takes the
 scheduler by value.
 
 ### `RatioScheduler<N>`: clamped deficit counters
@@ -449,7 +449,7 @@ they actually change:
 
 ```rust
 pub async fn run_pool_weights_watcher(
-    actors: &'static [Serial],
+    chains: &'static [chain::Handle],
     config: ubos_config::Handle,
 ) -> ! {
     let mut generation = config.subscribe_generation();
@@ -457,8 +457,8 @@ pub async fn run_pool_weights_watcher(
     loop {
         let weights = pool_weights(&config.current().await.pool);
         if last_sent != Some(weights) {
-            for actor in actors {
-                actor.set_pool_weights(weights);
+            for chain in chains {
+                chain.set_pool_weights(weights);
             }
             last_sent = Some(weights);
         }
@@ -474,7 +474,7 @@ pub async fn run_pool_weights_watcher(
   edit reaches it.
 - The first iteration runs at boot and delivers the initial weights
   before awaiting the first generation change.
-- `Serial::set_pool_weights` is fire-and-forget,
+- `chain::Handle::set_pool_weights` is fire-and-forget,
   wrapping a new `SerialMessage::SetPoolWeights([u32; 8])`. This
   keeps the serial actor config-agnostic: weights arrive as a
   command like `Reset` or `StartSendingWork`, and `run`'s command
@@ -532,7 +532,7 @@ state over the operator's third entry.
 
 ### Rejected alternatives
 
-- **Pull-based polling inside `Serial::run`** (the actor holds its
+- **Pull-based polling inside `chain::Handle::run`** (the actor holds its
   own generation subscription and re-reads the config at the top of
   its loop): smallest diff — no new task, message, or board spawn
   lines — but the chip-driving actor gains a hidden reach into the

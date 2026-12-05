@@ -34,7 +34,7 @@ use crate::config::{CHIP, MINER_SERIAL_PATH};
 /// The count is a literal because the runner has no machine descriptor to
 /// read it from: it drives the one serial device `MINER_SERIAL_PATH` names
 /// and stands for no product.
-pub static CHAINS: [ubos_mining::serial::Serial; 1] = ubos_mining::serial::Serial::table();
+pub static CHAINS: [ubos_mining::chain::Handle; 1] = ubos_mining::chain::Handle::table();
 
 #[embassy_executor::task]
 pub async fn miner_serial_task(park: &'static ubos_mining::Park) -> ! {

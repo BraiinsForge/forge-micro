@@ -20,7 +20,7 @@
 //! Single-task actor for the ASIC chain serial line.
 //!
 //! One task owns the full-duplex serial line and the in-flight work
-//! registry; outside callers go through [`Serial`]'s typed methods to
+//! registry; outside callers go through [`Handle`]'s typed methods to
 //! reset the line, bring the chain up, retune the frequency, gate work
 //! dispatch, or ask whether the scheduler has work to dispatch. The actor is
 //! generic over the concrete [`ChainDriver`] the
@@ -196,8 +196,8 @@ impl defmt::Format for BlockHash<'_> {
     }
 }
 
-/// Outbound command from a [`Serial`] handle to the server task. Replies
-/// come back through [`Serial::reply`].
+/// Outbound command from a [`Handle`] handle to the server task. Replies
+/// come back through [`Handle::reply`].
 #[derive(Debug, Clone)]
 pub enum SerialMessage {
     /// Re-arm the line at the chip's boot baud and clear pending work and
@@ -230,7 +230,7 @@ pub enum SerialMessage {
     Terminate,
 }
 
-/// Reply from the server task to a [`Serial`] caller. The caller mutex
+/// Reply from the server task to a [`Handle`] caller. The caller mutex
 /// serialises issuers, so the single reply slot never interleaves.
 #[derive(Debug, Clone, Copy)]
 enum Reply {
@@ -246,7 +246,7 @@ enum Reply {
 
 /// Depth of the command channel feeding the serial actor. A const
 /// generic on the channel field, so it cannot be an associated const of
-/// `Serial`.
+/// `Handle`.
 const CMD_QUEUE_DEPTH: usize = 16;
 
 /// The chip-side serial actor.
@@ -254,7 +254,7 @@ const CMD_QUEUE_DEPTH: usize = 16;
 /// Construct as a `static`: every primitive inside is `const`-initialisable.
 /// Callers send commands through the typed methods; the server task is
 /// driven by [`Self::run`] on the same instance.
-pub struct Serial {
+pub struct Handle {
     cmd: Channel<CriticalSectionRawMutex, (u32, SerialMessage), CMD_QUEUE_DEPTH>,
     /// Reply slot for the most recently answered command, tagged with the
     /// command's sequence number. The caller mutex serialises issuers so
@@ -265,13 +265,13 @@ pub struct Serial {
     /// Serialises caller-side `cmd.send + reply.wait` pairs so their reply
     /// slots never interleave, and carries the next command sequence
     /// number. `CriticalSectionRawMutex` rather than `NoopRawMutex` so
-    /// `Serial` is `Sync` and can live as a workspace `static`.
+    /// `Handle` is `Sync` and can live as a workspace `static`.
     caller: Mutex<CriticalSectionRawMutex, u32>,
     /// This actor's index among the machine's hashboards, used to
     /// partition a pool-granted version-rolling mask so sibling chains
     /// never hash identical headers, and to index into
     /// `crate::stats`.
-    chain: HashboardIndex,
+    index: HashboardIndex,
     /// Total hashboard count this machine has wired up, the other half
     /// of the version-mask partition.
     chains: usize,
@@ -284,10 +284,10 @@ pub struct Serial {
     /// a critical section and no await, so the watcher never blocks; the
     /// whole array moves under that one lock, so the actor cannot read a
     /// half-written set. One receiver, which the actor takes in
-    /// [`Serial::run`].
+    /// [`Handle::run`].
     pool_weights: Watch<CriticalSectionRawMutex, [u32; crate::consts::MAX_POOL_SLOTS], 1>,
     /// `true` while this actor is parked. Set and cleared by
-    /// [`Serial::park_if_requested`]; read back by [`Serial::stand_down`]
+    /// [`Handle::park_if_requested`]; read back by [`Handle::stand_down`]
     /// so an actor that dies mid-park still releases its
     /// parked count.
     parked: AtomicBool,
@@ -413,8 +413,8 @@ where
     }
 }
 
-impl Serial {
-    /// Construct a `Serial` for hashboard index `chain` of `chains` total
+impl Handle {
+    /// Construct a `Handle` for hashboard index `chain` of `chains` total
     /// chains the board wires up.
     #[must_use]
     pub const fn new(chain: HashboardIndex, chains: usize) -> Self {
@@ -422,7 +422,7 @@ impl Serial {
             cmd: Channel::new(),
             reply: Signal::new(),
             caller: Mutex::new(0),
-            chain,
+            index: chain,
             chains,
             pool_weights: Watch::new(),
             parked: AtomicBool::new(false),
@@ -430,7 +430,7 @@ impl Serial {
     }
 
     /// One actor per chain of a machine with `N` chains, as the `static`
-    /// a board owns: `static CHAINS: [Serial; N] = Serial::table();`.
+    /// a board owns: `static CHAINS: [Handle; N] = Handle::table();`.
     ///
     /// The repeat expression builds `N` actors that all claim chain
     /// zero, and the loop then writes each its own index. Only the index
@@ -445,7 +445,7 @@ impl Serial {
         while chain < N {
             #[allow(clippy::cast_possible_truncation)]
             let index = HashboardIndex(chain as u8);
-            slots[chain].chain = index;
+            slots[chain].index = index;
             chain += 1;
         }
         slots
@@ -464,21 +464,21 @@ impl Serial {
     /// pairs actor `chain` with reset pin `chain`.
     #[must_use]
     pub fn wire<R, const N: usize>(
-        actors: &'static [Self; N],
+        chains: &'static [Self; N],
         resets: [R; N],
     ) -> [(&'static Self, R); N] {
-        let mut chain = 0;
+        let mut index = 0;
         resets.map(|reset| {
-            let actor = &actors[chain];
-            chain += 1;
-            (actor, reset)
+            let chain = &chains[index];
+            index += 1;
+            (chain, reset)
         })
     }
 
     /// This actor's index among the machine's hashboards.
     #[must_use]
-    pub const fn chain(&self) -> HashboardIndex {
-        self.chain
+    pub const fn index(&self) -> HashboardIndex {
+        self.index
     }
 
     /// The machine's hashboard count as this actor was built with it.
@@ -694,7 +694,7 @@ impl Serial {
         S: Read + Write + BaudRate,
         C: ChainDriver,
     {
-        let stats = crate::stats::handle().chain(self.chain());
+        let stats = crate::stats::handle().chain(self.index());
         self.run_with(park, serial, session, board, driver, scheduler, stats)
             .await
     }
@@ -746,7 +746,7 @@ impl Serial {
         let mut pool_weights = self
             .pool_weights
             .receiver()
-            .expect("BUG: a Serial's pool weights watch serves one actor");
+            .expect("BUG: a Handle's pool weights watch serves one actor");
         let mut park_wake = park.join();
 
         loop {
@@ -757,7 +757,7 @@ impl Serial {
 
             // Weights the pool watcher published since the last pass.
             // Read here rather than in a command, so the watcher never
-            // waits on this actor; see `Serial::set_pool_weights`.
+            // waits on this actor; see `Handle::set_pool_weights`.
             if let Some(weights) = pool_weights.try_changed() {
                 scheduler.set_weights(&weights);
             }
@@ -815,7 +815,7 @@ impl Serial {
                 }
                 Either4::Fourth(ResultEvent::Read(Ok(0))) => {
                     error!("Serial port EOF");
-                    crate::events::chain_serial_lost(self.chain.0);
+                    crate::events::chain_serial_lost(self.index.0);
                     stats.add_desync_bytes(driver.take_desync());
                     self.stand_down(park, &mut serial);
                     return Err(ErrorKind::BrokenPipe);
@@ -943,7 +943,7 @@ impl Serial {
         let job_version = JobVersion::partitioned(
             assignment.version,
             assignment.version_mask,
-            self.chain,
+            self.index,
             self.chains,
         );
         // A grant with fewer bits than the chain count needs leaves
@@ -967,17 +967,17 @@ impl Serial {
         // the chain count. Reported at error level because the machine
         // loses the hashrate of every chain but the first, and once per
         // grant rather than once per work tick.
-        let unsplittable = self.chain.0 != 0 && self.chains > 1 && job_version.rolled_mask == 0;
+        let unsplittable = self.index.0 != 0 && self.chains > 1 && job_version.rolled_mask == 0;
         if mask_watch.is_new(assignment.version_mask) {
             match mask_watch.edge(unsplittable) {
-                Some(MaskEdge::Idle) => crate::events::chain_version_mask_unusable(self.chain.0),
-                Some(MaskEdge::Usable) => crate::events::chain_version_mask_usable(self.chain.0),
+                Some(MaskEdge::Idle) => crate::events::chain_version_mask_unusable(self.index.0),
+                Some(MaskEdge::Usable) => crate::events::chain_version_mask_usable(self.index.0),
                 None => {}
             }
             if unsplittable {
                 error!(
                     "chain {}: the pool granted the version mask 0x{:08X}. It has too few bits for {} chains. This chain rolls no version bits, so it is left idle rather than hashing the same headers as chain 0 and submitting duplicate shares.",
-                    self.chain, assignment.version_mask, self.chains
+                    self.index, assignment.version_mask, self.chains
                 );
             }
         }
@@ -1226,7 +1226,7 @@ enum ResultEvent {
     PollDue(bool),
 }
 
-/// Task shell that owns the UART and drives `actor` for the lifetime of
+/// Task shell that owns the UART and drives `chain` for the lifetime of
 /// the firmware.
 ///
 /// It never returns under normal operation: there is no SIGINT on bare
@@ -1234,16 +1234,16 @@ enum ResultEvent {
 /// Rather than panic and reset the whole firmware, the shell then parks
 /// so the rest of the system keeps running and a human can pull logs.
 ///
-/// Each board owns a `static` array of `Serial`, one per hashboard
-/// chain, built by [`Serial::table`], and passes it as `chains`. The
+/// Each board owns a `static` array of `Handle`, one per hashboard
+/// chain, built by [`Handle::table`], and passes it as `chains`. The
 /// task pool takes its size from that array's length, so the two
 /// cannot disagree, and [`crate::Miner::new`] checks each actor's own
 /// index and chain count against the array before the machine mines.
 ///
-/// `actor` is which entry of `chains` this instance of the task
+/// `chain` is which entry of `chains` this instance of the task
 /// drives, and the task asks
 /// [`crate::stats::ChainStatsHandle::chain`] for
-/// `actor.chain()` to find that chain's accounting. The session and
+/// `actor.index()` to find that chain's accounting. The session and
 /// driver types are parameters rather than names in this crate, because
 /// the board composes both: the session's capacity is a per-board
 /// const, and which chip family a board drives is its own business.
@@ -1268,7 +1268,7 @@ macro_rules! serial_task {
     ) => {
         #[embassy_executor::task(pool_size = $chains.len())]
         pub async fn serial_task(
-            actor: &'static ubos_mining::serial::Serial,
+            chain: &'static ubos_mining::chain::Handle,
             park: &'static ubos_mining::Park,
             serial: $uart,
             session: &'static $session,
@@ -1277,7 +1277,7 @@ macro_rules! serial_task {
             /// Park interval after the actor's loop returns.
             const PARK_INTERVAL: embassy_time::Duration = embassy_time::Duration::from_secs(60);
 
-            match actor
+            match chain
                 .run(park, serial, session, $board, driver, $scheduler)
                 .await
             {

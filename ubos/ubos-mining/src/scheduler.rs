@@ -297,7 +297,7 @@ impl<const N: usize> Scheduler<N> for FeeScheduler<N> {
 }
 
 /// Maps a configured pool list to the `[u32; MAX_POOL_SLOTS]` shape
-/// [`crate::serial::Serial::set_pool_weights`] takes: each entry's
+/// [`crate::chain::Handle::set_pool_weights`] takes: each entry's
 /// weight lands in its slot index, and slots beyond the list stay
 /// zero. A pure helper so the mapping is unit-testable independently
 /// of the watcher's task loop.
@@ -311,7 +311,7 @@ pub fn pool_weights(pool: &[ubos_config::PoolEntry]) -> [u32; crate::consts::MAX
 }
 
 /// Watches the config generation and pushes the mapped pool weights
-/// to every chain in `actors` whenever they actually change.
+/// to every chain in `chains` whenever they actually change.
 ///
 /// The `last_sent` equality guard means unrelated config updates
 /// (thermal, fan) never disturb the scheduler: only an edit that
@@ -320,13 +320,13 @@ pub fn pool_weights(pool: &[ubos_config::PoolEntry]) -> [u32; crate::consts::MAX
 /// reach every chain at boot rather than waiting for a later config
 /// edit.
 ///
-/// [`crate::serial::Serial::set_pool_weights`] publishes rather than
+/// [`crate::chain::Handle::set_pool_weights`] publishes rather than
 /// sending a command, so this loop never waits on an actor: a chain
 /// part-way through a bring-up holds its caller mutex for seconds, and a
 /// watcher blocked on the first chain would leave the rest of them on
 /// the old split for that whole window.
 pub async fn run_pool_weights_watcher(
-    actors: &'static [crate::serial::Serial],
+    chains: &'static [crate::chain::Handle],
     config: ubos_config::Handle,
 ) -> ! {
     let mut generation = config.subscribe_generation();
@@ -334,8 +334,8 @@ pub async fn run_pool_weights_watcher(
     loop {
         let weights = pool_weights(&config.current().await.pool);
         if last_sent != Some(weights) {
-            for actor in actors {
-                actor.set_pool_weights(weights);
+            for chain in chains {
+                chain.set_pool_weights(weights);
             }
             last_sent = Some(weights);
         }
@@ -345,13 +345,13 @@ pub async fn run_pool_weights_watcher(
 
 /// Task shell around [`run_pool_weights_watcher`], which watches the
 /// configured pool weights and re-derives the work split for every
-/// chain in `actors`.
+/// chain in `chains`.
 #[macro_export]
 macro_rules! pool_weights_task {
-    ($actors:expr) => {
+    ($chains:expr) => {
         #[embassy_executor::task]
         async fn pool_weights_task(config: ubos_config::Handle) -> ! {
-            ubos_mining::scheduler::run_pool_weights_watcher($actors, config).await
+            ubos_mining::scheduler::run_pool_weights_watcher($chains, config).await
         }
     };
 }

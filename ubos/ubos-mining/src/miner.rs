@@ -56,10 +56,10 @@ use ubos_machine::{HashboardDescriptor, MachineDescriptor};
 use ubos_psu::{Error as PsuError, Handle as PsuHandle, PsuFailure};
 use ubos_tuner::{ChainReadings, Plan, Readings};
 
-use crate::chain::{ChainControl, ChainHandle};
+use crate::chain::{self, ChainControl, ChainHandle};
 use crate::control::{MiningState, Runner};
 use crate::reset::ResetPin;
-use crate::serial::Serial;
+
 use crate::tuner::MachineTuner;
 
 pub use error::{MinerError, PlanFailure};
@@ -132,7 +132,7 @@ where
     /// # Panics
     ///
     /// Panics if `machine` has a chain count other than `CHAINS`, or if
-    /// a `Serial` declares an index other than its position
+    /// a `chain::Handle` declares an index other than its position
     /// in `chains`, or a chain count other than `CHAINS`: an actor that
     /// counts the machine's chains differently partitions the version
     /// mask differently, and two chains would hash the same headers.
@@ -144,7 +144,7 @@ where
         psu_handle: PsuHandle,
         cooling: ubos_cooling::Handle,
         machine: &'static MachineDescriptor<P>,
-        chains: [(&'static Serial, R); CHAINS],
+        chains: [(&'static chain::Handle, R); CHAINS],
         read_platform: fn() -> T::PlatformReadings,
         mining: Runner,
         thermal: ubos_thermal::Handle,
@@ -164,21 +164,21 @@ where
         // index, so an actor declaring one past the table would panic
         // inside the slice and never reach the assertion that names the
         // wiring mistake.
-        for (position, (serial, _)) in chains.iter().enumerate() {
+        for (position, (chain, _)) in chains.iter().enumerate() {
             assert_eq!(
-                serial.chain().slot(),
+                chain.index().slot(),
                 position,
-                "BUG: chain {position} wired to a Serial that declares another index"
+                "BUG: chain {position} wired to a handle that declares another index"
             );
             assert_eq!(
-                serial.chains(),
+                chain.chains(),
                 CHAINS,
-                "BUG: chain {position} wired to a Serial that counts another number of chains"
+                "BUG: chain {position} wired to a handle that counts another number of chains"
             );
         }
-        let chains = chains.map(|(serial, reset)| ChainHandle {
-            serial,
-            stats: crate::stats::handle().chain(serial.chain()),
+        let chains = chains.map(|(chain, reset)| ChainHandle {
+            chain,
+            stats: crate::stats::handle().chain(chain.index()),
             reset,
         });
         crate::stats::set_chain_count(CHAINS);
@@ -215,8 +215,8 @@ where
     /// The actor that answers pool questions for the machine. Every
     /// chain shares one session, so chain 0 speaks for all of them, and
     /// the question touches no chip, so its own presence does not matter.
-    fn pool_serial(&self) -> &'static Serial {
-        self.chains[0].serial
+    fn pool_chain(&self) -> &'static chain::Handle {
+        self.chains[0].chain
     }
 
     /// Put every chain in reset, drop the rail and let the fan idle.
@@ -439,7 +439,7 @@ macro_rules! miner_task {
         pub async fn miner_task(
             psu_handle: ubos_psu::Handle,
             cooling: ubos_cooling::Handle,
-            chains: [(&'static ubos_mining::serial::Serial, $reset); $chains],
+            chains: [(&'static ubos_mining::chain::Handle, $reset); $chains],
             mining: ubos_mining::Runner,
             thermal: ubos_thermal::Handle,
             config: ubos_config::Handle,

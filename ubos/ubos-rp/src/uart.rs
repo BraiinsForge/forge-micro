@@ -20,7 +20,7 @@
 //! `serial_baudrate::BaudRate` wrapper for the embassy-rp `BufferedUart`.
 //!
 //! `MinerUart` is a newtype that exists only to satisfy the orphan rule for
-//! `BaudRate`. `ubos_mining::serial::Serial::run` drives the unsplit
+//! `BaudRate`. `ubos_mining::chain::Handle::run` drives the unsplit
 //! `BufferedUart` as one full-duplex instance.
 
 use embassy_rp::interrupt::{self, InterruptExt};

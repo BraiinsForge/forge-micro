@@ -21,7 +21,7 @@
 
 use embassy_time::{Duration, Instant, Timer};
 
-use crate::serial::Serial;
+use crate::chain;
 
 /// How often the miner asks the actor whether the scheduler would dispatch work,
 /// both while waiting for a pool and while watching for its loss.
@@ -55,9 +55,9 @@ impl PoolWatch {
     /// The future is dropped and rebuilt at every tuner step; the time
     /// already spent empty lives in `self`, so a short step cannot
     /// restart the count.
-    pub(super) async fn lost(&mut self, serial: &Serial) {
+    pub(super) async fn lost(&mut self, chain: &chain::Handle) {
         loop {
-            let available = serial.work_available().await;
+            let available = chain.work_available().await;
             if self.observe(available, Instant::now(), POOL_LOSS_GRACE) {
                 return;
             }

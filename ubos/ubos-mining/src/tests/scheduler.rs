@@ -23,7 +23,7 @@
 //! behavior, the all-unavailable case, and `set_weights` truncation,
 //! credit reset, and clamp recomputation.
 //!
-//! Each test drives the same feedback loop `Serial::dispatch_work`
+//! Each test drives the same feedback loop `chain::Handle::dispatch_work`
 //! will drive: `evaluate` picks a slot, `accumulate_share` credits
 //! the slot that was picked.
 //!

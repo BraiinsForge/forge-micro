@@ -70,15 +70,15 @@ fn run_mining_with_driver<M: MachineTuner<1>>(
     driver: BringUpDriver,
 ) -> Option<MinerState<M>> {
     static SESSION: AsicSession<1, 1> = AsicSession::new();
-    let actor = miner.chains[0].serial;
+    let chain = miner.chains[0].chain;
     let stats = miner.chains[0].stats;
     let exercise = async {
         let first = MinerState::Step(Step { run: run(tuner) });
         let outcome = drive(miner, first, subscription).await;
-        actor.terminate().await.expect("actor terminates");
+        chain.terminate().await.expect("actor terminates");
         outcome
     };
-    let run = actor.run_with(
+    let run = chain.run_with(
         crate::fixture::park(),
         QuietSerial,
         &SESSION,
@@ -127,7 +127,7 @@ rusty_fork_test! {
     #[test]
     fn shutdown_finishes_the_pending_voltage_write_without_a_shutdown_ramp() {
         critical_section::with(|_| {
-            static ACTOR: Serial = Serial::new(HashboardIndex(0), 1);
+            static CHAIN: chain::Handle = chain::Handle::new(HashboardIndex(0), 1);
             static STATS: ChainStats = ChainStats::new();
             static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
             let (psu_driver, psu) = test_psu(TestPsu {
@@ -139,7 +139,7 @@ rusty_fork_test! {
             STATS.set_presence(ChainPresence::Present { chips: 4 });
             STATS.set_frequency(BMM101_HASHBOARD.chip.frequency_range.min());
             seed_voltage(psu_driver, psu, BMM101_HASHBOARD.max_rail_voltage());
-            let mut miner = test_miner(psu_driver, psu, [&ACTOR], [&STATS]);
+            let mut miner = test_miner(psu_driver, psu, [&CHAIN], [&STATS]);
             let voltage = Voltage::from_mv(1100);
             let tuner = OnePlanTuner(Plan {
                 frequencies: [None],
@@ -170,7 +170,7 @@ rusty_fork_test! {
     #[test]
     fn cancellation_timeout_cuts_power_without_a_shutdown_frequency_write() {
         critical_section::with(|_| {
-            static ACTOR: Serial = Serial::new(HashboardIndex(0), 1);
+            static CHAIN: chain::Handle = chain::Handle::new(HashboardIndex(0), 1);
             static STATS: ChainStats = ChainStats::new();
             static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
             let (psu_driver, psu) = test_psu(TestPsu {
@@ -184,7 +184,7 @@ rusty_fork_test! {
             STATS.set_presence(ChainPresence::Present { chips: 4 });
             STATS.set_frequency(safe);
             seed_voltage(psu_driver, psu, BMM101_HASHBOARD.max_rail_voltage());
-            let mut miner = test_miner(psu_driver, psu, [&ACTOR], [&STATS]);
+            let mut miner = test_miner(psu_driver, psu, [&CHAIN], [&STATS]);
             let tuner = OnePlanTuner(Plan {
                 frequencies: [Some(raised)],
                 rail: None,
@@ -326,7 +326,7 @@ rusty_fork_test! {
     fn waiting_between_refused_commands_does_not_refresh_the_budget() {
         ubos_events::test_util::install();
         critical_section::with(|_| {
-            static ACTOR: Serial = Serial::new(HashboardIndex(0), 1);
+            static CHAIN: chain::Handle = chain::Handle::new(HashboardIndex(0), 1);
             static STATS: ChainStats = ChainStats::new();
             static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
             let (psu_driver, psu) = test_psu(TestPsu {
@@ -340,7 +340,7 @@ rusty_fork_test! {
             });
             STATS.set_frequency(BMM101_HASHBOARD.chip.frequency_range.min());
             seed_voltage(psu_driver, psu, BMM101_HASHBOARD.max_rail_voltage());
-            let mut miner = test_miner(psu_driver, psu, [&ACTOR], [&STATS]);
+            let mut miner = test_miner(psu_driver, psu, [&CHAIN], [&STATS]);
             let state = MinerState::Step(Step {
                 run: run(HoldingRailTuner { calls: 0 }),
             });
@@ -399,7 +399,7 @@ rusty_fork_test! {
     #[test]
     fn a_plan_that_applies_clears_the_failure_budget() {
         critical_section::with(|_| {
-            static ACTOR: Serial = Serial::new(HashboardIndex(0), 1);
+            static CHAIN: chain::Handle = chain::Handle::new(HashboardIndex(0), 1);
             static STATS: ChainStats = ChainStats::new();
             static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
             // One failure, one plan that applies, then two more failures.
@@ -417,7 +417,7 @@ rusty_fork_test! {
             });
             STATS.set_frequency(BMM101_HASHBOARD.chip.frequency_range.min());
             seed_voltage(psu_driver, psu, BMM101_HASHBOARD.max_rail_voltage());
-            let mut miner = test_miner(psu_driver, psu, [&ACTOR], [&STATS]);
+            let mut miner = test_miner(psu_driver, psu, [&CHAIN], [&STATS]);
             let state = MinerState::Step(Step {
                 run: run(RailStepTuner { calls: 0 }),
             });
@@ -469,7 +469,7 @@ rusty_fork_test! {
     #[test]
     fn a_configuration_naming_no_available_tuner_holds_with_the_rail_off() {
         critical_section::with(|_| {
-            static ACTOR: Serial = Serial::new(HashboardIndex(0), 1);
+            static CHAIN: chain::Handle = chain::Handle::new(HashboardIndex(0), 1);
             static STATS: ChainStats = ChainStats::new();
             static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
             let (psu_driver, psu) = test_psu(TestPsu {
@@ -482,7 +482,7 @@ rusty_fork_test! {
                 chips: BMM101_HASHBOARD.num_chips,
             });
             let mut miner =
-                test_miner::<crate::tuner::fixed::FixedTuner, 1>(psu_driver, psu, [&ACTOR], [&STATS]);
+                test_miner::<crate::tuner::fixed::FixedTuner, 1>(psu_driver, psu, [&CHAIN], [&STATS]);
             let power = ubos_config::Tuning::Power(ubos_config::PowerTarget {
                 input_power: ubos_core::units::Power::from_mw(3_000_000),
                 efficiency: ubos_core::units::Efficiency::from_mj_per_th(core::num::NonZeroU32::MIN),
@@ -562,7 +562,7 @@ rusty_fork_test! {
     #[test]
     fn empty_plans_wait_before_retrying_and_shutdown_during_a_write_cuts_the_rail() {
         critical_section::with(|_| {
-            static ACTOR: Serial = Serial::new(HashboardIndex(0), 1);
+            static CHAIN: chain::Handle = chain::Handle::new(HashboardIndex(0), 1);
             static STATS: ChainStats = ChainStats::new();
             static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
             static CALLS: AtomicU8 = AtomicU8::new(0);
@@ -577,7 +577,7 @@ rusty_fork_test! {
             });
             STATS.set_frequency(BMM101_HASHBOARD.chip.frequency_range.min());
             seed_voltage(psu_driver, psu, BMM101_HASHBOARD.max_rail_voltage());
-            let mut miner = test_miner(psu_driver, psu, [&ACTOR], [&STATS]);
+            let mut miner = test_miner(psu_driver, psu, [&CHAIN], [&STATS]);
             let state = MinerState::Step(Step {
                 run: run(WaitingTuner::new(&CALLS)),
             });
@@ -643,7 +643,7 @@ rusty_fork_test! {
     #[test]
     fn shutdown_before_work_initialization_prevents_voltage_commands() {
         critical_section::with(|_| {
-            static ACTOR: Serial = Serial::new(HashboardIndex(0), 1);
+            static CHAIN: chain::Handle = chain::Handle::new(HashboardIndex(0), 1);
             static STATS: ChainStats = ChainStats::new();
             static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
             let (psu_driver, psu) = test_psu(TestPsu {
@@ -652,7 +652,7 @@ rusty_fork_test! {
                 disable_fails: false,
                 behavior: Cell::new(VoltageWrite::Succeed),
             });
-            let mut miner = test_miner(psu_driver, psu, [&ACTOR], [&STATS]);
+            let mut miner = test_miner(psu_driver, psu, [&CHAIN], [&STATS]);
             let mut subscription = test_config().0;
             psu_driver.mining.shutdown();
             let state = MinerState::<OnePlanTuner>::StartWork(StartWork);
@@ -668,7 +668,7 @@ rusty_fork_test! {
         use core::future::Future;
         use core::task::{Context, Poll, Waker};
         critical_section::with(|_| {
-            static ACTOR: Serial = Serial::new(HashboardIndex(0), 1);
+            static CHAIN: chain::Handle = chain::Handle::new(HashboardIndex(0), 1);
             static STATS: ChainStats = ChainStats::new();
             static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
             let (psu_driver, psu) = test_psu(TestPsu {
@@ -677,7 +677,7 @@ rusty_fork_test! {
                 disable_fails: false,
                 behavior: Cell::new(VoltageWrite::Succeed),
             });
-            let mut miner = test_miner::<OnePlanTuner, 1>(psu_driver, psu, [&ACTOR], [&STATS]);
+            let mut miner = test_miner::<OnePlanTuner, 1>(psu_driver, psu, [&CHAIN], [&STATS]);
             let mut subscription = test_config().0;
             {
                 let mut settle = core::pin::pin!(beside_psu(
@@ -711,7 +711,7 @@ rusty_fork_test! {
     #[test]
     fn shutdown_ready_before_a_step_cuts_the_rail_without_a_plan() {
         critical_section::with(|_| {
-            static ACTOR: Serial = Serial::new(HashboardIndex(0), 1);
+            static CHAIN: chain::Handle = chain::Handle::new(HashboardIndex(0), 1);
             static STATS: ChainStats = ChainStats::new();
             static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
             let (psu_driver, psu) = test_psu(TestPsu {
@@ -720,7 +720,7 @@ rusty_fork_test! {
                 behavior: Cell::new(VoltageWrite::Succeed),
                 disable_fails: false,
             });
-            let mut miner = test_miner(psu_driver, psu, [&ACTOR], [&STATS]);
+            let mut miner = test_miner(psu_driver, psu, [&CHAIN], [&STATS]);
             seed_voltage(psu_driver, psu, Voltage::from_mv(1000));
             let state = MinerState::Step(Step {
                 run: run(OnePlanTuner(Plan {
@@ -741,7 +741,7 @@ rusty_fork_test! {
     #[test]
     fn shutdown_during_plan_delay_does_not_wait_or_issue_another_plan() {
         critical_section::with(|_| {
-            static ACTOR: Serial = Serial::new(HashboardIndex(0), 1);
+            static CHAIN: chain::Handle = chain::Handle::new(HashboardIndex(0), 1);
             static STATS: ChainStats = ChainStats::new();
             static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
             let (psu_driver, psu) = test_psu(TestPsu {
@@ -750,7 +750,7 @@ rusty_fork_test! {
                 behavior: Cell::new(VoltageWrite::Succeed),
                 disable_fails: false,
             });
-            let mut miner = test_miner(psu_driver, psu, [&ACTOR], [&STATS]);
+            let mut miner = test_miner(psu_driver, psu, [&CHAIN], [&STATS]);
             let voltage = Voltage::from_mv(1150);
             seed_voltage(psu_driver, psu, Voltage::from_mv(1000));
             let delay = Duration::from_millis(500);
@@ -790,7 +790,7 @@ rusty_fork_test! {
     #[test]
     fn a_tuner_change_during_the_plan_delay_cuts_the_rail_and_chooses_again() {
         critical_section::with(|_| {
-            static ACTOR: Serial = Serial::new(HashboardIndex(0), 1);
+            static CHAIN: chain::Handle = chain::Handle::new(HashboardIndex(0), 1);
             static STATS: ChainStats = ChainStats::new();
             static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
             let (psu_driver, psu) = test_psu(TestPsu {
@@ -799,7 +799,7 @@ rusty_fork_test! {
                 behavior: Cell::new(VoltageWrite::Succeed),
                 disable_fails: false,
             });
-            let mut miner = test_miner(psu_driver, psu, [&ACTOR], [&STATS]);
+            let mut miner = test_miner(psu_driver, psu, [&CHAIN], [&STATS]);
             let (mut subscription, publish) = test_config();
             block_on_with(psu, subscription.get());
             let state = MinerState::Settle(Settle {
@@ -836,7 +836,7 @@ rusty_fork_test! {
         use core::future::Future;
         use core::task::{Context, Poll, Waker};
         critical_section::with(|_| {
-            static ACTOR: Serial = Serial::new(HashboardIndex(0), 1);
+            static CHAIN: chain::Handle = chain::Handle::new(HashboardIndex(0), 1);
             static STATS: ChainStats = ChainStats::new();
             static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
             let (psu_driver, psu) = test_psu(TestPsu {
@@ -845,7 +845,7 @@ rusty_fork_test! {
                 behavior: Cell::new(VoltageWrite::YieldThenSucceed),
                 disable_fails: false,
             });
-            let mut miner = test_miner(psu_driver, psu, [&ACTOR], [&STATS]);
+            let mut miner = test_miner(psu_driver, psu, [&CHAIN], [&STATS]);
             let voltage = Voltage::from_mv(1100);
             seed_voltage(psu_driver, psu, Voltage::from_mv(1000));
             let state = MinerState::Step(Step {
@@ -893,7 +893,7 @@ rusty_fork_test! {
         use core::future::Future;
         use core::task::{Context, Waker};
         critical_section::with(|_| {
-            static ACTOR: Serial = Serial::new(HashboardIndex(0), 1);
+            static CHAIN: chain::Handle = chain::Handle::new(HashboardIndex(0), 1);
             static STATS: ChainStats = ChainStats::new();
             static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
             let (psu_driver, psu) = test_psu(TestPsu {
@@ -902,7 +902,7 @@ rusty_fork_test! {
                 behavior: Cell::new(VoltageWrite::Interrupt),
                 disable_fails: false,
             });
-            let mut miner = test_miner(psu_driver, psu, [&ACTOR], [&STATS]);
+            let mut miner = test_miner(psu_driver, psu, [&CHAIN], [&STATS]);
             seed_voltage(psu_driver, psu, Voltage::from_mv(1000));
             let state = MinerState::Step(Step {
                 run: run(OnePlanTuner(Plan {
@@ -959,7 +959,7 @@ rusty_fork_test! {
     #[test]
     fn a_stop_read_in_the_first_choose_cuts_the_rail_again() {
         critical_section::with(|_| {
-            static ACTOR: Serial = Serial::new(HashboardIndex(0), 1);
+            static CHAIN: chain::Handle = chain::Handle::new(HashboardIndex(0), 1);
             static STATS: ChainStats = ChainStats::new();
             static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
             let (psu_driver, psu) = test_psu(TestPsu {
@@ -968,7 +968,7 @@ rusty_fork_test! {
                 behavior: Cell::new(VoltageWrite::Succeed),
                 disable_fails: false,
             });
-            let mut miner = test_miner(psu_driver, psu, [&ACTOR], [&STATS]);
+            let mut miner = test_miner(psu_driver, psu, [&CHAIN], [&STATS]);
             let mut subscription = test_config().0;
             block_on_with(psu, psu_driver.mining.stop());
             let state = MinerState::<OnePlanTuner>::Choose(Choose);
@@ -987,7 +987,7 @@ fn check_stop_after_reset(disable_fails: bool) {
     use crate::MiningState;
 
     critical_section::with(|_| {
-        static ACTOR: Serial = Serial::new(HashboardIndex(0), 1);
+        static CHAIN: chain::Handle = chain::Handle::new(HashboardIndex(0), 1);
         static STATS: ChainStats = ChainStats::new();
         static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
         let (runner, mining) = crate::Handle::take();
@@ -999,7 +999,7 @@ fn check_stop_after_reset(disable_fails: bool) {
             behavior: Cell::new(VoltageWrite::Succeed),
             disable_fails,
         });
-        let mut miner = test_miner(psu_driver, psu, [&ACTOR], [&STATS]);
+        let mut miner = test_miner(psu_driver, psu, [&CHAIN], [&STATS]);
         miner.mining.publish(MiningState::Starting);
         block_on(mining.stop());
         assert_eq!(block_on(states.changed()), MiningState::Starting);
@@ -1037,7 +1037,7 @@ rusty_fork_test! {
     fn tuning_with_no_tuner_records_one_event_and_holds() {
         ubos_events::test_util::install();
         critical_section::with(|_| {
-            static ACTOR: Serial = Serial::new(HashboardIndex(0), 1);
+            static CHAIN: chain::Handle = chain::Handle::new(HashboardIndex(0), 1);
             static STATS: ChainStats = ChainStats::new();
             static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
             let (psu_driver, psu) = test_psu(TestPsu {
@@ -1046,7 +1046,7 @@ rusty_fork_test! {
                 behavior: Cell::new(VoltageWrite::Succeed),
                 disable_fails: false,
             });
-            let mut miner = test_miner(psu_driver, psu, [&ACTOR], [&STATS]);
+            let mut miner = test_miner(psu_driver, psu, [&CHAIN], [&STATS]);
             // The default configuration has the fixed tuning, which the
             // power ramp does not serve.
             let mut subscription = test_config().0;
@@ -1100,9 +1100,9 @@ rusty_fork_test! {
     fn a_power_target_reaches_the_tuner_scaled_to_the_present_chains() {
         ubos_events::test_util::install();
         critical_section::with(|_| {
-            static A: Serial = Serial::new(HashboardIndex(0), 3);
-            static ABSENT: Serial = Serial::new(HashboardIndex(1), 3);
-            static B: Serial = Serial::new(HashboardIndex(2), 3);
+            static A: chain::Handle = chain::Handle::new(HashboardIndex(0), 3);
+            static ABSENT: chain::Handle = chain::Handle::new(HashboardIndex(1), 3);
+            static B: chain::Handle = chain::Handle::new(HashboardIndex(2), 3);
             static STATS: [ChainStats; 3] = [const { ChainStats::new() }; 3];
             static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
             let (psu_driver, psu) = test_psu(TestPsu {
@@ -1213,7 +1213,7 @@ rusty_fork_test! {
     #[test]
     fn live_frequency_and_voltage_edits_do_not_cut_power() {
         critical_section::with(|_| {
-            static ACTOR: Serial = Serial::new(HashboardIndex(0), 1);
+            static CHAIN: chain::Handle = chain::Handle::new(HashboardIndex(0), 1);
             static STATS: ChainStats = ChainStats::new();
             static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
             static SESSION: AsicSession<1, 1> = AsicSession::new();
@@ -1230,7 +1230,7 @@ rusty_fork_test! {
             });
             STATS.set_frequency(safe);
             seed_voltage(psu_driver, psu, board.max_rail_voltage());
-            let mut miner = test_miner(psu_driver, psu, [&ACTOR], [&STATS]);
+            let mut miner = test_miner(psu_driver, psu, [&CHAIN], [&STATS]);
             let state = MinerState::Step(Step {
                 run: run(LiveTuner(crate::tuner::fixed::FixedTuner::new(board))),
             });
@@ -1240,7 +1240,7 @@ rusty_fork_test! {
             publish(fixed_config(frequency, voltage));
             let exercise = async {
                 assert!(drive(&mut miner, state, &mut subscription).await.is_none());
-                ACTOR.terminate().await.expect("actor terminates");
+                CHAIN.terminate().await.expect("actor terminates");
             };
             let edit = async {
                 Timer::after(Duration::from_millis(1)).await;
@@ -1272,7 +1272,7 @@ rusty_fork_test! {
                 plan_log: Some((0, &LOG)),
                 ..BringUpDriver::new(&[4])
             };
-            let run = ACTOR.run_with(
+            let run = CHAIN.run_with(
                 crate::fixture::park(),
                 QuietSerial,
                 &SESSION,
@@ -1309,7 +1309,7 @@ rusty_fork_test! {
     #[test]
     fn shutdown_has_priority_over_stop_in_every_state() {
         critical_section::with(|_| {
-            static ACTOR: Serial = Serial::new(HashboardIndex(0), 1);
+            static CHAIN: chain::Handle = chain::Handle::new(HashboardIndex(0), 1);
             static STATS: ChainStats = ChainStats::new();
             static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
             let (psu_driver, psu) = test_psu(TestPsu {
@@ -1318,7 +1318,7 @@ rusty_fork_test! {
                 behavior: Cell::new(VoltageWrite::Succeed),
                 disable_fails: false,
             });
-            let mut miner = test_miner(psu_driver, psu, [&ACTOR], [&STATS]);
+            let mut miner = test_miner(psu_driver, psu, [&CHAIN], [&STATS]);
             let mut subscription = test_config().0;
             let states: [MinerState<OnePlanTuner>; 8] = [
                 MinerState::Reset(Reset),
@@ -1366,7 +1366,7 @@ rusty_fork_test! {
         use core::future::Future;
         use core::task::{Context, Poll, Waker};
         critical_section::with(|_| {
-            static ACTOR: Serial = Serial::new(HashboardIndex(0), 1);
+            static CHAIN: chain::Handle = chain::Handle::new(HashboardIndex(0), 1);
             static STATS: ChainStats = ChainStats::new();
             static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
             let (psu_driver, psu) = test_psu(TestPsu {
@@ -1375,7 +1375,7 @@ rusty_fork_test! {
                 disable_fails: false,
                 behavior: Cell::new(VoltageWrite::Succeed),
             });
-            let mut miner = test_miner::<OnePlanTuner, 1>(psu_driver, psu, [&ACTOR], [&STATS]);
+            let mut miner = test_miner::<OnePlanTuner, 1>(psu_driver, psu, [&CHAIN], [&STATS]);
             let mut subscription = test_config().0;
             let thermal = thermal_runner();
             thermal.publish_dangerous(true);
@@ -1403,7 +1403,7 @@ rusty_fork_test! {
         use core::future::Future;
         use core::task::{Context, Poll, Waker};
         critical_section::with(|_| {
-            static ACTOR: Serial = Serial::new(HashboardIndex(0), 1);
+            static CHAIN: chain::Handle = chain::Handle::new(HashboardIndex(0), 1);
             static STATS: ChainStats = ChainStats::new();
             static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
             let (psu_driver, psu) = test_psu(TestPsu {
@@ -1412,7 +1412,7 @@ rusty_fork_test! {
                 disable_fails: false,
                 behavior: Cell::new(VoltageWrite::Succeed),
             });
-            let mut miner = test_miner::<OnePlanTuner, 1>(psu_driver, psu, [&ACTOR], [&STATS]);
+            let mut miner = test_miner::<OnePlanTuner, 1>(psu_driver, psu, [&CHAIN], [&STATS]);
             let mut subscription = test_config().0;
             let thermal = thermal_runner();
             thermal.publish_dangerous(true);
@@ -1434,7 +1434,7 @@ rusty_fork_test! {
         use core::future::Future;
         use core::task::{Context, Poll, Waker};
         critical_section::with(|_| {
-            static ACTOR: Serial = Serial::new(HashboardIndex(0), 1);
+            static CHAIN: chain::Handle = chain::Handle::new(HashboardIndex(0), 1);
             static STATS: ChainStats = ChainStats::new();
             static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
             let (psu_driver, psu) = test_psu(TestPsu {
@@ -1443,7 +1443,7 @@ rusty_fork_test! {
                 disable_fails: false,
                 behavior: Cell::new(VoltageWrite::Succeed),
             });
-            let mut miner = test_miner::<OnePlanTuner, 1>(psu_driver, psu, [&ACTOR], [&STATS]);
+            let mut miner = test_miner::<OnePlanTuner, 1>(psu_driver, psu, [&CHAIN], [&STATS]);
             let mut subscription = test_config().0;
             let thermal = thermal_runner();
             thermal.publish_dangerous(true);
@@ -1468,7 +1468,7 @@ rusty_fork_test! {
         use core::future::Future;
         use core::task::{Context, Poll, Waker};
         critical_section::with(|_| {
-            static ACTOR: Serial = Serial::new(HashboardIndex(0), 1);
+            static CHAIN: chain::Handle = chain::Handle::new(HashboardIndex(0), 1);
             static STATS: ChainStats = ChainStats::new();
             static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
             let (psu_driver, psu) = test_psu(TestPsu {
@@ -1477,7 +1477,7 @@ rusty_fork_test! {
                 disable_fails: false,
                 behavior: Cell::new(VoltageWrite::Succeed),
             });
-            let mut miner = test_miner::<OnePlanTuner, 1>(psu_driver, psu, [&ACTOR], [&STATS]);
+            let mut miner = test_miner::<OnePlanTuner, 1>(psu_driver, psu, [&CHAIN], [&STATS]);
             let mut subscription = test_config().0;
             let thermal = thermal_runner();
             let watching: [MinerState<OnePlanTuner>; 2] = [
@@ -1512,7 +1512,7 @@ rusty_fork_test! {
     #[test]
     fn the_missing_flag_does_not_stop_a_state_before_the_wait_for_the_temperature() {
         critical_section::with(|_| {
-            static ACTOR: Serial = Serial::new(HashboardIndex(0), 1);
+            static CHAIN: chain::Handle = chain::Handle::new(HashboardIndex(0), 1);
             static STATS: ChainStats = ChainStats::new();
             static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
             let (psu_driver, psu) = test_psu(TestPsu {
@@ -1521,7 +1521,7 @@ rusty_fork_test! {
                 disable_fails: false,
                 behavior: Cell::new(VoltageWrite::Succeed),
             });
-            let mut miner = test_miner::<OnePlanTuner, 1>(psu_driver, psu, [&ACTOR], [&STATS]);
+            let mut miner = test_miner::<OnePlanTuner, 1>(psu_driver, psu, [&CHAIN], [&STATS]);
             let mut subscription = test_config().0;
             let thermal = thermal_runner();
             // The flag of a board whose chips measure the temperature is
@@ -1547,7 +1547,7 @@ rusty_fork_test! {
         use core::future::Future;
         use core::task::{Context, Poll, Waker};
         critical_section::with(|_| {
-            static ACTOR: Serial = Serial::new(HashboardIndex(0), 1);
+            static CHAIN: chain::Handle = chain::Handle::new(HashboardIndex(0), 1);
             static STATS: ChainStats = ChainStats::new();
             static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
             let (psu_driver, psu) = test_psu(TestPsu {
@@ -1556,7 +1556,7 @@ rusty_fork_test! {
                 disable_fails: false,
                 behavior: Cell::new(VoltageWrite::Succeed),
             });
-            let mut miner = test_miner::<OnePlanTuner, 1>(psu_driver, psu, [&ACTOR], [&STATS]);
+            let mut miner = test_miner::<OnePlanTuner, 1>(psu_driver, psu, [&CHAIN], [&STATS]);
             let mut subscription = test_config().0;
             let thermal = thermal_runner();
             thermal.publish_missing_pid(true);
@@ -1577,7 +1577,7 @@ rusty_fork_test! {
         use core::future::Future;
         use core::task::{Context, Poll, Waker};
         critical_section::with(|_| {
-            static ACTOR: Serial = Serial::new(HashboardIndex(0), 1);
+            static CHAIN: chain::Handle = chain::Handle::new(HashboardIndex(0), 1);
             static STATS: ChainStats = ChainStats::new();
             static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
             let (psu_driver, psu) = test_psu(TestPsu {
@@ -1586,7 +1586,7 @@ rusty_fork_test! {
                 disable_fails: false,
                 behavior: Cell::new(VoltageWrite::Succeed),
             });
-            let mut miner = test_miner::<OnePlanTuner, 1>(psu_driver, psu, [&ACTOR], [&STATS]);
+            let mut miner = test_miner::<OnePlanTuner, 1>(psu_driver, psu, [&CHAIN], [&STATS]);
             let mut subscription = test_config().0;
             let thermal = thermal_runner();
             thermal.publish_missing_pid(true);
@@ -1607,7 +1607,7 @@ rusty_fork_test! {
         use core::future::Future;
         use core::task::{Context, Poll, Waker};
         critical_section::with(|_| {
-            static ACTOR: Serial = Serial::new(HashboardIndex(0), 1);
+            static CHAIN: chain::Handle = chain::Handle::new(HashboardIndex(0), 1);
             static STATS: ChainStats = ChainStats::new();
             static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
             let (psu_driver, psu) = test_psu(TestPsu {
@@ -1616,7 +1616,7 @@ rusty_fork_test! {
                 disable_fails: false,
                 behavior: Cell::new(VoltageWrite::Succeed),
             });
-            let mut miner = test_miner::<OnePlanTuner, 1>(psu_driver, psu, [&ACTOR], [&STATS]);
+            let mut miner = test_miner::<OnePlanTuner, 1>(psu_driver, psu, [&CHAIN], [&STATS]);
             let mut subscription = test_config().0;
             let thermal = thermal_runner();
             // The rail of a board whose chips measure the temperature is
@@ -1637,7 +1637,7 @@ rusty_fork_test! {
     #[test]
     fn the_wait_for_the_temperature_stops_after_the_grace() {
         critical_section::with(|_| {
-            static ACTOR: Serial = Serial::new(HashboardIndex(0), 1);
+            static CHAIN: chain::Handle = chain::Handle::new(HashboardIndex(0), 1);
             static STATS: ChainStats = ChainStats::new();
             static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
             let (psu_driver, psu) = test_psu(TestPsu {
@@ -1646,7 +1646,7 @@ rusty_fork_test! {
                 disable_fails: false,
                 behavior: Cell::new(VoltageWrite::Succeed),
             });
-            let mut miner = test_miner::<OnePlanTuner, 1>(psu_driver, psu, [&ACTOR], [&STATS]);
+            let mut miner = test_miner::<OnePlanTuner, 1>(psu_driver, psu, [&CHAIN], [&STATS]);
             let mut subscription = test_config().0;
             let thermal = thermal_runner();
             thermal.publish_missing_pid(true);
@@ -1663,7 +1663,7 @@ rusty_fork_test! {
         use core::future::Future;
         use core::task::{Context, Poll, Waker};
         critical_section::with(|_| {
-            static ACTOR: Serial = Serial::new(HashboardIndex(0), 1);
+            static CHAIN: chain::Handle = chain::Handle::new(HashboardIndex(0), 1);
             static STATS: ChainStats = ChainStats::new();
             static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
             let (psu_driver, psu) = test_psu(TestPsu {
@@ -1672,7 +1672,7 @@ rusty_fork_test! {
                 disable_fails: false,
                 behavior: Cell::new(VoltageWrite::Succeed),
             });
-            let mut miner = test_miner::<OnePlanTuner, 1>(psu_driver, psu, [&ACTOR], [&STATS]);
+            let mut miner = test_miner::<OnePlanTuner, 1>(psu_driver, psu, [&CHAIN], [&STATS]);
             let mut subscription = test_config().0;
             let thermal = thermal_runner();
             thermal.publish_missing_pid(true);
@@ -1697,7 +1697,7 @@ rusty_fork_test! {
     #[test]
     fn the_wait_for_a_stopped_miner_returns_on_no_temperature() {
         critical_section::with(|_| {
-            static ACTOR: Serial = Serial::new(HashboardIndex(0), 1);
+            static CHAIN: chain::Handle = chain::Handle::new(HashboardIndex(0), 1);
             static STATS: ChainStats = ChainStats::new();
             static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
             let (psu_driver, psu) = test_psu(TestPsu {
@@ -1706,7 +1706,7 @@ rusty_fork_test! {
                 disable_fails: false,
                 behavior: Cell::new(VoltageWrite::Succeed),
             });
-            let miner = test_miner::<OnePlanTuner, 1>(psu_driver, psu, [&ACTOR], [&STATS]);
+            let miner = test_miner::<OnePlanTuner, 1>(psu_driver, psu, [&CHAIN], [&STATS]);
             miner.mining.publish(MiningState::Running);
             let (stopped, ()) = block_on_with(
                 psu,
@@ -1722,7 +1722,7 @@ rusty_fork_test! {
     #[test]
     fn a_rail_cut_tells_thermal_to_forget_its_chains() {
         critical_section::with(|_| {
-            static ACTOR: Serial = Serial::new(HashboardIndex(0), 1);
+            static CHAIN: chain::Handle = chain::Handle::new(HashboardIndex(0), 1);
             static STATS: ChainStats = ChainStats::new();
             static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
             let (psu_driver, psu) = test_psu(TestPsu {
@@ -1731,7 +1731,7 @@ rusty_fork_test! {
                 disable_fails: false,
                 behavior: Cell::new(VoltageWrite::Succeed),
             });
-            let mut miner = test_miner::<OnePlanTuner, 1>(psu_driver, psu, [&ACTOR], [&STATS]);
+            let mut miner = test_miner::<OnePlanTuner, 1>(psu_driver, psu, [&CHAIN], [&STATS]);
             let thermal = thermal_runner();
             let _ = thermal.take_forget_chains();
             block_on_with(psu, miner.cut_rail());
@@ -1746,7 +1746,7 @@ rusty_fork_test! {
         use core::future::Future;
         use core::task::{Context, Waker};
         critical_section::with(|_| {
-            static ACTOR: Serial = Serial::new(HashboardIndex(0), 1);
+            static CHAIN: chain::Handle = chain::Handle::new(HashboardIndex(0), 1);
             static STATS: ChainStats = ChainStats::new();
             static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
             let (psu_driver, psu) = test_psu(TestPsu {
@@ -1755,7 +1755,7 @@ rusty_fork_test! {
                 disable_fails: false,
                 behavior: Cell::new(VoltageWrite::Succeed),
             });
-            let mut miner = test_miner::<OnePlanTuner, 1>(psu_driver, psu, [&ACTOR], [&STATS]);
+            let mut miner = test_miner::<OnePlanTuner, 1>(psu_driver, psu, [&CHAIN], [&STATS]);
             let mut subscription = test_config().0;
             block_on_with(psu, miner.cut_rail());
             assert_eq!(test_cooling().demand(), FanDemand::Idle);
@@ -1777,7 +1777,7 @@ rusty_fork_test! {
     fn a_cut_that_the_supply_refuses_leaves_the_fan_on_the_control() {
         ubos_events::test_util::install();
         critical_section::with(|_| {
-            static ACTOR: Serial = Serial::new(HashboardIndex(0), 1);
+            static CHAIN: chain::Handle = chain::Handle::new(HashboardIndex(0), 1);
             static STATS: ChainStats = ChainStats::new();
             static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
             let (psu_driver, psu) = test_psu(TestPsu {
@@ -1786,7 +1786,7 @@ rusty_fork_test! {
                 disable_fails: true,
                 behavior: Cell::new(VoltageWrite::Succeed),
             });
-            let mut miner = test_miner::<OnePlanTuner, 1>(psu_driver, psu, [&ACTOR], [&STATS]);
+            let mut miner = test_miner::<OnePlanTuner, 1>(psu_driver, psu, [&CHAIN], [&STATS]);
             block_on_with(psu, miner.cut_rail());
             assert_eq!(test_cooling().demand(), FanDemand::Normal);
         });
@@ -1818,7 +1818,7 @@ rusty_fork_test! {
     #[test]
     fn the_pool_wait_holds_until_a_slot_holds_a_job_and_cuts_the_rail_on_stop() {
         critical_section::with(|_| {
-            static ACTOR: Serial = Serial::new(HashboardIndex(0), 1);
+            static CHAIN: chain::Handle = chain::Handle::new(HashboardIndex(0), 1);
             static STATS: ChainStats = ChainStats::new();
             static SESSION: AsicSession<1, 1> = AsicSession::new();
             static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
@@ -1828,7 +1828,7 @@ rusty_fork_test! {
                 behavior: Cell::new(VoltageWrite::Succeed),
                 disable_fails: false,
             });
-            let mut miner = test_miner(psu_driver, psu, [&ACTOR], [&STATS]);
+            let mut miner = test_miner(psu_driver, psu, [&CHAIN], [&STATS]);
             let mut subscription = test_config().0;
             let waiting = || MinerState::<OnePlanTuner>::WaitForPool(WaitForPool);
             let exercise = async {
@@ -1853,9 +1853,9 @@ rusty_fork_test! {
                 assert_eq!(miner.chains[0].reset.log.as_slice(), &[ResetCall::Enter]);
                 LOG.lock(|log| assert_eq!(log.borrow().as_slice(), &[Write::Disable]));
 
-                ACTOR.terminate().await.expect("actor terminates");
+                CHAIN.terminate().await.expect("actor terminates");
             };
-            let run = ACTOR.run_with(
+            let run = CHAIN.run_with(
                 crate::fixture::park(),
                 QuietSerial,
                 &SESSION,
@@ -1887,7 +1887,7 @@ rusty_fork_test! {
             return;
         }
         critical_section::with(|_| {
-            static ACTOR: Serial = Serial::new(HashboardIndex(0), 1);
+            static CHAIN: chain::Handle = chain::Handle::new(HashboardIndex(0), 1);
             static STATS: ChainStats = ChainStats::new();
             static SESSION: AsicSession<2, 1> = AsicSession::new();
             static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
@@ -1897,7 +1897,7 @@ rusty_fork_test! {
                 behavior: Cell::new(VoltageWrite::Succeed),
                 disable_fails: false,
             });
-            let mut miner = test_miner(psu_driver, psu, [&ACTOR], [&STATS]);
+            let mut miner = test_miner(psu_driver, psu, [&CHAIN], [&STATS]);
             let mut subscription = test_config().0;
             let waiting = || MinerState::<OnePlanTuner>::WaitForPool(WaitForPool);
             let exercise = async {
@@ -1919,9 +1919,9 @@ rusty_fork_test! {
                 let outcome = miner.advance(waiting(), &mut subscription).await;
                 assert!(matches!(outcome, Some(MinerState::Enable(_))));
 
-                ACTOR.terminate().await.expect("actor terminates");
+                CHAIN.terminate().await.expect("actor terminates");
             };
-            let run = ACTOR.run_with(
+            let run = CHAIN.run_with(
                 crate::fixture::park(),
                 QuietSerial,
                 &SESSION,

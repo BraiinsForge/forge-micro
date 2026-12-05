@@ -35,7 +35,7 @@ use ubos_logging::{Debug2Format, error, warn};
 
 use crate::miner::MinerError;
 use crate::reset::ResetPin;
-use crate::serial::Serial;
+pub use crate::serial::Handle;
 use crate::stats::{ChainPresence, ChainStats};
 
 pub mod control;
@@ -67,7 +67,7 @@ const RETRY_SETTLE: Duration = Duration::from_secs(5);
 /// tuner ramps and what the API and the thermal loop see can never be
 /// two different answers.
 pub struct ChainHandle<R: ResetPin> {
-    pub(crate) serial: &'static Serial,
+    pub(crate) chain: &'static Handle,
     pub(crate) stats: &'static ChainStats,
     pub(crate) reset: R,
 }
@@ -94,10 +94,10 @@ impl<R: ResetPin> ChainHandle<R> {
         let index = self.chain().0;
         let mut attempt = 1u8;
         let (presence, found) = loop {
-            let _ = self.serial.reset().await;
+            let _ = self.chain.reset().await;
             // The reset cleared the presence of the chain.
             crate::control::publish_chains();
-            let found = self.serial.reset_and_enumerate().await;
+            let found = self.chain.reset_and_enumerate().await;
             // Every attempt, so a chain that came up short of its
             // descriptor is readable from the event log rather than only
             // over the debug link.
@@ -187,8 +187,8 @@ impl<R: ResetPin> ChainHandle<R> {
     /// `Present` with nothing read would have the loop hold the reading
     /// from before its last rail cut through the whole ramp.
     async fn configure(&self) -> Result<(), MinerError> {
-        self.serial.configure().await?;
-        self.serial.pvt_sweep().await?;
+        self.chain.configure().await?;
+        self.chain.pvt_sweep().await?;
         Ok(())
     }
 }
@@ -197,20 +197,20 @@ impl<R: ResetPin> ChainHandle<R> {
 /// impl is where they become the one [`MinerError`] the miner handles.
 impl<R: ResetPin> ChainControl for ChainHandle<R> {
     fn chain(&self) -> HashboardIndex {
-        self.serial.chain()
+        self.chain.index()
     }
 
     /// Program the hash-clock frequency. The serial actor records it
     /// in this chain's accounting on success.
     async fn set_frequency(&self, freq: Frequency) -> Result<(), MinerError> {
-        self.serial
+        self.chain
             .set_frequency(freq)
             .await
             .map_err(MinerError::from)
     }
 
     async fn start_sending_work(&self, period: Duration) -> Result<(), MinerError> {
-        self.serial
+        self.chain
             .start_sending_work(period)
             .await
             .map_err(MinerError::from)

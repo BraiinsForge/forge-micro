@@ -30,7 +30,7 @@ driver is exercised without a hashboard on the bench.
 
 | Task | Owner | Role |
 |------|-------|------|
-| `serial_task` | `mining.rs` | Drives one entry of the board's static `mining::CHAINS` array through `Serial::run(...)`. One actor per hashboard chain: command dispatch, parser, in-flight work registry, baud-rate switch, and that chain's own `ChainStats`. Pinned to Core 1 so embassy-net on Core 0 stays responsive. |
+| `serial_task` | `mining.rs` | Drives one entry of the board's static `mining::CHAINS` array through `chain::Handle::run(...)`. One actor per hashboard chain: command dispatch, parser, in-flight work registry, baud-rate switch, and that chain's own `ChainStats`. Pinned to Core 1 so embassy-net on Core 0 stays responsive. |
 | `miner_task` | `mining.rs` | Drives `Miner::<_, T, _, CHAINS>::new(psu_handle, cooling, MACHINE, chains, platform, mining, thermal).run(config)` against the tuner `MinerConfig::tuning` selects from the firmware's tuner set `T`. Bring-up / teardown state machine: reset assert, wait until the scheduler would dispatch work, PSU up, reset release, per-chain enumeration, per-chain safe-boot configuration, start work, apply tuner plans, PSU off. |
 | `psu_task` | `psu.rs` | Drives `ubos_psu::PowerSupply::run` with the PSU runner. Carries out the rail commands the other tasks send through the PSU handle, records the voltage each command sets, and reads the supply and publishes what it reads. The rustdoc of `PowerSupply::run` holds the order and the timing. |
 
@@ -317,7 +317,7 @@ touches I2C. If a future I2C consumer moves to Core 1, bump it to
 ## UART baud-rate switching
 
 The BM1370 boots at one baud rate and the host bumps it after init. Each
-chain's actor owns one full-duplex instance, so `Serial::run` takes a
+chain's actor owns one full-duplex instance, so `chain::Handle::run` takes a
 single UART by `&mut self`, and the board wraps its `BufferedUart` as one
 `MinerUart` implementing `serial_baudrate::BaudRate`. The wrapper
 delegates to embassy-rp's `BufferedUart::set_baudrate` rather than
@@ -328,7 +328,7 @@ the setter divides by the rate and would otherwise panic.
 
 ## Multiple chains and the core-1 park
 
-A board owns a static array of `Serial`, one per hashboard chain it
+A board owns a static array of `chain::Handle`, one per hashboard chain it
 wires up. `ubos_mining::stats` holds one `ChainStats` for each chain in
 the same order. The miner tracks and publishes the hashrate, the share
 count and the desync bytes of each chain separately. The table has
@@ -337,7 +337,7 @@ gives the number that the board wired up. A consumer outside the miner
 reads the table as a snapshot, through `Handle::chains`. `GET /api/info` carries a
 `chains` array with one entry per wired chain, so a single-chain board
 reports one entry and never a phantom chain. The dashboard's Hashboards
-card renders this array. `Serial::new(chain,
+card renders this array. `chain::Handle::new(chain,
 chains)` takes the index of this chain and the board's total chain count, so
 sibling chains never hash identical headers. The actor receives the `Park` of
 the board in `run`, and it joins that park while it runs.

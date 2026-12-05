@@ -311,7 +311,7 @@ async fn main(spawner: Spawner) {
         spawner.spawn(unwrap!(mining::miner_task(
             handles.psu,
             handles.cooling,
-            ubos_mining::serial::Serial::wire(&mining::CHAINS, [reset]),
+            ubos_mining::chain::Handle::wire(&mining::CHAINS, [reset]),
             runners.mining,
             handles.thermal,
             handles.config
