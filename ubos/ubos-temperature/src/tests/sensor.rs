@@ -45,6 +45,34 @@ fn a_hashboard_sensor_names_its_own_address_in_its_source() {
 }
 
 #[test]
+fn sources_give_the_local_channel_first_and_leave_an_unwired_channel_empty() {
+    let chain = HashboardIndex(1);
+    let chip = ChipAddress::One(5);
+    let local = TempSource::Hashboard {
+        chain,
+        address: 0x4A,
+    };
+    let diode = TempSource::Chip { chain, chip };
+    assert_eq!(
+        SensorDescriptor::Lm75a(Lm75a::hashboard(chain.0, 0x4A)).sources(),
+        [Some(local), None, None, None, None]
+    );
+    assert_eq!(
+        SensorDescriptor::Tmp102(Tmp102::hashboard(chain.0, 0x4A)).sources(),
+        [Some(local), None, None, None, None]
+    );
+    assert_eq!(
+        SensorDescriptor::Tmp461(Tmp461::hashboard(chain.0, 0x4A, chip)).sources(),
+        [Some(local), Some(diode), None, None, None]
+    );
+    let sensor = Tmp464::hashboard(chain.0, 0x4A, [None, Some(chip), None, None]);
+    assert_eq!(
+        SensorDescriptor::Tmp464(sensor).sources(),
+        [Some(local), None, Some(diode), None, None]
+    );
+}
+
+#[test]
 fn a_remote_diode_measures_a_chip_of_the_chain_of_its_sensor() {
     let chain = HashboardIndex(1);
     let chip = ChipAddress::One(5);

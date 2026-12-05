@@ -54,6 +54,34 @@ impl SensorDescriptor {
             Self::Tmp464(sensor) => sensor.address,
         }
     }
+
+    /// What each channel measures, the local channel first and then the
+    /// remote channels in order. A channel that the board leaves
+    /// unwired is `None`.
+    #[must_use]
+    pub const fn sources(&self) -> [Option<TempSource>; MAX_READINGS] {
+        match self {
+            Self::Lm75a(sensor) => [Some(sensor.local()), None, None, None, None],
+            Self::Tmp102(sensor) => [Some(sensor.local()), None, None, None, None],
+            Self::Tmp461(sensor) => [
+                Some(sensor.local()),
+                Some(sensor.remote()),
+                None,
+                None,
+                None,
+            ],
+            Self::Tmp464(sensor) => {
+                let remote = sensor.remote();
+                [
+                    Some(sensor.local()),
+                    remote[0],
+                    remote[1],
+                    remote[2],
+                    remote[3],
+                ]
+            }
+        }
+    }
 }
 
 /// A driver of one sensor, which the temperature task reads on each
