@@ -69,6 +69,10 @@ mod versions;
 #[path = "tests/fixture.rs"]
 mod tests_fixture;
 
+#[cfg(all(test, feature = "defmt"))]
+#[path = "tests/logger.rs"]
+mod tests_logger;
+
 #[cfg(test)]
 #[path = "tests/memory.rs"]
 mod tests_memory;
@@ -131,6 +135,7 @@ ubos_events::events! {
     config_cooling_changed()                             info = "Cooling config changed",
     config_thermal_changed()                             info = "Thermal config changed",
     config_credentials_changed()                         info = "Login credentials changed",
+    config_save_failed()                                 error = "Cannot save the config, it is not kept after a reboot",
     factory_reset()                                      warn = "Factory reset to defaults",
     network_applied()                                    info = "Network config applied",
     network_reverted()                                   warn = "Network config reverted",

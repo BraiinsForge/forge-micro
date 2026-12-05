@@ -43,6 +43,7 @@ use crate::{
 };
 
 const TUNING_CHANGED_POWER: u32 = const_fnv1a("tuning_changed_power");
+const SAVE_FAILED: u32 = const_fnv1a("config_save_failed");
 const POOL_CHANGED: u32 = const_fnv1a("config_pool_changed");
 const COOLING_CHANGED: u32 = const_fnv1a("config_cooling_changed");
 const THERMAL_CHANGED: u32 = const_fnv1a("config_thermal_changed");
@@ -442,5 +443,20 @@ rusty_fork_test! {
 
         assert_eq!(handle.pending_seconds_remaining(), 0);
         assert_eq!(handle.pending_mode_is_static(), None);
+    }
+
+    // A store that fails keeps the update live, so the event is the only
+    // sign that a reboot loses it.
+    #[test]
+    fn a_failed_store_records_the_save_event() {
+        test_util::install();
+        let (runner, handle) = take();
+        let mut context = context(&runner);
+        context.storage.unwritable = Some(CONFIG_KEY);
+
+        send(handle, Message::Update(default_config()));
+        block_on(Settled.run(&mut context));
+
+        assert_eq!(test_util::codes_after(0), [SAVE_FAILED]);
     }
 }

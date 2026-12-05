@@ -109,10 +109,12 @@ pub(crate) async fn persist<S: Storage>(config: &Config, storage: &mut S) -> boo
     let mut buffer = [0u8; LOAD_BUFFER_SIZE];
     let Ok(length) = encode_blob(config, &mut buffer) else {
         warn!("config: encode failed, publishing in-memory only");
+        crate::events::config_save_failed();
         return false;
     };
     if storage.store(CONFIG_KEY, &buffer[..length]).await.is_err() {
         warn!("config: store failed, publishing in-memory only");
+        crate::events::config_save_failed();
         return false;
     }
     true
