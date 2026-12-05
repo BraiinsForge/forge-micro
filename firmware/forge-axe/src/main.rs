@@ -474,13 +474,14 @@ async fn boot(spawner: Spawner) {
     spawner.spawn(unwrap!(psu::psu_task(psu, runners.psu, handles.thermal)));
 
     let reset = mining::BoardResetPin::new(hb_rst);
+    let chains = ubos_mining::chain::Handle::wire(&mining::CHAINS, [reset]);
     spawner.spawn(unwrap!(mining::miner_task(
-        handles.psu,
-        handles.cooling,
-        ubos_mining::chain::Handle::wire(&mining::CHAINS, [reset]),
+        chains,
         runners.mining,
         handles.thermal,
         handles.config,
+        handles.psu,
+        handles.cooling,
         machine
     )));
 

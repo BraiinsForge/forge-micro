@@ -437,12 +437,12 @@ macro_rules! miner_task {
     (@task $reset:ty, $machine:expr, $chains:expr, $tuner:ty, $platform:expr, $($spawned:tt)*) => {
         #[embassy_executor::task]
         pub async fn miner_task(
-            psu_handle: ubos_psu::Handle,
-            cooling: ubos_cooling::Handle,
             chains: [(&'static ubos_mining::chain::Handle, $reset); $chains],
             mining: ubos_mining::Runner,
             thermal: ubos_thermal::Handle,
             config: ubos_config::Handle,
+            psu_handle: ubos_psu::Handle,
+            cooling: ubos_cooling::Handle,
             $($spawned)*
         ) -> ! {
             /// Park interval after the state machine returns.
