@@ -181,7 +181,7 @@ rusty_fork_test! {
     }
 
     #[test]
-    fn stale_telemetry_returns_to_safe_boot() {
+    fn lost_psu_reading_returns_to_safe_boot() {
         test_util::install();
         let mut tuner = PowerRampTuner::new(&BMM101_HASHBOARD);
         let mut readings = safe_boot();

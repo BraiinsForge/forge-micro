@@ -28,11 +28,11 @@
 //! The ramp ends at the frequency where the theoretical hashrate of the
 //! present chips meets the target efficiency at the target power, or at
 //! the chip's maximum frequency if that is lower, even when power stays
-//! below the target. Excess power or stale telemetry returns the chains
-//! to safe boot and ends the ramp. A power drop after the target was
-//! reached restores the previous operating point. A zero target stays
-//! at safe boot. A new target restarts the ramp from safe boot. The
-//! policy does not regulate power after the ramp ends.
+//! below the target. Excess power or a lost PSU reading returns the
+//! chains to safe boot and ends the ramp. A power drop after the target
+//! was reached restores the previous operating point. A zero target
+//! stays at safe boot. A new target restarts the ramp from safe boot.
+//! The policy does not regulate power after the ramp ends.
 
 use embassy_time::{Duration, Instant};
 use libm::sqrt;
@@ -58,7 +58,7 @@ const PSU_READING_MAX_DELAY: Duration = Duration::from_secs(60);
 ubos_events::cause! {
     /// Why a ramp gave up and returned to safe boot.
     pub enum RetreatCause {
-        PsuStale = "psu_stale",
+        PsuReadingLost = "psu_reading_lost",
         PowerLimit = "power_limit",
     }
 }
@@ -355,7 +355,7 @@ impl PowerRampTuner {
             progress.healthy_at = Instant::from_millis(psu.timestamp_ms);
         }
         if readings.now.saturating_duration_since(progress.healthy_at) > PSU_READING_MAX_DELAY {
-            return self.retreat(point, RetreatCause::PsuStale, readings);
+            return self.retreat(point, RetreatCause::PsuReadingLost, readings);
         }
         let Some(psu) =
             healthy.filter(|psu| Instant::from_millis(psu.timestamp_ms) > progress.commanded_at)
