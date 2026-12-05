@@ -444,6 +444,13 @@ tuning-policy envelope, not a chip limit.
 
 The miner owns hardware initialization and applies each plan.
 It parks absent or faulted chains and supplies readings only for present chains.
+Before a policy reads a power target, the miner scales the target to the chains that are present.
+A machine with 2 of 3 chains thus plans for two thirds of the configured input power.
+`GET /api/info` serves the scaled target as `power_target_mw`.
+The scaled target has no lower limit, so it can be less than the lowest input power that the configuration accepts.
+The power of the fans and the controller does not decrease with the chains, so the chains that stay can then mine at the lowest frequency.
+The tuner then records `tuner_power_limit_exceeded`, and the run stays at that frequency until the next bring-up.
+This is accepted: a machine with an absent chain mines slowly, and no chain takes more than its share of the power.
 Tests exercise the same policy and plan executor as the mining loop.
 
 ## Verification
