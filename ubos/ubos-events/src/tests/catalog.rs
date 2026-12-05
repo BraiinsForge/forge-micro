@@ -149,3 +149,43 @@ fn set_and_get_catalogs() {
     assert_eq!(catalogs[0].len(), inner::events::CATALOG.len());
     assert_eq!(catalogs[1].len(), other::events::CATALOG.len());
 }
+
+/// The definition in the catalog whose text is `fmt`.
+fn held(fmt: &str) -> crate::EventDef {
+    let found: Vec<_> = crate::catalog()
+        .iter()
+        .filter(|def| def.fmt == fmt)
+        .collect();
+    assert_eq!(found.len(), 1, "{fmt}");
+    *found[0]
+}
+
+// No list names `inner` or `other`, and the catalog holds the events of
+// both.
+#[test]
+fn the_catalog_holds_every_event_the_binary_declares() {
+    let halted = held("Mining halted: {}");
+    assert_eq!(halted.code, crate::const_fnv1a("mining_halted"));
+    assert_eq!(halted.severity, crate::Severity::Warn);
+    assert_eq!(halted.args, [crate::ArgWidth::U8]);
+
+    let ready = held("Board ready");
+    assert_eq!(ready.code, crate::const_fnv1a("board_ready"));
+    assert_eq!(ready.severity, crate::Severity::Info);
+    assert_eq!(ready.args, []);
+
+    for fmt in [
+        "Boot complete",
+        "Temperature sensor fault",
+        "Temperature warning at {} °C",
+    ] {
+        held(fmt);
+    }
+}
+
+#[test]
+fn a_code_that_two_definitions_share_is_found() {
+    let shared = held("Board ready");
+    let twice = [held("Boot complete"), shared, shared];
+    assert_eq!(crate::duplicate_code(&twice), Some(shared.code));
+}

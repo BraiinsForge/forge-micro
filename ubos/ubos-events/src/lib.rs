@@ -181,8 +181,8 @@ mod ring;
 pub mod test_util;
 
 pub use catalog::{
-    ArgWidth, EventDef, MAX_CAUSE_JSON, MAX_FMT_LEN, catalogs, cause_json_len, codes_unique,
-    codes_unique_with, set_catalogs,
+    ArgWidth, EventDef, MAX_CAUSE_JSON, MAX_FMT_LEN, catalog, catalogs, cause_json_len,
+    codes_unique, codes_unique_with, duplicate_code, set_catalogs,
 };
 pub use cause::{Cause, words_valid};
 pub use record::{Arg, EventRecord, Severity, const_fnv1a};

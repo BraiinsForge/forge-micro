@@ -221,6 +221,59 @@ const fn count_code(registry: &[&[EventDef]], code: u32) -> usize {
     total
 }
 
+/// Keeps the link section in an image that declares no event, so its two
+/// bounds always resolve.
+#[used]
+#[unsafe(link_section = "ubos_events")]
+static NO_EVENT: [EventDef; 0] = [];
+
+// The linker defines the two bounds of a section whose name is a C
+// identifier.
+unsafe extern "Rust" {
+    #[link_name = "__start_ubos_events"]
+    static SECTION_START: EventDef;
+    #[link_name = "__stop_ubos_events"]
+    static SECTION_END: EventDef;
+}
+
+/// The definition of every event that a crate of this image declares.
+///
+/// The [`events!`](crate::events) macro puts each definition in the link
+/// section `ubos_events`, and the linker joins the sections of all crates,
+/// so no crate lists the events of another.
+#[must_use]
+pub fn catalog() -> &'static [EventDef] {
+    let start = &raw const SECTION_START;
+    let end = &raw const SECTION_END;
+    let count = (end.addr() - start.addr()) / size_of::<EventDef>();
+    // SAFETY: The section holds `EventDef` statics and nothing else, the
+    // linker lays them end to end between the two bounds, and they never
+    // change.
+    unsafe { core::slice::from_raw_parts(start, count) }
+}
+
+/// A code that two definitions in `defs` share, or `None` when each code
+/// occurs once.
+///
+/// A code is the [`crate::const_fnv1a`] hash of the name of its event, and
+/// the names come from several crates, so two can meet in one image. The
+/// decode table would then show one message for both events.
+#[must_use]
+pub const fn duplicate_code(defs: &[EventDef]) -> Option<u32> {
+    let mut index = 0;
+    while index < defs.len() {
+        let mut other = index + 1;
+        while other < defs.len() {
+            if defs[index].code == defs[other].code {
+                return Some(defs[index].code);
+            }
+            other += 1;
+        }
+        index += 1;
+    }
+    None
+}
+
 #[cfg(test)]
 #[path = "tests/catalog.rs"]
 mod tests;

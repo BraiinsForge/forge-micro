@@ -192,6 +192,8 @@ macro_rules! __log_sev {
 ///
 /// Expands to `pub mod events { ... }` containing:
 /// - `pub const CATALOG: &[EventDef]` — one entry per declared event.
+/// - One [`EventDef`](crate::EventDef) per entry in the link section that
+///   [`catalog`](crate::catalog) reads.
 /// - One `pub fn fn_name(arg0: ty0, ...)` per entry that calls [`crate::record`]
 ///   and emits a paired `ubos_logging` line at the declared severity.
 #[macro_export]
@@ -221,6 +223,25 @@ macro_rules! events {
                     },
                 )*
             ];
+
+            // `ubos_events::catalog` reads this section. A `static` holds
+            // each definition, because a section takes no `const`. The
+            // linker refuses two definitions of one symbol, so two events
+            // of one name stop the build of the image that links both. With
+            // LTO that error reads `failed to load bitcode of module`.
+            $(
+                const _: () = {
+                    #[used]
+                    #[unsafe(link_section = "ubos_events")]
+                    #[unsafe(export_name = concat!("ubos_event_", stringify!($fn_name)))]
+                    static DEFINITION: $crate::EventDef = $crate::EventDef {
+                        code:     $crate::const_fnv1a(stringify!($fn_name)),
+                        severity: $crate::__severity!($sev),
+                        fmt:      $fmt,
+                        args:     &[ $( $crate::__arg_width!($arg_type) ),* ],
+                    };
+                };
+            )*
 
             // See `MAX_FMT_LEN`.
             $(
