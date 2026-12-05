@@ -476,8 +476,8 @@ where
     Ok(())
 }
 
-/// Handle `GET /api/system/events/catalog`: `[]` until the firmware
-/// installs the catalogs.
+/// Handle `GET /api/system/events/catalog`: the definition of every event
+/// of the image.
 async fn handle_events_catalog<T, const N: usize>(
     connection: &mut Connection<'_, T, N>,
 ) -> Result<(), HttpError<T::Error>>
@@ -488,23 +488,20 @@ where
     embedded_io_async::Write::write_all(connection, b"[").await?;
 
     let mut first_def = true;
-    for catalog in ubos_events::catalogs() {
-        for def in catalog {
-            let mut buffer = [0u8; DEF_JSON_MAX];
-            let Ok(written) = serde_json_core::to_slice(&EventDefJson::from(def), &mut buffer)
-            else {
-                warn!(
-                    "events: catalog def code {} exceeds {}B buffer; skipped",
-                    def.code, DEF_JSON_MAX
-                );
-                continue;
-            };
-            if !first_def {
-                embedded_io_async::Write::write_all(connection, b",").await?;
-            }
-            embedded_io_async::Write::write_all(connection, &buffer[..written]).await?;
-            first_def = false;
+    for def in ubos_events::catalog() {
+        let mut buffer = [0u8; DEF_JSON_MAX];
+        let Ok(written) = serde_json_core::to_slice(&EventDefJson::from(def), &mut buffer) else {
+            warn!(
+                "events: catalog def code {} exceeds {}B buffer; skipped",
+                def.code, DEF_JSON_MAX
+            );
+            continue;
+        };
+        if !first_def {
+            embedded_io_async::Write::write_all(connection, b",").await?;
         }
+        embedded_io_async::Write::write_all(connection, &buffer[..written]).await?;
+        first_def = false;
     }
 
     embedded_io_async::Write::write_all(connection, b"]").await?;

@@ -1492,35 +1492,29 @@ fn json<V: serde::Serialize>(value: &V) -> std::string::String {
     )
 }
 
-/// A catalog with one definition that takes every argument width, which
-/// the test installs as the open list, and a second catalog, which it
-/// installs as the list of the board.
-static CATALOGS: [&[ubos_events::EventDef]; 2] = [
-    &[ubos_events::EventDef {
-        code: 7,
-        severity: ubos_events::Severity::Warn,
-        fmt: "every width {} {} {} {} {} {} {} {} {} {} {}",
-        args: &[
-            ubos_events::ArgWidth::U8,
-            ubos_events::ArgWidth::U16,
-            ubos_events::ArgWidth::U32,
-            ubos_events::ArgWidth::I8,
-            ubos_events::ArgWidth::I16,
-            ubos_events::ArgWidth::I32,
-            ubos_events::ArgWidth::Temperature,
-            ubos_events::ArgWidth::Frequency,
-            ubos_events::ArgWidth::Voltage,
-            ubos_events::ArgWidth::Power,
-            ubos_events::ArgWidth::Efficiency,
-        ],
-    }],
-    &[ubos_events::EventDef {
-        code: 8,
-        severity: ubos_events::Severity::Error,
-        fmt: "no argument",
-        args: &[],
-    }],
-];
+/// A definition that takes every argument width. It stands in the link
+/// section of the catalog, as the definitions of the `events!` macro do,
+/// because the macro takes a unit by the name of its type.
+#[used]
+#[unsafe(link_section = "ubos_events")]
+static EVERY_WIDTH: ubos_events::EventDef = ubos_events::EventDef {
+    code: 7,
+    severity: ubos_events::Severity::Warn,
+    fmt: "every width {} {} {} {} {} {} {} {} {} {} {}",
+    args: &[
+        ubos_events::ArgWidth::U8,
+        ubos_events::ArgWidth::U16,
+        ubos_events::ArgWidth::U32,
+        ubos_events::ArgWidth::I8,
+        ubos_events::ArgWidth::I16,
+        ubos_events::ArgWidth::I32,
+        ubos_events::ArgWidth::Temperature,
+        ubos_events::ArgWidth::Frequency,
+        ubos_events::ArgWidth::Voltage,
+        ubos_events::ArgWidth::Power,
+        ubos_events::ArgWidth::Efficiency,
+    ],
+};
 
 rusty_fork_test! {
     #[test]
@@ -1661,27 +1655,34 @@ rusty_fork_test! {
         assert_eq!((www, body(&www_response)), (501, unsupported));
     }
 
+    // No list names a crate, so the catalog holds the events of this crate
+    // and of each crate it links without a call that installs them.
     #[test]
-    fn the_event_catalog_is_an_empty_list_before_a_board_installs_one() {
+    fn the_event_catalog_holds_the_events_of_the_linked_crates() {
         let (status, response) = get("/api/system/events/catalog");
         assert_eq!(status, 200);
-        assert_eq!(chunked_body(&response), "[]");
+        let catalog = chunked_body(&response);
+        assert!(catalog.starts_with("[{") && catalog.ends_with("}]"), "{catalog}");
+        for fmt in ["User stopped mining", "Miner reset", "User logged in"] {
+            assert_eq!(catalog.matches(fmt).count(), 1, "{fmt}");
+        }
     }
 
     // The dashboard decodes each record by the widths its definition
     // lists, so every width must reach it under its own name.
     #[test]
-    fn the_event_catalog_lists_every_definition_with_its_argument_widths() {
-        ubos_events::set_catalogs(&CATALOGS[..1], &CATALOGS[1..]);
+    fn the_event_catalog_lists_a_definition_with_its_argument_widths() {
         let (status, response) = get("/api/system/events/catalog");
         assert_eq!(status, 200);
-        assert_eq!(
-            chunked_body(&response),
-            "[{\"code\":7,\"sev\":\"warn\",\
-             \"fmt\":\"every width {} {} {} {} {} {} {} {} {} {} {}\",\
-             \"args\":[\"u8\",\"u16\",\"u32\",\"i8\",\"i16\",\"i32\",\"temperature\",\
-             \"frequency\",\"voltage\",\"power\",\"efficiency\"]},\
-             {\"code\":8,\"sev\":\"error\",\"fmt\":\"no argument\",\"args\":[]}]"
+        assert!(
+            chunked_body(&response).contains(
+                "{\"code\":7,\"sev\":\"warn\",\
+                 \"fmt\":\"every width {} {} {} {} {} {} {} {} {} {} {}\",\
+                 \"args\":[\"u8\",\"u16\",\"u32\",\"i8\",\"i16\",\"i32\",\"temperature\",\
+                 \"frequency\",\"voltage\",\"power\",\"efficiency\"]}"
+            ),
+            "{}",
+            EVERY_WIDTH.fmt
         );
     }
 }
