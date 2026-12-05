@@ -356,7 +356,7 @@ struct Poll {
     failed_status_reads: u8,
     /// Set from a failed pulse to the next good one, so a heartbeat that
     /// stays down is recorded once.
-    heartbeat_failed: bool,
+    heartbeat_lost: bool,
     /// Cleared once the driver reports itself terminated, which it never
     /// recovers from.
     live: bool,
@@ -396,7 +396,7 @@ impl<P: Psu> PowerSupply<P> {
             status: StatusFlags::default(),
             status_hold: self.driver.status_hold(),
             failed_status_reads: 0,
-            heartbeat_failed: false,
+            heartbeat_lost: false,
             live: true,
             model_settled: false,
         };
@@ -586,12 +586,12 @@ impl Poll {
 
     /// Record the result of a pulse, on the edges alone.
     fn record_heartbeat(&mut self, failure: Option<PsuFailure>) {
-        match (failure, self.heartbeat_failed) {
-            (Some(cause), false) => crate::events::psu_heartbeat_failed(cause),
+        match (failure, self.heartbeat_lost) {
+            (Some(cause), false) => crate::events::psu_heartbeat_lost(cause),
             (None, true) => crate::events::psu_heartbeat_restored(),
             _ => {}
         }
-        self.heartbeat_failed = failure.is_some();
+        self.heartbeat_lost = failure.is_some();
     }
 
     /// Record the status a poll read: push its gauges, record a fault

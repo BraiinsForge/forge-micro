@@ -218,7 +218,7 @@ fn fresh_poll() -> Poll {
         status: StatusFlags::default(),
         status_hold: StatusHold::WhileReported,
         failed_status_reads: 0,
-        heartbeat_failed: false,
+        heartbeat_lost: false,
         live: true,
         model_settled: false,
     }
@@ -517,7 +517,7 @@ rusty_fork_test! {
         let (driver, psu, _, mut runner) = fake_supply();
         ubos_events::test_util::install();
         let failed = (
-            ubos_events::const_fnv1a("psu_heartbeat_failed"),
+            ubos_events::const_fnv1a("psu_heartbeat_lost"),
             crate::PsuFailure::OutOfRange.code(),
         );
         driver.heartbeat_interval.set(Some(HEARTBEAT_INTERVAL));
