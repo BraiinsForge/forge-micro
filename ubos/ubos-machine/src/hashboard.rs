@@ -51,7 +51,7 @@ use core::ops::RangeInclusive;
 use ubos_asic::{ChainTopology, Chip, ChipDescriptor};
 use ubos_config::{
     DefaultTuning, HashboardDefaults, MiningBounds, MiningInfo, PidTarget, Source, Statistic,
-    TemperatureDescriptor, TunerInfo,
+    TemperatureDescriptor, ThermalInfo, TunerInfo,
 };
 use ubos_core::index::ChipAddress;
 use ubos_core::units::{Efficiency, FanPwm, Frequency, Power, Temperature, Voltage};
@@ -183,6 +183,62 @@ impl HashboardDescriptor {
             bounds,
             default_tuning,
         )
+    }
+
+    /// The thermal info of this hashboard, which serves a dangerous range
+    /// for each kind of reading that [`HashboardDefaults::dangerous`]
+    /// names. Each firmware crate builds its `THERMAL_INFO` const from
+    /// this.
+    ///
+    /// # Panics
+    ///
+    /// As [`Self::assert_kinds_match_sensors`] does, so a board whose
+    /// sensor table and kinds disagree does not build.
+    #[must_use]
+    pub const fn thermal_info(&self) -> ThermalInfo {
+        self.assert_kinds_match_sensors();
+        ubos_config::thermal_info(&self.defaults.dangerous)
+    }
+
+    /// Checks the sensor table against the kinds that
+    /// [`HashboardDefaults::dangerous`] names, so the thermal loop judges
+    /// each reading against a limit of its own kind.
+    ///
+    /// # Panics
+    ///
+    /// A hashboard sensor is in the table and the hashboard limit is
+    /// absent, or the reverse, or a chip diode is in the table and the
+    /// chip limit is absent.
+    const fn assert_kinds_match_sensors(&self) {
+        let mut hashboard = false;
+        let mut chip = false;
+        let mut sensor = 0;
+        while sensor < self.temp.len() {
+            let sources = self.temp[sensor].sources();
+            let mut channel = 0;
+            while channel < sources.len() {
+                if let Some(source) = sources[channel] {
+                    match source.kind() {
+                        Some(Source::Hashboard) => hashboard = true,
+                        Some(Source::Chip) => chip = true,
+                        None => {}
+                    }
+                }
+                channel += 1;
+            }
+            sensor += 1;
+        }
+        let kinds = &self.defaults.dangerous;
+        assert!(
+            hashboard == kinds.hashboard.is_some(),
+            "BUG: a hashboard sensor is in the table exactly when the hashboard has a dangerous hashboard temperature"
+        );
+        // A chain driver can read the die of each chip with no sensor in
+        // the table, so a chip limit needs no chip source.
+        assert!(
+            !chip || kinds.chip.is_some(),
+            "BUG: a chip diode is in the table, but the hashboard has no dangerous chip temperature"
+        );
     }
 }
 

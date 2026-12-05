@@ -4480,7 +4480,6 @@ dependencies = [
  "ubos-eeprom",
  "ubos-psu",
  "ubos-temperature",
- "ubos-thermal",
 ]
 
 [[package]]

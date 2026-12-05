@@ -17,54 +17,58 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! Every machine has a stop threshold for exactly the kinds of reading its
-//! sensor table takes, so the thermal loop judges each reading against a
-//! threshold of its own kind.
-
-use ubos_temperature::SensorDescriptor;
-use ubos_thermal::TempSource;
+//! Every machine names a cooling setpoint of a kind that it has a stop
+//! threshold for, so its default target follows a kind that it reads.
 
 use super::*;
 use crate::control_board::CONTROL_BOARD_FORGE_AXE;
 use crate::forge_axe::FORGE_AXE_PSU;
 
-/// What each channel of `sensor` measures.
-fn sources(sensor: &SensorDescriptor) -> [Option<TempSource>; 5] {
-    match *sensor {
-        SensorDescriptor::Lm75a(part) => [Some(part.local()), None, None, None, None],
-        SensorDescriptor::Tmp102(part) => [Some(part.local()), None, None, None, None],
-        SensorDescriptor::Tmp461(part) => {
-            [Some(part.local()), Some(part.remote()), None, None, None]
-        }
-        SensorDescriptor::Tmp464(part) => {
-            let [first, second, third, fourth] = part.remote();
-            [Some(part.local()), first, second, third, fourth]
-        }
-    }
+/// Whether `machine` has a threshold for the kind that its cooling
+/// setpoint names.
+fn target_has_a_threshold<Psu: Copy>(machine: &MachineDescriptor<Psu>) -> bool {
+    let defaults = machine.hashboard.defaults;
+    defaults
+        .dangerous
+        .temp(defaults.cooling_target.source)
+        .is_some()
 }
 
-/// Whether `machine` has a threshold for a kind exactly when one of its
-/// sensors reads that kind, and names a cooling setpoint, only for a kind
-/// it has a threshold for, so its default target follows a kind it reads.
-fn kinds_match_sensors<Psu: Copy>(machine: &MachineDescriptor<Psu>) -> bool {
-    let reads =
-        |kind: fn(TempSource) -> bool| machine.sensors().flat_map(sources).flatten().any(kind);
-    let defaults = machine.hashboard.defaults;
-    let dangerous = defaults.dangerous;
-    dangerous.chip.is_some() == reads(|source| matches!(source, TempSource::Chip { .. }))
-        && dangerous.hashboard.is_some()
-            == reads(|source| matches!(source, TempSource::Hashboard { .. }))
-        && dangerous.temp(defaults.cooling_target.source).is_some()
+#[test]
+fn every_machine_has_a_threshold_for_the_kind_its_fan_follows() {
+    assert!(target_has_a_threshold(&MINIMINER_RP2040));
+    assert!(target_has_a_threshold(&MINIMINER_RP2350));
+    assert!(target_has_a_threshold(&MINIMINER_BMM_ADAPTER));
+    assert!(target_has_a_threshold(&MINIMINER_ESP32S3));
+    assert!(target_has_a_threshold(&HASHNODE));
+    assert!(target_has_a_threshold(&MachineDescriptor::forge_axe(
+        CONTROL_BOARD_FORGE_AXE,
+        crate::FORGE_AXE_HASHBOARD,
+        FORGE_AXE_PSU,
+    )));
+}
+
+/// Whether `machine` has a threshold for each kind that one of its
+/// sensors reads. The build checks the sensors of the hashboard alone,
+/// and this covers the sensors of the PSU too.
+fn reads_have_thresholds<Psu: Copy>(machine: &MachineDescriptor<Psu>) -> bool {
+    let dangerous = machine.hashboard.defaults.dangerous;
+    machine
+        .sensors()
+        .flat_map(SensorDescriptor::sources)
+        .flatten()
+        .filter_map(|source| source.kind())
+        .all(|kind| dangerous.temp(kind).is_some())
 }
 
 #[test]
 fn every_machine_has_a_threshold_for_each_kind_it_reads() {
-    assert!(kinds_match_sensors(&MINIMINER_RP2040));
-    assert!(kinds_match_sensors(&MINIMINER_RP2350));
-    assert!(kinds_match_sensors(&MINIMINER_BMM_ADAPTER));
-    assert!(kinds_match_sensors(&MINIMINER_ESP32S3));
-    assert!(kinds_match_sensors(&HASHNODE));
-    assert!(kinds_match_sensors(&MachineDescriptor::forge_axe(
+    assert!(reads_have_thresholds(&MINIMINER_RP2040));
+    assert!(reads_have_thresholds(&MINIMINER_RP2350));
+    assert!(reads_have_thresholds(&MINIMINER_BMM_ADAPTER));
+    assert!(reads_have_thresholds(&MINIMINER_ESP32S3));
+    assert!(reads_have_thresholds(&HASHNODE));
+    assert!(reads_have_thresholds(&MachineDescriptor::forge_axe(
         CONTROL_BOARD_FORGE_AXE,
         crate::FORGE_AXE_HASHBOARD,
         FORGE_AXE_PSU,

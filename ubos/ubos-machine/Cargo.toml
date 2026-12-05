@@ -31,7 +31,3 @@ ubos-core        = { workspace = true }
 ubos-eeprom      = { workspace = true }
 ubos-psu         = { workspace = true }
 ubos-temperature = { workspace = true }
-
-[dev-dependencies]
-# The test of the sensor table names the source of a reading.
-ubos-thermal = { workspace = true, default-features = false }
