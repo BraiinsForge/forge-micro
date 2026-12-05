@@ -29,6 +29,9 @@ use embassy_sync::signal::Signal;
 use embassy_sync::watch::{Receiver, Watch};
 use embassy_time::{Duration, Timer};
 use ubos_core::units::Power;
+use ubos_metrics::Metric;
+use ubos_metrics::metric;
+use ubos_metrics::value::Flag;
 
 use crate::stats::Chains;
 
@@ -55,9 +58,10 @@ type ShutdownSignal = Signal<CSMutex, ()>;
 static STATE_WATCH: StateWatch = Watch::new();
 
 /// The accounting of every wired chain, as the consumers outside this
-/// crate read it. The metrics publisher sends it on its ticker, and the
+/// crate read it. The actor of each chain sends the entry of its chain
+/// when it confirms a frequency and at each publish interval, and the
 /// miner sends it when the presence of a chain changes.
-static CHAINS_WATCH: Watch<CSMutex, Chains, 0> = Watch::new();
+pub(crate) static CHAINS_WATCH: Watch<CSMutex, Chains, 0> = Watch::new();
 
 /// The input power a power tuner plans for, `None` while none runs.
 static POWER_TARGET_WATCH: Watch<CSMutex, Option<Power>, 0> = Watch::new();
@@ -106,8 +110,8 @@ impl MiningState {
         matches!(self, Self::Stopped | Self::NoTemperature)
     }
 
-    /// Every state, in lifecycle order. The metrics publisher emits one
-    /// series per entry.
+    /// Every state, in lifecycle order. The miner pushes one series
+    /// per entry.
     pub(crate) const ALL: [Self; 5] = [
         Self::WaitingForPool,
         Self::Starting,
@@ -128,12 +132,14 @@ pub enum Message {
 /// Per-task subscription returned by [`Handle::subscribe`].
 pub type MiningSubscription = Receiver<'static, CSMutex, MiningState, WATCH_CAPACITY>;
 
-/// Send the accounting of every wired chain to the readers of
-/// [`Handle::chains`].
-pub(crate) fn publish_chains() {
-    CHAINS_WATCH
-        .sender()
-        .send(crate::stats::handle().snapshot());
+/// The input power a power tuning plans for, after the miner scaled it to
+/// the present chains. It is zero while no power tuning runs, so a panel
+/// draws the target and its absence on one series.
+pub(crate) fn power_target(target: Option<Power>) -> Metric {
+    metric!(
+        "tuner_power_target_watts",
+        target.unwrap_or(Power::from_mw(0))
+    )
 }
 
 static TAKEN: ubos_core::take_once::TakeOnce = ubos_core::take_once::TakeOnce::new("mining");
@@ -240,9 +246,42 @@ impl Runner {
         STATE_WATCH.sender().send(state);
     }
 
-    /// Publish `target` to the readers of [`Handle::power_target`].
-    pub(crate) fn publish_power_target(&self, target: Option<Power>) {
-        POWER_TARGET_WATCH.sender().send(target);
+    /// Publish `state` the way [`Self::publish`] does, and to the metrics
+    /// store. The state changes seldom, so the miner calls this at each
+    /// change and each series is a constant. `miner_state` has one series
+    /// for each state, 1 on the current one, so a panel can map the sum to
+    /// the phase. The series of the other states go first, so a scrape
+    /// between two pushes never reads two states at 1.
+    pub(crate) async fn publish_state(&self, state: MiningState) {
+        self.publish(state);
+        let others = MiningState::ALL
+            .into_iter()
+            .filter(|candidate| *candidate != state);
+        for candidate in others.chain([state]) {
+            metric!("miner_state", Flag(state == candidate))
+                .label("state", candidate.as_api_str())
+                .constant()
+                .push()
+                .await;
+        }
+    }
+
+    /// Send `target` to the readers of [`Handle::power_target`] and to
+    /// the metrics store. The miner calls it where it scales the target,
+    /// so the series is a constant. It drops the series when the channel
+    /// is full, because the miner scales the target outside any await,
+    /// and the next step of the tuner sends it again.
+    pub(crate) fn publish_power_target(&self, target: Power) {
+        POWER_TARGET_WATCH.sender().send(Some(target));
+        power_target(Some(target)).constant().try_push();
+    }
+
+    /// Send the end of the power target the way
+    /// [`Self::publish_power_target`] sends a target. No step of the tuner
+    /// follows a cut, so the push waits for room in the metrics channel.
+    pub(crate) async fn publish_no_power_target(&self) {
+        POWER_TARGET_WATCH.sender().send(None);
+        power_target(None).constant().push().await;
     }
 
     /// Wait for a shutdown request. The future holds nothing of the runner, so

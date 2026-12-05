@@ -462,11 +462,6 @@ async fn stratum_client_task(stack: Stack<'static>, config_handle: ubos_config::
 }
 
 #[embassy_executor::task]
-async fn miner_metrics_task(mining: MiningHandle) -> ! {
-    ubos_mining::publishers::run_miner_metrics_publisher(mining, 1).await
-}
-
-#[embassy_executor::task]
 async fn pool_weights_task(config_handle: ubos_config::Handle) -> ! {
     ubos_mining::scheduler::run_pool_weights_watcher(&miner_serial::CHAINS, config_handle).await
 }
@@ -533,7 +528,6 @@ fn main() {
         spawner.spawn(ntp_sync_task(stack, net_publisher).expect("BUG: ntp_sync_task token"));
         spawner.spawn(metrics_ingest_task().expect("BUG: metrics_ingest_task token"));
         spawner.spawn(mdns_task(stack).expect("BUG: mdns_task token"));
-        spawner.spawn(miner_metrics_task(mining_handle).expect("BUG: miner_metrics_task token"));
         spawner.spawn(pool_weights_task(config_handle).expect("BUG: pool_weights_task token"));
         let config_storage = FileStorage::new(
             std::env::var_os("UBOS_CONFIG_DIR")

@@ -20,23 +20,26 @@
 //! One chain of the machine: its control surface, its presence, and
 //! its accounting.
 //!
-//! [`ChainHandle`] is the miner's own view of a chain: the serial
-//! actor, the accounting slot, the reset pin and the last enumeration
-//! outcome, walked together through bring-up and teardown. The miner
+//! [`ChainHandle`] is the miner's own view of a chain: the [`Handle`]
+//! and the reset pin, walked together through bring-up and teardown. The miner
 //! applies tuner plans through [`ChainControl`], which the submodule
 //! [`control`] defines. [`presence`] is the pure decision
 //! table the enumeration loop drives. The per-chain accounting the API,
-//! the display and the metrics publisher read is `crate::stats`.
+//! the display and the metrics store receive is `crate::stats`.
 
 use embassy_time::{Duration, Timer};
 use ubos_core::index::HashboardIndex;
 use ubos_core::units::Frequency;
 use ubos_logging::{Debug2Format, error, warn};
+use ubos_metrics::Metric;
+use ubos_metrics::catalog::HASHBOARD_LABEL;
+use ubos_metrics::metric;
+use ubos_metrics::value::Count;
 
 use crate::miner::MinerError;
 use crate::reset::ResetPin;
 pub use crate::serial::Handle;
-use crate::stats::{ChainPresence, ChainStats};
+use crate::stats::ChainPresence;
 
 pub mod control;
 pub mod presence;
@@ -44,6 +47,10 @@ pub mod presence;
 pub(crate) use control::ChainControl;
 
 use presence::Action;
+
+#[cfg(test)]
+#[path = "tests/chain.rs"]
+mod tests;
 
 /// How long a chain is held in reset between two bring-up attempts.
 /// Shorter than `miner::RESET_HOLD`, which settles a whole machine's
@@ -57,26 +64,39 @@ const RETRY_RESET_HOLD: Duration = Duration::from_millis(100);
 /// bring-up.
 const RETRY_SETTLE: Duration = Duration::from_secs(5);
 
-/// One chain's serial actor, accounting, and reset pin, bundled behind
-/// the [`ChainControl`] surface the miner drives.
+/// The chips a chain answered at its last enumeration, which is zero for
+/// a chain that answered none. Grafana divides it by `chips_expected`, and
+/// the verdict on the chain stays in `hashboard_present`.
+fn chips_discovered(chain: u8, found: u8) -> Metric {
+    metric!("chips_discovered", Count(u64::from(found)))
+        .label(HASHBOARD_LABEL, chain)
+        .constant()
+}
+
+/// One chain and its reset pin, bundled behind the [`ChainControl`]
+/// surface the miner drives.
 ///
 /// The reset pin is folded in here because bring-up and teardown always
 /// walk it together with the serial actor. The chain's presence lives in
-/// its [`ChainStats`] and nowhere else: the miner decides it and every
+/// the counters of its [`Handle`] and nowhere else: the miner decides it and every
 /// reader, the miner included, reads it back from there, so what the
 /// tuner ramps and what the API and the thermal loop see can never be
 /// two different answers.
 pub struct ChainHandle<R: ResetPin> {
     pub(crate) chain: &'static Handle,
-    pub(crate) stats: &'static ChainStats,
     pub(crate) reset: R,
 }
 
 impl<R: ResetPin> ChainHandle<R> {
+    /// The counters of this chain.
+    pub(crate) fn stats(&self) -> &crate::stats::ChainStats {
+        self.chain.stats()
+    }
+
     /// True for a chain the most recent enumeration found present, read
     /// from the published accounting.
     pub(crate) fn is_present(&self) -> bool {
-        self.stats.presence().is_present()
+        self.chain.stats().presence().is_present()
     }
 
     /// Reset, enumerate and configure this chain, retrying to the
@@ -95,8 +115,6 @@ impl<R: ResetPin> ChainHandle<R> {
         let mut attempt = 1u8;
         let (presence, found) = loop {
             let _ = self.chain.reset().await;
-            // The reset cleared the presence of the chain.
-            crate::control::publish_chains();
             let found = self.chain.reset_and_enumerate().await;
             // Every attempt, so a chain that came up short of its
             // descriptor is readable from the event log rather than only
@@ -143,11 +161,9 @@ impl<R: ResetPin> ChainHandle<R> {
                 }
             }
         };
-        self.stats.set_presence(presence);
-        crate::control::publish_chains();
-        crate::publishers::chips_discovered(index, found)
-            .push()
-            .await;
+        self.chain.stats().set_presence(presence);
+        self.chain.publish_presence().await;
+        chips_discovered(index, found).push().await;
         match presence {
             ChainPresence::Present { .. } => {}
             ChainPresence::Absent => {

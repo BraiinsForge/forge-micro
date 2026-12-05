@@ -52,7 +52,7 @@ use ubos_core::units::{Power, Voltage};
 use ubos_psu::{Error as PsuError, PowerSupply, PsuDriver, StatusFlags, VoltageSource};
 use ubos_tuner::{Plan, Readings};
 
-use crate::stats::{ChainPresence, ChainStats, ChainStatsHandle};
+use crate::stats::ChainPresence;
 use embassy_futures::block_on;
 use embassy_futures::join::{join, join3};
 use ubos_asic::{ChainDriver, ChipDescriptor, ChipError};
@@ -274,13 +274,11 @@ impl serial_baudrate::BaudRate for QuietSerial {
 }
 
 /// One chain's worth of test fixture: a `chain::Handle` actor backed by
-/// `BringUpDriver`, its `ChainHandle` wired to a `LoggingResetPin` and
-/// a caller-owned `ChainStats` slot, and the `AsicSession` `run`
-/// needs.
+/// `BringUpDriver`, its `ChainHandle` wired to a `LoggingResetPin`,
+/// and the `AsicSession` `run` needs.
 struct ChainFixture {
     chain: &'static chain::Handle,
     session: &'static AsicSession<1>,
-    stats: &'static ChainStats,
 }
 
 /// Run `ChainHandle::bring_up` against `fixture`'s actor, driving the actor's
@@ -299,7 +297,6 @@ fn run_bring_up_chain(
     critical_section::with(|_| {
         let mut chain = ChainHandle {
             chain: fixture.chain,
-            stats: fixture.stats,
             reset: LoggingResetPin::new(),
         };
         let bring_up = async {
@@ -307,14 +304,13 @@ fn run_bring_up_chain(
             let terminate_result = fixture.chain.terminate().await;
             assert!(matches!(terminate_result, Ok(())));
         };
-        let run = fixture.chain.run_with(
+        let run = fixture.chain.run(
             crate::fixture::park(),
             QuietSerial,
             fixture.session,
             &BMM101_HASHBOARD,
             driver,
             NoWork,
-            fixture.stats,
         );
         let ((), run_result) = block_on(join(bring_up, run));
         assert!(matches!(run_result, Ok(())));
@@ -327,21 +323,18 @@ rusty_fork_test! {
     fn a_chain_answering_the_expected_count_becomes_present_and_stays_out_of_reset() {
         static CHAIN: chain::Handle = chain::Handle::new(HashboardIndex(0), 1);
         static SESSION: AsicSession<1> = AsicSession::new();
-        static STATS: [ChainStats; 1] = [ChainStats::new()];
-        static ACTIVE: AtomicU8 = AtomicU8::new(1);
 
         const EXPECTED: u8 = 4;
         let fixture = ChainFixture {
             chain: &CHAIN,
             session: &SESSION,
-            stats: ChainStatsHandle::new(&STATS, &ACTIVE).chain(HashboardIndex(0)),
         };
         let driver = BringUpDriver::new(&[EXPECTED]);
 
         let chain = run_bring_up_chain(&fixture, driver, EXPECTED);
 
         assert_eq!(
-            fixture.stats.presence(),
+            fixture.chain.stats().presence(),
             ChainPresence::Present { chips: EXPECTED }
         );
         assert!(
@@ -356,20 +349,17 @@ rusty_fork_test! {
     fn a_chain_answering_zero_chips_is_retried_to_the_budget_then_absent_and_left_in_reset() {
         static CHAIN: chain::Handle = chain::Handle::new(HashboardIndex(0), 1);
         static SESSION: AsicSession<1> = AsicSession::new();
-        static STATS: [ChainStats; 1] = [ChainStats::new()];
-        static ACTIVE: AtomicU8 = AtomicU8::new(1);
 
         const EXPECTED: u8 = 4;
         let fixture = ChainFixture {
             chain: &CHAIN,
             session: &SESSION,
-            stats: ChainStatsHandle::new(&STATS, &ACTIVE).chain(HashboardIndex(0)),
         };
         let driver = BringUpDriver::new(&[0]);
 
         let chain = run_bring_up_chain(&fixture, driver, EXPECTED);
 
-        assert_eq!(fixture.stats.presence(), ChainPresence::Absent);
+        assert_eq!(fixture.chain.stats().presence(), ChainPresence::Absent);
         assert_eq!(
             chain.reset.log.as_slice(),
             &[
@@ -389,22 +379,19 @@ rusty_fork_test! {
     fn a_wrong_non_zero_count_is_retried_up_to_the_attempt_budget_then_faulted_and_left_in_reset() {
         static CHAIN: chain::Handle = chain::Handle::new(HashboardIndex(0), 1);
         static SESSION: AsicSession<1> = AsicSession::new();
-        static STATS: [ChainStats; 1] = [ChainStats::new()];
-        static ACTIVE: AtomicU8 = AtomicU8::new(1);
 
         const EXPECTED: u8 = 4;
         const WRONG: u8 = 2;
         let fixture = ChainFixture {
             chain: &CHAIN,
             session: &SESSION,
-            stats: ChainStatsHandle::new(&STATS, &ACTIVE).chain(HashboardIndex(0)),
         };
         let driver = BringUpDriver::new(&[WRONG]);
 
         let chain = run_bring_up_chain(&fixture, driver, EXPECTED);
 
         assert_eq!(
-            fixture.stats.presence(),
+            fixture.chain.stats().presence(),
             ChainPresence::Faulted { found: WRONG }
         );
         // Every attempt but the last is followed by a reset pulse, and the
@@ -428,21 +415,18 @@ rusty_fork_test! {
     fn a_refused_configure_spends_the_same_budget_and_ends_faulted_with_the_expected_count() {
         static CHAIN: chain::Handle = chain::Handle::new(HashboardIndex(0), 1);
         static SESSION: AsicSession<1> = AsicSession::new();
-        static STATS: [ChainStats; 1] = [ChainStats::new()];
-        static ACTIVE: AtomicU8 = AtomicU8::new(1);
 
         const EXPECTED: u8 = 4;
         let fixture = ChainFixture {
             chain: &CHAIN,
             session: &SESSION,
-            stats: ChainStatsHandle::new(&STATS, &ACTIVE).chain(HashboardIndex(0)),
         };
         let driver = BringUpDriver::new(&[EXPECTED]).with_configure_err();
 
         let chain = run_bring_up_chain(&fixture, driver, EXPECTED);
 
         assert_eq!(
-            fixture.stats.presence(),
+            fixture.chain.stats().presence(),
             ChainPresence::Faulted { found: EXPECTED }
         );
         assert_eq!(
@@ -462,14 +446,11 @@ rusty_fork_test! {
     fn a_chain_whose_pvt_sweep_reads_nothing_is_faulted_rather_than_present() {
         static CHAIN: chain::Handle = chain::Handle::new(HashboardIndex(0), 1);
         static SESSION: AsicSession<1> = AsicSession::new();
-        static STATS: [ChainStats; 1] = [ChainStats::new()];
-        static ACTIVE: AtomicU8 = AtomicU8::new(1);
 
         const EXPECTED: u8 = 4;
         let fixture = ChainFixture {
             chain: &CHAIN,
             session: &SESSION,
-            stats: ChainStatsHandle::new(&STATS, &ACTIVE).chain(HashboardIndex(0)),
         };
         // The chain enumerates its full count and takes its configuration;
         // only the temperature read answers nothing.
@@ -478,7 +459,7 @@ rusty_fork_test! {
         let chain = run_bring_up_chain(&fixture, driver, EXPECTED);
 
         assert_eq!(
-            fixture.stats.presence(),
+            fixture.chain.stats().presence(),
             ChainPresence::Faulted { found: EXPECTED },
             "a chain with no reading behind it must not reach the ramp"
         );
@@ -499,15 +480,12 @@ rusty_fork_test! {
     fn between_two_attempts_the_chains_reset_is_pulsed_enter_then_exit() {
         static CHAIN: chain::Handle = chain::Handle::new(HashboardIndex(0), 1);
         static SESSION: AsicSession<1> = AsicSession::new();
-        static STATS: [ChainStats; 1] = [ChainStats::new()];
-        static ACTIVE: AtomicU8 = AtomicU8::new(1);
 
         const EXPECTED: u8 = 4;
         const WRONG: u8 = 2;
         let fixture = ChainFixture {
             chain: &CHAIN,
             session: &SESSION,
-            stats: ChainStatsHandle::new(&STATS, &ACTIVE).chain(HashboardIndex(0)),
         };
         let driver = BringUpDriver::new(&[WRONG]);
 
@@ -532,8 +510,6 @@ rusty_fork_test! {
             static CHAIN_A: chain::Handle = chain::Handle::new(HashboardIndex(0), 2);
             static CHAIN_B: chain::Handle = chain::Handle::new(HashboardIndex(1), 2);
             static SESSION: AsicSession<1, 2> = AsicSession::new();
-            static STATS: [ChainStats; 2] = [ChainStats::new(), ChainStats::new()];
-            static ACTIVE: AtomicU8 = AtomicU8::new(2);
             static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
             let (psu_driver, psu) = test_psu(TestPsu {
                 mining: mining_handle(),
@@ -541,15 +517,10 @@ rusty_fork_test! {
                 disable_fails: false,
                 behavior: Cell::new(VoltageWrite::Succeed),
             });
-            let stats_handle = ChainStatsHandle::new(&STATS, &ACTIVE);
             let mut miner = test_miner::<crate::tuner::Tuners, 2>(
                 psu_driver,
                     psu,
                 [&CHAIN_A, &CHAIN_B],
-                [
-                    stats_handle.chain(HashboardIndex(0)),
-                    stats_handle.chain(HashboardIndex(1)),
-                ],
             );
             let mut subscription = test_config().0;
 
@@ -563,23 +534,21 @@ rusty_fork_test! {
                 assert!(matches!(terminate_b, Ok(())));
                 bring_up_outcome
             };
-            let run_a = CHAIN_A.run_with(
+            let run_a = CHAIN_A.run(
                 crate::fixture::park(),
                 QuietSerial,
                 &SESSION,
                 &BMM101_HASHBOARD,
                 BringUpDriver::new(&[0]),
                 NoWork,
-                stats_handle.chain(HashboardIndex(0)),
             );
-            let run_b = CHAIN_B.run_with(
+            let run_b = CHAIN_B.run(
                 crate::fixture::park(),
                 QuietSerial,
                 &SESSION,
                 &BMM101_HASHBOARD,
                 BringUpDriver::new(&[0]),
                 NoWork,
-                stats_handle.chain(HashboardIndex(1)),
             );
 
             let (bring_up_outcome, primary_run, secondary_run) =
@@ -599,8 +568,6 @@ rusty_fork_test! {
     #[test]
     fn empty_cycles_spend_the_outer_budget_and_a_good_cycle_starts_it_again() {
         static CHAIN: chain::Handle = chain::Handle::new(HashboardIndex(0), 1);
-        static STATS: [ChainStats; 1] = [ChainStats::new()];
-        static ACTIVE: AtomicU8 = AtomicU8::new(1);
 
         static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
         let (psu_driver, psu) = test_psu(TestPsu {
@@ -609,12 +576,10 @@ rusty_fork_test! {
             disable_fails: false,
             behavior: Cell::new(VoltageWrite::Succeed),
         });
-        let stats_handle = ChainStatsHandle::new(&STATS, &ACTIVE);
         let mut miner = test_miner::<crate::tuner::Tuners, 1>(
             psu_driver,
                     psu,
             [&CHAIN],
-            [stats_handle.chain(HashboardIndex(0))],
         );
 
         for cycle in 1..super::BRING_UP_CYCLES {
@@ -645,8 +610,6 @@ rusty_fork_test! {
             static CHAIN_A: chain::Handle = chain::Handle::new(HashboardIndex(0), 2);
             static CHAIN_B: chain::Handle = chain::Handle::new(HashboardIndex(1), 2);
             static SESSION: AsicSession<1, 2> = AsicSession::new();
-            static STATS: [ChainStats; 2] = [ChainStats::new(), ChainStats::new()];
-            static ACTIVE: AtomicU8 = AtomicU8::new(2);
             static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
             const EXPECTED: u8 = BMM101_HASHBOARD.num_chips;
             let (psu_driver, psu) = test_psu(TestPsu {
@@ -655,15 +618,10 @@ rusty_fork_test! {
                 disable_fails: false,
                 behavior: Cell::new(VoltageWrite::Succeed),
             });
-            let stats_handle = ChainStatsHandle::new(&STATS, &ACTIVE);
             let mut miner = test_miner::<crate::tuner::Tuners, 2>(
                 psu_driver,
                     psu,
                 [&CHAIN_A, &CHAIN_B],
-                [
-                    stats_handle.chain(HashboardIndex(0)),
-                    stats_handle.chain(HashboardIndex(1)),
-                ],
             );
             let mut subscription = test_config().0;
 
@@ -678,23 +636,21 @@ rusty_fork_test! {
                 bring_up_outcome
             };
             // chain::Handle A comes up present; chain B stays absent.
-            let run_a = CHAIN_A.run_with(
+            let run_a = CHAIN_A.run(
                 crate::fixture::park(),
                 QuietSerial,
                 &SESSION,
                 &BMM101_HASHBOARD,
                 BringUpDriver::new(&[EXPECTED]),
                 NoWork,
-                stats_handle.chain(HashboardIndex(0)),
             );
-            let run_b = CHAIN_B.run_with(
+            let run_b = CHAIN_B.run(
                 crate::fixture::park(),
                 QuietSerial,
                 &SESSION,
                 &BMM101_HASHBOARD,
                 BringUpDriver::new(&[0]),
                 NoWork,
-                stats_handle.chain(HashboardIndex(1)),
             );
 
             let (bring_up_outcome, primary_run, secondary_run) =
@@ -706,11 +662,11 @@ rusty_fork_test! {
                 Some(MinerState::AwaitTemperature(_))
             ));
             assert_eq!(
-                stats_handle.chain(HashboardIndex(0)).presence(),
+                CHAIN_A.stats().presence(),
                 ChainPresence::Present { chips: EXPECTED }
             );
             assert_eq!(
-                stats_handle.chain(HashboardIndex(1)).presence(),
+                CHAIN_B.stats().presence(),
                 ChainPresence::Absent
             );
         });
@@ -943,7 +899,6 @@ fn test_miner<T: MachineTuner<CHAINS, PlatformReadings = ()>, const CHAINS: usiz
     psu_driver: &'static TestPsu,
     psu: &'static TestSupply,
     chains: [&'static chain::Handle; CHAINS],
-    stats: [&'static ChainStats; CHAINS],
 ) -> TestMiner<T, CHAINS> {
     Miner {
         psu_handle: psu.handle,
@@ -954,7 +909,6 @@ fn test_miner<T: MachineTuner<CHAINS, PlatformReadings = ()>, const CHAINS: usiz
         })),
         chains: core::array::from_fn(|index| ChainHandle {
             chain: chains[index],
-            stats: stats[index],
             reset: LoggingResetPin::new(),
         }),
         read_platform: || (),
@@ -1016,7 +970,6 @@ rusty_fork_test! {
             static A: chain::Handle = chain::Handle::new(HashboardIndex(0), 3);
             static ABSENT: chain::Handle = chain::Handle::new(HashboardIndex(1), 3);
             static B: chain::Handle = chain::Handle::new(HashboardIndex(2), 3);
-            static STATS: [ChainStats; 3] = [const { ChainStats::new() }; 3];
             static SESSION: AsicSession<1, 3> = AsicSession::new();
             static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
             let (psu_driver, psu) = test_psu(TestPsu {
@@ -1025,12 +978,12 @@ rusty_fork_test! {
                 disable_fails: false,
                 behavior: Cell::new(VoltageWrite::Succeed),
             });
-            let mut miner = test_miner(psu_driver, psu, [&A, &ABSENT, &B], STATS.each_ref());
-            STATS[0].set_presence(ChainPresence::Present { chips: 4 });
-            STATS[1].set_presence(ChainPresence::Absent);
-            STATS[2].set_presence(ChainPresence::Present { chips: 4 });
-            STATS[0].set_frequency(Frequency::from_mhz(600));
-            STATS[2].set_frequency(Frequency::from_mhz(100));
+            let mut miner = test_miner(psu_driver, psu, [&A, &ABSENT, &B]);
+            A.stats().set_presence(ChainPresence::Present { chips: 4 });
+            ABSENT.stats().set_presence(ChainPresence::Absent);
+            B.stats().set_presence(ChainPresence::Present { chips: 4 });
+            A.stats().set_frequency(Frequency::from_mhz(600));
+            B.stats().set_frequency(Frequency::from_mhz(100));
             let refused = Frequency::from_mhz(300);
             let driver = |chain| BringUpDriver {
                 plan_log: Some((chain, &LOG)),
@@ -1076,23 +1029,21 @@ rusty_fork_test! {
                 A.terminate().await.expect("actor terminates");
                 B.terminate().await.expect("actor terminates");
             };
-            let run_a = A.run_with(
+            let run_a = A.run(
                 crate::fixture::park(),
                 QuietSerial,
                 &SESSION,
                 &BMM101_HASHBOARD,
                 driver(0),
                 NoWork,
-                &STATS[0],
             );
-            let run_b = B.run_with(
+            let run_b = B.run(
                 crate::fixture::park(),
                 QuietSerial,
                 &SESSION,
                 &BMM101_HASHBOARD,
                 driver(2),
                 NoWork,
-                &STATS[2],
             );
             let outcome = block_on_with(
                 psu,
@@ -1208,7 +1159,6 @@ rusty_fork_test! {
         static A: chain::Handle = chain::Handle::new(HashboardIndex(0), 3);
         static B: chain::Handle = chain::Handle::new(HashboardIndex(1), 3);
         static C: chain::Handle = chain::Handle::new(HashboardIndex(2), 3);
-        static STATS: [ChainStats; 3] = [const { ChainStats::new() }; 3];
         static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
         let (psu_driver, psu) = test_psu(TestPsu {
             mining: mining_handle(),
@@ -1216,12 +1166,7 @@ rusty_fork_test! {
             disable_fails: false,
             behavior: Cell::new(VoltageWrite::Succeed),
         });
-        let miner = test_miner::<crate::tuner::Tuners, 3>(
-            psu_driver,
-            psu,
-            [&A, &B, &C],
-            STATS.each_ref(),
-        );
+        let miner = test_miner::<crate::tuner::Tuners, 3>(psu_driver, psu, [&A, &B, &C]);
         assert_eq!(miner.expected_chains(), 3);
         let power = Power::from_mw(900_000);
 

@@ -136,6 +136,15 @@ impl HashrateEstimator {
         let missed = (stale_ms - BUCKET_MS) / BUCKET_MS;
         Hashrate::from_hps(decay_silent(stored, missed))
     }
+
+    /// Drop the smoothed rate and the open bucket. The actor that
+    /// records the shares calls it when it stops, because the decay
+    /// runs only at a read and a published rate has no later read.
+    pub fn stop(&self) {
+        self.ewma.store(0, Ordering::Relaxed);
+        self.bucket_hashes.store(0, Ordering::Relaxed);
+        self.bucket_primed.store(false, Ordering::Relaxed);
+    }
 }
 
 impl Default for HashrateEstimator {

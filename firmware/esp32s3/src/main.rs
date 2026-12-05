@@ -104,8 +104,6 @@ ubos_esp32::cpu_load_task!(2);
 
 ubos_mining::pool_weights_task!(&mining::CHAINS);
 
-ubos_mining::miner_metrics_task!(POOL_SLOTS);
-
 struct McuTempSensor {
     tsens: esp32s3_tsens::Tsens<'static>,
     thermal: ubos_thermal::Handle,
@@ -446,8 +444,6 @@ async fn boot(spawner: Spawner) {
         handles.net,
         handles.mining
     )));
-
-    spawner.spawn(unwrap!(miner_metrics_task(handles.mining)));
 
     {
         static I2C0_BUS: StaticCell<i2c::Bus> = StaticCell::new();

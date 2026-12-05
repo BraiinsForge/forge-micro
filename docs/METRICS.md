@@ -30,7 +30,8 @@ The kind of the metric selects the call:
 - A constant uses `Metric::push`, which waits. A constant never
   expires and no ticker pushes it again, so a dropped constant stays
   lost. A count is the exception. Its next push carries the full count,
-  so it can use `Metric::try_push`.
+  so it can use `Metric::try_push`. A constant that a ticker also sends
+  is the second exception, because the next interval sends it again.
 - `Metric::try_push` does not yield, so the ingest task cannot run
   during a burst. A loop that pushes more than one series for each
   chain calls `ubos_metrics::metrics::yield_to_ingest` after each chain. A
@@ -397,7 +398,7 @@ other joins the values of two moments.
 
 `tuner_power_target_watts` is the input power that a power tuning plans
 for, after the miner scaled it to the present chains. The code is in
-`ubos/ubos-mining/src/publishers.rs`. The series reads 0 while no power
+`ubos/ubos-mining/src/control.rs`. The series reads 0 while no power
 tuning runs: under a fixed tuning, and while the rail is cut. A panel
 compares it with `psu_power_watts{type="input"}`.
 
@@ -409,7 +410,8 @@ supply: `current_limit`, `thermal_shutdown`, `overvoltage` and
 
 `miner_state{state="..."}` carries one series per `MiningState`,
 spelled as `MiningState::as_api_str` does; the current state reads 1
-and the others 0, and every series reads 0 before the first publish.
+and the others 0. The miner pushes every series as a constant at each
+change of its state, so no series exists before its first state.
 `miner_state{state="running"}` becomes 1 after present chains start
 to receive work.
 `miner_state{state="noTemperature"}` reads 1 while the miner holds the
@@ -561,7 +563,7 @@ and when they leave the exposition.
 ## Per-pool series
 
 Code: `ubos/stratum-client/src/asic_session.rs`,
-`ubos/ubos-mining/src/publishers.rs`.
+`ubos/ubos-mining/src/serial.rs`.
 
 A board runs one stratum session for each configured pool slot. Every
 series here carries the slot in a label, `pool="0"`, `pool="1"`, and
@@ -593,7 +595,7 @@ pushing its last counts every 2 s, and its difficulty as `0`.
   the first target of the next session.
 - `pool_reconnects{pool=...}` — reconnect attempts.
 
-The miner metrics task pushes one more series, and no stratum session
+The actor of each chain pushes one more series, and no stratum session
 writes it:
 
 - `pool_work_shares{hashboard=...,pool=...}` — chip shares
@@ -617,14 +619,26 @@ There are no unlabelled duplicates of these series. A board total is
 
 ## Per-hashboard series
 
-Code: `ubos/ubos-mining/src/publishers.rs`.
+Code: `ubos/ubos-mining/src/serial.rs`, `ubos/ubos-mining/src/chain.rs`.
 
-Five series are labelled `hashboard="i"`. Each is pushed once for each
-chain the machine wired up, which `ChainStatsHandle::chain_count`
-reports. The unused slots of the `MAX_CHAINS`-sized table are never
-published, and no per-hashboard series is pushed before the miner
-metrics task starts. The one exception is `chips_discovered`, a constant
-that bring-up of the chain pushes, as "Machine facts" says:
+Five series are labelled `hashboard="i"`, and each chain pushes its
+own. `hashboard_present` and `frequency_hertz` change seldom, so each is
+a constant that its writer pushes on each change: the miner where it
+decides the presence, and the actor of the chain where it confirms a
+frequency. The actor pushes the other series every two seconds, because
+a chain counts a share far too often for a push on each change. It
+also pushes them when it starts, when it resets the chain and when it
+stops. A parked or stopped actor pushes nothing more, so it pushes a
+hashrate of zero. An actor that parks pushes that series alone, because
+every chain parks at the same moment and the ingest task does not run
+then, and it keeps its estimate, because a park can end after one flash
+write. The actor must not wait for the ingest task, because an actor
+that waits cannot park. Thus it pushes with `Metric::try_push`, and it
+sends the two constants again with the other series, so the next
+interval repairs a constant that a full channel dropped. Each chain has
+its own phase in the two seconds, so the chains of a machine do not
+push in one burst. `chips_discovered` is a constant that bring-up of
+the chain pushes, as "Machine facts" says:
 
 - `hashboard_present` — 1 when `ChainStats::presence()` is `Present`,
   0 otherwise (absent, faulted, or not yet enumerated).
@@ -664,7 +678,7 @@ series.
 
 ## Machine facts
 
-Code: `ubos/ubos-mining/src/publishers.rs`, `ubos/ubos-metrics/src/metrics.rs`.
+Code: `ubos/ubos-mining/src/miner.rs`, `ubos/ubos-metrics/src/metrics.rs`.
 
 Five series state a fact that does not change while the machine runs.
 Each is a constant, so it has no timestamp and it does not expire. The
@@ -719,8 +733,9 @@ when solutions stop arriving. Each board hashboard chain owns one
 estimator, inside that chain's `ChainStats`; the ubos-mining serial
 actor calls `record_share` on its own chain's `ChainStats` for every
 chip solution it consumes.
-The miner publishes a snapshot of every chain on its metrics ticker,
-and a consumer reads it through `ubos_mining::Handle::chains`.
+The actor of each chain publishes the snapshot of its chain at each
+publish interval, and a consumer reads the snapshot of every chain
+through `ubos_mining::Handle::chains`.
 `Chains::machine_hashrate` and `Chains::machine_share_count` add the
 chains of that snapshot. The REST API and the OLED display show those
 totals.

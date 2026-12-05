@@ -55,6 +55,7 @@ use crate::registry::WorkRegistry;
 use embassy_futures::block_on;
 use embassy_futures::join::join;
 use embassy_futures::yield_now;
+use rusty_fork::rusty_fork_test;
 use stratum_client::AsicSession;
 use ubos_config::DEVFEE;
 
@@ -874,6 +875,33 @@ fn set_frequency_replies_with_a_unit_result_on_success() {
     assert!(matches!(reply, Reply::Freq(Ok(()))));
 }
 
+// The test takes the one mining handle, so it runs in a process of its
+// own.
+rusty_fork_test! {
+    #[test]
+    fn a_confirmed_frequency_reaches_the_readers_at_once() {
+        static TABLE: [Handle; 1] = Handle::table();
+        let (_runner, mining) = crate::Handle::take();
+        CHAINS_WATCH.sender().send([TABLE[0].snapshot()].into_iter().collect());
+        let mut state = CommandState::new();
+        let mut driver = StubDriver::new(POLL, 0);
+
+        let reply = run_command(
+            &TABLE[0],
+            SerialMessage::SetFrequency(Frequency::from_mhz(400)),
+            &mut driver,
+            &mut state,
+            TABLE[0].stats(),
+        );
+
+        assert!(matches!(reply, Reply::Freq(Ok(()))));
+        let chains = mining.chains();
+        let published: std::vec::Vec<_> = chains.iter().collect();
+        assert_eq!(published.len(), 1);
+        assert_eq!(published[0].frequency, Frequency::from_mhz(400));
+    }
+}
+
 #[test]
 fn set_frequency_propagates_the_drivers_unsupported_frequency_error() {
     let chain = Handle::new(HashboardIndex(0), 1);
@@ -1316,14 +1344,13 @@ fn read_of_zero_bytes_ends_the_run_and_the_same_actor_serves_a_later_command() {
         let scheduler = Pinned::new(0);
         let serial = ScriptedSerial::new(ReadStep::Eof);
 
-        let result = block_on(chain.run_with(
+        let result = block_on(chain.run(
             crate::fixture::park(),
             serial,
             &SESSION,
             &BMM101_HASHBOARD,
             driver,
             scheduler,
-            &TEST_STATS,
         ));
 
         assert!(
@@ -1345,14 +1372,13 @@ fn read_of_zero_bytes_ends_the_run_and_the_same_actor_serves_a_later_command() {
 
         let (terminate_result, run_result) = block_on(join(
             chain.terminate(),
-            chain.run_with(
+            chain.run(
                 crate::fixture::park(),
                 serial,
                 &SESSION,
                 &BMM101_HASHBOARD,
                 driver,
                 scheduler,
-                &TEST_STATS,
             ),
         ));
 
@@ -1367,7 +1393,7 @@ fn read_of_zero_bytes_ends_the_run_and_the_same_actor_serves_a_later_command() {
 // that arm on every run.
 #[test]
 fn a_park_wake_without_a_request_leaves_the_idle_worker_serving() {
-    // Serializes with the other `run_with` and park tests; see
+    // Serializes with the other `run` and park tests; see
     // `read_of_zero_bytes_ends_the_run_and_the_same_actor_serves_a_later_command`.
     critical_section::with(|_| {
         static SESSION: AsicSession<1> = AsicSession::new();
@@ -1390,15 +1416,7 @@ fn a_park_wake_without_a_request_leaves_the_idle_worker_serving() {
                 assert!(!park.is_parked());
                 chain.terminate().await
             },
-            chain.run_with(
-                park,
-                serial,
-                &SESSION,
-                &BMM101_HASHBOARD,
-                driver,
-                scheduler,
-                &TEST_STATS,
-            ),
+            chain.run(park, serial, &SESSION, &BMM101_HASHBOARD, driver, scheduler),
         ));
 
         assert!(matches!(terminate_result, Ok(())));
@@ -1428,14 +1446,13 @@ fn read_line_error_recovers_the_parser_and_the_actor_keeps_serving_commands() {
         };
         let (terminate_result, run_result) = block_on(join(
             caller,
-            chain.run_with(
+            chain.run(
                 crate::fixture::park(),
                 serial,
                 &SESSION,
                 &BMM101_HASHBOARD,
                 driver,
                 scheduler,
-                &TEST_STATS,
             ),
         ));
 
@@ -1500,14 +1517,13 @@ fn a_poll_collects_a_solution_through_process_solutions_without_calling_ingest()
 
         let (solution, run_result) = block_on(join(
             caller,
-            chain.run_with(
+            chain.run(
                 crate::fixture::park(),
                 serial,
                 &SESSION,
                 &BMM101_HASHBOARD,
                 driver,
                 scheduler,
-                &TEST_STATS,
             ),
         ));
 
@@ -1578,14 +1594,13 @@ fn run_clamps_a_driver_reporting_more_work_slots_than_the_registry_holds() {
 
         let ((), run_result) = block_on(join(
             caller,
-            chain.run_with(
+            chain.run(
                 crate::fixture::park(),
                 serial,
                 &SESSION,
                 &BMM101_HASHBOARD,
                 driver,
                 scheduler,
-                &TEST_STATS,
             ),
         ));
 
@@ -1656,14 +1671,13 @@ fn published_pool_weights_reach_the_scheduler() {
 
         let ((), run_result) = block_on(join(
             caller,
-            chain.run_with(
+            chain.run(
                 crate::fixture::park(),
                 serial,
                 &SESSION,
                 &BMM101_HASHBOARD,
                 driver,
                 scheduler,
-                &TEST_STATS,
             ),
         ));
 
@@ -1733,14 +1747,13 @@ fn a_command_waits_for_an_in_flight_poll_and_the_solution_survives() {
 
         let (solution, run_result) = block_on(join(
             caller,
-            chain.run_with(
+            chain.run(
                 crate::fixture::park(),
                 serial,
                 &SESSION,
                 &BMM101_HASHBOARD,
                 driver,
                 scheduler,
-                &TEST_STATS,
             ),
         ));
 

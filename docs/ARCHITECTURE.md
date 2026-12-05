@@ -111,10 +111,12 @@ map and the dependency direction.
     miner that the rail is cut, which drops the dies of every chain.
     Mining keeps a second private watch beside `STATE_WATCH`. It
     carries the snapshot of the chains, which the
-    API and the display read through the handle. Two tasks of the crate
-    send it, the metrics publisher on its ticker and the miner when the
-    presence of a chain changes, and both send the snapshot of the one
-    accounting table. A third private watch carries the input power
+    API and the display read through the handle. The actor of each
+    chain sends the entry of its chain when it starts, when it resets
+    the chain, when it confirms a frequency, at each publish interval,
+    when it parks and when it stops. The miner sends the entries of
+    all chains once when it is built, and the entry of a chain when the
+    presence of that chain changes. A third private watch carries the input power
     that a power tuner plans for. The miner alone sends it, at each
     step under a power tuning and when it cuts the rail, and the API
     reads it through the handle.

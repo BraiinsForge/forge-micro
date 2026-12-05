@@ -47,7 +47,6 @@ mod fixture;
 mod hashrate;
 pub mod miner;
 mod park;
-pub mod publishers;
 mod registry;
 pub mod reset;
 pub mod scheduler;

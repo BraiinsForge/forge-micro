@@ -174,8 +174,6 @@ ubos_cooling::cooling_task!(emc2302_1::Fan<i2c::Device>, emc2302_1::Tach<i2c::De
 
 ubos_rp::cpu_load_task!(2);
 
-ubos_mining::miner_metrics_task!(POOL_SLOTS);
-
 #[cfg(feature = "display")]
 type OledDisplay = Sh1106<
     ExclusiveDevice<Spi<'static, SPI1, Async>, Output<'static>, embedded_hal_bus::spi::NoDelay>,
@@ -641,8 +639,6 @@ async fn boot(spawner: Spawner) {
         mdns_hostname,
         machine.control_board
     )));
-
-    spawner.spawn(unwrap!(miner_metrics_task(handles.mining)));
 
     info!("waiting for dhcp");
     let config = net::wait_for_config(stack, runners.net).await;

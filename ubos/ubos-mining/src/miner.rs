@@ -53,11 +53,13 @@ use ubos_cooling::FanDemand;
 use ubos_core::units::{Frequency, Power, Temperature, Voltage};
 use ubos_logging::{Debug2Format, info, warn};
 use ubos_machine::{HashboardDescriptor, MachineDescriptor};
+use ubos_metrics::metric;
+use ubos_metrics::value::Count;
 use ubos_psu::{Error as PsuError, Handle as PsuHandle, PsuFailure};
 use ubos_tuner::{ChainReadings, Plan, Readings};
 
 use crate::chain::{self, ChainControl, ChainHandle};
-use crate::control::{MiningState, Runner};
+use crate::control::{CHAINS_WATCH, MiningState, Runner};
 use crate::reset::ResetPin;
 
 use crate::tuner::MachineTuner;
@@ -78,7 +80,7 @@ const BRING_UP_CYCLES: u8 = 3;
 /// The command channel is bounded, so a deployment that never reads it
 /// blocks every later sender, which is the manager task.
 pub async fn run_idle(runner: Runner) -> ! {
-    runner.publish(MiningState::Stopped);
+    runner.publish_state(MiningState::Stopped).await;
     info!("mining: idle loop active (no chip)");
     loop {
         runner.next_message().await;
@@ -138,8 +140,8 @@ where
     /// mask differently, and two chains would hash the same headers.
     /// Both fire in a release build, because a machine that is wired
     /// wrong must not mine. `CHAINS` above `crate::stats::MAX_CHAINS`,
-    /// which the per-chain accounting table has no slot for, fails to
-    /// compile.
+    /// which a [`crate::stats::Chains`] snapshot has no slot for, fails
+    /// to compile.
     pub fn new(
         psu_handle: PsuHandle,
         cooling: ubos_cooling::Handle,
@@ -159,11 +161,6 @@ where
             machine.num_chains, CHAINS,
             "BUG: the miner is built for another number of chains than the machine has"
         );
-        // Checked before the accounting slots are taken, not after: the
-        // lookup below indexes the table by the actor's own declared
-        // index, so an actor declaring one past the table would panic
-        // inside the slice and never reach the assertion that names the
-        // wiring mistake.
         for (position, (chain, _)) in chains.iter().enumerate() {
             assert_eq!(
                 chain.index().slot(),
@@ -176,16 +173,8 @@ where
                 "BUG: chain {position} wired to a handle that counts another number of chains"
             );
         }
-        let chains = chains.map(|(chain, reset)| ChainHandle {
-            chain,
-            stats: crate::stats::handle().chain(chain.index()),
-            reset,
-        });
-        crate::stats::set_chain_count(CHAINS);
-        // So a reader sees every wired chain before the first tick of
-        // the publisher.
-        crate::control::publish_chains();
-        Self {
+        let chains = chains.map(|(chain, reset)| ChainHandle { chain, reset });
+        let miner = Self {
             psu_handle,
             cooling,
             machine,
@@ -195,7 +184,40 @@ where
             thermal,
             empty_cycles: 0,
             scaled_to_chains: CHAINS,
-        }
+        };
+        // A chain refreshes its entry only after this call published
+        // it.
+        miner.publish_chains();
+        miner
+    }
+
+    /// Send the accounting of every chain of the machine to the readers
+    /// of [`crate::Handle::chains`], in chain order.
+    fn publish_chains(&self) {
+        let chains = self.chains.iter().map(|handle| handle.chain.snapshot());
+        CHAINS_WATCH.sender().send(chains.collect());
+    }
+
+    /// Publish the counts of hashboards, chips and voltage domains the
+    /// machine is built with. One descriptor describes every chain, so the
+    /// series carry no `hashboard` label.
+    async fn publish_machine_facts(&self) {
+        let board = self.board();
+        metric!("chips_expected", Count(u64::from(board.num_chips)))
+            .constant()
+            .push()
+            .await;
+        metric!(
+            "voltage_domains",
+            Count(u64::from(board.num_voltage_domains))
+        )
+        .constant()
+        .push()
+        .await;
+        metric!("hashboards", Count(self.machine.num_chains as u64))
+            .constant()
+            .push()
+            .await;
     }
 
     /// The hashboard that every chain of the machine carries.
@@ -240,11 +262,10 @@ where
         for chain in &mut self.chains {
             chain.reset.enter_reset().await;
             if chain.is_present() {
-                chain.stats.set_presence(ChainPresence::Unknown);
+                chain.stats().set_presence(ChainPresence::Unknown);
             }
+            chain.chain.refresh();
         }
-        crate::control::publish_chains();
-        self.mining.publish_power_target(None);
         match self.psu_handle.disable().await {
             // Only a cut that the supply confirmed lets the fan idle, so
             // a rail that may still be on keeps its cooling.
@@ -255,6 +276,12 @@ where
                 warn!("psu disable failed: {:?}", Debug2Format(&error));
             }
             Err(error) => crate::events::psu_disable_failed(PsuFailure::from(&error)),
+        }
+        // After the cut, because a push waits for room in the metrics
+        // channel.
+        self.mining.publish_no_power_target().await;
+        for chain in &self.chains {
+            chain.chain.publish_presence().await;
         }
         self.thermal.forget_chains();
     }
@@ -291,10 +318,10 @@ where
             dangerous_chip_temp,
             chains: self.chains.each_ref().map(|chain| {
                 chain.is_present().then(|| ChainReadings {
-                    chips: chain.stats.chips(),
-                    frequency: chain.stats.frequency(),
+                    chips: chain.stats().chips(),
+                    frequency: chain.stats().frequency(),
                     hottest: self.thermal.chains().hottest(chain.chain()),
-                    hashrate: chain.stats.hashrate(),
+                    hashrate: chain.stats().hashrate(),
                 })
             }),
         }
@@ -347,7 +374,7 @@ where
             );
         }
         let input_power = self.scale_power_to_chains(target.input_power, present);
-        self.mining.publish_power_target(Some(input_power));
+        self.mining.publish_power_target(input_power);
         Tuning::Power(PowerTarget {
             input_power,
             ..target
@@ -371,7 +398,7 @@ where
             };
             let range = self.board().chip.frequency_range;
             let next = next.clamp(range.min(), range.max());
-            match next.cmp(&chain.stats.frequency()) {
+            match next.cmp(&chain.stats().frequency()) {
                 Ordering::Less => decreases[index] = Some(next),
                 Ordering::Greater => increases[index] = Some(next),
                 Ordering::Equal => {}

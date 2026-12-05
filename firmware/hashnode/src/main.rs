@@ -170,8 +170,6 @@ ubos_rp::cpu_load_task!(2);
 
 ubos_mining::pool_weights_task!(&mining::CHAINS);
 
-ubos_mining::miner_metrics_task!(POOL_SLOTS);
-
 #[cfg(feature = "display")]
 type OledDisplay = Sh1106<
     ExclusiveDevice<Spi<'static, SPI1, Async>, Output<'static>, embedded_hal_bus::spi::NoDelay>,
@@ -490,7 +488,6 @@ async fn boot(spawner: Spawner) {
 
     spawner.spawn(unwrap!(mdns_task(stack, mdns_hostname)));
 
-    spawner.spawn(unwrap!(miner_metrics_task(handles.mining)));
     spawner.spawn(unwrap!(pool_weights_task(handles.config)));
 
     info!("waiting for dhcp");

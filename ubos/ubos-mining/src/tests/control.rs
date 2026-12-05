@@ -26,13 +26,26 @@ use embassy_futures::yield_now;
 use embassy_time::Duration;
 use rusty_fork::rusty_fork_test;
 
-use super::{Handle, MiningState};
+use super::{CHAINS_WATCH, Handle, MiningState, power_target};
+use crate::chain;
+use crate::stats::ChainPresence;
+use ubos_core::units::Power;
+use ubos_metrics::value::Value;
 
 /// Longer than any test runs, so only a stopped miner ends the wait.
 const NEVER: Duration = Duration::from_secs(3600);
 
 /// Short enough that the test of a miner that keeps running ends at once.
 const SHORT: Duration = Duration::from_millis(1);
+
+#[test]
+fn the_power_target_is_zero_while_no_power_tuning_runs() {
+    for (target, milliwatts) in [(None, 0), (Some(Power::from_mw(2_400_000)), 2_400_000)] {
+        let metric = power_target(target);
+        assert_eq!(metric.name(), "tuner_power_target_watts");
+        assert!(matches!(metric.value(), Value::Power(power) if power.mw() == milliwatts));
+    }
+}
 
 // Each test takes the one mining handle, so each runs in a process of
 // its own.
@@ -59,6 +72,29 @@ rusty_fork_test! {
         }));
 
         assert!(stopped);
+    }
+
+    #[test]
+    fn a_refresh_reaches_only_a_chain_that_the_miner_published() {
+        static TABLE: [chain::Handle; 2] = chain::Handle::table();
+        let (_runner, mining) = Handle::take();
+        TABLE[0]
+            .stats()
+            .set_presence(ChainPresence::Present { chips: 4 });
+
+        TABLE[0].refresh();
+        assert_eq!(mining.chains().iter().count(), 0);
+
+        CHAINS_WATCH.sender().send([TABLE[0].snapshot()].into_iter().collect());
+        TABLE[0].stats().add_uart_error();
+        TABLE[0].refresh();
+        TABLE[1].refresh();
+
+        let chains = mining.chains();
+        let published: std::vec::Vec<_> = chains.iter().collect();
+        assert_eq!(published.len(), 1);
+        assert_eq!(published[0].chips(), 4);
+        assert_eq!(published[0].uart_errors, 1);
     }
 
     #[test]

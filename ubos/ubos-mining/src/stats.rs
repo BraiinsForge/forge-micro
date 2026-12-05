@@ -17,13 +17,11 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! Per-chain accounting, one instance per chain slot. The table is
-//! sized to [`MAX_CHAINS`], the ceiling of the chains of a machine.
+//! Per-chain accounting, one instance in each [`chain::Handle`](crate::chain::Handle).
 //!
-//! Each `ChainStats` is owned by the board. That chain's serial actor
-//! and the miner write it, and the API, the display and the metrics
-//! publisher read it; the publisher also resets the event counts with
-//! the `take_*` methods. The serial actor's `Reset`
+//! That chain's serial actor and the miner write a `ChainStats`. The
+//! actor publishes it to the API, the display and the metrics store,
+//! and it resets the event counts with the `take_*` methods. The serial actor's `Reset`
 //! command also runs [`ChainStats::clear`], which puts every
 //! per-bring-up field back to its initial value. The chip count has one
 //! writer, the miner, which stores it with the enumeration outcome that
@@ -31,9 +29,8 @@
 //! and writes nothing here, so the count and the presence can never
 //! disagree.
 //!
-//! The table is private to this crate, and [`ChainStatsHandle`] is how
-//! the miner and the serial actors reach it. A consumer outside the crate
-//! reads a [`Chains`] snapshot from `Handle::chains`.
+//! A consumer outside the crate reads a [`Chains`] snapshot from
+//! `Handle::chains`.
 
 use crate::consts::MAX_POOL_SLOTS;
 use crate::hashrate::HashrateEstimator;
@@ -209,9 +206,22 @@ impl ChainStats {
         ChainPresence::from_code((word >> 8) as u8, word as u8)
     }
 
+    /// See [`HashrateEstimator::stop`].
+    pub fn stop_hashrate(&self) {
+        self.hashrate.stop();
+    }
+
     /// Every field at this moment.
     #[must_use]
     pub fn snapshot(&self) -> ChainSnapshot {
+        self.snapshot_with(self.hashrate())
+    }
+
+    /// Every field at this moment beside `hashrate`, which the caller
+    /// read before. The read of the hashrate decays it, and the rest is
+    /// a load of each field, so a caller with interrupts off calls this.
+    #[must_use]
+    pub(crate) fn snapshot_with(&self, hashrate: Hashrate) -> ChainSnapshot {
         let mut pool_shares = [Shares::default(); MAX_POOL_SLOTS];
         for (slot, shares) in pool_shares.iter_mut().enumerate() {
             *shares = self.pool_shares(slot);
@@ -219,7 +229,7 @@ impl ChainStats {
         ChainSnapshot {
             presence: self.presence(),
             frequency: self.frequency(),
-            hashrate: self.hashrate(),
+            hashrate,
             shares: self.share_count(),
             pool_shares,
             desync_bytes: self.desync_bytes(),
@@ -301,6 +311,14 @@ impl Chains {
         })
     }
 
+    /// Replace the snapshot of `chain`, when the miner has published
+    /// that chain.
+    pub(crate) fn refresh(&mut self, chain: HashboardIndex, snapshot: ChainSnapshot) {
+        if let Some(held) = self.0.get_mut(chain.slot()) {
+            *held = snapshot;
+        }
+    }
+
     #[must_use]
     pub fn present_chain_count(&self) -> u8 {
         let count = self
@@ -316,85 +334,5 @@ impl FromIterator<ChainSnapshot> for Chains {
     /// more.
     fn from_iter<I: IntoIterator<Item = ChainSnapshot>>(chains: I) -> Self {
         Self(chains.into_iter().take(MAX_CHAINS).collect())
-    }
-}
-
-static CHAIN_STATS: [ChainStats; MAX_CHAINS] = [const { ChainStats::new() }; MAX_CHAINS];
-
-/// How many slots the machine wired up. Zero until the miner stores its
-/// chain count, so a reader walks nothing before then.
-static ACTIVE_CHAINS: AtomicU8 = AtomicU8::new(0);
-
-/// Called once by `ubos_mining::Miner::new`, the one place that knows the
-/// chain count.
-pub(crate) fn set_chain_count(chains: usize) {
-    ACTIVE_CHAINS.store(u8::try_from(chains).unwrap_or(u8::MAX), Ordering::Relaxed);
-}
-
-/// A board's per-chain accounting as this crate sees it. The accessors
-/// hand back the [`ChainStats`] itself, not a snapshot: each reader wants
-/// a different subset, and each field is one relaxed load.
-#[derive(Clone, Copy)]
-pub struct ChainStatsHandle {
-    stats: &'static [ChainStats],
-    /// How many leading slots carry a wired chain.
-    active: &'static AtomicU8,
-}
-
-impl ChainStatsHandle {
-    /// A handle over a caller-owned table; for tests that need a table
-    /// of their own. A board uses [`handle`].
-    #[cfg(test)]
-    #[must_use]
-    pub(crate) const fn new(stats: &'static [ChainStats], active: &'static AtomicU8) -> Self {
-        Self { stats, active }
-    }
-
-    /// Slots in the table, wired up or not.
-    #[must_use]
-    pub const fn slots(&self) -> usize {
-        self.stats.len()
-    }
-
-    /// Wired chains; zero until the miner starts. Never larger than
-    /// [`Self::slots`].
-    #[must_use]
-    pub fn chain_count(&self) -> usize {
-        usize::from(self.active.load(Ordering::Relaxed)).min(self.slots())
-    }
-
-    /// One chain's accounting. Bounded by [`Self::slots`], not the wired
-    /// prefix, because a serial task looks its slot up before the miner
-    /// publishes the chain count.
-    ///
-    /// # Panics
-    ///
-    /// If `chain` is at or beyond [`Self::slots`]. An index from a
-    /// request or a config field must be checked against
-    /// [`Self::chain_count`] first; a panic here restarts the board.
-    #[must_use]
-    pub fn chain(&self, chain: HashboardIndex) -> &'static ChainStats {
-        &self.stats[chain.slot()]
-    }
-
-    /// Every wired chain's accounting, in chain order.
-    pub fn chains(&self) -> impl Iterator<Item = &'static ChainStats> {
-        self.stats.iter().take(self.chain_count())
-    }
-
-    /// Every wired chain at this moment.
-    #[must_use]
-    pub fn snapshot(&self) -> Chains {
-        self.chains().map(ChainStats::snapshot).collect()
-    }
-}
-
-/// The board's per-chain accounting. Free because `CHAIN_STATS` is a
-/// private static with one instance.
-#[must_use]
-pub(crate) fn handle() -> ChainStatsHandle {
-    ChainStatsHandle {
-        stats: &CHAIN_STATS,
-        active: &ACTIVE_CHAINS,
     }
 }

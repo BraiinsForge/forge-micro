@@ -225,12 +225,12 @@ from.
 
 A board owns a static array of `chain::Handle`, one actor per chain. Each actor
 owns its chain's UART read and write halves, implements `Transport` over
-them, and runs a `select` loop over four arms: a work tick (periodic work
+them, and runs a `select` loop over five arms: a work tick (periodic work
 send via `ChainDriver::send_work`), a result arm (a UART read fed to
 `ChainDriver::ingest` for push chips, or a poll ticker that
 returns readiness for poll chips), a command channel (reset, reset-and-
-enumerate, configure, set-frequency, start/stop work, terminate), and the
-park signal. On dual-core boards every actor is pinned to Core 1 so the
+enumerate, configure, set-frequency, start/stop work, terminate), the
+park signal, and the deadline of the next publish of its counters. On dual-core boards every actor is pinned to Core 1 so the
 network stack on Core 0 stays responsive; the shared session uses a
 `CriticalSectionRawMutex`.
 

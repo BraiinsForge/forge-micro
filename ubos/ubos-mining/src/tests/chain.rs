@@ -28,12 +28,3 @@ fn the_chips_found_are_a_constant_of_the_chain() {
         assert!(matches!(metric.value(), Value::Count(count) if count == u64::from(found)));
     }
 }
-
-#[test]
-fn the_power_target_is_zero_while_no_power_tuning_runs() {
-    for (target, milliwatts) in [(None, 0), (Some(Power::from_mw(2_400_000)), 2_400_000)] {
-        let metric = power_target(target);
-        assert_eq!(metric.name(), "tuner_power_target_watts");
-        assert!(matches!(metric.value(), Value::Power(power) if power.mw() == milliwatts));
-    }
-}

@@ -41,7 +41,7 @@
 use core::fmt;
 use core::ops::ControlFlow;
 
-use embassy_futures::select::{Either4, select4};
+use embassy_futures::select::{Either5, select5};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::channel::Channel;
 use embassy_sync::mutex::Mutex;
@@ -59,19 +59,34 @@ use ubos_asic::{
     Transport, WorkJob, solution_hash,
 };
 use ubos_core::index::HashboardIndex;
-use ubos_core::units::Frequency;
+use ubos_core::units::{Frequency, Hashrate};
 use ubos_logging::{Debug2Format, error, info, trace, warn};
 use ubos_machine::HashboardDescriptor;
+use ubos_metrics::Metric;
+use ubos_metrics::catalog::{HASHBOARD_LABEL, POOL_LABEL, TYPE_LABEL};
+use ubos_metrics::metric;
+use ubos_metrics::value::{Count, Flag};
 
-use crate::stats::ChainStats;
+use crate::stats::{ChainSnapshot, ChainStats};
 
 #[cfg(test)]
 #[path = "tests/serial.rs"]
 mod tests;
 
+use crate::control::CHAINS_WATCH;
 use crate::park::Park;
 use crate::registry::WorkRegistry;
 use crate::scheduler::Scheduler;
+
+/// How often a chain publishes its counters.
+const PUBLISH_INTERVAL: Duration = Duration::from_secs(2);
+
+/// The publishes of a chain between two reads of its dropped shares. A
+/// chain behind a full pool queue can drop a share on each publish, and
+/// an event for each one fills the event ring in minutes, so the event
+/// carries the count of this many publishes. That is 60 seconds for a
+/// chain that no park and no long command held.
+const COUNT_EVENT_TICKS: u32 = 30;
 
 /// Polling time between status turns on a poll chip.
 ///
@@ -269,8 +284,7 @@ pub struct Handle {
     caller: Mutex<CriticalSectionRawMutex, u32>,
     /// This actor's index among the machine's hashboards, used to
     /// partition a pool-granted version-rolling mask so sibling chains
-    /// never hash identical headers, and to index into
-    /// `crate::stats`.
+    /// never hash identical headers.
     index: HashboardIndex,
     /// Total hashboard count this machine has wired up, the other half
     /// of the version-mask partition.
@@ -286,6 +300,8 @@ pub struct Handle {
     /// half-written set. One receiver, which the actor takes in
     /// [`Handle::run`].
     pool_weights: Watch<CriticalSectionRawMutex, [u32; crate::consts::MAX_POOL_SLOTS], 1>,
+    /// The counters of this chain. The actor and the miner write them.
+    stats: ChainStats,
     /// `true` while this actor is parked. Set and cleared by
     /// [`Handle::park_if_requested`]; read back by [`Handle::stand_down`]
     /// so an actor that dies mid-park still releases its
@@ -418,6 +434,8 @@ impl Handle {
     /// chains the board wires up.
     #[must_use]
     pub const fn new(chain: HashboardIndex, chains: usize) -> Self {
+        // The actor divides the publish interval by the count.
+        assert!(chains > 0, "BUG: a Handle counts itself among the chains");
         Self {
             cmd: Channel::new(),
             reply: Signal::new(),
@@ -425,6 +443,7 @@ impl Handle {
             index: chain,
             chains,
             pool_weights: Watch::new(),
+            stats: ChainStats::new(),
             parked: AtomicBool::new(false),
         }
     }
@@ -435,8 +454,7 @@ impl Handle {
     /// The repeat expression builds `N` actors that all claim chain
     /// zero, and the loop then writes each its own index. Only the index
     /// is assigned, so nothing the repeat built is overwritten whole and
-    /// const evaluation has no value to drop. `crate::stats`'s
-    /// `CHAIN_STATS` table is built the same way.
+    /// const evaluation has no value to drop.
     #[must_use]
     pub const fn table<const N: usize>() -> [Self; N] {
         let mut slots = [const { Self::new(HashboardIndex(0), N) }; N];
@@ -489,6 +507,123 @@ impl Handle {
     #[must_use]
     pub const fn chains(&self) -> usize {
         self.chains
+    }
+
+    pub(crate) const fn stats(&self) -> &ChainStats {
+        &self.stats
+    }
+
+    /// Every counter of this chain at this moment.
+    #[must_use]
+    pub(crate) fn snapshot(&self) -> ChainSnapshot {
+        self.stats.snapshot()
+    }
+
+    /// Send the accounting of this chain again, when the miner published
+    /// the chain before. A chain of a machine whose miner did not start
+    /// stays out of [`crate::Handle::chains`], so a reader sees no chain
+    /// there.
+    pub(crate) fn refresh(&self) {
+        // Read before the send, because the watch runs the closure with
+        // interrupts off and the read decays the hashrate.
+        self.refresh_with(self.stats.hashrate());
+    }
+
+    /// [`Self::refresh`] with `hashrate` in place of the estimate of the
+    /// chain, for an actor that will not hash until its next publish.
+    fn refresh_with(&self, hashrate: Hashrate) {
+        CHAINS_WATCH.sender().send_modify(|published| {
+            if let Some(published) = published {
+                // Read under the lock of the watch. The miner and the actor
+                // of the chain both send, and the later send must not store
+                // the older presence.
+                let snapshot = self.stats.snapshot_with(hashrate);
+                published.refresh(self.index, snapshot);
+            }
+        });
+    }
+
+    /// Send the presence of this chain to the readers of
+    /// [`crate::Handle::chains`] and to the metrics store. The presence
+    /// changes seldom, so the miner calls this at each change and the
+    /// series is a constant.
+    pub(crate) async fn publish_presence(&self) {
+        self.refresh();
+        self.presence().push().await;
+    }
+
+    /// Send the frequency of this chain the way [`Self::publish_presence`]
+    /// sends its presence. The actor calls it where it confirms a
+    /// frequency. It drops the series when the channel is full, because an
+    /// actor that waits for the ingest task cannot park, and
+    /// [`Self::publish`] sends the series again.
+    fn publish_frequency(&self) {
+        self.refresh();
+        self.frequency().try_push();
+    }
+
+    /// Send a hashrate of zero for this chain alone, from an actor that
+    /// parks. Every chain parks at the same moment and the requester keeps
+    /// the ingest task from running, so the counters of every chain would
+    /// overflow the metrics channel. The estimate of the chain stays,
+    /// because a park can end after one flash write.
+    fn publish_parked(&self) {
+        self.refresh_with(Hashrate::default());
+        self.hashrate(Hashrate::default()).try_push();
+    }
+
+    fn presence(&self) -> Metric {
+        metric!(
+            "hashboard_present",
+            Flag(self.stats.presence().is_present())
+        )
+        .label(HASHBOARD_LABEL, self.index.slot())
+        .constant()
+    }
+
+    fn frequency(&self) -> Metric {
+        metric!("frequency_hertz", self.stats.frequency())
+            .label(HASHBOARD_LABEL, self.index.slot())
+            .constant()
+    }
+
+    fn hashrate(&self, rate: Hashrate) -> Metric {
+        metric!("hashrate_hps", rate).label(HASHBOARD_LABEL, self.index.slot())
+    }
+
+    /// Send the counters of this chain to the readers of
+    /// [`crate::Handle::chains`] and to the metrics store. The actor
+    /// calls it every [`PUBLISH_INTERVAL`], because a chain counts a share
+    /// far too often for a push on each change. Every series carries the
+    /// `hashboard` label, and the pool work shares also carry the `pool`
+    /// label. The presence and the frequency go with the counters, so the
+    /// next publish repairs one that a full channel dropped.
+    fn publish(&self, pool_slots: usize) {
+        self.refresh();
+        let stats = self.snapshot();
+        let index = self.index.slot();
+        self.presence().try_push();
+        self.frequency().try_push();
+        metric!("uart_desync_bytes", Count(u64::from(stats.desync_bytes)))
+            .label(HASHBOARD_LABEL, index)
+            .try_push();
+        metric!("uart_errors", Count(u64::from(stats.uart_errors)))
+            .label(HASHBOARD_LABEL, index)
+            .try_push();
+        self.hashrate(stats.hashrate).try_push();
+        // The chain counts only the shares it found, so `valid` is the
+        // one type of this series.
+        metric!("hashboard_shares", stats.shares)
+            .label(HASHBOARD_LABEL, index)
+            .label(TYPE_LABEL, "valid")
+            .try_push();
+        let limit = pool_slots.min(crate::consts::MAX_POOL_SLOTS);
+        for (slot, shares) in stats.pool_shares.iter().take(limit).enumerate() {
+            metric!("pool_work_shares", *shares)
+                .label(HASHBOARD_LABEL, index)
+                .label(POOL_LABEL, slot)
+                .try_push();
+        }
     }
 
     /// Take the caller mutex, push a command stamped with a fresh
@@ -628,6 +763,23 @@ impl Handle {
         park.leave(self.parked.swap(false, Ordering::Release));
     }
 
+    /// Publish this chain for the last time, from an actor that stops.
+    /// The hashrate goes first, because no later publish decays it.
+    fn publish_last(&self, pool_slots: usize) {
+        self.stats.stop_hashrate();
+        self.report_dropped_shares();
+        self.publish(pool_slots);
+    }
+
+    /// Record the shares this chain dropped since the last call as one
+    /// event.
+    fn report_dropped_shares(&self) {
+        let dropped = self.stats.take_dropped_shares();
+        if dropped != 0 {
+            crate::events::chain_shares_dropped(self.index.0, dropped);
+        }
+    }
+
     /// If a park was requested, park this actor until it is released and
     /// return `true`.
     ///
@@ -652,6 +804,9 @@ impl Handle {
         if !park.is_requested() {
             return false;
         }
+        // A parked actor publishes nothing, so a reader would keep the
+        // hashrate of the last publish for the whole park.
+        self.publish_parked();
         // Mask the RX interrupt before acking the park. The requester runs a
         // flash erase/program with XIP suspended; a pending chip-UART RX
         // interrupt would otherwise wake this core out of the flash driver's
@@ -681,28 +836,8 @@ impl Handle {
     /// `board` and `driver` must describe the same chip: a caller wiring
     /// a board descriptor against the wrong driver panics on the assert
     /// below instead of tuning the wrong chip's frequency envelope.
+    #[allow(clippy::too_many_lines)]
     pub async fn run<S, C, const N: usize, const CHAINS: usize, Sch: Scheduler<N>>(
-        &self,
-        park: &'static Park,
-        serial: S,
-        session: &'static AsicSession<N, CHAINS>,
-        board: &'static HashboardDescriptor,
-        driver: C,
-        scheduler: Sch,
-    ) -> Result<(), ErrorKind>
-    where
-        S: Read + Write + BaudRate,
-        C: ChainDriver,
-    {
-        let stats = crate::stats::handle().chain(self.index());
-        self.run_with(park, serial, session, board, driver, scheduler, stats)
-            .await
-    }
-
-    /// [`Self::run`] over the accounting the caller names, so a test can
-    /// give the actor a table of its own.
-    #[allow(clippy::too_many_lines, clippy::too_many_arguments)]
-    pub(crate) async fn run_with<S, C, const N: usize, const CHAINS: usize, Sch: Scheduler<N>>(
         &self,
         park: &'static Park,
         mut serial: S,
@@ -710,7 +845,6 @@ impl Handle {
         board: &'static HashboardDescriptor,
         mut driver: C,
         mut scheduler: Sch,
-        stats: &'static ChainStats,
     ) -> Result<(), ErrorKind>
     where
         S: Read + Write + BaudRate,
@@ -748,6 +882,19 @@ impl Handle {
             .receiver()
             .expect("BUG: a Handle's pool weights watch serves one actor");
         let mut park_wake = park.join();
+        let stats = &self.stats;
+        // A deadline and not a `Ticker`: a ticker fires once for every
+        // interval that a park held this loop, and the chain would
+        // publish that many times in a row when the park ends. Each
+        // chain has its own phase in the interval, so the chains of a
+        // machine never fill the metrics channel in one burst.
+        let chains = u32::try_from(self.chains).unwrap_or(u32::MAX);
+        let phase = PUBLISH_INTERVAL * u32::from(self.index.0) / chains;
+        let mut publish_at = Instant::now() + PUBLISH_INTERVAL + phase;
+        let mut publishes = 0u32;
+        // The first values, so every series exists before the first
+        // interval ends.
+        self.publish(N);
 
         loop {
             // Honor a park request before the select; see park_if_requested.
@@ -760,6 +907,24 @@ impl Handle {
             // waits on this actor; see `Handle::set_pool_weights`.
             if let Some(weights) = pool_weights.try_changed() {
                 scheduler.set_weights(&weights);
+            }
+
+            // Checked here and not only as an arm, for the reason of
+            // `park_if_requested`: a read that is always ready wins the
+            // select on every pass.
+            let now = Instant::now();
+            if now >= publish_at {
+                // Whole intervals, so the chain keeps its phase and a
+                // park costs one publish.
+                let late = now.saturating_duration_since(publish_at);
+                let missed = late.as_ticks() / PUBLISH_INTERVAL.as_ticks();
+                publish_at += PUBLISH_INTERVAL * u32::try_from(missed + 1).unwrap_or(u32::MAX);
+                publishes += 1;
+                if publishes == COUNT_EVENT_TICKS {
+                    publishes = 0;
+                    self.report_dropped_shares();
+                }
+                self.publish(N);
             }
 
             let result_mode = driver.result_mode();
@@ -794,9 +959,13 @@ impl Handle {
             };
             let cmd_arm = self.cmd.receive();
             let park_arm = park_wake.changed();
+            let publish_arm = Timer::at(publish_at);
 
-            match select4(cmd_arm, park_arm, tick_arm, result_arm).await {
-                Either4::Third(()) => {
+            match select5(cmd_arm, park_arm, tick_arm, result_arm, publish_arm).await {
+                // The deadline only wakes the loop. The check at its
+                // top publishes.
+                Either5::Fifth(()) => {}
+                Either5::Third(()) => {
                     let mut io = SerialIo {
                         serial: &mut serial,
                         stats,
@@ -813,14 +982,15 @@ impl Handle {
                         .await;
                     stats.set_active_pool(dispatched);
                 }
-                Either4::Fourth(ResultEvent::Read(Ok(0))) => {
+                Either5::Fourth(ResultEvent::Read(Ok(0))) => {
                     error!("Serial port EOF");
                     crate::events::chain_serial_lost(self.index.0);
                     stats.add_desync_bytes(driver.take_desync());
+                    self.publish_last(N);
                     self.stand_down(park, &mut serial);
                     return Err(ErrorKind::BrokenPipe);
                 }
-                Either4::Fourth(ResultEvent::Read(Ok(n))) => {
+                Either5::Fourth(ResultEvent::Read(Ok(n))) => {
                     let batch = driver.ingest(&read_buf[..n]);
                     Self::process_solutions(
                         &batch,
@@ -832,7 +1002,7 @@ impl Handle {
                     );
                     stats.add_desync_bytes(driver.take_desync());
                 }
-                Either4::Fourth(ResultEvent::Read(Err(kind))) => {
+                Either5::Fourth(ResultEvent::Read(Err(kind))) => {
                     warn!("Serial read error: {:?} (recovering)", Debug2Format(&kind));
                     // A frame truncated by the fault must not splice with
                     // the bytes that follow it into a checksum-passing
@@ -841,7 +1011,7 @@ impl Handle {
                     stats.add_desync_bytes(driver.take_desync());
                     stats.add_uart_error();
                 }
-                Either4::Fourth(ResultEvent::PollDue(status_turn)) => {
+                Either5::Fourth(ResultEvent::PollDue(status_turn)) => {
                     let mut io = SerialIo {
                         serial: &mut serial,
                         stats,
@@ -863,7 +1033,7 @@ impl Handle {
                     }
                     stats.add_desync_bytes(driver.take_desync());
                 }
-                Either4::First((seq, msg)) => {
+                Either5::First((seq, msg)) => {
                     if let ControlFlow::Break(()) = self
                         .handle_command(
                             seq,
@@ -879,11 +1049,12 @@ impl Handle {
                         )
                         .await
                     {
+                        self.publish_last(N);
                         self.stand_down(park, &mut serial);
                         return Ok(());
                     }
                 }
-                Either4::Second(_requested) => {
+                Either5::Second(_requested) => {
                     // A park was requested while the worker was idle-blocked in
                     // the select. Just loop: the top-of-loop check performs the
                     // actual park, keeping the spin logic in one place.
@@ -1139,6 +1310,9 @@ impl Handle {
                     Err(e) => error!("Serial reset baud switch failed: {:?}", Debug2Format(e)),
                 }
                 self.reply.signal((seq, Reply::Unit(result)));
+                // The reset cleared the presence, the frequency and
+                // the counters.
+                self.publish(N);
             }
             SerialMessage::ResetEnumerate => {
                 // This and Configure run the whole vendor bring-up inside
@@ -1160,11 +1334,15 @@ impl Handle {
                     let mut io = SerialIo { serial, stats };
                     driver.configure(&mut io).await
                 };
-                let result = result
-                    .inspect(|frequency| stats.set_frequency(*frequency))
-                    .map(|_frequency| ());
+                if let Ok(frequency) = &result {
+                    stats.set_frequency(*frequency);
+                }
+                let result = result.map(|_frequency| ());
                 stats.add_desync_bytes(driver.take_desync());
                 self.reply.signal((seq, Reply::Freq(result)));
+                if result.is_ok() {
+                    self.publish_frequency();
+                }
             }
             SerialMessage::PvtSweep => {
                 let answered = {
@@ -1193,6 +1371,9 @@ impl Handle {
                     stats.set_frequency(freq);
                 }
                 self.reply.signal((seq, Reply::Freq(result)));
+                if result.is_ok() {
+                    self.publish_frequency();
+                }
             }
             SerialMessage::StartSendingWork(period) => {
                 *work_ticker = Some(Ticker::every(period));
@@ -1241,9 +1422,7 @@ enum ResultEvent {
 /// index and chain count against the array before the machine mines.
 ///
 /// `chain` is which entry of `chains` this instance of the task
-/// drives, and the task asks
-/// [`crate::stats::ChainStatsHandle::chain`] for
-/// `actor.index()` to find that chain's accounting. The session and
+/// drives. The session and
 /// driver types are parameters rather than names in this crate, because
 /// the board composes both: the session's capacity is a per-board
 /// const, and which chip family a board drives is its own business.

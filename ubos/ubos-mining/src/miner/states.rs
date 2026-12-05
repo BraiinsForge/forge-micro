@@ -572,7 +572,11 @@ where
             // flag, and the status says so.
             let released = held_for_temperature && !awaits_temperature;
             if released && (awaits_start || thermal.is_dangerous()) {
-                context.miner.mining.publish(MiningState::Stopped);
+                context
+                    .miner
+                    .mining
+                    .publish_state(MiningState::Stopped)
+                    .await;
             }
         }
         info!("mining: started; restarting bring-up");

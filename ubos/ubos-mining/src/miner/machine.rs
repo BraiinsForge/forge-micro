@@ -57,7 +57,7 @@ where
     /// bring-up from a known-off supply, whatever the previous boot left
     /// it in.
     pub async fn run(&mut self, config: ubos_config::Handle) {
-        crate::publishers::publish_machine_facts(self.board(), self.machine.num_chains).await;
+        self.publish_machine_facts().await;
         let mut subscription = config.subscribe();
         // This task is spawned before the configuration task, and the
         // first state reads the tuning through this subscription, so it
@@ -65,7 +65,7 @@ where
         subscription.changed().await;
         self.cut_rail().await;
         let mut state = MinerState::Choose(Choose);
-        self.mining.publish(state.mining_state());
+        self.mining.publish_state(state.mining_state()).await;
         while let Some(next) = self.advance(state, &mut subscription).await {
             state = next;
         }
@@ -92,7 +92,7 @@ where
             .as_ref()
             .map_or(MiningState::Stopped, MinerState::mining_state);
         if next_status != status {
-            self.mining.publish(next_status);
+            self.mining.publish_state(next_status).await;
         }
         next
     }
