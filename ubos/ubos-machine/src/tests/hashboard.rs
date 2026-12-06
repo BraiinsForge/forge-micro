@@ -28,6 +28,21 @@ fn bmm101_max_rail_voltage_clamps_to_psu_ceiling() {
     assert_eq!(BMM101_HASHBOARD.max_rail_voltage(), Voltage::from_mv(1675));
 }
 
+// The stack of the chips is above the limit on both boards, so the rail
+// ceiling is the limit of the supply.
+#[test]
+fn bfmx4_max_rail_voltage_clamps_to_psu_ceiling() {
+    assert_eq!(BFMX4_HASHBOARD.max_rail_voltage(), Voltage::from_mv(4800));
+}
+
+#[test]
+fn forge_axe_max_rail_voltage_clamps_to_psu_ceiling() {
+    assert_eq!(
+        FORGE_AXE_HASHBOARD.max_rail_voltage(),
+        Voltage::from_mv(1200)
+    );
+}
+
 /// The tuners and the input power of the boards that carry the BMM101.
 const TUNERS: &[TunerInfo] = &[
     TunerInfo::Fixed { name: "Fixed" },
