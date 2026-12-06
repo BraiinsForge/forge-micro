@@ -26,6 +26,10 @@ use crate::counts::Counts;
 use crate::record::encode_args;
 use crate::{Arg, EventRecord, Severity};
 
+#[cfg(test)]
+#[path = "tests/ring.rs"]
+mod tests;
+
 /// Sentinel marking a header written by this firmware. A mismatch means an
 /// uninitialised cold boot or garbage, so the boot path starts fresh.
 const MAGIC: u32 = 0x5542_4556;
@@ -322,7 +326,3 @@ pub fn recorded(severity: Severity) -> u32 {
             .map_or(0, |ring| ring.recorded(severity))
     })
 }
-
-#[cfg(test)]
-#[path = "tests/ring.rs"]
-mod tests;
