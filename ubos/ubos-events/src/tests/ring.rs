@@ -271,16 +271,15 @@ fn ring_zero_capacity_is_safe() {
 
 #[test]
 fn pre_init_record_does_not_panic() {
-    // Tests share the global RING with no isolation, so it may already be
-    // initialised by another test; only safety is asserted here, never a
-    // specific ring state.
+    // The tests share the global RING, and none of them installs it. A
+    // test that installs it runs in a process of its own, or the tests
+    // here that read the global fail.
     record(crate::const_fnv1a("test_event"), Severity::Info, &[]);
 }
 
 #[test]
-fn pre_init_snapshot_returns_zero_or_valid() {
-    // See `pre_init_record_does_not_panic`: the shared global may already
-    // be initialised.
+fn pre_init_snapshot_returns_zero() {
+    // See `pre_init_record_does_not_panic`.
     let mut out = [EventRecord::EMPTY; 4];
-    let _ = snapshot_after(&mut out, 0);
+    assert_eq!(snapshot_after(&mut out, 0), 0);
 }
