@@ -35,6 +35,7 @@
 #[cfg(test)]
 extern crate std;
 
+pub mod build_id;
 pub mod button;
 pub mod consts;
 pub mod entropy;

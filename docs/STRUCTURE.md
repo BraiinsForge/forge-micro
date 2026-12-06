@@ -116,7 +116,7 @@ typed `TaskPool` static and so rejects generic task functions.
 
 | Crate              | Purpose                                            |
 |--------------------|----------------------------------------------------|
-| `ubos-core`        | shared constants, watchdog feed loop, hold-to-trigger button, typed units, hashboard and chip indices, the `MAX_CHAINS` ceiling, I2C bus clear, boot seeds struct, `take_once::TakeOnce` guard that makes a handle takeable once |
+| `ubos-core`        | shared constants, watchdog feed loop, hold-to-trigger button, typed units, hashboard and chip indices, the `MAX_CHAINS` ceiling, I2C bus clear, boot seeds struct, the build id that a stamp writes in the image, `take_once::TakeOnce` guard that makes a handle takeable once |
 | `ubos-led`         | the indicator LEDs: the status blink on a plain pin and the breathing RGB colour behind the `RgbFrame` trait, each with its task shell |
 | `ubos-config`      | runtime `Config` watch, `ConfigHandle`, flash-backed `sequential-storage` persistence |
 | `ubos-manager`     | supervisor crate: aggregates stop reasons and stops or starts the mining handle |
