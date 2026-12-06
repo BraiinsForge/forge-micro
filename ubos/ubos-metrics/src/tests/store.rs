@@ -79,6 +79,14 @@ fn the_build_info_key_fits_with_the_widest_build_parts() {
     );
 }
 
+// The event ring builds its series under its lock, where it reads no
+// clock.
+#[test]
+fn a_constant_built_without_the_clock_has_no_expiry() {
+    let metric = Metric::constant_of(const { Name::new("events_recorded") }, Count(1));
+    assert!(metric.expiry().is_none());
+}
+
 // A push site adds its labels one call at a time, in any order, and the
 // key holds them sorted by name with the text each value displays.
 #[test]

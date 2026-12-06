@@ -360,8 +360,15 @@ const fn equals(text: &[u8], other: &[u8]) -> bool {
 /// from the value, so `metric!("fan_rpm", rpm)` needs no declared name. A
 /// declared [`Name`] was checked where it was declared and passes through,
 /// which is why the macro has a second arm.
+///
+/// `metric!(constant "events_recorded", count)` builds a constant with
+/// [`Metric::constant_of`](crate::Metric::constant_of), which reads no
+/// clock.
 #[macro_export]
 macro_rules! metric {
+    (constant $name:literal, $value:expr) => {
+        $crate::Metric::constant_of(const { $crate::Name::new($name) }, $value)
+    };
     ($name:literal, $value:expr) => {
         $crate::Metric::new(const { $crate::Name::new($name) }, $value)
     };

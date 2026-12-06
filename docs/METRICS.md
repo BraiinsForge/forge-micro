@@ -29,7 +29,8 @@ The kind of the metric selects the call:
   waits for the ingest task. The next push replaces a dropped sample.
 - A constant uses `Metric::push`, which waits. A constant never
   expires and no ticker pushes it again, so a dropped constant stays
-  lost.
+  lost. A count is the exception. Its next push carries the full count,
+  so it can use `Metric::try_push`.
 - `Metric::try_push` does not yield, so the ingest task cannot run
   during a burst. A loop that pushes more than one series for each
   chain calls `ubos_metrics::metrics::yield_to_ingest` after each chain. A
@@ -148,8 +149,14 @@ A state series has a TTL too, and it frees its slot the same way. See
 
 A constant series never expires and has no timestamp. Prometheus stamps
 it at scrape time. Call `Metric::constant` to make one, and push it
-with `push`, so the channel never drops it. The last call of `ttl`,
-`state` and `constant` wins.
+with `push`, so the channel never drops it. A count can use `try_push`.
+See "Endpoint model". The last call of `ttl`, `state` and `constant`
+wins.
+
+`metric!` reads the clock, and `constant` then drops the time. A site
+that cannot read the clock, such as an interrupt handler, writes
+`metric!(constant "events_recorded", count)`, which builds the constant
+with `Metric::constant_of` and reads no clock.
 
 Prometheus does not mark a sample stale when it has an explicit
 timestamp and then disappears. The series stays visible until five

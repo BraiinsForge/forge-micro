@@ -142,6 +142,20 @@ impl Metric {
         Self::stamped(name.as_str(), value.into())
     }
 
+    /// Build a constant with no labels under a checked name. It reads no
+    /// clock, so a caller in an interrupt handler or in a host test needs
+    /// no time driver. Push sites reach it through the `constant` arm of
+    /// the `metric!` macro.
+    #[must_use]
+    pub fn constant_of<U: Unit>(name: Name<U>, value: U) -> Self {
+        Self {
+            name: name.as_str(),
+            labels: Labels::new(),
+            value: value.into(),
+            expiry: None,
+        }
+    }
+
     /// Add the label `name` with the text of `value`.
     ///
     /// The store sorts the labels of a series, so the order of the calls
@@ -204,9 +218,10 @@ impl Metric {
     }
 
     /// Make the metric a constant: it never expires and renders with no
-    /// timestamp. Push it with [`Metric::push`], so it is never lost. The
-    /// last of [`Metric::ttl`], [`Metric::state`] and
-    /// [`Metric::constant`] wins.
+    /// timestamp. Push it with [`Metric::push`], so it is never lost. A
+    /// count can use [`Metric::try_push`], because its next push carries
+    /// the full count. The last of [`Metric::ttl`], [`Metric::state`]
+    /// and [`Metric::constant`] wins.
     #[must_use]
     pub fn constant(mut self) -> Self {
         self.expiry = None;
