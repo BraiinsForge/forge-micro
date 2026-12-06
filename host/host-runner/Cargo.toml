@@ -63,6 +63,3 @@ embassy-net-afpacket = { path = "../embassy-net-afpacket" }
 
 [target.'cfg(not(target_arch = "arm"))'.dependencies]
 embassy-net-tuntap   = "0.1"
-
-[build-dependencies]
-ubos-build = { workspace = true }

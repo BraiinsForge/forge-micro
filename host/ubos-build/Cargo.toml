@@ -4,7 +4,7 @@ license.workspace = true
 edition.workspace = true
 name        = "ubos-build"
 version     = "0.1.0"
-description = "Build-script support shared by the board crates: linker wiring, the memory.x copy and the build-id stamp."
+description = "Build-script support shared by the board crates: linker wiring and the memory.x copy."
 
 [lints]
 workspace = true

@@ -17,8 +17,7 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! Adds the stack floor guard to the link of the ESP32-S3 image and stamps
-//! the build id.
+//! Adds the stack floor guard to the link of the ESP32-S3 image.
 
 use std::fs;
 use std::path::PathBuf;
@@ -51,6 +50,4 @@ fn main() {
     // not track that input, so without this an override silently reuses a
     // stale version baked into the image.
     println!("cargo:rerun-if-env-changed=UBOS_FW_VERSION");
-
-    ubos_build::open_board_build_id();
 }

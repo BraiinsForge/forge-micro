@@ -26,7 +26,5 @@
 //! cannot move out of the board.
 
 mod board;
-mod build_id;
 
 pub use board::{copy_memory_x, cortex_m_board};
-pub use build_id::{build_id, open_board_build_id};

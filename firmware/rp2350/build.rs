@@ -17,7 +17,7 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! Links the memory layout of the board and stamps the build id.
+//! Links the memory layout of the board.
 //!
 //! `embassy-rp` is built with `imagedef-none` because this application links
 //! into the ACTIVE partition rather than offset 0, where `rp2350-bootloader`
@@ -25,5 +25,4 @@
 
 fn main() {
     ubos_build::cortex_m_board();
-    ubos_build::open_board_build_id();
 }

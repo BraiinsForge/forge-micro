@@ -17,7 +17,7 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! Links the memory layout of the board and stamps the build id.
+//! Links the memory layout of the board.
 //!
 //! The `IMAGE_DEF` block comes from `embassy-rp`'s default secure-exe
 //! imagedef rather than from a `.boot2` section, so `link-rp.x` stays out of
@@ -25,5 +25,4 @@
 
 fn main() {
     ubos_build::cortex_m_board();
-    ubos_build::open_board_build_id();
 }
