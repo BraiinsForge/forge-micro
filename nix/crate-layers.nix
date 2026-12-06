@@ -43,8 +43,12 @@ let
     ubos-core = [ ];
     # The logging facade. Every crate can reach it.
     ubos-logging = [ ];
-    # The event catalog logs each event that it records.
-    ubos-events = [ "ubos-logging" ];
+    # The event catalog logs each event that it records, and the ring
+    # pushes the count of its records.
+    ubos-events = [
+      "ubos-logging"
+      "ubos-metrics"
+    ];
     # The credential store logs, and records the events of a login.
     ubos-auth = [
       "ubos-events"

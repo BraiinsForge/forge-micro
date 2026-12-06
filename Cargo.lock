@@ -4397,6 +4397,7 @@ dependencies = [
  "critical-section",
  "embassy-sync 0.8.0",
  "ubos-logging",
+ "ubos-metrics",
 ]
 
 [[package]]

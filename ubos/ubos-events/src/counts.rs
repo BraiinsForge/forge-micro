@@ -17,7 +17,11 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! The records of each severity that one boot wrote.
+//! The records of each severity that one boot wrote, and the series
+//! `events_recorded` that carries them.
+
+use ubos_metrics::metric;
+use ubos_metrics::value::Count;
 
 use crate::Severity;
 
@@ -30,10 +34,19 @@ impl Counts {
         Self([0; Severity::ALL.len()])
     }
 
-    /// Adds one record of `severity`.
+    /// Adds one record of `severity` and pushes the new count. The caller
+    /// holds the lock of the ring, so the store gets the counts of two
+    /// cores in order.
     pub(crate) fn add(&mut self, severity: Severity) {
         let count = &mut self.0[severity as usize];
         *count = count.wrapping_add(1);
+        // A record at boot comes before the store, and the next record of
+        // the severity carries its count.
+        if ubos_metrics::metrics::installed() {
+            metric!(constant "events_recorded", Count(u64::from(*count)))
+                .label("severity", severity.as_str())
+                .try_push();
+        }
     }
 
     /// The records of `severity`.

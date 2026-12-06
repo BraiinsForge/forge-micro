@@ -106,6 +106,7 @@ Each series below has one owner, and the owner pushes it.
 | `uptime_seconds` | `ubos-net`, `ubos/ubos-net/src/net.rs` | each second, a state with a TTL of 3 seconds |
 | `ntp_synced` | `ubos-net`, `ubos/ubos-net/src/net.rs` | the same ticker. The value is 1 after the first NTP sync. |
 | `http_requests{port}` | `ubos-http`, `ubos/ubos-http/src/requests.rs` | each second, a state with a TTL of 3 seconds |
+| `events_recorded{severity}` | `ubos-events`, `ubos/ubos-events/src/counts.rs` | a constant, at each record of the severity |
 | `metrics_dropped` | the store, `run_ingest` | a constant, written after each receive when the count changed |
 
 `ubos-net` owns the clock. Its `run_ntp_sync` task joins the export loop
@@ -117,6 +118,18 @@ one counter, and `serve_http_pool!` declares it. The first worker of the
 pool joins the export loop to its accept loop. The label `port` names the
 listener, and the requests of the metrics port are counted too. A request
 count is at most one interval old at a scrape.
+
+`events_recorded` is the number of records that the event ring wrote
+since boot, for each value `info`, `warn` and `error` of the label
+`severity`. `ubos-events` pushes the count of a severity at each record
+of that severity. A ring that survived a warm reset holds records of the
+boot before, and the counts do not include them. Do not compare the sum
+of the three series with the `seq` of a record.
+
+A record before the install of the store pushes nothing. The next record
+of that severity carries the full count, and it repairs a dropped push
+the same way. A severity with no record after the install has no series.
+The three series keep three slots of the map for the whole run.
 
 `metrics_dropped` is the number of pushes that `Metric::try_push` lost
 to a full channel since boot, and of pushes before the install. A push through the channel cannot carry it,

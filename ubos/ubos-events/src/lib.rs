@@ -72,9 +72,10 @@
 //! Unix time of the boot, and the reader adds it to each uptime `ts` of
 //! the same boot. A boot with no `ntp_synced` has no wall time.
 //!
-//! [`recorded`] counts the records of each severity since boot. A ring that
-//! survived a warm reset holds records of the boot before, and the counts
-//! leave them out.
+//! The ring counts the records of each severity since boot. It pushes
+//! each new count as the series `events_recorded`, and [`recorded`] reads
+//! one. A ring that survived a warm reset holds records of the boot
+//! before, and the counts leave them out.
 //!
 //! A cause records why an event fired, as one `u8` that numbers a word.
 //! The catalog serves the words, so the browser shows the word and a
