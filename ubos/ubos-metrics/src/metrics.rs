@@ -107,6 +107,18 @@ pub fn dropped() -> u32 {
     0
 }
 
+/// Whether the board installed the channel, so that a push reaches the
+/// store. It is always false in a build without the `metrics` feature.
+/// A caller that records before the install asks first, because a push
+/// without a channel counts in [`dropped`].
+#[must_use]
+pub fn installed() -> bool {
+    #[cfg(feature = "metrics")]
+    return sender().is_some();
+    #[cfg(not(feature = "metrics"))]
+    false
+}
+
 /// Let the ingest task take what the channel holds. [`Metric::try_push`]
 /// does not yield, so a loop that pushes one burst of series after
 /// another calls this between the bursts, or the channel has to hold
