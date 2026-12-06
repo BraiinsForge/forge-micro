@@ -57,14 +57,21 @@ another module. It also calculates no value and holds no state of
 another module. The module that owns a state calculates it, holds it and
 pushes it. See "State series".
 
+A publisher pushes a series when its value changes. This is the
+preferred way to publish a series. The publisher makes the series a
+constant with `Metric::constant`, so the store keeps the last value and
+the series does not expire between two changes. See "Expiry".
+
+A publisher uses a ticker only when the value changes too fast for a
+push on each change. A count of shares and a count of HTTP requests are
+two examples. The ticker pushes the value on an interval, as a state
+series or as a measured series with a TTL. See "State series".
+
 Every push of a measured series is one sample of one value, and it
 carries the time of the push. A sample says nothing about the value
 between two pushes, so a measured series holds no value and is no
-state. Each publisher of a measured series therefore pushes on a
-ticker. A push on a change is one more sample, not a replacement for
-the ticker. A constant series is the exception, see "Expiry". A driver
-is the other exception: it pushes each reading when it takes the
-reading, and the TTL ends the series of a chip that stops.
+state. A driver pushes each reading when it takes the reading, and the
+TTL ends the series of a chip that stops.
 
 The stored time is monotonic milliseconds since boot. The exposition
 adds the NTP epoch offset at scrape time and renders an absolute
@@ -75,17 +82,19 @@ Prometheus then stamps the sample at scrape time.
 ### State series
 
 A state series has a TTL and no timestamp. Its owner exports the state
-on its own ticker. Call `Metric::state` with
+on its own ticker, because the state changes too fast for a push on
+each change. Call `Metric::state` with
 `Metrics::ttl_of` the push interval to make one. Prometheus stamps each sample at
 scrape time, and it marks the series stale when the series leaves the
 exposition. The TTL frees the slot in the store when the owner stops. A
-state that changes seldom can have a slow ticker and a long TTL.
+state that changes seldom has no ticker. Its owner pushes it as a
+constant on each change.
 
 | Kind | Timestamp | TTL | Use |
 |------|-----------|-----|-----|
 | measurement, `ttl` or the default | yes | interval times 3 | a value that was sampled at a known time |
-| state, `state` | no | interval times 3, or long | a state that its owner exports on a ticker |
-| constant, `constant` | no | none | a fact that does not change |
+| state, `state` | no | interval times 3 | a state that changes too fast for a push on each change |
+| constant, `constant` | no | none | a value that its owner pushes on each change, or a fact that does not change |
 
 The last call of `ttl`, `state` and `constant` wins.
 
