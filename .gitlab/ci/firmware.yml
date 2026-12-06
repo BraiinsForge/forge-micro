@@ -1,0 +1,88 @@
+# The firmware stage: one job for each file of each board, on every
+# commit that lands on the default branch, and on demand on an MR. A
+# job for each file gives the file an archive and a download address of
+# its own, and a file that fails to build withholds no other. The jobs
+# share one store, so the files of one board still cost one release
+# build.
+#
+# A job has the name of its output row in nix/images.nix, and that name
+# is the app it runs.
+#
+# The empty `needs` lets an MR start a job while lint fails, and sits on
+# the job because GitLab ignores an empty one in a rule. The `nix run`
+# app copies the file out of the store into build/, so the artifact
+# archives the file itself rather than a dangling /nix/store symlink.
+# The job empties build/ first, because a runner can keep an ignored
+# file of an earlier job, and the archive takes all of build/.
+# The app prints the path of the file as its last line, and the checksum
+# beside the file is the one `sha256sum -c` takes in its directory. The
+# archive name carries the commit; the pure build inside is always
+# version 1.
+.firmware-file:
+  stage: firmware
+  needs: []
+  script:
+    - rm -rf build
+    - filepath=$(nix run --print-build-logs --option allow-unsafe-native-code-during-evaluation true ".#${CI_JOB_NAME}")
+    - cd build && file=${filepath##*/} && sha256sum "$file" > "$file.sha256"
+  artifacts:
+    name: "${CI_JOB_NAME}-${CI_COMMIT_SHORT_SHA}"
+    paths:
+      - build/
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      needs: [format, instructions, clippy]
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      when: manual
+      allow_failure: true
+
+bmm-pico-elf:
+  extends: .firmware-file
+
+bmm-pico-image:
+  extends: .firmware-file
+
+bmm-pico-uf2:
+  extends: .firmware-file
+
+esp32s3-elf:
+  extends: .firmware-file
+
+esp32s3-image:
+  extends: .firmware-file
+
+forge-axe-elf:
+  extends: .firmware-file
+
+forge-axe-image:
+  extends: .firmware-file
+
+forge-axe-uf2:
+  extends: .firmware-file
+
+hashnode-elf:
+  extends: .firmware-file
+
+hashnode-image:
+  extends: .firmware-file
+
+hashnode-uf2:
+  extends: .firmware-file
+
+rp2040-elf:
+  extends: .firmware-file
+
+rp2040-image:
+  extends: .firmware-file
+
+rp2040-uf2:
+  extends: .firmware-file
+
+rp2350-elf:
+  extends: .firmware-file
+
+rp2350-image:
+  extends: .firmware-file
+
+rp2350-uf2:
+  extends: .firmware-file

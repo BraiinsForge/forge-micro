@@ -2,6 +2,7 @@ stages:
   - lint # commit-message + formatting gate (cheap, fails fast)
   - clippy # per-crate clippy/check
   - check # tests, firmware release builds, static gates
+  - firmware # one kept file per job
 
 default:
   # A gitlab-runner backed by dedicated remote nix builders, so the
@@ -15,3 +16,4 @@ default:
 include:
   - local: .gitlab/ci/lint.yml
   - local: .gitlab/ci/check.yml
+  - local: .gitlab/ci/firmware.yml
