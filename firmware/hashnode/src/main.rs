@@ -139,7 +139,7 @@ async fn mdns_task(stack: embassy_net::Stack<'static>, hostname: &'static str) -
 // This board's array is a TMP461 remote-diode sensor on the ASIC die plus
 // two TMP102 PCB sensors, so the stop judges the real die temperature
 // against `dangerous_chip_temp` while the remote channel answers, and the
-// PCB sensors against the lower `dangerous_hashboard_temp` on every sample.
+// PCB sensors against `dangerous_hashboard_temp` on every sample.
 ubos_thermal::thermal_task!();
 
 ubos_temperature::temperature_task!(

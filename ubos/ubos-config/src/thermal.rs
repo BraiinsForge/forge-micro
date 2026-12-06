@@ -72,8 +72,8 @@ pub(crate) const DEFAULT_COOLDOWN_TEMP: Temperature = Temperature::from_celsius(
 impl ThermalConfig {
     /// # Errors
     ///
-    /// A field outside its accepted range, a cooldown not below the highest
-    /// dangerous temperature, or a hashboard threshold above the chip one.
+    /// A field outside its accepted range, or a cooldown not below the
+    /// highest dangerous temperature.
     pub fn validate(&self) -> Result<(), &'static str> {
         if let Some(hashboard) = self.dangerous.hashboard
             && !DANGEROUS_HASHBOARD_TEMP.contains(&hashboard)
@@ -84,13 +84,6 @@ impl ThermalConfig {
             && !DANGEROUS_CHIP_TEMP.contains(&chip)
         {
             return Err("thermal.dangerous_chip_temp must be between 50000 and 115000");
-        }
-        if let (Some(chip), Some(hashboard)) = (self.dangerous.chip, self.dangerous.hashboard)
-            && hashboard > chip
-        {
-            return Err(
-                "thermal.dangerous_hashboard_temp must not exceed thermal.dangerous_chip_temp",
-            );
         }
         if !COOLDOWN_TEMP.contains(&self.cooldown_temp) {
             return Err("thermal.cooldown_temp must be between 20000 and 90000");

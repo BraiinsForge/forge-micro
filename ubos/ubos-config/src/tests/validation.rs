@@ -349,8 +349,9 @@ fn thermal_with_other_reading_kinds_rejected() {
     );
 }
 
+// Each limit judges its own readings, so the two have no order.
 #[test]
-fn thermal_hashboard_above_chip_rejected() {
+fn thermal_hashboard_above_chip_passes() {
     let mut current = default_config();
     current.thermal.dangerous = both_kinds();
     let mut update = empty_update();
@@ -360,10 +361,7 @@ fn thermal_hashboard_above_chip_rejected() {
         hashboard: Some(Temperature::from_celsius(95)),
     };
     update.thermal = Some(thermal);
-    assert_eq!(
-        update.validate(&current, &BOUNDS),
-        Err("thermal.dangerous_hashboard_temp must not exceed thermal.dangerous_chip_temp")
-    );
+    assert_eq!(update.validate(&current, &BOUNDS), Ok(()));
 }
 
 #[test]

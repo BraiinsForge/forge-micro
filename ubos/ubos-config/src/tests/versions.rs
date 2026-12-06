@@ -482,6 +482,39 @@ fn live_config_converts_down_to_version_2_and_up_again() {
     assert_eq!((VERSIONS[1].upgrade)(&buffer[8..length]), Some(config));
 }
 
+// Version 2 refuses a hashboard limit above the chip limit, so the
+// config goes down with the hashboard limit at the chip limit.
+#[test]
+fn a_hashboard_limit_above_the_chip_limit_goes_down_at_the_chip_limit() {
+    let mut config = default_config();
+    config.thermal.dangerous.chip = Some(Temperature::from_celsius(90));
+    config.thermal.dangerous.hashboard = Some(Temperature::from_celsius(100));
+    let mut buffer = [0u8; LOAD_BUFFER_SIZE];
+    let length = (VERSIONS[1].downgrade)(&config, &mut buffer).expect("BUG: the record fits");
+    let mut expected = config.clone();
+    expected.thermal.dangerous.hashboard = Some(Temperature::from_celsius(90));
+    assert_eq!((VERSIONS[1].upgrade)(&buffer[8..length]), Some(expected));
+}
+
+// Version 2 refuses a cooldown that is not below its highest limit, so
+// a cooldown that the lowered hashboard limit leaves too high goes down
+// below that limit.
+#[test]
+fn a_cooldown_above_the_lowered_limits_goes_down_below_them() {
+    let mut config = default_config();
+    config.thermal.dangerous.chip = Some(Temperature::from_celsius(60));
+    config.thermal.dangerous.hashboard = Some(Temperature::from_celsius(100));
+    config.thermal.cooldown_temp = Temperature::from_celsius(80);
+    config.cooling.target.temp = Temperature::from_celsius(50);
+    assert_eq!(config.thermal.validate(), Ok(()));
+    let mut buffer = [0u8; LOAD_BUFFER_SIZE];
+    let length = (VERSIONS[1].downgrade)(&config, &mut buffer).expect("BUG: the record fits");
+    let mut expected = config.clone();
+    expected.thermal.dangerous.hashboard = Some(Temperature::from_celsius(60));
+    expected.thermal.cooldown_temp = Temperature::from_celsius(59);
+    assert_eq!((VERSIONS[1].upgrade)(&buffer[8..length]), Some(expected));
+}
+
 // A record that the live config goes down to holds 1000 ms, and it
 // upgrades to the original.
 #[test]

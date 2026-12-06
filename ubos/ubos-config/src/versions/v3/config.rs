@@ -20,6 +20,8 @@
 //! The config of version 3, with the schema hash of its record and the
 //! step from version 2.
 
+use ubos_core::units::Temperature;
+
 use super::super::{Step, Versioned, schema_hash, v2};
 use super::{
     ApiConfig, CoolingConfig, MAX_POOLS, MinerConfig, NetworkConfig, PoolEntry, ThermalConfig,
@@ -57,6 +59,11 @@ const VERSION_2_D_GAIN: f64 = -100.0;
 const VERSION_2_SMOOTHER_HALF_DECAY_SECS: u32 = 10;
 const VERSION_2_INPUT_SMOOTHER_HALF_DECAY_SECS: u32 = 0;
 
+/// How far below the highest limit `down` puts a cooldown that is not
+/// below it, in millidegrees. Version 2 accepts any cooldown below that
+/// limit.
+const VERSION_2_COOLDOWN_GAP_MC: i32 = 1000;
+
 impl Step for v2::Config {
     type Next = Config;
 
@@ -86,6 +93,9 @@ impl Step for v2::Config {
         }
     }
 
+    /// The hashboard limit and the cooldown are lowered to what version 2
+    /// accepts, because a firmware that refuses the record boots on its
+    /// defaults.
     fn down(next: &Config) -> Self {
         let Config {
             pool,
@@ -95,9 +105,25 @@ impl Step for v2::Config {
             api,
             network,
         } = next.clone();
+        let mut dangerous = thermal.dangerous;
+        if let Some(chip) = dangerous.chip {
+            dangerous.hashboard = dangerous.hashboard.map(|hashboard| hashboard.min(chip));
+        }
+        // The lowered hashboard limit can leave the cooldown at or above
+        // both limits.
+        let mut cooldown_temp = thermal.cooldown_temp;
+        if let Some(highest) = dangerous.chip.max(dangerous.hashboard)
+            && cooldown_temp >= highest
+        {
+            cooldown_temp =
+                Temperature::from_millicelsius(highest.millicelsius() - VERSION_2_COOLDOWN_GAP_MC);
+        }
         Self {
             pool,
-            thermal,
+            thermal: v2::ThermalConfig {
+                dangerous,
+                cooldown_temp,
+            },
             cooling: v2::CoolingConfig {
                 mode: cooling.mode,
                 target: cooling.target,
