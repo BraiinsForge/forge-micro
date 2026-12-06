@@ -48,7 +48,13 @@ Conventions for the firmware crates and the shared `ubos/` libraries.
   the path is `<crate>::events` and a reader finds every event of a
   crate in one file. Each other item lives in a module named for what
   it is, so a reader finds it by the file name, and the `pub use` lines
-  keep the public paths at the crate root. A module's tests live in
+  keep the public paths at the crate root. The `mod.rs` of a module
+  directory takes the same shape one level down: the module docs, the
+  module attributes, the `mod` declarations and the `pub use` lines,
+  and no item of its own, so the type a directory is named for lives
+  in a file named for what it is. A `mod.rs` has no tests of its own,
+  and the one test module it may declare is a fixture that the tests
+  of its files share. A module's tests live in
   `src/tests/<module>.rs`, attached with `#[path]`, and a fixture that
   several modules' tests share is a test module of its own, as in
   `ubos/transitions`. The `mod tests;` declaration stands at the top of
@@ -56,7 +62,7 @@ Conventions for the firmware crates and the shared `ubos/` libraries.
   reader learns where the tests are before the code. A `#[macro_export]` macro lives in its module too,
   because the attribute puts it at the crate root wherever it is
   defined. An existing crate takes this shape when its `lib.rs` is next
-  edited.
+  edited, and an existing module directory when its `mod.rs` is.
 
 ## Free functions
 
