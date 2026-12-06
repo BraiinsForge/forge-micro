@@ -212,6 +212,12 @@ let
         pkgs.espflash
       ];
       UBOS_FW_VERSION = fwVersion;
+      # The ELF goes to an output of its own, as `mkElf` gives an RP
+      # board, so the image output holds the one file its copy app reads.
+      outputs = [
+        "out"
+        "elf"
+      ];
       doInstallCargoArtifacts = false;
       installPhaseCommand = ''
         mkdir -p "$out"
@@ -220,6 +226,8 @@ let
         espflash save-image --chip esp32s3 --flash-size 8mb \
           target/xtensa-esp32s3-none-elf/release/esp32s3 \
           "$out/${stem "esp32s3"}.bin"
+        mkdir -p "$elf"
+        cp target/xtensa-esp32s3-none-elf/release/esp32s3 "$elf/${stem "esp32s3"}.elf"
       ''
       + guards.imageGuard {
         name = "esp32s3";
@@ -329,6 +337,12 @@ let
         name = "esp32s3";
         ext = "bin";
         what = "image";
+      };
+      esp32s3-elf = {
+        drv = esp32s3Image.elf;
+        name = "esp32s3";
+        ext = "elf";
+        what = "ELF";
       };
     };
 in
