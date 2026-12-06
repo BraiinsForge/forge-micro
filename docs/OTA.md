@@ -161,9 +161,8 @@ On the reset that follows a completed upload:
 3. Early in `boot()`, before core 1 starts, the firmware calls
    `ubos_rp::ota::mark_booted(shared_flash)`. This calls `updater.mark_booted()`,
    which writes the confirmed boot state into STATE and clears the swap magic.
-   The firmware logs `"boot: firmware v{}"` with `config::FIRMWARE_VERSION`
-   immediately before this call so the version change is visible on the defmt
-   console.
+   The firmware logs `"boot: firmware {}"` with its version immediately
+   before this call, so the defmt console shows the new version.
 
 After `mark_booted` succeeds, the bootloader will not attempt a revert on the
 next reset.

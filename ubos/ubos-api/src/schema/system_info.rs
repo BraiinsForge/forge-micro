@@ -119,8 +119,9 @@ pub struct SystemInfo<'response> {
     /// The control board's product name, as the board descriptor
     /// spells it.
     pub board_name: &'response str,
-    /// The build id the board stamped: the tip of the checkout it was built
-    /// from and the build time, the same id the package file is named by.
+    /// The version of the image, which a step after the build wrote: the
+    /// release tag, with the time of the stamp and the commit for a
+    /// checkout that the tag does not name alone.
     pub build: &'response str,
     /// Network hostname: the configured hostname when one is saved,
     /// else `boardName`.

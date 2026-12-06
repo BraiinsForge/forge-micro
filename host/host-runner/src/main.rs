@@ -260,15 +260,24 @@ async fn ntp_sync_task(stack: Stack<'static>, net_publisher: ubos_net::net::Publ
 
 #[embassy_executor::task]
 async fn metrics_ingest_task() -> ! {
-    ubos_metrics::metric!(
-        ubos_metrics::catalog::APPLICATION_VERSION_DETAILS,
-        ubos_metrics::value::Count(1)
-    )
-    .label(ubos_metrics::catalog::COMMIT_LABEL, env!("BUILD_COMMIT"))
-    .label(ubos_metrics::catalog::BUILT_LABEL, env!("BUILD_STAMP"))
-    .constant()
-    .push()
-    .await;
+    let id = ubos_core::build_id::build_id();
+    for (label, part) in [
+        (ubos_metrics::catalog::COMMIT_LABEL, id.commit()),
+        (ubos_metrics::catalog::BUILT_LABEL, id.built()),
+        (ubos_metrics::catalog::RELEASE_LABEL, Some(id.release())),
+    ] {
+        let Some(part) = part else {
+            continue;
+        };
+        ubos_metrics::metric!(
+            ubos_metrics::catalog::APPLICATION_VERSION_DETAILS,
+            ubos_metrics::value::Count(1)
+        )
+        .label(label, part)
+        .constant()
+        .push()
+        .await;
+    }
     ubos_metrics::metrics::run_ingest(&METRICS_STATICS).await
 }
 
@@ -601,7 +610,7 @@ fn main() {
             prefix: ubos_api::PATH_PREFIX,
             matched: ubos_api::RestApiService::new(
                 BOARD_NAME,
-                env!("BUILD_ID"),
+                ubos_core::build_id::build_id().as_str(),
                 &MINING_INFO,
                 &BOUNDS,
                 &THERMAL_INFO,

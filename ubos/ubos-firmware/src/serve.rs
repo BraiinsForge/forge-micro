@@ -103,15 +103,24 @@ macro_rules! serve_all {
             handles: $crate::Handles,
             board_name: &'static str,
         ) {
-            ubos_metrics::metric!(
-                ubos_metrics::catalog::APPLICATION_VERSION_DETAILS,
-                ubos_metrics::value::Count(1)
-            )
-            .label(ubos_metrics::catalog::COMMIT_LABEL, env!("BUILD_COMMIT"))
-            .label(ubos_metrics::catalog::BUILT_LABEL, env!("BUILD_STAMP"))
-            .constant()
-            .push()
-            .await;
+            let id = ubos_core::build_id::build_id();
+            for (label, part) in [
+                (ubos_metrics::catalog::COMMIT_LABEL, id.commit()),
+                (ubos_metrics::catalog::BUILT_LABEL, id.built()),
+                (ubos_metrics::catalog::RELEASE_LABEL, Some(id.release())),
+            ] {
+                let Some(part) = part else {
+                    continue;
+                };
+                ubos_metrics::metric!(
+                    ubos_metrics::catalog::APPLICATION_VERSION_DETAILS,
+                    ubos_metrics::value::Count(1)
+                )
+                .label(label, part)
+                .constant()
+                .push()
+                .await;
+            }
 
             // Bound to a name of its own so what reaches the task
             // attribute is an identifier.
@@ -136,7 +145,7 @@ macro_rules! serve_all {
                 prefix: ubos_api::PATH_PREFIX,
                 matched: ubos_api::RestApiService::new(
                     board_name,
-                    env!("BUILD_ID"),
+                    id.as_str(),
                     $mining_info,
                     $bounds,
                     $thermal_info,

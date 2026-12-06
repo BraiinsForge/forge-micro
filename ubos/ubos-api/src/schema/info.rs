@@ -107,9 +107,9 @@ pub struct ApiInfo {
     /// synchronizes.
     #[cfg_attr(feature = "schema", schemars(with = "str", length(max = 24)))]
     pub time: String<24>,
-    /// The build id the board stamped: the tip of the checkout it was
-    /// built from and the build time, the same id the package file is
-    /// named by.
+    /// The version of the image, which a step after the build wrote: the
+    /// release tag, with the time of the stamp and the commit for a
+    /// checkout that the tag does not name alone.
     pub build: &'static str,
     /// The machine's product name as its maker names the model, or `null`
     /// before a board publishes one.

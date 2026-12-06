@@ -61,17 +61,23 @@ pub const STAT_LABEL: &str = "stat";
 pub const OUTCOME_LABEL: &str = "outcome";
 
 /// The label of the checkout an image was built from. Its value is the
-/// first 12 digits of the commit.
+/// first digits of the commit, with `.dirty` for a tree that held changes.
 pub const COMMIT_LABEL: &str = "commit";
 
-/// The label of the build time of an image. Its value is the UTC time as
-/// 12 digits, `yymmddHHMMSS`.
+/// The label of the time an image was stamped at. Its value is the UTC
+/// time as 12 digits, `yymmddHHMMSS`.
 pub const BUILT_LABEL: &str = "built";
 
-/// The info series of an image: its value is 1 and its text is in the
-/// [`COMMIT_LABEL`] and [`BUILT_LABEL`] labels. The firmware and the host
-/// runner each push it once, with the 12 characters of the commit and the
-/// 12 digits of the build time that `ubos-build` exports.
+/// The label of the release tag an image was built from, as
+/// `2026.12.rc.1`.
+pub const RELEASE_LABEL: &str = "release";
+
+/// The info series of an image: the value of each is 1 and its text is
+/// in one of the [`COMMIT_LABEL`], [`BUILT_LABEL`] and [`RELEASE_LABEL`]
+/// labels. The parts are three series because one key does not hold the
+/// three labels. The firmware and the host runner each push them once,
+/// from `ubos_core::build_id::BuildId`, and an image that its release tag
+/// names alone pushes the release only.
 pub const APPLICATION_VERSION_DETAILS: Name<Count> = Name::new("application_version_details");
 
 /// The temperature of the air around the board. It carries no label,

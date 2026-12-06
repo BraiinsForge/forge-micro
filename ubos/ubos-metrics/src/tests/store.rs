@@ -37,7 +37,7 @@ use super::{
 };
 use crate::catalog::{
     APPLICATION_VERSION_DETAILS, BUILT_LABEL, CHIP_ADDR_LABEL, CHIP_TEMPERATURE, COMMIT_LABEL,
-    HASHBOARD_LABEL,
+    HASHBOARD_LABEL, RELEASE_LABEL,
 };
 use crate::metric;
 use crate::metrics::{Metric, dropped};
@@ -64,19 +64,24 @@ fn the_longest_key_constants_match_what_from_metric_renders() {
     assert_eq!(key.0.len(), LONGEST_RENDERED_KEY_BYTES);
 }
 
-// The info series of the image is the longest key built from text that
-// the build owns, so its widest form must fit.
+// The info series of the image hold text that a stamp wrote after the
+// build, so the widest form of each part must fit its label and its key.
 #[test]
-fn the_build_info_key_fits_with_the_widest_build_parts() {
-    let metric = metric!(APPLICATION_VERSION_DETAILS, Count(1))
-        .label(COMMIT_LABEL, "0123456789ab")
-        .label(BUILT_LABEL, "261127101500")
-        .constant();
-    let key = MetricKey::from_metric(&metric).expect("the build info key must encode");
-    assert_eq!(
-        key.0.as_str(),
-        "application_version_details{built=\"261127101500\",commit=\"0123456789ab\"}"
-    );
+fn each_build_info_key_fits_with_its_widest_part() {
+    for (label, part) in [
+        (COMMIT_LABEL, "0123456.dirty"),
+        (BUILT_LABEL, "261231235959"),
+        (RELEASE_LABEL, "2026.12.9.rc.99"),
+    ] {
+        let metric = metric!(APPLICATION_VERSION_DETAILS, Count(1))
+            .label(label, part)
+            .constant();
+        let key = MetricKey::from_metric(&metric).expect("the build info key must encode");
+        assert_eq!(
+            key.0.as_str(),
+            format!("application_version_details{{{label}=\"{part}\"}}")
+        );
+    }
 }
 
 // The event ring builds its series under its lock, where it reads no

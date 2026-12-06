@@ -265,7 +265,8 @@ series.
 Code: `ubos/ubos-mining/src/miner.rs`, `ubos/ubos-firmware/src/serve.rs`,
 `host/host-runner/src/main.rs`.
 
-Five series state a fact that does not change while the machine runs.
+Seven series under five names state a fact that does not change while
+the machine runs.
 Each is a constant, so it has no timestamp and it does not expire. The
 code that owns the fact pushes it, and a board has no call of its own.
 
@@ -275,7 +276,7 @@ code that owns the fact pushes it, and a board has no call of its own.
 | `voltage_domains` | voltage domains on one hashboard | none | the miner, when it starts |
 | `hashboards` | hashboard connectors of the machine | none | the miner, when it starts |
 | `chips_discovered` | chips that answered the last enumeration | `hashboard` | bring-up of the chain |
-| `application_version_details` | 1 | `commit`, `built` | `serve_all` and the host runner |
+| `application_version_details` | 1 | `commit`, `built` or `release` | `serve_all` and the host runner |
 
 One firmware image drives one chip model, so every hashboard has the
 same `chips_expected` and `voltage_domains`. A query divides by
@@ -286,13 +287,18 @@ chip, are also found in the query.
 count that it found, so a dashboard reads `hashboard_present` for the
 verdict on the chain. Each bring-up replaces the value of its chain.
 
-`application_version_details` is an info series. Its value is 1 and its
-text is in its labels. `commit` is the first 12 digits of the commit of
-the checkout. `built` is the build time in UTC as 12 digits,
-`yymmddHHMMSS`. The dirty marker of the build id is not exported.
+`application_version_details` is three info series. The value of each
+is 1 and its text is in its one label. The three labels do not fit in
+one series key, so each part of the build id has its own series.
+`release` is the release tag that the image was built from, as
+`2026.12.rc.1`. `built` is the UTC time of the stamp, as
+`261210143015`. `commit` is the first 7 digits of the commit of the
+checkout, with `.dirty` for a tree that held changes. An image that its
+release tag names alone has no `built` and no `commit` series. An image
+that no tool stamped reports `unstamped` in `release`.
 
 A constant keeps its slot in the series map for the whole run. These
-series use four slots and one more for each chain. The open boards have
+series use six slots and one more for each chain. The open boards have
 one chain and hold 128 series, so the budget of `MAX_METRICS` is not
 changed. The `esp32s3` and the `rp2040` hold 64 and ship without the store.
 

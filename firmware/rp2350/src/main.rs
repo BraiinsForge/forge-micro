@@ -241,7 +241,10 @@ async fn boot(spawner: Spawner) {
             hw.flash
         ))));
 
-    info!("boot: firmware v{}", config::FIRMWARE_VERSION);
+    info!(
+        "boot: firmware {}",
+        ubos_core::build_id::build_id().as_str()
+    );
 
     // Runs before core 1 starts: the flash op pauses the other core.
     ubos_rp::ota::mark_booted(shared_flash);

@@ -288,7 +288,10 @@ async fn boot(spawner: Spawner) {
             hw.flash
         ))));
 
-    info!("boot: firmware v{}", config::FIRMWARE_VERSION);
+    info!(
+        "boot: firmware {}",
+        ubos_core::build_id::build_id().as_str()
+    );
 
     // Called before core 1 starts, so the core-1 park the flash op performs
     // has nothing to pause.

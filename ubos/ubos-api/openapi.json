@@ -159,7 +159,7 @@
         "description": "Full snapshot for `GET /api/info`.",
         "properties": {
           "build": {
-            "description": "The build id the board stamped: the tip of the checkout it was\nbuilt from and the build time, the same id the package file is\nnamed by.",
+            "description": "The version of the image, which a step after the build wrote: the\nrelease tag, with the time of the stamp and the commit for a\ncheckout that the tag does not name alone.",
             "type": "string"
           },
           "chains": {
@@ -1726,7 +1726,7 @@
             "type": "string"
           },
           "build": {
-            "description": "The build id the board stamped: the tip of the checkout it was built\nfrom and the build time, the same id the package file is named by.",
+            "description": "The version of the image, which a step after the build wrote: the\nrelease tag, with the time of the stamp and the commit for a\ncheckout that the tag does not name alone.",
             "type": "string"
           },
           "defaultFrequencyKhz": {
