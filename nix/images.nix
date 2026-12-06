@@ -358,6 +358,25 @@ let
       files=(*)
       sha256sum "''${files[@]}" > ${sumsFile}
     '';
+
+  # Copy every file of `firmwareFiles` into the repo's build/ directory
+  # and print that directory as the last stdout line. `install` reads
+  # through the links, so build/ holds files.
+  mkFirmwareFilesApp = firmwareFiles: {
+    type = "app";
+    program = toString (
+      pkgs.writeShellScript "firmware-files-to-build" ''
+        set -euo pipefail
+        root="$(${pkgs.git}/bin/git rev-parse --show-toplevel)"
+        dest="$root/build"
+        mkdir -p "$dest"
+        install -m644 ${firmwareFiles}/* "$dest/"
+        echo "firmware files v${fwVersion} written to:" >&2
+        echo "$dest"
+      ''
+    );
+    meta.description = "Copy every firmware file and ${sumsFile} into the repo build/ directory";
+  };
 in
 {
   # For the rows of a board that takes the plan and the ELF of an RP
@@ -399,6 +418,10 @@ in
           firmware-files = firmwareFiles;
         };
 
-      apps = lib.mapAttrs (_: mkCopyApp) outputs;
+      apps =
+        lib.mapAttrs (_: mkCopyApp) outputs
+        // lib.optionalAttrs hasRows {
+          firmware-files = mkFirmwareFilesApp firmwareFiles;
+        };
     };
 }
