@@ -621,7 +621,7 @@ There are no unlabelled duplicates of these series. A board total is
 
 Code: `ubos/ubos-mining/src/serial.rs`, `ubos/ubos-mining/src/chain.rs`.
 
-Five series are labelled `hashboard="i"`, and each chain pushes its
+Seven series are labelled `hashboard="i"`, and each chain pushes its
 own. `hashboard_present` and `frequency_hertz` change seldom, so each is
 a constant that its writer pushes on each change: the miner where it
 decides the presence, and the actor of the chain where it confirms a
@@ -653,6 +653,12 @@ the chain pushes, as "Machine facts" says:
 - `uart_errors` — the chain's lifetime count of UART errors: each
   failed read, write and flush, and each line error such as a framing
   error or an overrun.
+- `uart_messages{type="tx"}` and `uart_messages{type="rx"}` — the
+  chain's lifetime counts of the messages on its serial line. `tx`
+  counts each frame that the driver wrote, and `rx` counts each
+  response frame whose check passed. The driver reports the `rx` count
+  through `ChainDriver::take_frames`, so `rx` stays 0 for a driver that
+  does not count its frames.
 - `hashrate_hps` — the smoothed hashrate of the chain's own
   estimator.
 - `hashboard_shares{type="valid"}` — the chain's lifetime chip shares,

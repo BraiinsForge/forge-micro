@@ -356,7 +356,8 @@ impl VersionMaskWatch {
 struct SerialIo<'a, S> {
     serial: &'a mut S,
     /// Counts each read, write and flush error for the event of the
-    /// chain, beside the log line of the error.
+    /// chain, beside the log line of the error, and each frame that
+    /// the driver wrote.
     stats: &'a ChainStats,
 }
 
@@ -366,9 +367,13 @@ where
 {
     async fn write_all(&mut self, bytes: &[u8]) {
         trace!("TX ({} bytes): {}", bytes.len(), HexBytes(bytes));
-        if let Err(e) = self.serial.write_all(bytes).await {
-            error!("Serial write error: {:?}", Debug2Format(&e));
-            self.stats.add_uart_error();
+        // A driver writes one frame in one call.
+        match self.serial.write_all(bytes).await {
+            Ok(()) => self.stats.add_tx_message(),
+            Err(e) => {
+                error!("Serial write error: {:?}", Debug2Format(&e));
+                self.stats.add_uart_error();
+            }
         }
     }
 
@@ -609,6 +614,14 @@ impl Handle {
             .try_push();
         metric!("uart_errors", Count(u64::from(stats.uart_errors)))
             .label(HASHBOARD_LABEL, index)
+            .try_push();
+        metric!("uart_messages", Count(self.stats.tx_messages()))
+            .label(HASHBOARD_LABEL, index)
+            .label(TYPE_LABEL, "tx")
+            .try_push();
+        metric!("uart_messages", Count(self.stats.rx_messages()))
+            .label(HASHBOARD_LABEL, index)
+            .label(TYPE_LABEL, "rx")
             .try_push();
         self.hashrate(stats.hashrate).try_push();
         // The chain counts only the shares it found, so `valid` is the
@@ -987,6 +1000,7 @@ impl Handle {
                     crate::events::chain_serial_lost(self.index.0);
                     stats.set_failure(ChainFailure::LineLost);
                     stats.add_desync_bytes(driver.take_desync());
+                    stats.add_rx_messages(driver.take_frames());
                     self.publish_last(N);
                     self.stand_down(park, &mut serial);
                     return Err(ErrorKind::BrokenPipe);
@@ -1002,6 +1016,7 @@ impl Handle {
                         stats,
                     );
                     stats.add_desync_bytes(driver.take_desync());
+                    stats.add_rx_messages(driver.take_frames());
                 }
                 Either5::Fourth(ResultEvent::Read(Err(kind))) => {
                     warn!("Serial read error: {:?} (recovering)", Debug2Format(&kind));
@@ -1010,6 +1025,7 @@ impl Handle {
                     // ghost; drop the driver's buffered partial frame.
                     driver.line_error();
                     stats.add_desync_bytes(driver.take_desync());
+                    stats.add_rx_messages(driver.take_frames());
                     stats.add_uart_error();
                 }
                 Either5::Fourth(ResultEvent::PollDue(status_turn)) => {
@@ -1033,6 +1049,7 @@ impl Handle {
                         cadence.progress = batch.progress;
                     }
                     stats.add_desync_bytes(driver.take_desync());
+                    stats.add_rx_messages(driver.take_frames());
                 }
                 Either5::First((seq, msg)) => {
                     if let ControlFlow::Break(()) = self
@@ -1302,6 +1319,7 @@ impl Handle {
                 // driver to clear its parser and mask cache and re-arm
                 // the line at the chip's boot baud.
                 stats.add_desync_bytes(driver.take_desync());
+                stats.add_rx_messages(driver.take_frames());
                 driver.reset();
                 stats.clear();
                 let rate = driver.boot_uart_rate();
@@ -1324,6 +1342,7 @@ impl Handle {
                     driver.reset_and_enumerate(&mut io).await
                 };
                 stats.add_desync_bytes(driver.take_desync());
+                stats.add_rx_messages(driver.take_frames());
                 // The count goes back to the miner, which stores it
                 // with the presence it decides from it. Storing it here
                 // as well would let the two disagree while the miner
@@ -1340,6 +1359,7 @@ impl Handle {
                 }
                 let result = result.map(|_frequency| ());
                 stats.add_desync_bytes(driver.take_desync());
+                stats.add_rx_messages(driver.take_frames());
                 self.reply.signal((seq, Reply::Freq(result)));
                 if result.is_ok() {
                     self.publish_frequency();
@@ -1351,6 +1371,7 @@ impl Handle {
                     driver.pvt_sweep(&mut io).await
                 };
                 stats.add_desync_bytes(driver.take_desync());
+                stats.add_rx_messages(driver.take_frames());
                 // A sweep that read nothing is reported as a timeout
                 // rather than as success. The miner spends a bring-up
                 // attempt on it, so a chain only reaches `Present` once
@@ -1368,6 +1389,7 @@ impl Handle {
                     driver.set_frequency(&mut io, freq).await
                 };
                 stats.add_desync_bytes(driver.take_desync());
+                stats.add_rx_messages(driver.take_frames());
                 if result.is_ok() {
                     stats.set_frequency(freq);
                 }

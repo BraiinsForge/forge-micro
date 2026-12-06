@@ -106,6 +106,10 @@ pub struct ChainStats {
     /// [`Self::take_dropped_shares`].
     dropped_shares: AtomicU32,
     pool_shares: [AtomicU64; MAX_POOL_SLOTS],
+    /// The frames that the driver wrote to the line of the chain.
+    tx_messages: AtomicU64,
+    /// The response frames that the driver parsed from the line.
+    rx_messages: AtomicU64,
     frequency_khz: AtomicU32,
     active_pool: AtomicU8,
     /// [`ChainPresence::as_code`] in the high byte and
@@ -126,6 +130,8 @@ impl ChainStats {
             uart_errors: AtomicU32::new(0),
             dropped_shares: AtomicU32::new(0),
             pool_shares: [const { AtomicU64::new(0) }; MAX_POOL_SLOTS],
+            tx_messages: AtomicU64::new(0),
+            rx_messages: AtomicU64::new(0),
             frequency_khz: AtomicU32::new(0),
             active_pool: AtomicU8::new(NO_POOL),
             presence: AtomicU16::new(0),
@@ -172,6 +178,29 @@ impl ChainStats {
             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |held| {
                 Some(held.saturating_add(1))
             });
+    }
+
+    /// Count one frame that the driver wrote to the line. The counter
+    /// wraps, for the reason of [`Self::record_share`].
+    pub fn add_tx_message(&self) {
+        self.tx_messages.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Count `frames` response frames that the driver parsed. The
+    /// counter wraps, for the reason of [`Self::record_share`].
+    pub fn add_rx_messages(&self, frames: u32) {
+        self.rx_messages
+            .fetch_add(u64::from(frames), Ordering::Relaxed);
+    }
+
+    #[must_use]
+    pub fn tx_messages(&self) -> u64 {
+        self.tx_messages.load(Ordering::Relaxed)
+    }
+
+    #[must_use]
+    pub fn rx_messages(&self) -> u64 {
+        self.rx_messages.load(Ordering::Relaxed)
     }
 
     /// The submissions dropped since the last call, which resets the

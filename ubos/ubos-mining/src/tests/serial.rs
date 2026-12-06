@@ -502,6 +502,7 @@ struct StubDriver {
     mode: ResultMode,
     resets: usize,
     desync: u32,
+    frames: u32,
     enumerate_count: u8,
     configure_err: Option<ChipError>,
     configured_frequency: Frequency,
@@ -517,6 +518,7 @@ impl StubDriver {
             mode,
             resets: 0,
             desync,
+            frames: 0,
             enumerate_count: 0,
             configure_err: None,
             configured_frequency: BMM101_HASHBOARD.chip.frequency_range.min(),
@@ -615,6 +617,10 @@ impl ChainDriver for StubDriver {
 
     fn take_desync(&mut self) -> u32 {
         core::mem::take(&mut self.desync)
+    }
+
+    fn take_frames(&mut self) -> u32 {
+        core::mem::take(&mut self.frames)
     }
 }
 
@@ -781,6 +787,41 @@ fn reset_drains_the_desync_tally_before_clearing_the_driver() {
         0,
         "the work IDs start over"
     );
+}
+
+#[test]
+fn reset_drains_the_frame_count_of_the_driver() {
+    let chain = Handle::new(HashboardIndex(0), 1);
+    let chain_stats = ChainStats::new();
+    let mut state = CommandState::new();
+    let mut driver = StubDriver::new(POLL, 0);
+    driver.frames = 7;
+
+    let reply = run_command(
+        &chain,
+        SerialMessage::Reset,
+        &mut driver,
+        &mut state,
+        &chain_stats,
+    );
+
+    assert!(matches!(reply, Reply::Unit(Ok(()))));
+    assert_eq!(chain_stats.rx_messages(), 7);
+}
+
+#[test]
+fn a_frame_written_to_the_line_counts_as_one_tx_message() {
+    let stats = ChainStats::new();
+    let mut serial = MockSerial::new();
+    let mut io = SerialIo {
+        serial: &mut serial,
+        stats: &stats,
+    };
+
+    block_on(io.write_all(&[0x55, 0xAA, 0x51]));
+    block_on(io.write_all(&[0x55]));
+
+    assert_eq!(stats.tx_messages(), 2);
 }
 
 #[test]
