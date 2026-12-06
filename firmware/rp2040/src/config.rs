@@ -99,10 +99,8 @@ pub type TunerSet = ubos_mining::tuner::Tuners;
 
 /// Accepted tuning ranges and tuners for [`BOARD`]; the API validates
 /// against these.
-pub const BOUNDS: ubos_config::MiningBounds = BOARD.bounds(
-    <TunerSet as ubos_mining::tuner::MachineTuner<CHAINS>>::TUNERS,
-    Some(ubos_machine::MINIMINER_INPUT_POWER),
-);
+pub const BOUNDS: ubos_config::MiningBounds =
+    MACHINE.bounds(<TunerSet as ubos_mining::tuner::MachineTuner<CHAINS>>::TUNERS);
 
 pub const MINING_INFO: ubos_config::MiningInfo =
     BOARD.mining_info(&BOUNDS, ubos_config::DefaultTuning::Fixed);

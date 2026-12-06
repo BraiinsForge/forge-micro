@@ -20,7 +20,8 @@
 //! Machine composition: control board plus hashboard, PSU, and sensors.
 
 use crate::HashboardDescriptor;
-use ubos_core::units::{Frequency, Power};
+use ubos_config::{MiningBounds, TunerInfo};
+use ubos_core::units::Frequency;
 use ubos_psu::{BFM_PSU, BMM_PSU, BfmPsu, BmmPsu, PsuDescriptor};
 
 use crate::control_board::{
@@ -97,6 +98,25 @@ pub struct MachineDescriptor<B> {
     pub cooling_pid: PidTuning,
 }
 
+impl<B> MachineDescriptor<B> {
+    /// Accepted tuning ranges on this machine, and its `tuners`. The
+    /// input power range of the PSU is one of them when a tuner reads a
+    /// power target. It panics as [`ubos_config::bounds`] does, so a
+    /// power tuner on a PSU with no measured range stops the build.
+    #[must_use]
+    pub const fn bounds(&self, tuners: &'static [TunerInfo]) -> MiningBounds {
+        let mut index = 0;
+        while index < tuners.len() && !matches!(tuners[index], TunerInfo::Power { .. }) {
+            index += 1;
+        }
+        let input_power = match self.psu.input_power {
+            Some(power) if index < tuners.len() => Some(power.start..=power.last),
+            _ => None,
+        };
+        self.hashboard.bounds(tuners, input_power)
+    }
+}
+
 impl MachineDescriptor<BmmPsu> {
     /// Compose the miniminer machine on a given control board. Every
     /// miniminer shares the same hashboard, PSU, and sensor topology;
@@ -131,11 +151,6 @@ pub const MINIMINER_BMM_ADAPTER: MachineDescriptor<BmmPsu> =
 
 pub const MINIMINER_ESP32S3: MachineDescriptor<BmmPsu> =
     MachineDescriptor::miniminer(CONTROL_BOARD_ESP32S3);
-
-/// PSU input power a miniminer's power target may ask for, from the
-/// lowest to the highest the BMM101 supply delivers.
-pub const MINIMINER_INPUT_POWER: core::ops::RangeInclusive<Power> =
-    Power::from_mw(19_000)..=Power::from_mw(67_000);
 
 /// A hashboard on its own integrated control board, with a
 /// `SIC45x`-based PSU rather than the miniminer's `TPS6287x`.

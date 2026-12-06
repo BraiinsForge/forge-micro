@@ -88,10 +88,11 @@ pub const BOARD: &ubos_machine::HashboardDescriptor = &ubos_machine::BMM101_HASH
 /// The tuners the host runner runs. The miner builds them, and
 /// [`BOUNDS`] lists them for the config and the mining form.
 pub type TunerSet = ubos_mining::tuner::Tuners;
-pub const BOUNDS: ubos_config::MiningBounds = BOARD.bounds(
-    <TunerSet as ubos_mining::tuner::MachineTuner<1>>::TUNERS,
-    Some(ubos_machine::MINIMINER_INPUT_POWER),
-);
+/// The bounds of a miniminer, whose hashboard and supply the host runner
+/// simulates. Every miniminer has the same bounds, so the control board
+/// of this one is of no account.
+pub const BOUNDS: ubos_config::MiningBounds = ubos_machine::MINIMINER_RP2350
+    .bounds(<TunerSet as ubos_mining::tuner::MachineTuner<1>>::TUNERS);
 pub const MINING_INFO: ubos_config::MiningInfo =
     BOARD.mining_info(&BOUNDS, ubos_config::DefaultTuning::Fixed);
 pub const THERMAL_INFO: ubos_config::ThermalInfo = BOARD.thermal_info();

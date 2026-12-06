@@ -67,3 +67,30 @@ fn every_machine_has_three_negative_gains() {
     );
     assert!(gains_are_negative(forge_axe.cooling_pid));
 }
+
+#[test]
+fn the_bounds_hold_the_power_of_the_psu_when_a_tuner_reads_it() {
+    const TUNERS: &[TunerInfo] = &[
+        TunerInfo::Fixed { name: "Fixed" },
+        TunerInfo::Power {
+            name: "PowerRamp",
+            reads_efficiency: true,
+        },
+    ];
+    let power = BMM_PSU
+        .input_power
+        .expect("BUG: the miniminer supply has a measured input power");
+    assert_eq!(
+        MINIMINER_RP2350.bounds(TUNERS).input_power,
+        Some(power.start..=power.last)
+    );
+}
+
+// A range with no tuner to read it makes `ubos_config::bounds` panic.
+#[test]
+fn the_bounds_of_a_machine_with_no_power_tuner_hold_no_power() {
+    const FIXED: &[TunerInfo] = &[TunerInfo::Fixed { name: "Fixed" }];
+    let bounds = HASHNODE.bounds(FIXED);
+    assert_eq!(bounds.input_power, None);
+    assert_eq!(bounds.tuners, FIXED);
+}
