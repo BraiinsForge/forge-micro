@@ -17,8 +17,9 @@
 # to this program, or any part thereof, under any terms, and such a grant
 # shall be considered distinct from the grant above.
 
-# Production firmware images, their ELFs, bootloader ELFs, combined
-# BOOTSEL UF2 images, and the `nix run` apps that copy them into the
+# Production firmware images, their ELFs, bootloader ELFs and combined
+# BOOTSEL UF2 images, and `bundle`, which turns the output rows of any
+# board into packages and the `nix run` apps that copy them into the
 # repo's build/ directory.
 #
 # Build with a version number:
@@ -209,8 +210,8 @@ let
       picotool info "$out_uf2" || true
     '';
 
-  # Copy the built image or UF2 into the repo's build/ directory and
-  # print the absolute path of the written file as the last stdout
+  # Copy the one file of an output row into the repo's build/ directory
+  # and print the absolute path of the written file as the last stdout
   # line, so the artifact survives `nix run` without dangling
   # /nix/store symlinks.
   mkCopyApp =
@@ -288,11 +289,10 @@ let
     // webuiDistEnv
   );
 
-  # The outputs of one RP board, by output key: the built derivation and
-  # the board name, extension and label its copy app prints. A raw image
-  # and its ELF are gated on the board being a member; a combined UF2
-  # additionally needs its bootloader crate. In this repo every crate is
-  # a member and every output is present.
+  # The output rows of one RP board, by output key: each is the
+  # derivation that holds one file, with the board name, extension and
+  # label its copy app prints. The image and the ELF need the board to
+  # be a member, and the UF2 needs its bootloader crate too.
   armOutputs =
     {
       name,
@@ -337,6 +337,11 @@ let
         };
       }
     );
+in
+{
+  # For the rows of a board that takes the plan and the ELF of an RP
+  # board and cuts its other files itself.
+  inherit mkPlan mkElf;
 
   outputs =
     lib.mergeAttrsList (map armOutputs armBoards)
@@ -354,9 +359,13 @@ let
         what = "ELF";
       };
     };
-in
-{
-  packages = lib.mapAttrs (_: output: output.drv) outputs;
 
-  apps = lib.mapAttrs (_: mkCopyApp) outputs;
+  # The packages and the copy apps of a set of output rows. A flake
+  # merges the rows of the boards no builder here makes into `outputs`
+  # and bundles once.
+  bundle = outputs: {
+    packages = lib.mapAttrs (_: output: output.drv) outputs;
+
+    apps = lib.mapAttrs (_: mkCopyApp) outputs;
+  };
 }

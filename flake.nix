@@ -238,10 +238,9 @@
 
         inherit (guards) slotMaxKiB slotMaxBytes esp32s3SlotBytes;
 
-        # Production firmware images, bootloader ELFs, combined BOOTSEL
-        # UF2 images, and the `nix run` copy apps. See nix/images.nix
-        # for the UBOS_FW_VERSION usage.
-        images = import ./nix/images.nix {
+        # The builders of the production images and the output rows of
+        # every board; see nix/images.nix for the UBOS_FW_VERSION usage.
+        imageBuilders = import ./nix/images.nix {
           inherit
             pkgs
             srcFor
@@ -255,6 +254,9 @@
             members
             ;
         };
+
+        # The packages and the `nix run` copy apps of every board.
+        images = imageBuilders.bundle imageBuilders.outputs;
 
       in
       {
