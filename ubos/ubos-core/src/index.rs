@@ -31,7 +31,7 @@ mod tests;
 
 /// The most chains one machine drives. The library crates cannot see a
 /// board's descriptor, so their per-chain tables are sized to this, and
-/// every machine descriptor asserts its `chains` fits under it at compile
+/// every machine descriptor asserts its `num_chains` fits under it at compile
 /// time.
 pub const MAX_CHAINS: usize = 3;
 

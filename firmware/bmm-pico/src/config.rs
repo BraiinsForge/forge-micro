@@ -24,7 +24,7 @@
 
 pub use ubos_machine::MINIMINER_BMM_ADAPTER as MACHINE;
 
-pub const CHAINS: usize = MACHINE.chains;
+pub const CHAINS: usize = MACHINE.num_chains;
 
 use embassy_rp::Peri;
 use embassy_rp::peripherals::{

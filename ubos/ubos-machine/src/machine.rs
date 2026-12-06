@@ -84,7 +84,7 @@ pub struct MachineDescriptor<B> {
     /// with its own serial actor, and every chain is enumerated at each
     /// bring-up, so a connector with no board answers zero chips and is
     /// marked absent.
-    pub chains: usize,
+    pub num_chains: usize,
     /// What the supply can do, with the builder of its driver. `B` is
     /// the type of that builder, so the machine fixes the driver that a
     /// firmware can build for it.
@@ -160,7 +160,7 @@ impl MachineDescriptor<BmmPsu> {
             model: "miniminer",
             control_board,
             hashboard: crate::BMM101_HASHBOARD,
-            chains: CHAINS,
+            num_chains: CHAINS,
             psu: BMM_PSU,
             psu_bus_frequency: STANDARD_BUS_FREQUENCY,
             cooling_pid: PidTuning::FACTORY,
@@ -192,13 +192,13 @@ pub const HASHNODE: MachineDescriptor<BfmPsu> = MachineDescriptor {
     model: "Braiins Forge Miner x4",
     control_board: CONTROL_BOARD_HASHNODE,
     hashboard: crate::BFMX4_HASHBOARD,
-    chains: 1,
+    num_chains: 1,
     psu: BFM_PSU,
     psu_bus_frequency: STANDARD_BUS_FREQUENCY,
     cooling_pid: PidTuning::FACTORY,
 };
 const _: () = assert!(
-    HASHNODE.chains <= MAX_CHAINS,
+    HASHNODE.num_chains <= MAX_CHAINS,
     "the Hashnode has more chains than MAX_CHAINS"
 );
 const _: () = assert!(

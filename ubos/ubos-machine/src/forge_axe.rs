@@ -196,7 +196,7 @@ impl MachineDescriptor<ForgeAxePsu> {
             model: "Forge Axe",
             control_board,
             hashboard,
-            chains: FORGE_AXE_CHAINS,
+            num_chains: FORGE_AXE_CHAINS,
             psu,
             psu_bus_frequency: FORGE_AXE_PSU_BUS_FREQUENCY,
             cooling_pid: PidTuning::FACTORY,

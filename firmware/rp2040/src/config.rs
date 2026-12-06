@@ -27,7 +27,7 @@ pub use ubos_machine::MINIMINER_RP2040 as MACHINE;
 /// How many hashboard chains this board drives. Every array sized over
 /// the chains takes its length from here, so a machine that gains a
 /// chain fails to build until each is wired.
-pub const CHAINS: usize = MACHINE.chains;
+pub const CHAINS: usize = MACHINE.num_chains;
 
 use embassy_rp::Peri;
 use embassy_rp::peripherals::{

@@ -26,7 +26,7 @@ pub use ubos_machine::MINIMINER_ESP32S3 as MACHINE;
 /// How many hashboard chains this board drives. Every array sized over
 /// the chains takes its length from here, so a machine that gains a
 /// chain fails to build until each is wired.
-pub const CHAINS: usize = MACHINE.chains;
+pub const CHAINS: usize = MACHINE.num_chains;
 
 use esp_hal::peripherals::{
     CPU_CTRL, FLASH, FROM_CPU_INTR0, FROM_CPU_INTR1, GPIO1, GPIO2, GPIO5, GPIO7, GPIO10, GPIO11,

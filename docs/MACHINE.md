@@ -19,7 +19,7 @@ contracts:
 
 - `ubos_machine::MAX_CHAINS` is the ceiling on the chains of a machine.
   Its rustdoc says which tables take their size from it.
-- `MachineDescriptor` says what `chains` counts.
+- `MachineDescriptor` says what `num_chains` counts.
 - `ubos_psu::PsuDescriptor` says what the supply of a machine can do
   and names the builder of its driver, which is the one way to a
   driver. Its rustdoc holds the fields and what reads them.
@@ -52,7 +52,7 @@ three ways:
   chip/domain/chain counts, MAC family, HTTP pool sizes, event-log
   capacity, names. A chain count is data even though `ubos/` still
   sizes its per-chain tables to the fixed `ubos_machine::MAX_CHAINS`
-  ceiling rather than reading `chains` directly; see [Follow-up
+  ceiling rather than reading `num_chains` directly; see [Follow-up
   work](#follow-up-work-not-in-this-model-yet).
 - **Tier 2 — data-shaped but the mechanism stays code:** GPIO can be
   type-erased (`p.PIN_6.degrade()`), so a descriptor could hold
@@ -137,9 +137,9 @@ image, and `install` records at each boot two names that share a code.
   per-chain table in `ubos/` — the chain accounting in `ubos-mining`,
   the hashboard serial vector in `ubos-api`, the work receiver budget
   in `stratum-client` — is sized to `ubos_machine::MAX_CHAINS` rather
-  than to a given machine's own `chains` count, so a one-chain machine
+  than to a given machine's own `num_chains` count, so a one-chain machine
   still carries the three-chain tables. Sizing each table from the
-  descriptor's `chains` field instead, so a board pays only for the
+  descriptor's `num_chains` field instead, so a board pays only for the
   chains it has, is the remaining refactor.
 - **New control boards.** The `PlatformDescriptor` shape
   anticipates them.
