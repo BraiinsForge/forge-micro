@@ -109,7 +109,7 @@ fn edited() -> Config {
     let mut config = default_config();
     config.api.username = "operator".try_into().expect("BUG: username fits");
     config.network.hostname = "miner-1".try_into().expect("BUG: hostname fits");
-    config.thermal.cooldown_temp = Temperature::from_celsius(50);
+    config.cooling.min_fan_pwm = 30;
     config
 }
 
@@ -271,8 +271,7 @@ fn down_then_up_keeps_what_the_version_holds() {
     assert_eq!((CHAIN[0].upgrade)(&buffer[8..length]), Some(expected));
 }
 
-/// A record of version 1: the BMM101 factory defaults, with the
-/// derivative smoother's half-decay at 7 seconds.
+/// A record of version 1: the BMM101 factory defaults.
 const VERSION_1_RECORD: &[u8] = &[
     22, 94, 167, 65, 122, 95, 186, 108, // schema hash of version 1
     1,   // pool: length 1
@@ -298,7 +297,7 @@ const VERSION_1_RECORD: &[u8] = &[
     0, 0, 0, 0, 0, 0, 20, 192, // cooling.pid.p_gain = -5.0
     51, 51, 51, 51, 51, 51, 195, 191, // cooling.pid.i_gain = -0.15
     0, 0, 0, 0, 0, 0, 89, 192, // cooling.pid.d_gain = -100.0
-    7,   // cooling.pid.smoother_half_decay_secs = 7 (varint)
+    10,  // cooling.pid.smoother_half_decay_secs = 10 (varint)
     0,   // cooling.pid.input_smoother_half_decay_secs = 0
     0,   // miner.tuning = Fixed
     200, 133, 32, // miner.tuning.Fixed.frequency_khz = 525000
@@ -334,9 +333,40 @@ const VERSION_2_RECORD: &[u8] = &[
     0, 0, 0, 0, 0, 0, 20, 192, // cooling.pid.p_gain = -5.0
     51, 51, 51, 51, 51, 51, 195, 191, // cooling.pid.i_gain = -0.15
     0, 0, 0, 0, 0, 0, 89, 192, // cooling.pid.d_gain = -100.0
-    7,   // cooling.pid.smoother_half_decay_secs = 7 (varint)
+    10,  // cooling.pid.smoother_half_decay_secs = 10 (varint)
     0,   // cooling.pid.input_smoother_half_decay_secs = 0
     0,   // miner.tuning = Fixed
+    200, 133, 32, // miner.tuning.Fixed.frequency_khz = 525000
+    248, 10, // miner.tuning.Fixed.voltage_mv = 1400
+    4, 114, 111, 111, 116, // api.username = "root"
+    4, 114, 111, 111, 116, // api.password = "root"
+    0,   // network.mode = Dhcp
+    0,   // network.hostname = ""
+];
+
+/// A record of version 3: the same config without the unread PID fields.
+const VERSION_3_RECORD: &[u8] = &[
+    99, 227, 82, 38, 83, 136, 203, 88, // schema hash of version 3
+    1,  // pool: length 1
+    19, 115, 116, 114, 97, 116, 117, 109, 46, 98, 114, 97, 105, 105, 110, 115, 46, 99, 111,
+    109, // pool[0].host = "stratum.braiins.com"
+    133, 26, // pool[0].port = 3333
+    0,  // pool[0].user = ""
+    1,  // pool[0].protocol = Sv2
+    1,  // pool[0].protocol.pool_pubkey = Some
+    41, 149, 76, 151, 69, 107, 89, 156, 131, 111, 112, 245, 8, 214, 25, 211, 40, 82, 123, 184, 114,
+    41, 215, 215, 210, 230, 126, 109, 205, 24, 235, 207, // the default pool key
+    0,   // pool[0].weight = 0
+    1, 240, 144, 10, // thermal.dangerous_hashboard_temp = Some(83000)
+    0,  // thermal.dangerous_chip_temp = None
+    144, 191, 5, // thermal.cooldown_temp = 45000
+    0, // cooling.mode = Auto
+    0, // cooling.target.source = Hashboard
+    0, // cooling.target.statistic = Max
+    192, 169, 7,  // cooling.target.temp = 60000
+    50, // cooling.fixed_fan_pwm = 50
+    20, // cooling.min_fan_pwm = 20
+    0,  // miner.tuning = Fixed
     200, 133, 32, // miner.tuning.Fixed.frequency_khz = 525000
     248, 10, // miner.tuning.Fixed.voltage_mv = 1400
     4, 114, 111, 111, 116, // api.username = "root"
@@ -349,18 +379,39 @@ const VERSION_2_RECORD: &[u8] = &[
 /// where a record of 5000 ms differs from it.
 const VERSION_1_INTERVAL: [u8; 2] = [232, 7];
 
-/// `VERSION_1_RECORD` with a sample interval of 5000 ms.
-fn version_1_record_at_5000_ms() -> std::vec::Vec<u8> {
-    let at = VERSION_1_RECORD
-        .windows(2)
-        .position(|pair| pair == VERSION_1_INTERVAL)
-        .expect("BUG: the record holds the interval");
-    let mut record = VERSION_1_RECORD.to_vec();
-    record[at..at + 2].copy_from_slice(&[136, 39]);
+/// `record` with its first `from` bytes replaced by `to`, which has the
+/// same length.
+fn replaced<const N: usize>(record: &[u8], from: [u8; N], to: [u8; N]) -> std::vec::Vec<u8> {
+    let at = record
+        .windows(N)
+        .position(|window| window == from)
+        .expect("BUG: the record holds the bytes");
+    let mut record = record.to_vec();
+    record[at..at + N].copy_from_slice(&to);
     record
 }
 
-/// What the records of version 1 and 2 above hold, as the live config.
+/// `VERSION_1_RECORD` with a sample interval of 5000 ms.
+fn version_1_record_at_5000_ms() -> std::vec::Vec<u8> {
+    replaced(VERSION_1_RECORD, VERSION_1_INTERVAL, [136, 39])
+}
+
+/// The cooldown of the records of version 1 and 2, 45000, and the same
+/// length of bytes for 50000.
+const COOLDOWN_45000: [u8; 3] = [144, 191, 5];
+const COOLDOWN_50000: [u8; 3] = [160, 141, 6];
+/// The `p_gain` of those records, -5.0, and 1.0.
+const P_GAIN_MINUS_5: [u8; 8] = [0, 0, 0, 0, 0, 0, 20, 192];
+const P_GAIN_1: [u8; 8] = [0, 0, 0, 0, 0, 0, 240, 63];
+
+/// `VERSION_2_RECORD` with a cooldown and a gain that are not the
+/// defaults.
+fn version_2_record_with_other_values() -> std::vec::Vec<u8> {
+    let record = replaced(VERSION_2_RECORD, COOLDOWN_45000, COOLDOWN_50000);
+    replaced(&record, P_GAIN_MINUS_5, P_GAIN_1)
+}
+
+/// What the records of version 1, 2 and 3 above hold, as the live config.
 fn fixture_config() -> Config {
     assert!(
         option_env!("POOL_HOST").is_none()
@@ -368,9 +419,7 @@ fn fixture_config() -> Config {
             && option_env!("POOL_USER").is_none(),
         "POOL_* env vars override the default pool; unset them to run this test",
     );
-    let mut expected = default_config();
-    expected.cooling.pid.smoother_half_decay_secs = 7;
-    expected
+    default_config()
 }
 
 // The record of version 1 upgrades to the live config, so an edit to
@@ -391,14 +440,46 @@ fn version_1_record_of_5000_ms_upgrades_without_an_interval() {
     assert_eq!((VERSIONS[0].upgrade)(&record[8..]), Some(fixture_config()));
 }
 
-// The record of version 2 loads as the live config, so an edit to the
-// schema or the hash of version 2 fails here.
+// The record of version 2 upgrades to the live config, so an edit to
+// the schema or the hash of version 2 fails here.
 #[test]
-fn version_2_record_loads_as_the_live_config() {
+fn version_2_record_upgrades_to_the_live_config() {
+    assert_eq!(VERSIONS[1].hash, VERSION_2_RECORD[..8]);
     assert_eq!(
-        decode_blob::<()>(VERSION_2_RECORD).ok(),
+        (VERSIONS[1].upgrade)(&VERSION_2_RECORD[8..]),
         Some(fixture_config())
     );
+}
+
+// A cooldown that the record stores is kept, and a gain is not.
+#[test]
+fn version_2_record_upgrades_with_its_cooldown_and_without_its_gain() {
+    let record = version_2_record_with_other_values();
+    let mut expected = fixture_config();
+    expected.thermal.cooldown_temp = Temperature::from_celsius(50);
+    assert_eq!((VERSIONS[1].upgrade)(&record[8..]), Some(expected));
+}
+
+// The record of version 3 loads as the live config, so an edit to the
+// schema or the hash of version 3 fails here.
+#[test]
+fn version_3_record_loads_as_the_live_config() {
+    assert_eq!(
+        decode_blob::<()>(VERSION_3_RECORD).ok(),
+        Some(fixture_config())
+    );
+}
+
+// A record of version 2 that the live config goes down to holds the
+// defaults for the values that version 3 lacks, and it upgrades to the
+// original.
+#[test]
+fn live_config_converts_down_to_version_2_and_up_again() {
+    let config = fixture_config();
+    let mut buffer = [0u8; LOAD_BUFFER_SIZE];
+    let length = (VERSIONS[1].downgrade)(&config, &mut buffer).expect("BUG: the record fits");
+    assert_eq!(buffer[..length], *VERSION_2_RECORD);
+    assert_eq!((VERSIONS[1].upgrade)(&buffer[8..length]), Some(config));
 }
 
 // A record that the live config goes down to holds 1000 ms, and it

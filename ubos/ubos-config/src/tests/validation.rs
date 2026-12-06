@@ -852,7 +852,7 @@ fn cooling_fixed_fan_pwm_below_floor_passes() {
     update.cooling = Some(CoolingUpdate {
         mode: Some(FanMode::Fixed),
         target: None,
-        fixed_fan_pwm: Some(current.cooling.pid.min_fan_pwm - 1),
+        fixed_fan_pwm: Some(current.cooling.min_fan_pwm - 1),
         min_fan_pwm: None,
     });
     assert!(update.validate(&current, &BOUNDS).is_ok());
@@ -906,7 +906,7 @@ fn cooling_mode_and_duty_apply_and_roundtrip() {
             mode: Some(FanMode::Fixed),
             target: Some(config.cooling.target),
             fixed_fan_pwm: Some(35),
-            min_fan_pwm: Some(config.cooling.pid.min_fan_pwm),
+            min_fan_pwm: Some(config.cooling.min_fan_pwm),
         })
     );
 }
@@ -1224,7 +1224,7 @@ fn config_cooling_target_above_dangerous_rejected() {
 #[test]
 fn config_cooling_min_fan_pwm_101_rejected() {
     let mut config = default_config();
-    config.cooling.pid.min_fan_pwm = 101;
+    config.cooling.min_fan_pwm = 101;
     assert_eq!(
         config.validate(&BOUNDS),
         Err("cooling.min_fan_pwm must be between 0 and 100")

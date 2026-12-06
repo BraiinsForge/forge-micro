@@ -56,7 +56,7 @@ pub struct PidTarget {
 /// `fixed_fan_pwm` and ignores the temperature. Neither mode disables
 /// the dangerous temperature flag, which forces the fan to full in both
 /// while the hashboard rail is on. A rail that stays off puts the fan at
-/// the floor, `pid.min_fan_pwm`, in both.
+/// the floor, `min_fan_pwm`, in both.
 #[derive(
     Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, postcard_schema::Schema,
 )]

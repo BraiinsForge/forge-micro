@@ -234,7 +234,7 @@ impl TempControl {
         // `FanPwm` clamps to 100, so a floor above it is caught here, where
         // the persisted percent arrives. The debug_assert traps a bad value
         // in tests; in release the warn surfaces the corrupt config.
-        let min_fan_pwm = config.pid.min_fan_pwm;
+        let min_fan_pwm = config.min_fan_pwm;
         debug_assert!(min_fan_pwm <= 100, "min_fan_pwm must be <= 100");
         if min_fan_pwm > 100 {
             ubos_logging::warn!("min_fan_pwm {} exceeds 100, clamping to 100", min_fan_pwm);

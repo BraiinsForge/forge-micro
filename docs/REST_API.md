@@ -186,6 +186,11 @@ is `{"Power":{"input_power_mw":44000,"efficiency_mj_per_th":40000}}`.
 
 Each temperature is an integer in millicelsius, so `67000` is 67 °C.
 
+Nothing reads `thermal.cooldown_temp` yet: an overheat stop clears on
+an acknowledge alone, however far the board cools. The config keeps the
+value because the work that follows the limit switches needs it. The
+firmware holds it in its range and below the highest dangerous limit.
+
 A change of a pool `weight` takes effect when the config watch restarts
 the pool sessions. The metric `pool_work_shares{pool=...}` shows the
 split that the scheduler delivers.

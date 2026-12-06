@@ -1,0 +1,119 @@
+// Copyright (C) 2026  Braiins Systems s.r.o.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+//
+// Braiins Systems s.r.o. reserves the right to grant any party a license
+// to this program, or any part thereof, under any terms, and such a grant
+// shall be considered distinct from the grant above.
+
+//! The config of version 3, with the schema hash of its record and the
+//! step from version 2.
+
+use super::super::{Step, Versioned, schema_hash, v2};
+use super::{
+    ApiConfig, CoolingConfig, MAX_POOLS, MinerConfig, NetworkConfig, PoolEntry, ThermalConfig,
+};
+
+#[derive(
+    Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, postcard_schema::Schema,
+)]
+#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+pub struct Config {
+    /// Tried in order.
+    pub pool: heapless::Vec<PoolEntry, MAX_POOLS>,
+    pub thermal: ThermalConfig,
+    pub cooling: CoolingConfig,
+    pub miner: MinerConfig,
+    pub api: ApiConfig,
+    pub network: NetworkConfig,
+}
+
+impl Versioned for Config {
+    const HASH: [u8; 8] = [0x63, 0xE3, 0x52, 0x26, 0x53, 0x88, 0xCB, 0x58];
+}
+
+const _: () = assert!(
+    u64::from_ne_bytes(schema_hash::<Config>()) == u64::from_ne_bytes(<Config as Versioned>::HASH),
+    "The config schema is not the schema of version 3. Do the steps for a schema change in ubos/ubos-config/src/versions/mod.rs."
+);
+
+/// The values that a record of version 2 holds and version 3 lacks: the
+/// gains and smoothers of the PID. Nothing reads them, so a firmware that
+/// reads version 2 runs as it did.
+const VERSION_2_P_GAIN: f64 = -5.0;
+const VERSION_2_I_GAIN: f64 = -0.15;
+const VERSION_2_D_GAIN: f64 = -100.0;
+const VERSION_2_SMOOTHER_HALF_DECAY_SECS: u32 = 10;
+const VERSION_2_INPUT_SMOOTHER_HALF_DECAY_SECS: u32 = 0;
+
+impl Step for v2::Config {
+    type Next = Config;
+
+    /// The unread PID fields are dropped, and the fan floor moves out of
+    /// the PID section.
+    fn up(self) -> Config {
+        let v2::Config {
+            pool,
+            thermal,
+            cooling,
+            miner,
+            api,
+            network,
+        } = self;
+        Config {
+            pool,
+            thermal,
+            cooling: CoolingConfig {
+                mode: cooling.mode,
+                target: cooling.target,
+                fixed_fan_pwm: cooling.fixed_fan_pwm,
+                min_fan_pwm: cooling.pid.min_fan_pwm,
+            },
+            miner,
+            api,
+            network,
+        }
+    }
+
+    fn down(next: &Config) -> Self {
+        let Config {
+            pool,
+            thermal,
+            cooling,
+            miner,
+            api,
+            network,
+        } = next.clone();
+        Self {
+            pool,
+            thermal,
+            cooling: v2::CoolingConfig {
+                mode: cooling.mode,
+                target: cooling.target,
+                fixed_fan_pwm: cooling.fixed_fan_pwm,
+                pid: v2::PidConfig {
+                    min_fan_pwm: cooling.min_fan_pwm,
+                    p_gain: VERSION_2_P_GAIN,
+                    i_gain: VERSION_2_I_GAIN,
+                    d_gain: VERSION_2_D_GAIN,
+                    smoother_half_decay_secs: VERSION_2_SMOOTHER_HALF_DECAY_SECS,
+                    input_smoother_half_decay_secs: VERSION_2_INPUT_SMOOTHER_HALF_DECAY_SECS,
+                },
+            },
+            miner,
+            api,
+            network,
+        }
+    }
+}

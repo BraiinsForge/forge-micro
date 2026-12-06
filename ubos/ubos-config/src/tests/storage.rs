@@ -28,9 +28,8 @@ use crate::storage::{LOAD_BUFFER_SIZE, TAKEN_BUFFER_SIZE};
 use crate::tests_fixture::default_config;
 use crate::{
     ApiConfig, Config, CoolingConfig, FanMode, FrequencyVoltageTarget, LoadError, MinerConfig,
-    NetworkConfig, NetworkMode, PidConfig, PidTarget, PoolEntry, PowerTarget, ProtocolKind, Seed,
-    SeedField, Source, Statistic, TemperatureDescriptor, ThermalConfig, Tuning, decode_blob,
-    encode_blob,
+    NetworkConfig, NetworkMode, PidTarget, PoolEntry, PowerTarget, ProtocolKind, Seed, SeedField,
+    Source, Statistic, TemperatureDescriptor, ThermalConfig, Tuning, decode_blob, encode_blob,
 };
 
 #[test]
@@ -106,14 +105,14 @@ fn corrupted_payload_returns_corrupt() {
 /// factory defaults; setting any override shifts the encoded payload.
 // Schema hash for ubos_config::Config as of this commit.
 // Update this when Config's shape changes.
-const EXPECTED_HASH: [u8; 8] = [106, 216, 242, 114, 108, 37, 39, 57];
+const EXPECTED_HASH: [u8; 8] = [99, 227, 82, 38, 83, 136, 203, 88];
 
 // Postcard encoding of default_config() with the schema-hash prefix.
-// 127 bytes total: 8-byte hash + 117-byte pre-network payload + 2-byte
+// 101 bytes total: 8-byte hash + 91-byte pre-network payload + 2-byte
 // network section.
 // Update this when Config's default values or shape changes.
 const EXPECTED_BLOB: &[u8] = &[
-    106, 216, 242, 114, 108, 37, 39, 57, // schema hash
+    99, 227, 82, 38, 83, 136, 203, 88, // schema hash
     1,  // pool: heapless::Vec<PoolEntry, 3> (length=1)
     19, 115, 116, 114, 97, 116, 117, 109, 46, 98, 114, 97, 105, 105, 110, 115, 46, 99, 111,
     109, // pool[0].host = "stratum.braiins.com" (len 19)
@@ -132,13 +131,8 @@ const EXPECTED_BLOB: &[u8] = &[
     0, // cooling.target.statistic = Max (variant 0)
     192, 169, 7,  // cooling.target.temp = 60000 (zigzag varint)
     50, // cooling.fixed_fan_pwm = 50 (varint)
-    20, // cooling.pid.min_fan_pwm = 20 (varint)
-    0, 0, 0, 0, 0, 0, 20, 192, // cooling.pid.p_gain = -5.0f64
-    51, 51, 51, 51, 51, 51, 195, 191, // cooling.pid.i_gain = -0.15f64
-    0, 0, 0, 0, 0, 0, 89, 192, // cooling.pid.d_gain = -100.0f64
-    10,  // cooling.pid.smoother_half_decay_secs = 10 (varint)
-    0,   // cooling.pid.input_smoother_half_decay_secs = 0 (varint)
-    0,   // miner.tuning = Fixed (variant 0)
+    20, // cooling.min_fan_pwm = 20 (varint)
+    0,  // miner.tuning = Fixed (variant 0)
     200, 133, 32, // miner.tuning.Fixed.frequency_khz = 525000 (varint)
     248, 10, // miner.tuning.Fixed.voltage_mv = 1400 (varint)
     4, 114, 111, 111, 116, // api.username = "root"
@@ -212,14 +206,7 @@ fn widest_record_fills_the_buffer() {
                 temp: coldest,
             },
             fixed_fan_pwm: u8::MAX,
-            pid: PidConfig {
-                min_fan_pwm: u8::MAX,
-                p_gain: f64::MAX,
-                i_gain: f64::MAX,
-                d_gain: f64::MAX,
-                smoother_half_decay_secs: u32::MAX,
-                input_smoother_half_decay_secs: u32::MAX,
-            },
+            min_fan_pwm: u8::MAX,
         },
         miner: MinerConfig {
             tuning: Tuning::Power(PowerTarget {
@@ -244,9 +231,10 @@ fn widest_record_fills_the_buffer() {
 
     let mut buffer = [0u8; 2 * LOAD_BUFFER_SIZE];
     let length = encode_blob(&widest, &mut buffer).expect("BUG: the probe holds any record");
-    // The buffer also loads the widest record of version 1, which holds
-    // a sample interval of up to 5 bytes.
-    assert_eq!(length + 5, LOAD_BUFFER_SIZE);
+    // The buffer also loads the widest record of version 1, which holds 39
+    // more bytes: a sample interval and two smoothers of up to 5 bytes
+    // each, and three gains of 8.
+    assert_eq!(length + 39, LOAD_BUFFER_SIZE);
 }
 
 #[test]

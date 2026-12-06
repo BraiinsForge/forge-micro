@@ -95,8 +95,9 @@ impl ThermalConfig {
         if !COOLDOWN_TEMP.contains(&self.cooldown_temp) {
             return Err("thermal.cooldown_temp must be between 20000 and 90000");
         }
-        // TODO: UBOS-380. Nothing reads the cooldown: the flag clears only
-        // on an acknowledge. The setting and this check go away with it.
+        // Nothing reads the cooldown yet: the flag clears only on an
+        // acknowledge. The check keeps the stored value usable by the
+        // work that will read it.
         if let Some(highest) = self.dangerous.max()
             && self.cooldown_temp >= highest
         {

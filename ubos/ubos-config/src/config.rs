@@ -22,8 +22,8 @@
 
 use crate::{
     ApiConfig, Config, CoolingConfig, DEFAULT_POOL_HOST, DEFAULT_POOL_PORT, DEFAULT_POOL_USER,
-    DefaultTuning, FanMode, HashboardDefaults, MinerConfig, MiningBounds, NetworkConfig, PidConfig,
-    PoolEntry, ThermalConfig, cooling, pool, thermal, versions,
+    DefaultTuning, FanMode, HashboardDefaults, MinerConfig, MiningBounds, NetworkConfig, PoolEntry,
+    ThermalConfig, cooling, pool, thermal, versions,
 };
 
 impl Config {
@@ -72,10 +72,7 @@ impl Config {
                 // run time through the UI afterwards.
                 target: defaults.cooling_target,
                 fixed_fan_pwm: cooling::DEFAULT_FIXED_FAN_PWM,
-                pid: PidConfig {
-                    min_fan_pwm: defaults.min_fan_pwm.percent(),
-                    ..PidConfig::default()
-                },
+                min_fan_pwm: defaults.min_fan_pwm.percent(),
             },
             miner: MinerConfig {
                 tuning: default_tuning.tuning(defaults),
@@ -103,12 +100,6 @@ impl Config {
     /// back to defaults instead of feeding consumers values that bypass
     /// per-update validation.
     ///
-    /// `min_fan_pwm` sits under `cooling.pid` but is operator-tunable through
-    /// [`crate::CoolingUpdate::min_fan_pwm`] and so reaches flash from the UI; it is
-    /// bounded here alongside `cooling.fixed_fan_pwm`. The remaining
-    /// `cooling.pid` gains have no [`crate::ConfigUpdate`] path and enter flash only
-    /// via [`Config::for_board`]; they are not re-validated here.
-    ///
     /// # Errors
     ///
     /// The first failing rule, as an operator-readable string.
@@ -122,7 +113,7 @@ impl Config {
         self.network.validate()?;
         CoolingConfig::validate_target(self.cooling.target, self.thermal.dangerous)?;
         CoolingConfig::validate_fixed_fan_pwm(self.cooling.fixed_fan_pwm)?;
-        CoolingConfig::validate_min_fan_pwm(self.cooling.pid.min_fan_pwm)?;
+        CoolingConfig::validate_min_fan_pwm(self.cooling.min_fan_pwm)?;
         Ok(())
     }
 }

@@ -135,7 +135,7 @@ fn followed(cooling: &Driven, temp: Option<Temperature>) -> PidTemperature {
 }
 
 fn floor(config: &Config) -> FanPwm {
-    FanPwm::from_percent(config.cooling.pid.min_fan_pwm)
+    FanPwm::from_percent(config.cooling.min_fan_pwm)
 }
 
 /// A config with the fan taken off the PID at `duty` percent.
@@ -152,7 +152,7 @@ fn fixed(duty: u8) -> Config {
 fn reads_back() -> Config {
     let mut config = default_config();
     config.cooling.target.temp = Temperature::from_millicelsius(0);
-    config.cooling.pid.min_fan_pwm = 0;
+    config.cooling.min_fan_pwm = 0;
     config
 }
 
@@ -191,7 +191,7 @@ fn no_pid_temperature_keeps_the_duty_until_one_arrives() {
     assert_eq!(cooling.on_tick(), duty);
 
     // A floor raised above the duty still reaches the fan.
-    config.cooling.pid.min_fan_pwm = 50;
+    config.cooling.min_fan_pwm = 50;
     cooling.reconfigure(&config);
     assert_eq!(cooling.on_tick(), floor(&config));
     assert_eq!(cooling.state(), FanMachine::NoMeasurement(NoMeasurement));
@@ -497,7 +497,7 @@ fn a_fixed_duty_has_no_pid_input() {
 /// [`READS_BACK`], the duty is the temperature the PID saw over the floor.
 fn floored() -> Config {
     let mut config = reads_back();
-    config.cooling.pid.min_fan_pwm = 20;
+    config.cooling.min_fan_pwm = 20;
     config
 }
 
@@ -705,7 +705,7 @@ fn a_config_change_reaches_an_idle_fan() {
     idle(&mut cooling);
 
     // A new floor lands with the config, and no tick has to carry it.
-    config.cooling.pid.min_fan_pwm = 50;
+    config.cooling.min_fan_pwm = 50;
     cooling.reconfigure(&config);
     assert_eq!(cooling.state(), IDLE);
     assert_eq!(cooling.pwm(), floor(&config));

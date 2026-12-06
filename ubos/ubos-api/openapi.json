@@ -661,7 +661,7 @@
           },
           "minFanPwm": {
             "$ref": "#/components/schemas/Range_of_uint8",
-            "description": "Accepted range for `pid.min_fan_pwm` as a duty percent."
+            "description": "Accepted range for `min_fan_pwm` as a duty percent."
           },
           "targetTemp": {
             "$ref": "#/components/schemas/Range_of_Temperature",
@@ -860,7 +860,7 @@
         "type": "object"
       },
       "FanMode": {
-        "description": "How the cooling loop decides the fan duty.\n\n`Auto` runs the PID against `target`; `Fixed` holds the fan at\n`fixed_fan_pwm` and ignores the temperature. Neither mode disables\nthe dangerous temperature flag, which forces the fan to full in both\nwhile the hashboard rail is on. A rail that stays off puts the fan at\nthe floor, `pid.min_fan_pwm`, in both.",
+        "description": "How the cooling loop decides the fan duty.\n\n`Auto` runs the PID against `target`; `Fixed` holds the fan at\n`fixed_fan_pwm` and ignores the temperature. Neither mode disables\nthe dangerous temperature flag, which forces the fan to full in both\nwhile the hashboard rail is on. A rail that stays off puts the fan at\nthe floor, `min_fan_pwm`, in both.",
         "oneOf": [
           {
             "const": "auto",

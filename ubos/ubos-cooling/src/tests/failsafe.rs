@@ -56,7 +56,7 @@ rusty_fork_test! {
         drive!(config_task);
 
         let default_config = default_config();
-        let floor_pwm = FanPwm::from_percent(default_config.cooling.pid.min_fan_pwm);
+        let floor_pwm = FanPwm::from_percent(default_config.cooling.min_fan_pwm);
 
         // The thermal watch holds the last reading and a fresh subscriber
         // sees it as changed, so seed a known clean one before the task
@@ -134,7 +134,7 @@ rusty_fork_test! {
         drive!(config_task);
 
         let default_config = default_config();
-        let floor_pwm = FanPwm::from_percent(default_config.cooling.pid.min_fan_pwm);
+        let floor_pwm = FanPwm::from_percent(default_config.cooling.min_fan_pwm);
 
         fill_metrics_channel();
         let dropped = ubos_metrics::metrics::dropped();

@@ -24,7 +24,7 @@ use core::ops::RangeInclusive;
 use crate::thermal::TemperatureDescriptor;
 use ubos_core::units::Temperature;
 
-pub use crate::versions::live::{CoolingConfig, FanMode, PidConfig, PidTarget, Statistic};
+pub use crate::versions::live::{CoolingConfig, FanMode, PidTarget, Statistic};
 
 impl Statistic {
     /// The `stat` label of this reduction in the metrics.
@@ -44,21 +44,6 @@ impl FanMode {
         match self {
             Self::Auto => "auto",
             Self::Fixed => "fixed",
-        }
-    }
-}
-
-impl Default for PidConfig {
-    /// The floor of the fan duty, and the values of the fields that
-    /// nothing reads.
-    fn default() -> Self {
-        Self {
-            min_fan_pwm: 20,
-            p_gain: -5.0,
-            i_gain: -0.15,
-            d_gain: -100.0,
-            smoother_half_decay_secs: 10,
-            input_smoother_half_decay_secs: 0,
         }
     }
 }
@@ -136,7 +121,7 @@ pub(crate) const DEFAULT_FIXED_FAN_PWM: u8 = 50;
 pub struct CoolingBounds {
     /// Accepted range for `target.temp`.
     pub target_temp: RangeInclusive<Temperature>,
-    /// Accepted range for `pid.min_fan_pwm` as a duty percent.
+    /// Accepted range for `min_fan_pwm` as a duty percent.
     pub min_fan_pwm: RangeInclusive<u8>,
     /// Accepted range for `fixed_fan_pwm` as a duty percent.
     pub fixed_fan_pwm: RangeInclusive<u8>,

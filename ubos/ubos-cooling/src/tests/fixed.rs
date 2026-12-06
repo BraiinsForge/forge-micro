@@ -66,7 +66,7 @@ rusty_fork_test! {
         drive!(config_task);
 
         let default_config = default_config();
-        let floor_pwm = FanPwm::from_percent(default_config.cooling.pid.min_fan_pwm);
+        let floor_pwm = FanPwm::from_percent(default_config.cooling.min_fan_pwm);
 
         // Both are published before the task starts, so it comes up on the
         // fixed mode as its initial config rather than as a later change.

@@ -128,7 +128,7 @@ impl ConfigUpdate {
                 target.cooling.fixed_fan_pwm = pwm;
             }
             if let Some(pwm) = cooling.min_fan_pwm {
-                target.cooling.pid.min_fan_pwm = pwm;
+                target.cooling.min_fan_pwm = pwm;
             }
         }
         if let Some(miner) = self.miner {
@@ -157,7 +157,7 @@ impl ConfigUpdate {
                 mode: Some(config.cooling.mode),
                 target: Some(config.cooling.target),
                 fixed_fan_pwm: Some(config.cooling.fixed_fan_pwm),
-                min_fan_pwm: Some(config.cooling.pid.min_fan_pwm),
+                min_fan_pwm: Some(config.cooling.min_fan_pwm),
             }),
             miner: Some(config.miner.clone()),
             api: Some(api),

@@ -28,7 +28,7 @@ use crate::PidTuning;
 use crate::pid::TempControl;
 
 /// The configured percent flows straight through, so a fixed 0 stops
-/// the fan while the rail is on: [`ubos_config::PidConfig::min_fan_pwm`]
+/// the fan while the rail is on: [`ubos_config::CoolingConfig::min_fan_pwm`]
 /// bounds the PID output and is the duty of an idle fan.
 fn fixed_pwm(config: &CoolingConfig) -> FanPwm {
     FanPwm::from_percent(config.fixed_fan_pwm)
@@ -44,7 +44,7 @@ pub(crate) fn log_cooling(prefix: &str, config: &CoolingConfig) {
         config.target.source.as_str(),
         config.target.statistic.as_str(),
         config.target.temp.celsius_f64(),
-        config.pid.min_fan_pwm,
+        config.min_fan_pwm,
         config.fixed_fan_pwm
     );
 }
@@ -82,7 +82,7 @@ impl Context {
     pub(crate) fn new(config: &Config, tuning: PidTuning) -> Self {
         let cooling = config.cooling.clone();
         let pwm = match cooling.mode {
-            FanMode::Auto => FanPwm::from_percent(cooling.pid.min_fan_pwm),
+            FanMode::Auto => FanPwm::from_percent(cooling.min_fan_pwm),
             FanMode::Fixed => fixed_pwm(&cooling),
         };
         Self {
@@ -125,7 +125,7 @@ impl Context {
     }
 
     fn floor(&self) -> FanPwm {
-        FanPwm::from_percent(self.config.pid.min_fan_pwm)
+        FanPwm::from_percent(self.config.min_fan_pwm)
     }
 
     /// Take the configured fixed duty.
@@ -165,7 +165,7 @@ impl Context {
         // The accumulated integral describes a loop that a new mode or
         // floor ends, so either rebuilds the controller. Anything else
         // only moves the setpoint.
-        if mode_changed || new.pid.min_fan_pwm != old.pid.min_fan_pwm {
+        if mode_changed || new.min_fan_pwm != old.min_fan_pwm {
             self.control.reconfigure(new);
         } else {
             self.control.set_target(new.target.temp);

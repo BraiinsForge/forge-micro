@@ -51,7 +51,7 @@ rusty_fork_test! {
         let mut config_task = pin!(run_config(&rig, &mut runners.config));
         drive!(config_task);
 
-        let floor_pwm = FanPwm::from_percent(default_config().cooling.pid.min_fan_pwm);
+        let floor_pwm = FanPwm::from_percent(default_config().cooling.min_fan_pwm);
 
         let boot_command = Cell::new(None);
         let mut cooling = pin!(run_cooling(
