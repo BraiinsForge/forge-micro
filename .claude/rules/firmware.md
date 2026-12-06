@@ -51,7 +51,9 @@ Conventions for the firmware crates and the shared `ubos/` libraries.
   keep the public paths at the crate root. A module's tests live in
   `src/tests/<module>.rs`, attached with `#[path]`, and a fixture that
   several modules' tests share is a test module of its own, as in
-  `ubos/transitions`. A `#[macro_export]` macro lives in its module too,
+  `ubos/transitions`. The `mod tests;` declaration stands at the top of
+  the module, after its `use` lines and before its first item, so a
+  reader learns where the tests are before the code. A `#[macro_export]` macro lives in its module too,
   because the attribute puts it at the crate root wherever it is
   defined. An existing crate takes this shape when its `lib.rs` is next
   edited.
