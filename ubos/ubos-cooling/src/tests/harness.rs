@@ -283,6 +283,15 @@ pub(crate) fn moderate_reading(no_reading: bool) -> Option<TempReading> {
     (!no_reading).then_some(reading)
 }
 
+/// A hashboard reading above the default 67°C target, so the PID drives
+/// the PWM above its floor and below FULL.
+pub(crate) fn warm_reading() -> TempReading {
+    TempReading {
+        source: TempSource::hashboard(HashboardIndex(0), SENSOR),
+        value: Temperature::from_millicelsius(70_000),
+    }
+}
+
 /// Polls each pinned future [`POLL_BUDGET`] times, enough for the awaits
 /// the last clock advance or published reading triggered to settle. Each
 /// task is `-> !`, so only its side effects on the handles matter.
