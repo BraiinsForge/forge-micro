@@ -204,6 +204,7 @@ where
     info!("cooling: tuning {:?}", Debug2Format(&tuning));
 
     let mut subscription = thermal_handle.subscribe_pid_temperature();
+    let mut demand_subscription = runner.subscribe_demand();
     let mut ticker = Ticker::every(CONTROL_INTERVAL);
     loop {
         let event = select(subscription.changed(), ticker.next()).await;
@@ -211,6 +212,11 @@ where
 
         if let Some(updated) = config_subscription.try_changed() {
             cooling.reconfigure(&updated, now).await;
+        }
+        // Before the flag, so a rail that comes on under a set flag ends
+        // in `Dangerous` on this wake.
+        if let Some(demand) = demand_subscription.try_changed() {
+            cooling.on_demand(demand, now).await;
         }
         let pwm = if thermal_handle.is_dangerous() {
             cooling.on_danger(now).await

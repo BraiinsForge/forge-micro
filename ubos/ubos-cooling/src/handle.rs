@@ -19,10 +19,11 @@
 
 //! The two ends of the fan telemetry and the watch between them:
 //! [`Handle`] for every reader, and [`Runner`] for the one task that
-//! drives the fans.
+//! drives the fans. The demand of mining goes the other way, from the
+//! handle to the task.
 
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
-use embassy_sync::watch::Watch;
+use embassy_sync::watch::{Receiver, Watch};
 use ubos_config::Source;
 use ubos_core::units::{FanPwm, FanRpm};
 
@@ -49,6 +50,31 @@ type FanWatch = Watch<CSMutex, FanState, WATCH_CAPACITY>;
 
 static STATE_WATCH: FanWatch = Watch::new();
 
+/// What mining asks of the fan. Mining alone cuts the rail and enables
+/// it, so it is the only writer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FanDemand {
+    /// The rail is on or is about to come on, so the control drives the
+    /// fan.
+    Normal,
+    /// The rail is off, so the board makes no heat and the fan idles.
+    Idle,
+}
+
+/// What the demand reads before mining sets one, and on a board with no
+/// mining task, so a board that nothing vouches for keeps its cooling.
+const DEMAND_BEFORE_MINING: FanDemand = FanDemand::Normal;
+
+/// Subscriber capacity for the demand watch, one slot for the cooling
+/// task.
+const DEMAND_WATCH_CAPACITY: usize = 1;
+
+/// The subscription of the cooling task to the demand.
+pub(crate) type DemandSubscription = Receiver<'static, CSMutex, FanDemand, DEMAND_WATCH_CAPACITY>;
+
+static DEMAND_WATCH: Watch<CSMutex, FanDemand, DEMAND_WATCH_CAPACITY> =
+    Watch::new_with(DEMAND_BEFORE_MINING);
+
 static TAKEN: ubos_core::take_once::TakeOnce = ubos_core::take_once::TakeOnce::new("cooling");
 
 /// Consumer-side handle. It holds no data: a firmware takes it once and
@@ -67,6 +93,18 @@ impl Runner {
     pub(crate) fn publish(&self, state: FanState) {
         STATE_WATCH.sender().send(state);
     }
+
+    /// Subscribe to the demand of mining. The first read answers the
+    /// present demand.
+    ///
+    /// # Panics
+    ///
+    /// Panics on a second call, because the watch has one slot.
+    pub(crate) fn subscribe_demand(&self) -> DemandSubscription {
+        DEMAND_WATCH
+            .receiver()
+            .expect("BUG: the cooling task subscribed to the demand twice")
+    }
 }
 
 impl Handle {
@@ -84,5 +122,20 @@ impl Handle {
     #[must_use]
     pub fn current(&self) -> Option<FanState> {
         STATE_WATCH.try_get()
+    }
+
+    /// What mining last asked of the fan, and [`FanDemand::Normal`]
+    /// before it asked for anything.
+    #[must_use]
+    pub fn demand(&self) -> FanDemand {
+        DEMAND_WATCH.try_get().unwrap_or(DEMAND_BEFORE_MINING)
+    }
+
+    /// Set what mining asks of the fan. The cooling task takes it within
+    /// one control tick, so a caller that enables the rail sets
+    /// [`FanDemand::Normal`] before the command and [`FanDemand::Idle`]
+    /// only after the supply confirmed a cut.
+    pub fn set_demand(&self, demand: FanDemand) {
+        DEMAND_WATCH.sender().send(demand);
     }
 }

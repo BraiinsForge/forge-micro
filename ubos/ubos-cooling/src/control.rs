@@ -28,6 +28,7 @@ use ubos_thermal::PidTemperature;
 
 use crate::PidTuning;
 use crate::context::Context;
+use crate::handle::FanDemand;
 use crate::machine::{Event, FanMachine, Pid, Step};
 
 #[cfg(test)]
@@ -97,6 +98,11 @@ impl Cooling {
             return self.context.pwm();
         }
         self.step(Event::Reading(reading.temp), now).await
+    }
+
+    /// Take the demand that mining set on the fan handle.
+    pub(crate) async fn on_demand(&mut self, demand: FanDemand, now: Instant) {
+        self.step(Event::Demand(demand), now).await;
     }
 
     /// Take the control tick.

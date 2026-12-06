@@ -28,8 +28,8 @@ use crate::PidTuning;
 use crate::pid::TempControl;
 
 /// The configured percent flows straight through, so a fixed 0 stops
-/// the fan: [`ubos_config::PidConfig::min_fan_pwm`] bounds PID output
-/// only.
+/// the fan while the rail is on: [`ubos_config::PidConfig::min_fan_pwm`]
+/// bounds the PID output and is the duty of an idle fan.
 fn fixed_pwm(config: &CoolingConfig) -> FanPwm {
     FanPwm::from_percent(config.fixed_fan_pwm)
 }
@@ -113,9 +113,19 @@ impl Context {
     /// would otherwise hold for a whole sample interval after the
     /// operator left fixed mode.
     pub(crate) fn raise_to_floor(&mut self) {
-        self.pwm = self
-            .pwm
-            .max(FanPwm::from_percent(self.config.pid.min_fan_pwm));
+        self.pwm = self.pwm.max(self.floor());
+    }
+
+    /// Set the duty to the floor, from above and from below, which an
+    /// idle fan does. A board with no power makes no heat, so the floor
+    /// is enough in both modes, and a fan below the floor tends to stop,
+    /// which leaves a warm board with no airflow.
+    pub(crate) fn take_floor(&mut self) {
+        self.pwm = self.floor();
+    }
+
+    fn floor(&self) -> FanPwm {
+        FanPwm::from_percent(self.config.pid.min_fan_pwm)
     }
 
     /// Take the configured fixed duty.

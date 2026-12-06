@@ -21,12 +21,14 @@
 //! a type that declares the states it leads to, so the code cannot take a
 //! transition that no state declares.
 
-use embassy_time::Instant;
+use embassy_time::{Duration, Instant};
 use transitions::{State, machine, successors};
 use ubos_config::{CoolingConfig, FanMode};
 use ubos_core::units::Temperature;
+use ubos_logging::info;
 
 use crate::context::{Change, Context};
+use crate::handle::FanDemand;
 
 #[cfg(test)]
 #[path = "tests/machine.rs"]
@@ -43,6 +45,10 @@ pub(crate) enum Event<'a> {
     /// thermal. A reading without a temperature means that no reading of
     /// the target's kind is inside the window of the thermal filter.
     Reading(Option<Temperature>),
+    /// What mining asks of the fan. The watch of the demand can repeat
+    /// one, so a state takes the demand it already stands for as no
+    /// change.
+    Demand(FanDemand),
     /// The control tick, independent of the thermal task. It is the only
     /// cadence of a fixed duty, so a new one reaches the fan within one
     /// `CONTROL_INTERVAL`.
@@ -61,7 +67,6 @@ pub(crate) struct Step<'a> {
     pub(crate) event: Event<'a>,
     /// The loop owns the clock and gives the present time with each
     /// step, so a state measures a time and one poll still finishes it.
-    #[expect(dead_code, reason = "no state reads the time yet")]
     pub(crate) now: Instant,
 }
 
@@ -83,12 +88,36 @@ pub(crate) struct Pid {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Fixed;
 
-/// The dangerous temperature flag is set, so the fan runs at full until
-/// the flag clears and a reading follows. Mining cuts the rail on the
-/// flag, which stops the readings of the dies, so the state stands until
-/// something measures again.
+/// The dangerous temperature flag is set with the rail on, so the fan
+/// runs at full until the flag clears and a reading follows. Mining cuts
+/// the rail on the flag, and a board with no power makes no more heat, so
+/// the cut leads to [`Hold`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Dangerous;
+
+/// How long the fan keeps its duty after the rail goes off, before it
+/// runs at the floor. The board is still hot from the mining then: the
+/// duty that cooled the mining carries that heat away, and an unchanged
+/// duty cools the board without a thermal shock.
+pub(crate) const RAIL_OFF_HOLD: Duration = Duration::from_secs(60);
+
+/// Mining cut the rail and asked for an idle fan, so the fan keeps its
+/// duty for [`RAIL_OFF_HOLD`] in both modes. The dangerous temperature flag still raises the duty to
+/// full here, because the loop can see the cut before it sees the flag.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Hold {
+    /// The time of the cut, which the hold counts from.
+    pub(crate) since: Instant,
+}
+
+/// The rail is off and the hold is over, so the fan runs at the floor in
+/// both modes: a fixed duty is the operator's answer to the heat of
+/// mining, and a board with no power makes none. The dangerous
+/// temperature flag stays set until the operator clears it, so a fan that
+/// followed it here would run at full for as long as the board waits for
+/// the operator.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Idle;
 
 successors! {
     /// What [`NoMeasurement`] may lead to.
@@ -101,6 +130,8 @@ successors! {
         Fix(Fixed),
         /// The dangerous temperature flag is set.
         Danger(Dangerous),
+        /// The rail went off.
+        Cut(Hold),
     }
 }
 
@@ -118,6 +149,8 @@ successors! {
         Fix(Fixed),
         /// The dangerous temperature flag is set.
         Danger(Dangerous),
+        /// The rail went off.
+        Cut(Hold),
     }
 }
 
@@ -133,6 +166,8 @@ successors! {
         /// duty as it overrides the PID, so a low fixed duty costs
         /// hashrate, not the board.
         Danger(Dangerous),
+        /// The rail went off.
+        Cut(Hold),
     }
 }
 
@@ -141,12 +176,44 @@ successors! {
     pub(crate) enum DangerousNext {
         /// A step that brings no reading of the target, which a config
         /// change and a flag that stays set are too.
-        Hold(Dangerous),
+        Stay(Dangerous),
         /// A temperature of the target arrived in auto mode.
         Recover(Pid),
         /// A reading of the target without a temperature, in auto mode.
         Blind(NoMeasurement),
         /// A reading of the target in fixed mode.
+        Fix(Fixed),
+        /// The rail went off, so nothing on the board makes more heat.
+        /// The hold keeps the full duty.
+        Cut(Hold),
+    }
+}
+
+successors! {
+    /// What [`Hold`] may lead to.
+    pub(crate) enum HoldNext {
+        /// A step inside the hold.
+        Stay(Hold),
+        /// The hold is over.
+        Rest(Idle),
+        /// The rail came on in auto mode. The fan keeps its duty until the
+        /// first temperature, as it keeps the floor from a boot, and that
+        /// temperature takes [`NoMeasurementNext::Measure`], which
+        /// restarts the input smoother.
+        Resume(NoMeasurement),
+        /// The rail came on in fixed mode.
+        Fix(Fixed),
+    }
+}
+
+successors! {
+    /// What [`Idle`] may lead to.
+    pub(crate) enum IdleNext {
+        /// A step that leaves the rail off.
+        Stay(Idle),
+        /// The rail came on in auto mode, as [`HoldNext::Resume`].
+        Resume(NoMeasurement),
+        /// The rail came on in fixed mode.
         Fix(Fixed),
     }
 }
@@ -166,6 +233,8 @@ machine! {
         Pid(Pid),
         Fixed(Fixed),
         Dangerous(Dangerous),
+        Hold(Hold),
+        Idle(Idle),
     }
     anywhere = Anywhere;
 }
@@ -202,6 +271,30 @@ impl Dangerous {
     }
 }
 
+impl Hold {
+    /// Start the hold at `now`, with the duty the fan has.
+    fn enter(now: Instant) -> Self {
+        info!(
+            "cooling: rail off, the fan keeps its duty for {} s and then runs at the floor",
+            RAIL_OFF_HOLD.as_secs()
+        );
+        Self { since: now }
+    }
+}
+
+impl Idle {
+    /// Set the fan to the floor.
+    fn enter(context: &mut Context) -> Self {
+        context.take_floor();
+        Self
+    }
+}
+
+/// Log that the rail came on, which [`Hold`] and [`Idle`] both lead from.
+fn log_rail_on() {
+    info!("cooling: rail on, the fan follows the control again");
+}
+
 impl<'a> State<Step<'a>> for NoMeasurement {
     type Next = NoMeasurementNext;
 
@@ -215,7 +308,8 @@ impl<'a> State<Step<'a>> for NoMeasurement {
             // takes a raised floor.
             Event::Tick => step.context.raise_to_floor(),
             Event::Danger => return NoMeasurementNext::Danger(Dangerous::enter(step.context)),
-            Event::Reading(None) => {}
+            Event::Demand(FanDemand::Idle) => return NoMeasurementNext::Cut(Hold::enter(step.now)),
+            Event::Demand(FanDemand::Normal) | Event::Reading(None) => {}
             Event::Reading(Some(temp)) => {
                 return NoMeasurementNext::Measure(Pid::enter(step.context, temp));
             }
@@ -236,6 +330,8 @@ impl<'a> State<Step<'a>> for Pid {
             },
             Event::Tick => step.context.raise_to_floor(),
             Event::Danger => return PidNext::Danger(Dangerous::enter(step.context)),
+            Event::Demand(FanDemand::Idle) => return PidNext::Cut(Hold::enter(step.now)),
+            Event::Demand(FanDemand::Normal) => {}
             Event::Reading(None) => return PidNext::Lose(NoMeasurement),
             Event::Reading(Some(temp)) => {
                 return PidNext::Follow(Self::follow(step.context, temp));
@@ -258,6 +354,8 @@ impl<'a> State<Step<'a>> for Fixed {
                 Change::Target | Change::Neither => {}
             },
             Event::Danger => return FixedNext::Danger(Dangerous::enter(step.context)),
+            Event::Demand(FanDemand::Idle) => return FixedNext::Cut(Hold::enter(step.now)),
+            Event::Demand(FanDemand::Normal) => {}
             Event::Reading(_) | Event::Tick => step.context.take_fixed_duty(),
         }
         FixedNext::Stay(self)
@@ -272,10 +370,13 @@ impl<'a> State<Step<'a>> for Dangerous {
     async fn run(self, step: &mut Step<'a>) -> DangerousNext {
         let temp = match step.event {
             Event::Reading(temp) => temp,
-            Event::Tick | Event::Danger => return DangerousNext::Hold(self),
+            Event::Demand(FanDemand::Idle) => return DangerousNext::Cut(Hold::enter(step.now)),
+            Event::Tick | Event::Danger | Event::Demand(FanDemand::Normal) => {
+                return DangerousNext::Stay(self);
+            }
             Event::Config(new) => {
                 step.context.take_config(new);
-                return DangerousNext::Hold(self);
+                return DangerousNext::Stay(self);
             }
         };
         match (step.context.config().mode, temp) {
@@ -286,5 +387,63 @@ impl<'a> State<Step<'a>> for Dangerous {
             (FanMode::Auto, None) => DangerousNext::Blind(NoMeasurement),
             (FanMode::Auto, Some(temp)) => DangerousNext::Recover(Pid::enter(step.context, temp)),
         }
+    }
+}
+
+impl<'a> State<Step<'a>> for Hold {
+    type Next = HoldNext;
+
+    /// The state stands in both modes, so it reads the mode of the config
+    /// to choose the state that the rail leads to when it comes on. Each
+    /// other event is a wake that can end the hold.
+    async fn run(self, step: &mut Step<'a>) -> HoldNext {
+        match step.event {
+            Event::Demand(FanDemand::Normal) => {
+                log_rail_on();
+                return match step.context.config().mode {
+                    FanMode::Auto => HoldNext::Resume(NoMeasurement),
+                    FanMode::Fixed => {
+                        step.context.take_fixed_duty();
+                        HoldNext::Fix(Fixed)
+                    }
+                };
+            }
+            Event::Config(new) => {
+                step.context.take_config(new);
+            }
+            Event::Danger => step.context.full(),
+            Event::Demand(FanDemand::Idle) | Event::Reading(_) | Event::Tick => {}
+        }
+        if step.now.saturating_duration_since(self.since) < RAIL_OFF_HOLD {
+            return HoldNext::Stay(self);
+        }
+        HoldNext::Rest(Idle::enter(step.context))
+    }
+}
+
+impl<'a> State<Step<'a>> for Idle {
+    type Next = IdleNext;
+
+    /// The state stands in both modes, as [`Hold`] does.
+    async fn run(self, step: &mut Step<'a>) -> IdleNext {
+        match step.event {
+            Event::Demand(FanDemand::Normal) => {
+                log_rail_on();
+                return match step.context.config().mode {
+                    FanMode::Auto => IdleNext::Resume(NoMeasurement),
+                    FanMode::Fixed => {
+                        step.context.take_fixed_duty();
+                        IdleNext::Fix(Fixed)
+                    }
+                };
+            }
+            // A new floor in the config reaches an idle fan.
+            Event::Config(new) => {
+                step.context.take_config(new);
+                step.context.take_floor();
+            }
+            Event::Demand(FanDemand::Idle) | Event::Reading(_) | Event::Tick | Event::Danger => {}
+        }
+        IdleNext::Stay(self)
     }
 }
