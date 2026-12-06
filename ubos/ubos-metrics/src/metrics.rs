@@ -169,10 +169,10 @@ impl Metric {
     }
 
     /// Make the metric a measurement that expires `ttl` after now, rounded
-    /// up to whole seconds. A publisher states its push interval times
-    /// [`Metrics::TTL_INTERVALS`], so a series that stops leaves the
-    /// exposition. The last of [`Metric::ttl`], [`Metric::state`] and
-    /// [`Metric::constant`] wins.
+    /// up to whole seconds. A publisher gives [`Metrics::ttl_of`] its push
+    /// interval, so a series that stops leaves the exposition. The last
+    /// of [`Metric::ttl`], [`Metric::state`] and [`Metric::constant`]
+    /// wins.
     #[must_use]
     pub fn ttl(mut self, ttl: Duration) -> Self {
         self.expiry = Some(Expiry::new(Instant::now().as_millis(), ttl));

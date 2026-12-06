@@ -27,11 +27,16 @@ impl Metrics {
     pub const MAX_LABELS: usize = 4;
     /// Pushes a series may miss in a row before it expires. Two lost
     /// samples in a row do not remove a series. A publisher with its own
-    /// rate multiplies its interval by this to state its TTL.
+    /// rate states its TTL with [`Self::ttl_of`].
     pub const TTL_INTERVALS: u32 = 3;
     /// The slowest interval at which a series is pushed.
     pub const SLOWEST_PUSH_INTERVAL: Duration = Duration::from_secs(60);
     /// The TTL of a measured metric that states none.
-    pub const DEFAULT_TTL: Duration =
-        Duration::from_secs(Self::SLOWEST_PUSH_INTERVAL.as_secs() * Self::TTL_INTERVALS as u64);
+    pub const DEFAULT_TTL: Duration = Self::ttl_of(Self::SLOWEST_PUSH_INTERVAL);
+
+    /// The TTL of a series that is pushed once for each `interval`.
+    #[must_use]
+    pub const fn ttl_of(interval: Duration) -> Duration {
+        Duration::from_millis(interval.as_millis() * Self::TTL_INTERVALS as u64)
+    }
 }

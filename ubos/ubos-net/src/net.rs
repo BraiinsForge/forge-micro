@@ -544,8 +544,7 @@ macro_rules! ntp_sync_task {
 const EXPORT_INTERVAL: Duration = Duration::from_secs(1);
 /// The series leave the exposition when this task stops, after the
 /// pushes that [`Metrics::TTL_INTERVALS`] allows to miss.
-const EXPORT_TTL: Duration =
-    Duration::from_secs(EXPORT_INTERVAL.as_secs() * Metrics::TTL_INTERVALS as u64);
+const EXPORT_TTL: Duration = Metrics::ttl_of(EXPORT_INTERVAL);
 
 /// Cadence at which the live IPv4 address is observed and republished.
 /// Long enough to stay well off the executor hot path; `/api/info` and

@@ -38,8 +38,7 @@ const EXPORT_INTERVAL: Duration = Duration::from_secs(1);
 
 /// The series leaves the exposition when its exporter stops, after the
 /// pushes that [`Metrics::TTL_INTERVALS`] allows to miss.
-const EXPORT_TTL: Duration =
-    Duration::from_secs(EXPORT_INTERVAL.as_secs() * Metrics::TTL_INTERVALS as u64);
+const EXPORT_TTL: Duration = Metrics::ttl_of(EXPORT_INTERVAL);
 
 /// The requests that the workers of one listener served since boot.
 ///

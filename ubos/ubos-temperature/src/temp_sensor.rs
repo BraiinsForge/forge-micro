@@ -60,8 +60,7 @@ const OUTAGE_AFTER: Duration = Duration::from_secs(60);
 
 /// The series of a sensor leave the exposition when its task stops,
 /// after the pushes that [`Metrics::TTL_INTERVALS`] allows to miss.
-const SERIES_TTL: Duration =
-    Duration::from_secs(SAMPLE_INTERVAL.as_secs() * Metrics::TTL_INTERVALS as u64);
+const SERIES_TTL: Duration = Metrics::ttl_of(SAMPLE_INTERVAL);
 
 /// Whether the samples of a sensor give a reading.
 #[derive(Clone, Copy)]

@@ -75,8 +75,8 @@ Prometheus then stamps the sample at scrape time.
 ### State series
 
 A state series has a TTL and no timestamp. Its owner exports the state
-on its own ticker. Call `Metric::state` with the push interval times
-`Metrics::TTL_INTERVALS` to make one. Prometheus stamps each sample at
+on its own ticker. Call `Metric::state` with
+`Metrics::ttl_of` the push interval to make one. Prometheus stamps each sample at
 scrape time, and it marks the series stale when the series leaves the
 exposition. The TTL frees the slot in the store when the owner stops. A
 state that changes seldom can have a slow ticker and a long TTL.
@@ -130,7 +130,8 @@ A measured series has a TTL. A series without its own TTL uses
 `Metrics::DEFAULT_TTL`, which is 180 seconds. This is three times the
 slowest push interval of 60 seconds, so two lost samples in a row do
 not remove a series. A publisher with its own rate calls
-`Metric::ttl` with its push interval times `Metrics::TTL_INTERVALS`.
+`Metric::ttl` with `Metrics::ttl_of` its push interval, which is the
+interval times `Metrics::TTL_INTERVALS`.
 `Metric::ttl` rounds up to whole seconds.
 
 A state series has a TTL too, and it frees its slot the same way. See
