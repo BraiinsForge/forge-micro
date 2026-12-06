@@ -25,6 +25,7 @@ use core::future::Future;
 use core::pin::pin;
 use core::task::{Context, Poll, Waker};
 
+use embassy_time::Instant;
 use ubos_config::{Config, CoolingConfig, FanMode};
 use ubos_config::{PidTarget, Source, Statistic};
 use ubos_core::units::{FanPwm, Temperature};
@@ -66,12 +67,15 @@ fn finish<F: Future>(future: F) -> F::Output {
 /// duty of a step from the call that takes it.
 struct Driven {
     cooling: Cooling,
+    /// The time of each step.
+    now: Instant,
 }
 
 impl Driven {
     fn new(config: &Config, tuning: PidTuning) -> Self {
         Self {
             cooling: Cooling::new(config, tuning),
+            now: Instant::MIN,
         }
     }
 
@@ -88,11 +92,11 @@ impl Driven {
     }
 
     fn on_reading(&mut self, reading: PidTemperature) -> FanPwm {
-        finish(self.cooling.on_reading(reading))
+        finish(self.cooling.on_reading(reading, self.now))
     }
 
     fn on_tick(&mut self) -> FanPwm {
-        finish(self.cooling.on_tick())
+        finish(self.cooling.on_tick(self.now))
     }
 
     fn on_danger(&mut self) -> FanPwm {
@@ -100,7 +104,7 @@ impl Driven {
     }
 
     fn reconfigure(&mut self, updated: &Config) {
-        finish(self.cooling.reconfigure(updated));
+        finish(self.cooling.reconfigure(updated, self.now));
     }
 
     fn pid_input(&self) -> Option<PidInput> {

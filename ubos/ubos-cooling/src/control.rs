@@ -20,7 +20,7 @@
 //! The fan decision: the machine of the fan states, and the step each
 //! wake of the loop takes on it.
 
-use embassy_time::Duration;
+use embassy_time::{Duration, Instant};
 use transitions::{Lift, Machine};
 use ubos_config::{Config, CoolingConfig, PidTarget};
 use ubos_core::units::{FanPwm, Temperature};
@@ -85,23 +85,23 @@ impl Cooling {
     }
 
     /// Take a published config.
-    pub(crate) async fn reconfigure(&mut self, updated: &Config) {
-        self.step(Event::Config(&updated.cooling)).await;
+    pub(crate) async fn reconfigure(&mut self, updated: &Config, now: Instant) {
+        self.step(Event::Config(&updated.cooling), now).await;
     }
 
     /// Take a reading from thermal. A reading of a target that the loop
     /// has left is no event, so no state can take its value: see
     /// [`Context::follows`].
-    pub(crate) async fn on_reading(&mut self, reading: PidTemperature) -> FanPwm {
+    pub(crate) async fn on_reading(&mut self, reading: PidTemperature, now: Instant) -> FanPwm {
         if !self.context.follows(reading) {
             return self.context.pwm();
         }
-        self.step(Event::Reading(reading.temp)).await
+        self.step(Event::Reading(reading.temp), now).await
     }
 
     /// Take the control tick.
-    pub(crate) async fn on_tick(&mut self) -> FanPwm {
-        self.step(Event::Tick).await
+    pub(crate) async fn on_tick(&mut self, now: Instant) -> FanPwm {
+        self.step(Event::Tick, now).await
     }
 
     /// Take the [`Anywhere::Danger`] edge. The loop takes it on each wake
@@ -112,11 +112,13 @@ impl Cooling {
         self.context.pwm()
     }
 
-    /// Run the machine on one event and answer the duty it leaves.
-    async fn step(&mut self, event: Event<'_>) -> FanPwm {
+    /// Run the machine on one event at `now` and answer the duty it
+    /// leaves.
+    async fn step(&mut self, event: Event<'_>, now: Instant) -> FanPwm {
         let mut step = Step {
             context: &mut self.context,
             event,
+            now,
         };
         self.machine = self.machine.run(&mut step).await;
         self.context.pwm()

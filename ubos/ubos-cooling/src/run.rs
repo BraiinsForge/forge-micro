@@ -20,7 +20,7 @@
 //! The loop of the cooling task and the series it publishes.
 
 use embassy_futures::select::{Either, select};
-use embassy_time::{Duration, Ticker, with_timeout};
+use embassy_time::{Duration, Instant, Ticker, with_timeout};
 use ubos_config::Handle as ConfigHandle;
 use ubos_config::{Source, Statistic};
 use ubos_core::units::{FanPwm, FanRpm};
@@ -207,16 +207,17 @@ where
     let mut ticker = Ticker::every(CONTROL_INTERVAL);
     loop {
         let event = select(subscription.changed(), ticker.next()).await;
+        let now = Instant::now();
 
         if let Some(updated) = config_subscription.try_changed() {
-            cooling.reconfigure(&updated).await;
+            cooling.reconfigure(&updated, now).await;
         }
         let pwm = if thermal_handle.is_dangerous() {
             cooling.on_danger()
         } else {
             match &event {
-                Either::First(reading) => cooling.on_reading(*reading).await,
-                Either::Second(()) => cooling.on_tick().await,
+                Either::First(reading) => cooling.on_reading(*reading, now).await,
+                Either::Second(()) => cooling.on_tick(now).await,
             }
         };
         // The fan is commanded first, so the duty does not wait on the

@@ -21,6 +21,7 @@
 //! a type that declares the states it leads to, so the code cannot take a
 //! transition that no state declares.
 
+use embassy_time::Instant;
 use transitions::{State, machine, successors};
 use ubos_config::{CoolingConfig, FanMode};
 use ubos_core::units::Temperature;
@@ -48,11 +49,16 @@ pub(crate) enum Event<'a> {
     Tick,
 }
 
-/// What the states run against: the context and the event of one step.
-/// It lives for that step, so a state cannot run without an event.
+/// What the states run against: the context, the event of one step and
+/// the time of it. It lives for that step, so a state cannot run without
+/// an event.
 pub(crate) struct Step<'a> {
     pub(crate) context: &'a mut Context,
     pub(crate) event: Event<'a>,
+    /// The loop owns the clock and gives the present time with each
+    /// step, so a state measures a time and one poll still finishes it.
+    #[expect(dead_code, reason = "no state reads the time yet")]
+    pub(crate) now: Instant,
 }
 
 /// Auto mode with no temperature of the PID target, so the PID commands
