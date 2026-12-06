@@ -38,8 +38,6 @@
   xtensaEspToolchain,
   guards,
   helpers,
-  slotMaxBytes,
-  esp32s3SlotBytes,
   # Which brand each board ships, from nix/brands.nix. A shipped image
   # is the artifact that carries the brand to an operator, so it takes
   # UBOS_BRAND from the same table the checks read.
@@ -102,7 +100,7 @@ let
       + guards.imageGuard {
         inherit name;
         bin = ''"$out/${stem name}.bin"'';
-        maxBytes = slotMaxBytes;
+        maxBytes = guards.slotMaxBytes;
       }
     );
 
@@ -232,7 +230,7 @@ let
       + guards.imageGuard {
         name = "esp32s3";
         bin = ''"$out/${stem "esp32s3"}.bin"'';
-        maxBytes = esp32s3SlotBytes;
+        maxBytes = guards.esp32s3SlotBytes;
         budgetLabel = "OTA app slot";
       };
     }

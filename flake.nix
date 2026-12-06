@@ -251,9 +251,7 @@
             xtensaEspToolchain
             guards
             helpers
-            slotMaxBytes
             brands
-            esp32s3SlotBytes
             members
             ;
         };
