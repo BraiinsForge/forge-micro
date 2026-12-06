@@ -43,8 +43,8 @@
 //! The object is [`ApiInfoOta`](crate::schema::info::ApiInfoOta), and
 //! the doc of each field says what it holds.
 //!
-//! `hasPreviousImage` and `previousVersion` only inform, because no
-//! endpoint reverts to that image.
+//! `hasPreviousImage` only informs, because no endpoint reverts to that
+//! image.
 
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::mutex::Mutex;
@@ -342,9 +342,7 @@ static OTA_TARGET: Mutex<CriticalSectionRawMutex, Option<&'static mut dyn OtaTar
 pub async fn register_ota_target(target: &'static mut dyn OtaTarget) {
     OTA_INFO.sender().send(OtaInfo {
         running_slot: target.running_slot_label(),
-        running_version: target.running_version(),
         has_previous_image: target.has_previous_image(),
-        previous_version: target.previous_version(),
         max_image_bytes: target.max_image_bytes(),
     });
     *OTA_TARGET.lock().await = Some(target);
@@ -554,18 +552,12 @@ pub trait OtaTarget: Send {
     ///
     /// [`begin`]: OtaTarget::begin
     fn bytes_written(&self) -> Option<usize>;
-    /// The version number embedded in the running image.
-    fn running_version(&self) -> u32;
 
     /// Board-defined label such as `"ACTIVE"`.
     fn running_slot_label(&self) -> &'static str;
 
     /// Whether the inactive slot holds a previous image.
     fn has_previous_image(&self) -> bool;
-
-    /// Version of the image in the inactive slot, or `None` when there is
-    /// none.
-    fn previous_version(&self) -> Option<u32>;
 
     /// Largest image the board accepts; the handlers reject a larger one
     /// before any write. Defaults to the RP active-slot budget.

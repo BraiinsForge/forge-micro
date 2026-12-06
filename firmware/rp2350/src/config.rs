@@ -204,13 +204,6 @@ impl Core1 {
     pub const STACK_BYTES: usize = 32_768;
 }
 
-/// `embassy-boot` stores no version metadata in flash, so this const is the
-/// only version the running image exposes.
-pub const FIRMWARE_VERSION: u32 = match option_env!("UBOS_FW_VERSION") {
-    Some(raw) => ubos_ota::parse_version(raw),
-    None => 1,
-};
-
 /// `SIZE` covers the full 2 MiB physical flash, and `CONFIG_RANGE` claims its
 /// final two 4 KiB erase sectors, the CONFIG region of the memory layout.
 pub struct Flash;

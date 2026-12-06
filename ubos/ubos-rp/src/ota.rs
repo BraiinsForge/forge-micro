@@ -473,14 +473,6 @@ impl<const FLASH_SIZE: usize, const PARK_POLL_DELAY_CYCLES: u32> OtaBackend
             && (active_start..active_end).contains(&(reset_vector & !1))
     }
 
-    /// Version of the previous image, if any.
-    ///
-    /// Always `None`: `embassy-boot` stores no per-image version. See
-    /// [`has_previous_image`](Self::has_previous_image).
-    fn previous_version(&self) -> Option<u32> {
-        None
-    }
-
     fn write_breadcrumb(&self, offset: u32, phase: OtaWritePhase) {
         write_breadcrumb_phase(offset, phase_code(phase));
     }

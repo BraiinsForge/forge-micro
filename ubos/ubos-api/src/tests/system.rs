@@ -700,7 +700,7 @@ fn system_info_hw_info_serializes_published_versions() {
 
 /// Pinned exactly, so a field addition that still fits the buffer is
 /// noticed here; the `const` block keeps it under `SCRATCH_SIZE`.
-const WORST_CASE_SYSTEM_INFO_LEN: usize = 1619;
+const WORST_CASE_SYSTEM_INFO_LEN: usize = 1562;
 const _: () = assert!(WORST_CASE_SYSTEM_INFO_LEN <= super::SCRATCH_SIZE);
 
 // The scratch buffer `system.rs` serializes into must hold the largest
@@ -756,9 +756,7 @@ fn worst_case_system_info_fits_the_scratch_buffer() {
 
     let ota = crate::schema::system_info::OtaInfo {
         running_slot: "INACTIVE",
-        running_version: u32::MAX,
         has_previous_image: true,
-        previous_version: Some(u32::MAX),
         max_image_bytes: u64::MAX,
     };
 

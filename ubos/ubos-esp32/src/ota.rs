@@ -270,10 +270,6 @@ impl OtaBackend for EspBackend {
         false
     }
 
-    fn previous_version(&self) -> Option<u32> {
-        None
-    }
-
     /// No-op: the ESP32-S3 has no reset-surviving scratch registers like the
     /// RP watchdog block, and the two-slot otadata scheme is self-healing, so
     /// no breadcrumb is recorded. Reset diagnostics fall back to the chip's

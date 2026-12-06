@@ -269,15 +269,6 @@ impl Core1 {
     pub const STACK_BYTES: usize = 32_768;
 }
 
-/// Monotonic firmware version from `UBOS_FW_VERSION` at build time,
-/// defaulting to 1. `embassy-boot` stores no version metadata in flash, so
-/// this is the only version the running image can report.
-pub const FIRMWARE_VERSION: u32 = match option_env!("UBOS_FW_VERSION") {
-    // `str::parse` is not const.
-    Some(raw) => ubos_ota::parse_version(raw),
-    None => 1,
-};
-
 /// `SIZE` is the driver window on the 8 MiB device, and `CONFIG_RANGE` the
 /// final two 4 KiB erase sectors of that window. Nothing in the linker
 /// script stops the binary growing past ~2040 KiB, which would silently

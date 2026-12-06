@@ -190,12 +190,8 @@ impl ApiInfoChain {
 pub struct ApiInfoOta {
     /// Label of the running firmware slot.
     pub running_slot: &'static str,
-    /// Version number embedded in the running image.
-    pub running_version: u32,
     /// `true` when the inactive slot holds a previous image.
     pub has_previous_image: bool,
-    /// Version number of the previous image, or `null` when there is none.
-    pub previous_version: Option<u32>,
     /// Largest image in bytes the board accepts for an upload.
     pub max_image_bytes: u64,
     /// Phase of the current or most recent upload.
@@ -232,9 +228,7 @@ impl ApiInfoOta {
         });
         Self {
             running_slot: info.running_slot,
-            running_version: info.running_version,
             has_previous_image: info.has_previous_image,
-            previous_version: info.previous_version,
             max_image_bytes: info.max_image_bytes,
             phase: session.phase,
             bytes_written: session.bytes_written,

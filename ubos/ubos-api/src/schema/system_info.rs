@@ -36,13 +36,8 @@ use crate::schema::state::{ApiMiningState, ApiStopReason};
 pub struct OtaInfo {
     /// Label of the currently-running firmware slot, e.g. `"ACTIVE"`.
     pub running_slot: &'static str,
-    /// Version number embedded in the currently-running firmware image.
-    pub running_version: u32,
     /// `true` when a previous image is present in the inactive slot.
     pub has_previous_image: bool,
-    /// Version number of the image in the inactive slot, or `null`
-    /// when no previous image exists.
-    pub previous_version: Option<u32>,
     /// Maximum firmware image size in bytes this board accepts for an OTA
     /// upload, so a client can cap its file picker at the real slot size.
     pub max_image_bytes: u64,

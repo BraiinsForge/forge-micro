@@ -322,7 +322,7 @@ or `POST /api/system/OTA`.
 The esp32s3 has no reset-surviving scratch registers like the RP watchdog block,
 so the OTA breadcrumb is not recorded: `resetOtaActive` is always `false`,
 `resetOtaOffset` is `0`, and `resetWritePhase` is `"none"`. `resetReason` is
-still populated from the chip's reset reason. `hasPreviousImage` is `false` and
-`previousVersion` is `null` — rollback is bootloader-driven, not app-reported.
+still populated from the chip's reset reason. `hasPreviousImage` is `false`,
+because the bootloader does the rollback and the app does not report it.
 The two-slot `otadata` scheme is self-healing: a reset mid-upload simply leaves
 `otadata` pointing at the old slot, so no breadcrumb is needed to recover.

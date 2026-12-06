@@ -95,9 +95,6 @@ pub trait OtaBackend: Send {
     /// Whether a revertable previous image exists.
     fn has_previous_image(&self) -> bool;
 
-    /// Version of the previous image, if the backend records one.
-    fn previous_version(&self) -> Option<u32>;
-
     /// Records the OTA breadcrumb at `offset` with `phase`. Backends without
     /// reset-surviving storage may make this a no-op.
     fn write_breadcrumb(&self, offset: u32, phase: OtaWritePhase);
@@ -111,13 +108,12 @@ pub trait OtaBackend: Send {
     fn park_poll_delay(&self);
 }
 
-/// Board-agnostic OTA target: an [`OtaBackend`] plus the running version and
-/// the live upload offset.
+/// Board-agnostic OTA target: an [`OtaBackend`] plus the live upload
+/// offset.
 pub struct OtaEngine<B> {
     backend: B,
     /// The park that pauses and releases the core-1 serial workers.
     park: &'static ubos_mining::Park,
-    firmware_version: u32,
     /// Maximum firmware image the board accepts, reported through
     /// [`ubos_api::OtaTarget::max_image_bytes`]. Set by the board from its
     /// `config.rs` so the accepted upload matches the board's active slot.
@@ -131,16 +127,10 @@ pub struct OtaEngine<B> {
 impl<B: OtaBackend> OtaEngine<B> {
     /// No session is active until `begin`.
     #[must_use]
-    pub const fn new(
-        backend: B,
-        park: &'static ubos_mining::Park,
-        firmware_version: u32,
-        max_image_bytes: u64,
-    ) -> Self {
+    pub const fn new(backend: B, park: &'static ubos_mining::Park, max_image_bytes: u64) -> Self {
         Self {
             backend,
             park,
-            firmware_version,
             max_image_bytes,
             write_offset: None,
         }
@@ -182,10 +172,6 @@ impl<B: OtaBackend> ubos_api::OtaTarget for OtaEngine<B> {
         self.write_offset
     }
 
-    fn running_version(&self) -> u32 {
-        self.firmware_version
-    }
-
     fn max_image_bytes(&self) -> u64 {
         self.max_image_bytes
     }
@@ -196,10 +182,6 @@ impl<B: OtaBackend> ubos_api::OtaTarget for OtaEngine<B> {
 
     fn has_previous_image(&self) -> bool {
         self.backend.has_previous_image()
-    }
-
-    fn previous_version(&self) -> Option<u32> {
-        self.backend.previous_version()
     }
 
     /// Verifies the running image, parks core 1, and arms the writer.

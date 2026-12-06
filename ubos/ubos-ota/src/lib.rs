@@ -36,7 +36,5 @@
 
 mod engine;
 pub mod shared_flash;
-mod version;
 
 pub use engine::{OtaBackend, OtaEngine};
-pub use version::parse_version;

@@ -461,15 +461,6 @@
             "$ref": "#/components/schemas/OtaPhase",
             "description": "Phase of the current or most recent upload."
           },
-          "previousVersion": {
-            "description": "Version number of the previous image, or `null` when there is none.",
-            "format": "uint32",
-            "minimum": 0,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
           "resetOtaActive": {
             "description": "`true` when an upload was active at the most recent reset.",
             "type": "boolean"
@@ -491,19 +482,11 @@
           "runningSlot": {
             "description": "Label of the running firmware slot.",
             "type": "string"
-          },
-          "runningVersion": {
-            "description": "Version number embedded in the running image.",
-            "format": "uint32",
-            "minimum": 0,
-            "type": "integer"
           }
         },
         "required": [
           "runningSlot",
-          "runningVersion",
           "hasPreviousImage",
-          "previousVersion",
           "maxImageBytes",
           "phase",
           "bytesWritten",
@@ -1335,31 +1318,14 @@
             "minimum": 0,
             "type": "integer"
           },
-          "previousVersion": {
-            "description": "Version number of the image in the inactive slot, or `null`\nwhen no previous image exists.",
-            "format": "uint32",
-            "minimum": 0,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
           "runningSlot": {
             "description": "Label of the currently-running firmware slot, e.g. `\"ACTIVE\"`.",
             "type": "string"
-          },
-          "runningVersion": {
-            "description": "Version number embedded in the currently-running firmware image.",
-            "format": "uint32",
-            "minimum": 0,
-            "type": "integer"
           }
         },
         "required": [
           "runningSlot",
-          "runningVersion",
           "hasPreviousImage",
-          "previousVersion",
           "maxImageBytes"
         ],
         "type": "object"
@@ -2308,7 +2274,7 @@
   "info": {
     "description": "The /api/* surface of the ubos firmware. Generated from the Rust wire types by the ubos-api host tests.",
     "title": "ubos REST API",
-    "version": "ubos-0.6"
+    "version": "ubos-0.7"
   },
   "openapi": "3.1.0",
   "paths": {

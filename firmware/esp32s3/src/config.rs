@@ -73,14 +73,6 @@ impl Watchdog {
     pub const TIMEOUT: esp_hal::time::Duration = esp_hal::time::Duration::from_millis(2000);
 }
 
-/// Reported over the OTA API and used to label updates. Set at build time
-/// through `UBOS_FW_VERSION`, which the flake image build passes; a local
-/// build defaults to 1.
-pub const FIRMWARE_VERSION: u32 = match option_env!("UBOS_FW_VERSION") {
-    Some(raw) => ubos_ota::parse_version(raw),
-    None => 1,
-};
-
 /// Every peripheral singleton the board consumes, extracted in one place.
 pub struct Board<'d> {
     pub timg0: TIMG0<'d>,

@@ -54,7 +54,7 @@ use ubos_mining::stats::ChainPresence;
 
 /// Pinned exactly, so a field addition that still fits the buffer is
 /// noticed here.
-const WORST_CASE_INFO_BODY_LEN: usize = 1804;
+const WORST_CASE_INFO_BODY_LEN: usize = 1747;
 
 /// A `&'static str` of `len` copies of `text`. [`ApiInfo`] takes
 /// `&'static str`, and a leak in a test costs nothing.
@@ -110,9 +110,7 @@ fn api_info_body_fits_in_buffer() {
         nominal_hashrate: Some(Hashrate::from_hps(u64::MAX)),
         ota: Some(ApiInfoOta {
             running_slot: "INACTIVE",
-            running_version: u32::MAX,
             has_previous_image: true,
-            previous_version: Some(u32::MAX),
             max_image_bytes: u64::MAX,
             phase: OtaPhase::Rebooting,
             bytes_written: u32::MAX,
@@ -180,9 +178,7 @@ fn api_info_body_fits_in_buffer() {
          \"product_name\":\"{product_name}\",\
          \"nominal_hashrate\":{max_u64},\
          \"ota\":{{\"runningSlot\":\"INACTIVE\",\
-         \"runningVersion\":{max_u32},\
          \"hasPreviousImage\":true,\
-         \"previousVersion\":{max_u32},\
          \"maxImageBytes\":{max_u64},\
          \"phase\":\"rebooting\",\
          \"bytesWritten\":{max_u32},\
@@ -1621,8 +1617,8 @@ rusty_fork_test! {
 
         let (_, idle) = get("/api/info");
         let image = std::format!(
-            "\"ota\":{{\"runningSlot\":\"MOCK\",\"runningVersion\":0,\
-             \"hasPreviousImage\":false,\"previousVersion\":null,\"maxImageBytes\":{},",
+            "\"ota\":{{\"runningSlot\":\"MOCK\",\
+             \"hasPreviousImage\":false,\"maxImageBytes\":{},",
             crate::system::OTA_MAX_IMAGE_BYTES
         );
         assert!(idle.contains(&image), "{idle}");

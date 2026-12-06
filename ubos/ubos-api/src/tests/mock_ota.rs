@@ -91,20 +91,12 @@ impl crate::ota::OtaTarget for MockOtaTarget {
         self.current_bytes_written
     }
 
-    fn running_version(&self) -> u32 {
-        0
-    }
-
     fn running_slot_label(&self) -> &'static str {
         "MOCK"
     }
 
     fn has_previous_image(&self) -> bool {
         false
-    }
-
-    fn previous_version(&self) -> Option<u32> {
-        None
     }
 
     fn begin(&mut self) -> Result<(), OtaError> {

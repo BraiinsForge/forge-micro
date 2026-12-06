@@ -42,11 +42,6 @@ pub fn cortex_m_board() {
     println!("cargo:rustc-link-arg=-Tlink.x");
     println!("cargo:rustc-link-arg=-Tdefmt.x");
     println!("cargo:rerun-if-changed=build.rs");
-
-    // `config.rs` reads `UBOS_FW_VERSION` through `option_env!`; cargo does
-    // not track that input, so without this an override silently reuses a
-    // stale version baked into the image.
-    println!("cargo:rerun-if-env-changed=UBOS_FW_VERSION");
 }
 
 /// Copy the board's `memory.x` into `$OUT_DIR` and put that directory on

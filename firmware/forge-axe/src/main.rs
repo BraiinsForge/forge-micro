@@ -381,7 +381,6 @@ async fn boot(spawner: Spawner) {
     let ota_target = OTA_TARGET.init(ubos_ota::OtaEngine::new(
         ubos_rp::ota::RpBackend::new(shared_flash),
         &PARK,
-        config::FIRMWARE_VERSION,
         config::Ota::MAX_IMAGE_BYTES,
     ));
 

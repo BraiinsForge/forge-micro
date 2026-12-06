@@ -40,7 +40,6 @@ use ubos_mining::test_util::TestWorker;
 
 use super::{OtaBackend, OtaEngine, PARK_POLL_MAX_ATTEMPTS};
 
-const VERSION: u32 = 42;
 const MAX_IMAGE_BYTES: u64 = 1 << 20;
 
 /// One call the engine made on the backend.
@@ -156,10 +155,6 @@ impl OtaBackend for RecordingBackend {
         true
     }
 
-    fn previous_version(&self) -> Option<u32> {
-        Some(VERSION - 1)
-    }
-
     fn write_breadcrumb(&self, offset: u32, phase: OtaWritePhase) {
         self.record(Call::Breadcrumb(offset, phase));
     }
@@ -177,7 +172,7 @@ impl OtaBackend for RecordingBackend {
 
 fn engine(backend: RecordingBackend) -> OtaEngine<RecordingBackend> {
     let park = Box::leak(Box::new(ubos_mining::Park::new()));
-    OtaEngine::new(backend, park, VERSION, MAX_IMAGE_BYTES)
+    OtaEngine::new(backend, park, MAX_IMAGE_BYTES)
 }
 
 /// Joins a worker to the park of `engine`, for the poll delay to run.
@@ -379,14 +374,12 @@ fn a_staged_image_declares_no_config_before_or_during_a_session() {
 }
 
 #[test]
-fn reports_the_running_image_and_the_backend_slots() {
+fn reports_the_image_limit_and_the_backend_slots() {
     let engine = engine(RecordingBackend::default());
 
-    assert_eq!(engine.running_version(), VERSION);
     assert_eq!(engine.max_image_bytes(), MAX_IMAGE_BYTES);
     assert_eq!(engine.running_slot_label(), "A");
     assert!(engine.has_previous_image());
-    assert_eq!(engine.previous_version(), Some(VERSION - 1));
 }
 
 /// The poll delay in which the slow worker of these tests parks.
