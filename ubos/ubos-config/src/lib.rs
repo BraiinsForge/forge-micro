@@ -119,8 +119,7 @@ pub use seed::{Seed, SeedFailure, SeedField};
 pub use storage::{CONFIG_KEY, LoadError, Storage, decode_blob, encode_blob};
 pub use sync_flash::SyncFlash;
 pub use thermal::{
-    BOUNDS as THERMAL_BOUNDS, INFO as THERMAL_INFO, Source, TemperatureDescriptor, ThermalBounds,
-    ThermalConfig, ThermalInfo, thermal_info,
+    Source, TemperatureDescriptor, ThermalBounds, ThermalConfig, ThermalInfo, thermal_info,
 };
 pub use update::{ConfigUpdate, CoolingUpdate};
 pub use versions::live::Config;

@@ -132,13 +132,6 @@ pub struct ThermalBounds {
     pub cooldown_temp: RangeInclusive<Temperature>,
 }
 
-/// The ranges of a machine that reads both kinds.
-pub const BOUNDS: ThermalBounds = ThermalBounds {
-    dangerous_hashboard_temp: Some(DANGEROUS_HASHBOARD_TEMP),
-    dangerous_chip_temp: Some(DANGEROUS_CHIP_TEMP),
-    cooldown_temp: COOLDOWN_TEMP,
-};
-
 /// Static bounds metadata for the thermal config section.
 ///
 /// Carries the accepted ranges of the thermal fields so a client can
@@ -151,8 +144,6 @@ pub struct ThermalInfo {
     /// Accepted ranges for the thermal fields.
     pub bounds: ThermalBounds,
 }
-
-pub const INFO: ThermalInfo = ThermalInfo { bounds: BOUNDS };
 
 /// The thermal info of a machine that reads `kinds`. A dangerous range
 /// is `None` for a kind that the machine does not read.
