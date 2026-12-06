@@ -17,9 +17,9 @@
 # to this program, or any part thereof, under any terms, and such a grant
 # shall be considered distinct from the grant above.
 
-# Production firmware images, bootloader ELFs, combined BOOTSEL UF2
-# images, and the `nix run` apps that copy them into the repo's
-# build/ directory.
+# Production firmware images, their ELFs, bootloader ELFs, combined
+# BOOTSEL UF2 images, and the `nix run` apps that copy them into the
+# repo's build/ directory.
 #
 # Build with a version number:
 #   UBOS_FW_VERSION=42 nix build --impure .#rp2350-image
@@ -44,10 +44,8 @@
   # is the artifact that carries the brand to an operator, so it takes
   # UBOS_BRAND from the same table the checks read.
   brands,
-  # Workspace package names present in the tree; see nix/checks.nix. A
-  # board whose crate is absent gates its image and UF2 outputs out. A
-  # combined UF2 additionally needs its bootloader crate, so a board
-  # present without its bootloader keeps its raw image but loses its UF2.
+  # Workspace package names present in the tree; see nix/checks.nix.
+  # `armOutputs` gates the outputs of a board on them.
   members,
 }:
 let
@@ -67,39 +65,62 @@ let
     stem
     ;
 
-  # Production ARM firmware image: the board's release ELF objcopied into
-  # $out, with the build-<name> guards run on the artifact that ships.
+  # The release build of one board, with the ELF at `bin/<name>`.
   # Cargo plans from the flake root, so the per-crate .cargo/config.toml
-  # and the test POOL_USER it bakes on some boards are not read, and the
-  # guard proves the worker stayed out.
+  # and the test POOL_USER it bakes on some boards are not read.
   #
   # That same fact is why the brand arrives in the environment. A board
   # declares its brand in the file this build does not read, so nothing
   # but `brands.envFor` puts it here, and `brand-declaration` in
   # nix/checks.nix gates the two against each other.
-  mkArmImage =
+  mkPlan =
     {
       name,
       target,
     }:
-    let
-      elf = units.boardPlan {
-        inherit name target;
-        fee = feeEnv name;
-        env = buildIdEnv // {
-          UBOS_FW_VERSION = fwVersion;
-        };
+    units.boardPlan {
+      inherit name target;
+      fee = feeEnv name;
+      env = buildIdEnv // {
+        UBOS_FW_VERSION = fwVersion;
       };
-    in
+    };
+
+  # Production ARM firmware image: the board's release ELF objcopied into
+  # $out, with the build-<name> guards run on the artifact that ships.
+  # The guard proves the worker stayed out.
+  mkArmImage =
+    {
+      name,
+      plan,
+    }:
     pkgs.runCommand "${name}-image" { nativeBuildInputs = [ pkgs.gcc-arm-embedded ]; } (
       ''
         mkdir -p "$out"
-        arm-none-eabi-objcopy -O binary ${elf}/bin/${name} "$out/${stem name}.bin"
+        arm-none-eabi-objcopy -O binary ${plan}/bin/${name} "$out/${stem name}.bin"
       ''
       + guards.imageGuard {
         inherit name;
         bin = ''"$out/${stem name}.bin"'';
         maxBytes = slotMaxBytes;
+      }
+    );
+
+  # The ELF the image is cut from, under the stem of the image. The
+  # `defmt` log of a board decodes only against the ELF of its own build.
+  mkElf =
+    {
+      name,
+      plan,
+    }:
+    pkgs.runCommand "${name}-elf" { } (
+      ''
+        mkdir -p "$out"
+        cp ${plan}/bin/${name} "$out/${stem name}.elf"
+      ''
+      + guards.imageGuard {
+        inherit name;
+        bin = ''"$out/${stem name}.elf"'';
       }
     );
 
@@ -253,9 +274,9 @@ let
 
   # The outputs of one RP board, by output key: the built derivation and
   # the board name, extension and label its copy app prints. A raw image
-  # is gated on its board being a member; a combined UF2 additionally
-  # needs its bootloader crate. In this repo every crate is a member and
-  # every output is present.
+  # and its ELF are gated on the board being a member; a combined UF2
+  # additionally needs its bootloader crate. In this repo every crate is
+  # a member and every output is present.
   armOutputs =
     {
       name,
@@ -264,7 +285,8 @@ let
       family,
     }:
     let
-      image = mkArmImage { inherit name target; };
+      plan = mkPlan { inherit name target; };
+      image = mkArmImage { inherit name plan; };
       uf2 = mkCombinedUf2 {
         inherit name family;
         appBin = "${image}/${stem name}.bin";
@@ -281,6 +303,12 @@ let
           inherit name;
           ext = "bin";
           what = "image";
+        };
+        "${name}-elf" = {
+          drv = mkElf { inherit name plan; };
+          inherit name;
+          ext = "elf";
+          what = "ELF";
         };
       }
       // lib.optionalAttrs (hasCrate bootloader) {
