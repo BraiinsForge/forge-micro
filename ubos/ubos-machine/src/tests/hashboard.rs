@@ -17,6 +17,8 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
+use ubos_config::{Config, CoolingConfig};
+
 use super::*;
 use ubos_config::TunerInfo;
 
@@ -228,4 +230,19 @@ fn a_default_chip_limit_with_no_chip_reading_panics() {
         ..BMM101_HASHBOARD
     };
     let _ = board.thermal_info();
+}
+
+/// A stored config that fails a check takes the values of the board, so
+/// those values pass the checks themselves.
+#[test]
+fn the_factory_config_of_each_board_passes_its_thermal_and_target_checks() {
+    for board in [&BMM101_HASHBOARD, &BFMX4_HASHBOARD, &FORGE_AXE_HASHBOARD] {
+        let config = Config::for_board(&board.defaults, DefaultTuning::Fixed);
+        let bounds = board.thermal_info().bounds;
+        assert_eq!(config.thermal.validate(&bounds), Ok(()));
+        assert_eq!(
+            CoolingConfig::validate_target(config.cooling.target, &config.thermal, &bounds),
+            Ok(())
+        );
+    }
 }
