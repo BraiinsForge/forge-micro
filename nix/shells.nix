@@ -64,8 +64,8 @@ let
     ;
   inherit (esp) espToolchain xtensaEspToolchain;
 
-  # Cargo runner shared by the probe-rs boards (bmm-pico, rp2040,
-  # rp2350), packaged as a writeShellApplication so it self-lints and
+  # Cargo runner shared by the boards,
+  # packaged as a writeShellApplication so it self-lints and
   # carries its probe-rs-runner PATH dep; each crate's .cargo/config.toml
   # sets PROBE_RS_CHIP and points its runner at this binary.
   probeRsBoardRunner = pkgs.callPackage ../pkgs/probe-rs-board-runner { };
@@ -143,8 +143,8 @@ forThisSystem {
           # chip, so there is one per crate.
           rp2040BootloaderRunner
           rp2350BootloaderRunner
-          # The shared cargo runner the other ARM boards' .cargo/config.toml
-          # point their `runner` at.
+          # The shared cargo runner the boards' .cargo/config.toml point
+          # their `runner` at.
           probeRsBoardRunner
         ]
         # macOS has no udev, and a probe needs none there.
@@ -181,6 +181,7 @@ forThisSystem {
       buildInputs = [
         pkgs.probe-rs-tools
         pkgs.probe-rs-runner
+        probeRsBoardRunner
       ]
       ++ (with pkgs; [
         espToolchain

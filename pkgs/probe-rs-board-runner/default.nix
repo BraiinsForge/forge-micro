@@ -17,7 +17,7 @@
 # to this program, or any part thereof, under any terms, and such a grant
 # shall be considered distinct from the grant above.
 
-# Cargo runner shared by the probe-rs boards (bmm-pico, rp2040, rp2350):
+# Cargo runner shared by the boards:
 # a writeShellApplication so shellcheck and the probe-rs-runner PATH dep
 # come for free. Each crate's .cargo/config.toml sets PROBE_RS_CHIP in
 # [env] and points its runner at this binary.

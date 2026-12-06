@@ -17,7 +17,7 @@
 # to this program, or any part thereof, under any terms, and such a grant
 # shall be considered distinct from the grant above.
 
-# Cargo runner shared by the probe-rs boards: forwards to probe-rs-runner
+# Cargo runner shared by the boards: forwards to probe-rs-runner
 # with the chip from $PROBE_RS_CHIP (each crate's .cargo/config.toml [env]
 # sets it) and an optional --probe from $PROBE_SERIAL. Export
 # $PROBE_SERIAL to pick one probe when several are plugged in; bare
