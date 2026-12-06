@@ -37,6 +37,7 @@
 ///     config::MACHINE.control_board.http_pool_sizes,
 ///     &config::MINING_INFO,
 ///     &config::BOUNDS,
+///     &config::THERMAL_INFO,
 ///     config::MAX_METRICS,
 ///     config::METRICS_RESPONSE_BYTES,
 ///     config::METRICS_CHANNEL_DEPTH,
@@ -81,6 +82,7 @@ macro_rules! serve_all {
         $http_pool_sizes:expr,
         $mining_info:expr,
         $bounds:expr,
+        $thermal_info:expr,
         $max_metrics:expr,
         $metrics_response_bytes:expr,
         $metrics_channel_depth:expr $(,)?
@@ -137,6 +139,7 @@ macro_rules! serve_all {
                     env!("BUILD_ID"),
                     $mining_info,
                     $bounds,
+                    $thermal_info,
                     handles.thermal,
                     handles.manager,
                     handles.psu,

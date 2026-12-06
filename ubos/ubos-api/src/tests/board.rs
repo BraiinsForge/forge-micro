@@ -85,6 +85,8 @@ pub(crate) static MINING_INFO: ubos_config::MiningInfo = ubos_config::mining_inf
     ubos_config::DefaultTuning::Fixed,
 );
 
+pub(crate) static THERMAL_INFO: ubos_config::ThermalInfo = BOARD_DESCRIPTOR.thermal_info();
+
 /// A config store in memory, which the config task of a test loads from
 /// and stores to.
 struct MemoryStorage(std::collections::BTreeMap<u8, std::vec::Vec<u8>>);
@@ -147,6 +149,7 @@ fn board() -> Board {
         "test",
         &MINING_INFO,
         &MINING_BOUNDS,
+        &THERMAL_INFO,
         thermal,
         manager,
         ubos_psu::Handle::take().1,

@@ -143,6 +143,9 @@ their own modules under `ubos-api/src/schema/`; `MiningInfo`,
 `ThermalInfo`, and `CoolingInfo` live in `ubos-config` (alongside the
 bounds they carry) and are served at `/api/system/asic`,
 `/api/system/thermal`, and `/api/system/cooling`.
+Each board builds its `ThermalInfo` from its hashboard descriptor. A
+dangerous range in it is `null` for a kind of reading that the board
+does not measure.
 `ConfigUpdate` (the `/api/config` GET response and POST body) uses
 serde's default snake_case naming so the wire shape matches the
 ubos-config field names; consumers of `/api/config` decode keys like
@@ -193,7 +196,7 @@ failsafe holds the fan at full, and while the fan keeps its duty
 because the PID temperature is missing. The crate documentation in
 `ubos/ubos-cooling/src/lib.rs` names the item that holds each rule.
 
-`API_VARIANT = "ubos-0.4"` (`ubos-api/src/schema/mod.rs`) ships on
+`API_VARIANT = "ubos-0.5"` (`ubos-api/src/schema/mod.rs`) ships on
 every versioned response. Clients dispatch on this string rather than
 treating ubos as a reference-device; the minor bumps on each schema-breaking
 change while pre-1.0.

@@ -192,6 +192,7 @@ ubos_firmware::serve_all!(
     FORGE_AXE_HTTP_POOL_SIZES,
     &config::MINING_INFO,
     &config::BOUNDS,
+    &config::THERMAL_INFO,
     config::MAX_METRICS,
     config::METRICS_RESPONSE_BYTES,
     config::METRICS_CHANNEL_DEPTH,

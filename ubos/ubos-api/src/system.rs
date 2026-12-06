@@ -229,16 +229,18 @@ where
     serialize_and_respond(connection, scratch, mining_info).await
 }
 
-/// Handle `GET /api/system/thermal`: the accepted ranges, so the webui
-/// pulls its input bounds from the source the firmware validates against.
+/// Handle `GET /api/system/thermal`: the accepted ranges of the kinds
+/// that the board reads, so the webui pulls its input bounds from the
+/// source the firmware validates against.
 async fn handle_thermal<T, const N: usize>(
     connection: &mut Connection<'_, T, N>,
     scratch: &mut [u8],
+    thermal_info: &'static ubos_config::ThermalInfo,
 ) -> Result<(), HttpError<T::Error>>
 where
     T: Read + Write + TcpSplit,
 {
-    serialize_and_respond(connection, scratch, &ubos_config::THERMAL_INFO).await
+    serialize_and_respond(connection, scratch, thermal_info).await
 }
 
 /// Handle `GET /api/system/cooling`; see [`handle_thermal`].
@@ -1297,7 +1299,7 @@ impl RestApiService {
         match route {
             Route::SystemInfo => self.handle_info(connection, scratch).await,
             Route::SystemAsic => handle_asic(connection, scratch, self.mining_info).await,
-            Route::SystemThermal => handle_thermal(connection, scratch).await,
+            Route::SystemThermal => handle_thermal(connection, scratch, self.thermal_info).await,
             Route::SystemTemperature => self.handle_temperature(connection, scratch).await,
             Route::SystemCooling => handle_cooling(connection, scratch).await,
             Route::SystemStatistics => self.handle_statistics(connection, scratch).await,

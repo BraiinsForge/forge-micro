@@ -2246,7 +2246,7 @@
   "info": {
     "description": "The /api/* surface of the ubos firmware. Generated from the Rust wire types by the ubos-api host tests.",
     "title": "ubos REST API",
-    "version": "ubos-0.4"
+    "version": "ubos-0.5"
   },
   "openapi": "3.1.0",
   "paths": {

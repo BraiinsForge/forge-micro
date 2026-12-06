@@ -94,6 +94,7 @@ pub const BOUNDS: ubos_config::MiningBounds = BOARD.bounds(
 );
 pub const MINING_INFO: ubos_config::MiningInfo =
     BOARD.mining_info(&BOUNDS, ubos_config::DefaultTuning::Fixed);
+pub const THERMAL_INFO: ubos_config::ThermalInfo = BOARD.thermal_info();
 
 /// Matches the HTTP connection depth the boards run.
 const HTTP_POOL: usize = 8;
@@ -576,6 +577,7 @@ fn main() {
                 env!("BUILD_ID"),
                 &MINING_INFO,
                 &BOUNDS,
+                &THERMAL_INFO,
                 thermal_handle,
                 manager_handle,
                 psu_handle,

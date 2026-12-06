@@ -171,6 +171,7 @@ ubos_firmware::serve_all!(
     config::MACHINE.control_board.http_pool_sizes,
     &config::MINING_INFO,
     &config::BOUNDS,
+    &config::THERMAL_INFO,
     config::MAX_METRICS,
     config::METRICS_RESPONSE_BYTES,
     config::METRICS_CHANNEL_DEPTH,

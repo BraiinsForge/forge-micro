@@ -107,6 +107,8 @@ pub const BOUNDS: ubos_config::MiningBounds = BOARD.bounds(
 pub const MINING_INFO: ubos_config::MiningInfo =
     BOARD.mining_info(&BOUNDS, ubos_config::DefaultTuning::Fixed);
 
+pub const THERMAL_INFO: ubos_config::ThermalInfo = BOARD.thermal_info();
+
 /// The fee pool this board mines for: the Braiins fee pool with the
 /// worker the pool reads as an unregistered device, under the build's
 /// `DEVFEE_*` overrides.

@@ -35,8 +35,8 @@ use std::sync::atomic::Ordering;
 
 use crate::ConfigRejection;
 use crate::board::{
-    BASIC_ROOT, BOARD, LAN_PEER, MINING_INFO, Task, body, get, panic_message, poll, post, request,
-    service, settle, stop_reasons,
+    BASIC_ROOT, BOARD, LAN_PEER, MINING_INFO, THERMAL_INFO, Task, body, get, panic_message, poll,
+    post, request, service, settle, stop_reasons,
 };
 use crate::mock_ota::{MockOtaTarget, register};
 use crate::ota::{MAX_BUILD_ID_LEN, OtaPhase, OtaWritePhase, ResetReason};
@@ -1624,7 +1624,7 @@ rusty_fork_test! {
         let (_, thermal) = get("/api/system/thermal");
         let (_, cooling) = get("/api/system/cooling");
         assert_eq!(body(&asic), json(&MINING_INFO));
-        assert_eq!(body(&thermal), json(&ubos_config::THERMAL_INFO));
+        assert_eq!(body(&thermal), json(&THERMAL_INFO));
         assert_eq!(body(&cooling), json(&ubos_config::COOLING_INFO));
     }
 
