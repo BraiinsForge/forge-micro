@@ -61,6 +61,10 @@ over a `Transport` (`write_all` / `flush` / `read` / `set_baud` /
   Bitmain is a push family.
 - `reset` — re-arm the driver to its freshly-constructed state, keeping
   the chip identity; the actor calls it on a `Reset` command.
+- `take_desync` / `take_frames` — the bytes the driver discarded and
+  the response frames it parsed since the last call. The actor drains
+  both after each driver call and adds them to the counters of the
+  chain. Both default to zero for a family that does not count them.
 - `status_turn` / `pvt_sweep` — one status reading, or one pass over
   every chip. The
   driver picks the chip and the quantity; the actor sets the cadence,

@@ -76,6 +76,18 @@ fn reset_and_enumerate_counts_line_garble_as_desync() {
 }
 
 #[test]
+fn a_reply_of_a_bring_up_read_counts_as_one_frame() {
+    let mut driver = Bm13xxDriver::new(Chip::Bm1362, FOUR_CHIPS);
+    let mut io = MockTransport::with_reads(&BM1362_CHIP_ID_REPLY);
+
+    let count = block_on(driver.reset_and_enumerate(&mut io));
+
+    assert_eq!(count, 1);
+    assert_eq!(driver.take_frames(), 1);
+    assert_eq!(driver.take_frames(), 0, "the take drains the count");
+}
+
+#[test]
 fn reset_and_enumerate_stops_at_the_read_reply_budget_on_a_wedged_line() {
     let mut driver = Bm13xxDriver::new(Chip::Bm1362, FOUR_CHIPS);
     // A line that never carries the `0xAA 0x55` preamble keeps the

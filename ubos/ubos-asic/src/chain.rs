@@ -677,4 +677,12 @@ pub trait ChainDriver {
     fn take_desync(&mut self) -> u32 {
         0
     }
+
+    /// Response frames the driver parsed since the last call, drained
+    /// to zero. A frame counts when its check passes, whatever it
+    /// carries. Telemetry the consumer may forward to a metric;
+    /// defaults to zero for families that do not track it.
+    fn take_frames(&mut self) -> u32 {
+        0
+    }
 }

@@ -433,6 +433,9 @@ pub struct ResponseParser {
     /// Count of bytes discarded while resyncing to the `0xAA 0x55` preamble
     /// or on CRC5 failure. Drained by [`Self::take_desync`].
     desync_bytes: u32,
+    /// Count of frames that [`Self::pop`] returned. Drained by
+    /// [`Self::take_frames`].
+    frames: u32,
 }
 
 impl ResponseParser {
@@ -461,6 +464,7 @@ impl ResponseParser {
             buffer: [0; 256],
             len: 0,
             desync_bytes: 0,
+            frames: 0,
         }
     }
 
@@ -503,6 +507,12 @@ impl ResponseParser {
         count
     }
 
+    /// Drain and return the count of frames that [`Self::pop`] returned,
+    /// resetting it to zero.
+    pub fn take_frames(&mut self) -> u32 {
+        core::mem::take(&mut self.frames)
+    }
+
     /// Attempt to pop the next complete response frame. Returns `None` when
     /// fewer than `RESPONSE_LEN` bytes are buffered or when the buffer
     /// contains only partial / invalid frames.
@@ -542,6 +552,7 @@ impl ResponseParser {
             };
             self.buffer.copy_within(RESPONSE_LEN..self.len, 0);
             self.len -= RESPONSE_LEN;
+            self.frames = self.frames.wrapping_add(1);
             return Some(response);
         }
     }

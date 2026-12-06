@@ -99,6 +99,9 @@ pub struct Bm13xxDriver {
     topology: ChainTopology,
     parser: ResponseParser,
     desync: u32,
+    /// The frames that the parser of a bring-up read returned, drained
+    /// through [`ChainDriver::take_frames`] with those of `parser`.
+    frames: u32,
     /// The `version_rolled_bitmask` value last broadcast to the chain,
     /// or `None` before any bring-up has run. Lets `send_work` skip the
     /// register write when the job's mask has not changed since the
@@ -122,6 +125,7 @@ impl Bm13xxDriver {
             topology,
             parser: ResponseParser::new(),
             desync: 0,
+            frames: 0,
             programmed_mask: None,
         }
     }
@@ -134,10 +138,12 @@ impl Bm13xxDriver {
 /// parser discards — and any partial frame still buffered when the
 /// collect loop stops — are folded into the driver's desync tally
 /// through `desync`, so line corruption during bring-up reads still
-/// reaches the metric.
+/// reaches the metric. The frames it returns go to `frames` the same
+/// way.
 struct TransportBus<'a, T: Transport> {
     io: &'a mut T,
     desync: &'a mut u32,
+    frames: &'a mut u32,
 }
 
 impl<T: Transport> ChipBus for TransportBus<'_, T> {
@@ -218,6 +224,7 @@ impl<T: Transport> ChipBus for TransportBus<'_, T> {
             .desync
             .wrapping_add(parser.take_desync())
             .wrapping_add(abandoned);
+        *self.frames = self.frames.wrapping_add(parser.take_frames());
         out
     }
 
@@ -252,6 +259,7 @@ impl ChainDriver for Bm13xxDriver {
         let mut bus = TransportBus {
             io,
             desync: &mut self.desync,
+            frames: &mut self.frames,
         };
         chip.reset_chain(&mut bus).await;
         // `reset_chain` broadcasts `MidstateCalReg::factory_default`,
@@ -278,6 +286,7 @@ impl ChainDriver for Bm13xxDriver {
             let mut bus = TransportBus {
                 io,
                 desync: &mut self.desync,
+                frames: &mut self.frames,
             };
             chip.initialize_domains(&mut bus, topology).await;
             chip.initialize_cores(&mut bus, topology).await;
@@ -305,6 +314,7 @@ impl ChainDriver for Bm13xxDriver {
             let mut bus = TransportBus {
                 io,
                 desync: &mut self.desync,
+                frames: &mut self.frames,
             };
             chip.set_hcn(&mut bus, safe_boot).await?;
         }
@@ -320,6 +330,7 @@ impl ChainDriver for Bm13xxDriver {
         let mut bus = TransportBus {
             io,
             desync: &mut self.desync,
+            frames: &mut self.frames,
         };
         chip.set_hash_freq(&mut bus, freq).await
     }
@@ -344,6 +355,7 @@ impl ChainDriver for Bm13xxDriver {
             let mut bus = TransportBus {
                 io,
                 desync: &mut self.desync,
+                frames: &mut self.frames,
             };
             bus.write_register(
                 ChipAddress::All,
@@ -458,5 +470,9 @@ impl ChainDriver for Bm13xxDriver {
 
     fn take_desync(&mut self) -> u32 {
         core::mem::take(&mut self.desync)
+    }
+
+    fn take_frames(&mut self) -> u32 {
+        core::mem::take(&mut self.frames).wrapping_add(self.parser.take_frames())
     }
 }
