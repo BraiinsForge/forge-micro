@@ -1096,4 +1096,5 @@ hostClippyChecks
   setup-network = pkgs.callPackage ../pkgs/setup-network { };
   host-runner-run = pkgs.callPackage ../pkgs/host-runner-run { };
   elf-symbol = elfSymbol;
+  stamp-id = pkgs.callPackage ../pkgs/stamp-id { };
 }
