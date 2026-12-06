@@ -1107,13 +1107,10 @@ fn oversized_event_def_does_not_fit_its_buffer() {
 }
 
 #[test]
-fn event_severity_serializes_lowercase() {
+fn event_severity_serializes_as_the_word_of_the_ring() {
     let mut buf = [0u8; 8];
-    for (severity, expected) in [
-        (ubos_events::Severity::Info, "\"info\""),
-        (ubos_events::Severity::Warn, "\"warn\""),
-        (ubos_events::Severity::Error, "\"error\""),
-    ] {
+    for severity in ubos_events::Severity::ALL {
+        let expected = std::format!("\"{}\"", severity.as_str());
         let n = serde_json_core::to_slice(
             &crate::schema::events::ApiSeverity::from(severity),
             &mut buf,
