@@ -28,7 +28,33 @@
 # the build before such an artifact escapes. Rendering the guard from
 # one function keeps the per-board copies from drifting apart.
 { }:
-{
+rec {
+  # Maximum flash bytes allowed before CI fails the size guard.
+  # The value is the embassy-boot ACTIVE partition budget. The 2 MiB
+  # flash is split into a 128 KiB bootloader, a 4 KiB state word, an
+  # 8 KiB config store at the tail, and the remaining 1908 KiB shared
+  # 50/50 between the ACTIVE and DFU slots (ACTIVE 952 KiB, DFU one
+  # page larger at 956 KiB; see firmware/rp2350-bootloader/memory.x).
+  # rp2350 and bmm-pico reuse the rp2350-bootloader with this
+  # layout, and rp2040 mirrors it, so an image over 952 KiB does
+  # not fit the slot.
+  # The kibibyte count is the source of truth. The ota-image-limit
+  # check greps both source files for "<slotMaxKiB> * 1024" so a drift
+  # in OTA_MAX_IMAGE_BYTES (ubos/ubos-api/src/system.rs) or
+  # OTA_MAX_DEFAULT (ubos/ubos-webui/web/components/ConfigSystem.tsx)
+  # fails CI.
+  slotMaxKiB = 952;
+  slotMaxBytes = slotMaxKiB * 1024;
+
+  # esp32s3 OTA app-slot budget. The 8 MiB flash is partitioned into
+  # two equal 3 MiB app slots (ota_0/ota_1 in the board's partition
+  # table), so the image the OTA endpoint writes into the inactive
+  # slot may be up to 3 MiB — larger than the RP ACTIVE budget. Keep
+  # in sync with Ota::MAX_IMAGE_BYTES in
+  # firmware/esp32s3/src/config.rs.
+  esp32s3SlotKiB = 3 * 1024;
+  esp32s3SlotBytes = esp32s3SlotKiB * 1024;
+
   # Render the slot-size and pool-worker guard for one binary.
   # `bin` is a shell word naming the file to inspect; quote it at the
   # call site if it is a variable reference. A null `maxBytes` skips
