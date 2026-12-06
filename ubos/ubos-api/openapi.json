@@ -90,6 +90,26 @@
           }
         ]
       },
+      "ApiChainFailure": {
+        "description": "Why a chain failed, as the `/api/info` `chains[].failure` string.",
+        "oneOf": [
+          {
+            "const": "chipCount",
+            "description": "The chain answered a chip count other than the expected one.",
+            "type": "string"
+          },
+          {
+            "const": "configRefused",
+            "description": "The chain refused its safe-boot configuration.",
+            "type": "string"
+          },
+          {
+            "const": "lineLost",
+            "description": "The chain lost its serial line.",
+            "type": "string"
+          }
+        ]
+      },
       "ApiChainState": {
         "description": "A chain's presence as the `/api/info` `chains[].state` string.",
         "oneOf": [
@@ -347,6 +367,17 @@
             "minimum": 0,
             "type": "integer"
           },
+          "failure": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApiChainFailure"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the chain last failed, or `null` when it did not. A lost\nserial line leaves `state` as the miner last recorded it, so a\n`present` chain can carry `lineLost`."
+          },
           "frequency_khz": {
             "description": "The chain's clock. The body carries it as integer kHz under\n`frequency_khz`.",
             "format": "uint32",
@@ -385,6 +416,7 @@
         "required": [
           "chain",
           "state",
+          "failure",
           "chips",
           "frequency_khz",
           "hashrate",

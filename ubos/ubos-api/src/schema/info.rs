@@ -32,7 +32,7 @@ use ubos_mining::stats::{ChainSnapshot, MAX_CHAINS};
 
 use crate::hw_info::HwString;
 use crate::ota::{OtaPhase, OtaSessionSnapshot, OtaWritePhase, ResetDiag, ResetReason};
-use crate::schema::state::{ApiChainState, ApiMiningState, ApiStopReason};
+use crate::schema::state::{ApiChainFailure, ApiChainState, ApiMiningState, ApiStopReason};
 use crate::schema::system_info::OtaInfo;
 
 /// Full snapshot for `GET /api/info`.
@@ -143,6 +143,10 @@ pub struct ApiInfoChain {
     pub chain: u8,
     /// The chain's most recently recorded presence.
     pub state: ApiChainState,
+    /// Why the chain last failed, or `null` when it did not. A lost
+    /// serial line leaves `state` as the miner last recorded it, so a
+    /// `present` chain can carry `lineLost`.
+    pub failure: Option<ApiChainFailure>,
     /// Chips the chain enumerated.
     pub chips: u16,
     /// The chain's clock. The body carries it as integer kHz under
@@ -168,6 +172,7 @@ impl ApiInfoChain {
         Self {
             chain: index_u8(chain),
             state: stats.presence.into(),
+            failure: stats.failure.map(ApiChainFailure::from),
             chips: stats.chips(),
             frequency: stats.frequency,
             hashrate: stats.hashrate,

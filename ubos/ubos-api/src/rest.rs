@@ -92,7 +92,7 @@ mod tests;
 /// array at `MAX_CHAINS`, and pins its length under this size, so a new
 /// field that outgrows the buffer fails there instead of truncating the
 /// tail.
-const API_INFO_BODY_BUFFER_SIZE: usize = 1792;
+const API_INFO_BODY_BUFFER_SIZE: usize = 2048;
 
 const CONFIG_ACK_BODY: &[u8] = b"{\"ok\":true}";
 

@@ -42,7 +42,7 @@ use crate::mock_ota::{MockOtaTarget, register};
 use crate::ota::{MAX_BUILD_ID_LEN, OtaPhase, OtaWritePhase, ResetReason};
 use crate::rest::{API_INFO_BODY_BUFFER_SIZE, CONFIG_RESPONSE_BUFFER_SIZE};
 use crate::schema::info::{ApiInfo, ApiInfoChain, ApiInfoOta};
-use crate::schema::state::{ApiChainState, ApiMiningState, ApiStopReason};
+use crate::schema::state::{ApiChainFailure, ApiChainState, ApiMiningState, ApiStopReason};
 use rusty_fork::rusty_fork_test;
 use ubos_events::Cause as _;
 use ubos_http::Method;
@@ -54,7 +54,7 @@ use ubos_mining::stats::ChainPresence;
 
 /// Pinned exactly, so a field addition that still fits the buffer is
 /// noticed here.
-const WORST_CASE_INFO_BODY_LEN: usize = 1726;
+const WORST_CASE_INFO_BODY_LEN: usize = 1804;
 
 /// A `&'static str` of `len` copies of `text`. [`ApiInfo`] takes
 /// `&'static str`, and a leak in a test costs nothing.
@@ -70,6 +70,7 @@ fn api_info_body_fits_in_buffer() {
         .map(|chain| ApiInfoChain {
             chain: u8::try_from(chain).expect("MAX_CHAINS fits a byte"),
             state: ApiChainState::Unknown,
+            failure: Some(ApiChainFailure::ConfigRefused),
             chips: u16::MAX,
             frequency: Frequency::from_khz(u32::MAX),
             hashrate: Hashrate::from_hps(u64::MAX),
@@ -161,6 +162,7 @@ fn api_info_body_fits_in_buffer() {
             expected,
             "{{\"chain\":{chain},\
              \"state\":\"unknown\",\
+             \"failure\":\"configRefused\",\
              \"chips\":{},\
              \"frequency_khz\":{max_u32},\
              \"hashrate\":{max_u64},\
@@ -372,7 +374,11 @@ fn api_info_chain_renders_each_chain() {
     ];
     table[0].set_presence(ubos_mining::stats::ChainPresence::Present { chips: 105 });
     table[0].set_frequency(ubos_core::units::Frequency::from_mhz(650));
-    table[1].set_presence(ubos_mining::stats::ChainPresence::Absent);
+    table[1].set_presence(ubos_mining::stats::ChainPresence::Faulted { found: 3 });
+    table[1].set_failure(ubos_mining::stats::ChainFailure::ChipCount {
+        found: 3,
+        expected: 105,
+    });
     let snapshots = table
         .each_ref()
         .map(ubos_mining::stats::ChainStats::snapshot);
@@ -388,7 +394,9 @@ fn api_info_chain_renders_each_chain() {
     let json = std::str::from_utf8(&buffer[..len]).expect("serde_json_core emits UTF-8");
 
     assert!(
-        json.contains("{\"chain\":0,\"state\":\"present\",\"chips\":105,\"frequency_khz\":650000"),
+        json.contains(
+            "{\"chain\":0,\"state\":\"present\",\"failure\":null,\"chips\":105,\"frequency_khz\":650000"
+        ),
         "chain 0 fields missing or wrong: {json}"
     );
     assert!(
@@ -396,12 +404,12 @@ fn api_info_chain_renders_each_chain() {
         "chain 0 hottest_chip_c or pool missing or wrong: {json}"
     );
     assert!(
-        json.contains("{\"chain\":1,\"state\":\"absent\",\"chips\":0"),
+        json.contains("{\"chain\":1,\"state\":\"faulted\",\"failure\":\"chipCount\",\"chips\":0"),
         "chain 1 fields missing or wrong: {json}"
     );
     assert!(
         json.contains("\"hottest_chip_c\":null,\"pool\":null}"),
-        "chain 1 is absent and must not show a temperature: {json}"
+        "chain 1 is faulted and must not show a temperature: {json}"
     );
 }
 

@@ -26,7 +26,7 @@
 use serde::Serialize;
 use ubos_manager::StopReason;
 use ubos_mining::MiningState;
-use ubos_mining::stats::ChainPresence;
+use ubos_mining::stats::{ChainFailure, ChainPresence};
 
 /// A chain's presence as the `/api/info` `chains[].state` string.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -41,6 +41,29 @@ pub enum ApiChainState {
     Absent,
     /// The chain failed enumeration or its safe-boot configuration.
     Faulted,
+}
+
+/// Why a chain failed, as the `/api/info` `chains[].failure` string.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum ApiChainFailure {
+    /// The chain answered a chip count other than the expected one.
+    ChipCount,
+    /// The chain refused its safe-boot configuration.
+    ConfigRefused,
+    /// The chain lost its serial line.
+    LineLost,
+}
+
+impl From<ChainFailure> for ApiChainFailure {
+    fn from(failure: ChainFailure) -> Self {
+        match failure {
+            ChainFailure::ChipCount { .. } => Self::ChipCount,
+            ChainFailure::ConfigRefused => Self::ConfigRefused,
+            ChainFailure::LineLost => Self::LineLost,
+        }
+    }
 }
 
 /// The miner's lifecycle state as the `mining_state` string of both
