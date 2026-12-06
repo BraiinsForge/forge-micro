@@ -89,12 +89,15 @@
 //!
 //! ```rust
 //! ubos_events::events! {
-//!     thermal_limit(temp_c: u16)  warn  = "Thermal limit {} °C",
-//!     sensor_fault()              error = "Temperature sensor fault",
+//!     fan_speed_limited(percent: u8) warn  = "The fan speed is limited to {} %",
+//!     sensor_lost()                  error = "The temperature sensor does not answer",
 //! }
-//! events::thermal_limit(95);
-//! events::sensor_fault();
+//! events::fan_speed_limited(60);
+//! events::sensor_lost();
 //! ```
+//!
+//! A name follows the scheme in `docs/EVENTS.md`. The code of an event is
+//! a hash of its name, so a rename changes the code.
 //!
 //! An argument that is a cause names a type that [`cause!`] declared:
 //!
