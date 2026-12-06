@@ -33,8 +33,8 @@
 //! flag is not part of that choice: it forces the fan to full in either
 //! mode. A reading with no measurement leaves the fan at the duty it has.
 //!
-//! Each rule of the loop is on the item that keeps it: the states on
-//! `State`, the switch between the modes on `Cooling::on_tick`, and the
+//! Each rule of the loop is on the item that keeps it: the states and
+//! their edges on `FanMachine`, the events of a step on `Event`, and the
 //! series the loop publishes on `publish_state` and `publish_pid`.
 
 #![no_std]
@@ -52,7 +52,6 @@ mod control;
 pub mod emc2302_1;
 mod fan;
 mod handle;
-#[allow(dead_code, reason = "the fan decision does not run the machine yet")]
 mod machine;
 mod pid;
 mod run;

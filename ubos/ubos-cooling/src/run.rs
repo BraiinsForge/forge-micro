@@ -171,8 +171,8 @@ fn publish_pid(pid: Option<PidInput>) {
 /// The loop selects between the next reading of the thermal task and
 /// its own `CONTROL_INTERVAL` tick. The tick is the cadence of a fixed
 /// duty and of the tach, and it is what answers the dangerous
-/// temperature flag: see `State` for the states and their
-/// transitions.
+/// temperature flag. Each wake is one event for the `FanMachine`,
+/// which holds the states and their transitions.
 pub async fn run_cooling<F, T, const N: usize>(
     fan: F,
     tach: T,
@@ -209,14 +209,14 @@ where
         let event = select(subscription.changed(), ticker.next()).await;
 
         if let Some(updated) = config_subscription.try_changed() {
-            cooling.reconfigure(&updated);
+            cooling.reconfigure(&updated).await;
         }
         let pwm = if thermal_handle.is_dangerous() {
             cooling.on_danger()
         } else {
             match &event {
-                Either::First(reading) => cooling.on_reading(*reading),
-                Either::Second(()) => cooling.on_tick(),
+                Either::First(reading) => cooling.on_reading(*reading).await,
+                Either::Second(()) => cooling.on_tick().await,
             }
         };
         // The fan is commanded first, so the duty does not wait on the
