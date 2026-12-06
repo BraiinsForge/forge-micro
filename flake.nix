@@ -262,15 +262,6 @@
         esp32s3SlotKiB = 3 * 1024;
         esp32s3SlotBytes = esp32s3SlotKiB * 1024;
 
-        # Firmware version used by rp2350Image and the packages/apps outputs.
-        # Pure builds default to "1" because the Nix sandbox strips all caller
-        # environment variables; pass --impure to propagate UBOS_FW_VERSION.
-        fwVersion =
-          let
-            v = builtins.getEnv "UBOS_FW_VERSION";
-          in
-          if v == "" then "1" else v;
-
         # Production firmware images, bootloader ELFs, combined BOOTSEL
         # UF2 images, and the `nix run` copy apps. See nix/images.nix
         # for the UBOS_FW_VERSION usage.
@@ -284,7 +275,6 @@
             xtensaEspToolchain
             guards
             helpers
-            fwVersion
             slotMaxBytes
             brands
             esp32s3SlotBytes

@@ -28,9 +28,7 @@
 #   UBOS_FW_VERSION=42 nix build --impure .#rp2350-uf2
 # This produces result/rp2350-v42-<build id>.uf2.
 #
-# A pure build with no --impure defaults to version 1 because
-# builtins.getEnv returns "" in the Nix sandbox; the sandbox
-# strips all caller environment variables.
+# A build with no --impure has version 1; see `fwVersion` in nix/lib.nix.
 {
   pkgs,
   srcFor,
@@ -40,7 +38,6 @@
   xtensaEspToolchain,
   guards,
   helpers,
-  fwVersion,
   slotMaxBytes,
   esp32s3SlotBytes,
   # Which brand each board ships, from nix/brands.nix. A shipped image
@@ -63,16 +60,12 @@ let
   feeEnv = name: fee.envFor (../firmware + "/${name}");
   inherit (helpers)
     buildIdEnv
-    buildId
     webuiDistEnv
     espCrossEnv
     espRustflags
+    fwVersion
+    stem
     ;
-
-  # The stem every image and UF2 file is named by: the board, the OTA
-  # version, and the build id the image reports, so a file and the board
-  # running it show the same id.
-  stem = name: "${name}-v${fwVersion}-${buildId}";
 
   # Production ARM firmware image: the board's release ELF objcopied into
   # $out, with the build-<name> guards run on the artifact that ships.

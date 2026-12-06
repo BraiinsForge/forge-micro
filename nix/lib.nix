@@ -22,7 +22,8 @@
 # every ARM crane derivation carries, the xtensa cross-build env every
 # esp32s3 crane derivation carries, the dashboard dist path every
 # derivation compiling ubos-webui sets, and the build id the images set,
-# because the sandbox has no .git for the build script to read. The
+# because the sandbox has no .git for the build script to read, with the
+# OTA version and the file stem that go with it. The
 # gates and the dev shells leave the build id unset: a gate stamped with
 # the commit would rebuild on every commit, and a dev build stamps
 # itself from its checkout. Defined once here so the copies in checks.nix
@@ -82,6 +83,20 @@ rec {
     + (if buildIdEnv.UBOS_BUILD_DIRTY == "" then "" else "-dirty")
     + "-"
     + buildIdEnv.UBOS_BUILD_STAMP;
+
+  # The OTA version an image reports. A pure build gives 1, because the
+  # sandbox strips the caller's environment; pass --impure to propagate
+  # UBOS_FW_VERSION.
+  fwVersion =
+    let
+      v = builtins.getEnv "UBOS_FW_VERSION";
+    in
+    if v == "" then "1" else v;
+
+  # The name of a shipped file without its extension: the board, the OTA
+  # version, and the build id the image reports, so a file and the board
+  # running it show the same id.
+  stem = name: "${name}-v${fwVersion}-${buildId}";
 
   # Points ubos-webui's build.rs at the hermetic Rsbuild output so the
   # crate check never runs `npm` in the offline sandbox. build.rs reads
