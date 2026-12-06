@@ -129,6 +129,10 @@ of the three series with the `seq` of a record.
 A record before the install of the store pushes nothing. The next record
 of that severity carries the full count, and it repairs a dropped push
 the same way. A severity with no record after the install has no series.
+The push comes after the ring releases its lock, so interrupts are not
+off during it. Two cores that record at the same time can then push
+their counts in the wrong order, and the next record of that severity
+repairs that too.
 The three series keep three slots of the map for the whole run.
 
 `metrics_dropped` is the number of pushes that `Metric::try_push` lost

@@ -34,23 +34,29 @@ impl Counts {
         Self([0; Severity::ALL.len()])
     }
 
-    /// Adds one record of `severity` and pushes the new count. The caller
-    /// holds the lock of the ring, so the store gets the counts of two
-    /// cores in order.
-    pub(crate) fn add(&mut self, severity: Severity) {
+    /// Adds one record of `severity` and returns the new count.
+    pub(crate) fn add(&mut self, severity: Severity) -> u32 {
         let count = &mut self.0[severity as usize];
         *count = count.wrapping_add(1);
-        // A record at boot comes before the store, and the next record of
-        // the severity carries its count.
-        if ubos_metrics::metrics::installed() {
-            metric!(constant "events_recorded", Count(u64::from(*count)))
-                .label("severity", severity.as_str())
-                .try_push();
-        }
+        *count
     }
 
     /// The records of `severity`.
     pub(crate) fn get(&self, severity: Severity) -> u32 {
         self.0[severity as usize]
+    }
+}
+
+/// Pushes `count` as the series of `severity`. It is a free function
+/// because it writes to the one channel of the board, and its caller
+/// released the lock of the ring first, so that interrupts are not off
+/// while the label is formatted.
+pub(crate) fn publish(severity: Severity, count: u32) {
+    // A record at boot comes before the store, and the next record of
+    // the severity carries its count.
+    if ubos_metrics::metrics::installed() {
+        metric!(constant "events_recorded", Count(u64::from(count)))
+            .label("severity", severity.as_str())
+            .try_push();
     }
 }

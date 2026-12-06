@@ -22,7 +22,7 @@ use core::cell::RefCell;
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 
-use crate::counts::Counts;
+use crate::counts::{self, Counts};
 use crate::record::encode_args;
 use crate::{Arg, EventRecord, Severity};
 
@@ -174,11 +174,13 @@ impl Ring {
         }
     }
 
-    /// Pushes a new event into the ring, overwriting the oldest on overflow.
-    pub(crate) fn push(&mut self, code: u32, severity: Severity, args: &[Arg]) {
+    /// Pushes a new event into the ring, overwriting the oldest on overflow,
+    /// and returns the records of `severity` that this view has now written.
+    /// A ring with no entries writes nothing and returns `None`.
+    pub(crate) fn push(&mut self, code: u32, severity: Severity, args: &[Arg]) -> Option<u32> {
         let capacity = self.entries.len();
         if capacity == 0 {
-            return;
+            return None;
         }
         let head = self.header.head();
         let len = self.header.len();
@@ -206,7 +208,7 @@ impl Ring {
         let new_len = if len < capacity { len + 1 } else { len };
         self.header.set_head_len(new_head, new_len);
 
-        self.recorded.add(severity);
+        Some(self.recorded.add(severity))
     }
 
     /// The records of `severity` that this view wrote.
@@ -291,11 +293,14 @@ pub fn init<const N: usize>(ring: &'static mut RetainedRing<N>, clock: fn() -> u
 /// No-op if [`init`] has not been called. Never blocks, allocates, or
 /// writes flash, so it is safe to call from any task or interrupt handler.
 pub fn record(code: u32, severity: Severity, args: &[Arg]) {
-    RING.lock(|cell| {
-        if let Some(ring) = cell.borrow_mut().as_mut() {
-            ring.push(code, severity, args);
-        }
+    let count = RING.lock(|cell| {
+        cell.borrow_mut()
+            .as_mut()
+            .and_then(|ring| ring.push(code, severity, args))
     });
+    if let Some(count) = count {
+        counts::publish(severity, count);
+    }
 }
 
 /// Copies live records with `seq` greater than `after_seq` into `out`,
