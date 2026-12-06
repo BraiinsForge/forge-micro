@@ -1358,6 +1358,10 @@ fn read_of_zero_bytes_ends_the_run_and_the_same_actor_serves_a_later_command() {
             "a zero-byte push read is end-of-stream, not a quiet line"
         );
         assert_eq!(
+            chain.snapshot().failure,
+            Some(crate::stats::ChainFailure::LineLost)
+        );
+        assert_eq!(
             INGEST_CALLS.load(Ordering::Relaxed),
             0,
             "the empty read must never reach ingest as if it carried a frame"

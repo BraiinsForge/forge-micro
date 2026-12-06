@@ -51,6 +51,52 @@ mod tests;
 /// work. It lies past [`MAX_POOL_SLOTS`], so no real slot can collide.
 const NO_POOL: u8 = u8::MAX;
 
+/// Why a chain failed. The miner writes the two bring-up failures after
+/// the last attempt, and the serial actor writes the lost line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChainFailure {
+    /// The chain answered `found` chips on its last attempt, and its
+    /// descriptor states `expected`.
+    ChipCount { found: u8, expected: u8 },
+    /// The chain answered every chip and then refused its safe-boot
+    /// configuration, or no chip answered the temperature read.
+    ConfigRefused,
+    /// The serial line of the chain ended while the actor read it.
+    LineLost,
+}
+
+/// Storage codes for [`ChainFailure`], in the byte above the two chip
+/// counts. Zero is a chain with no failure.
+const FAILURE_NONE: u32 = 0;
+const FAILURE_CHIP_COUNT: u32 = 1;
+const FAILURE_CONFIG_REFUSED: u32 = 2;
+const FAILURE_LINE_LOST: u32 = 3;
+
+impl ChainFailure {
+    fn word(self) -> u32 {
+        match self {
+            Self::ChipCount { found, expected } => {
+                FAILURE_CHIP_COUNT << 16 | u32::from(found) << 8 | u32::from(expected)
+            }
+            Self::ConfigRefused => FAILURE_CONFIG_REFUSED << 16,
+            Self::LineLost => FAILURE_LINE_LOST << 16,
+        }
+    }
+
+    #[allow(clippy::cast_possible_truncation)]
+    fn from_word(word: u32) -> Option<Self> {
+        match word >> 16 {
+            FAILURE_CHIP_COUNT => Some(Self::ChipCount {
+                found: (word >> 8) as u8,
+                expected: word as u8,
+            }),
+            FAILURE_CONFIG_REFUSED => Some(Self::ConfigRefused),
+            FAILURE_LINE_LOST => Some(Self::LineLost),
+            _ => None,
+        }
+    }
+}
+
 /// Accounting for a single chain.
 pub struct ChainStats {
     hashrate: HashrateEstimator,
@@ -66,6 +112,9 @@ pub struct ChainStats {
     /// [`ChainPresence::payload`] in the low byte, so one store keeps
     /// the two consistent.
     presence: AtomicU16,
+    /// [`ChainFailure::word`], so one store keeps the cause and its
+    /// counts consistent.
+    failure: AtomicU32,
 }
 
 impl ChainStats {
@@ -80,6 +129,7 @@ impl ChainStats {
             frequency_khz: AtomicU32::new(0),
             active_pool: AtomicU8::new(NO_POOL),
             presence: AtomicU16::new(0),
+            failure: AtomicU32::new(FAILURE_NONE),
         }
     }
 
@@ -206,6 +256,16 @@ impl ChainStats {
         ChainPresence::from_code((word >> 8) as u8, word as u8)
     }
 
+    pub fn set_failure(&self, failure: ChainFailure) {
+        self.failure.store(failure.word(), Ordering::Relaxed);
+    }
+
+    /// The last failure of the chain, or `None` after a chain reset.
+    #[must_use]
+    pub fn failure(&self) -> Option<ChainFailure> {
+        ChainFailure::from_word(self.failure.load(Ordering::Relaxed))
+    }
+
     /// See [`HashrateEstimator::stop`].
     pub fn stop_hashrate(&self) {
         self.hashrate.stop();
@@ -228,6 +288,7 @@ impl ChainStats {
         }
         ChainSnapshot {
             presence: self.presence(),
+            failure: self.failure(),
             frequency: self.frequency(),
             hashrate,
             shares: self.share_count(),
@@ -245,6 +306,7 @@ impl ChainStats {
         self.active_pool.store(NO_POOL, Ordering::Relaxed);
         self.presence
             .store(presence_word(ChainPresence::Unknown), Ordering::Relaxed);
+        self.failure.store(FAILURE_NONE, Ordering::Relaxed);
     }
 }
 
@@ -263,6 +325,8 @@ impl Default for ChainStats {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ChainSnapshot {
     pub presence: ChainPresence,
+    /// The last failure of the chain, or `None` after a chain reset.
+    pub failure: Option<ChainFailure>,
     /// The last frequency the serial actor of the chain confirmed.
     pub frequency: Frequency,
     /// The smoothed hashrate of the chain.

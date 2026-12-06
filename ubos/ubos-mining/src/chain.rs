@@ -39,7 +39,7 @@ use ubos_metrics::value::Count;
 use crate::miner::MinerError;
 use crate::reset::ResetPin;
 pub use crate::serial::Handle;
-use crate::stats::ChainPresence;
+use crate::stats::{ChainFailure, ChainPresence};
 
 pub mod control;
 pub mod presence;
@@ -162,6 +162,13 @@ impl<R: ResetPin> ChainHandle<R> {
             }
         };
         self.chain.stats().set_presence(presence);
+        if let ChainPresence::Faulted { found } = presence {
+            self.chain.stats().set_failure(if found == expected {
+                ChainFailure::ConfigRefused
+            } else {
+                ChainFailure::ChipCount { found, expected }
+            });
+        }
         self.chain.publish_presence().await;
         chips_discovered(index, found).push().await;
         match presence {

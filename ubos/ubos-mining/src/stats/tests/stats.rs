@@ -123,6 +123,28 @@ fn clear_resets_bring_up_fields_but_not_lifetime_counters() {
 }
 
 #[test]
+fn a_failure_round_trips_until_the_chain_reset_clears_it() {
+    let stats = ChainStats::new();
+    assert_eq!(stats.failure(), None);
+
+    for failure in [
+        ChainFailure::ChipCount {
+            found: 3,
+            expected: u8::MAX,
+        },
+        ChainFailure::ConfigRefused,
+        ChainFailure::LineLost,
+    ] {
+        stats.set_failure(failure);
+        assert_eq!(stats.failure(), Some(failure));
+        assert_eq!(stats.snapshot().failure, Some(failure));
+    }
+
+    stats.clear();
+    assert_eq!(stats.failure(), None);
+}
+
+#[test]
 fn presence_round_trips_and_updates_chips() {
     let stats = ChainStats::new();
     assert_eq!(stats.presence(), ChainPresence::Unknown);

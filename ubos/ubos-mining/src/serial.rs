@@ -67,7 +67,7 @@ use ubos_metrics::catalog::{HASHBOARD_LABEL, POOL_LABEL, TYPE_LABEL};
 use ubos_metrics::metric;
 use ubos_metrics::value::{Count, Flag};
 
-use crate::stats::{ChainSnapshot, ChainStats};
+use crate::stats::{ChainFailure, ChainSnapshot, ChainStats};
 
 #[cfg(test)]
 #[path = "tests/serial.rs"]
@@ -985,6 +985,7 @@ impl Handle {
                 Either5::Fourth(ResultEvent::Read(Ok(0))) => {
                     error!("Serial port EOF");
                     crate::events::chain_serial_lost(self.index.0);
+                    stats.set_failure(ChainFailure::LineLost);
                     stats.add_desync_bytes(driver.take_desync());
                     self.publish_last(N);
                     self.stand_down(park, &mut serial);

@@ -52,7 +52,7 @@ use ubos_core::units::{Power, Voltage};
 use ubos_psu::{Error as PsuError, PowerSupply, PsuDriver, StatusFlags, VoltageSource};
 use ubos_tuner::{Plan, Readings};
 
-use crate::stats::ChainPresence;
+use crate::stats::{ChainFailure, ChainPresence};
 use embassy_futures::block_on;
 use embassy_futures::join::{join, join3};
 use ubos_asic::{ChainDriver, ChipDescriptor, ChipError};
@@ -394,6 +394,10 @@ rusty_fork_test! {
             fixture.chain.stats().presence(),
             ChainPresence::Faulted { found: WRONG }
         );
+        assert_eq!(
+            fixture.chain.snapshot().failure,
+            Some(ChainFailure::ChipCount { found: WRONG, expected: EXPECTED })
+        );
         // Every attempt but the last is followed by a reset pulse, and the
         // final Faulted verdict adds one more Enter to park the chain.
         let expected_pulses = usize::from(ENUMERATE_ATTEMPTS - 1) * 2 + 1;
@@ -428,6 +432,10 @@ rusty_fork_test! {
         assert_eq!(
             fixture.chain.stats().presence(),
             ChainPresence::Faulted { found: EXPECTED }
+        );
+        assert_eq!(
+            fixture.chain.snapshot().failure,
+            Some(ChainFailure::ConfigRefused)
         );
         assert_eq!(
             *chain
