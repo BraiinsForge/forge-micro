@@ -31,6 +31,10 @@ use crate::control_board::{
 
 pub use ubos_core::index::MAX_CHAINS;
 
+#[cfg(test)]
+#[path = "tests/machine.rs"]
+mod tests;
+
 /// The clock of an I2C bus in standard mode, which every part on the
 /// PSU bus of the open machines answers at.
 pub const STANDARD_BUS_FREQUENCY: Frequency = Frequency::from_khz(100);
@@ -205,7 +209,3 @@ const _: () = assert!(
     HASHNODE.rail_fits_psu(),
     "the Hashnode mines outside the output range of its PSU"
 );
-
-#[cfg(test)]
-#[path = "tests/machine.rs"]
-mod tests;
