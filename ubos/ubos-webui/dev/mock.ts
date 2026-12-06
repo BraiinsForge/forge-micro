@@ -55,10 +55,10 @@ function info() {
     ip: '192.168.1.50',
     mac: 'de:ad:be:ef:00:01',
     time: new Date().toISOString().slice(0, 19).replace('T', ' '),
-    build: 'abc1234def56-260922120000',
+    build: '2026.12.rc.1.261210143015.9b41c07',
     product_name: 'Example Miner 1',
     nominal_hashrate: 2.4e12,
-    ota: { runningSlot: 'A', runningVersion: 42, maxImageBytes: 952 * 1024 },
+    ota: { runningSlot: 'A', maxImageBytes: 952 * 1024 },
     chains: CHAINS,
   };
 }

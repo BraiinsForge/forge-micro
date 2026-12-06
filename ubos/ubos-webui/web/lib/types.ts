@@ -15,7 +15,6 @@ export interface SystemInfo {
 /** OTA slot state, nested in the `GET /api/info` body. */
 export interface Ota {
   runningSlot: string;
-  runningVersion: number;
   maxImageBytes: number;
 }
 

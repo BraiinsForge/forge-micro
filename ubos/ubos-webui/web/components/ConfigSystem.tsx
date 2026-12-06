@@ -237,13 +237,9 @@ export default function ConfigSystem({ api, boardNotice }: ConfigSystemProps) {
               <span class="fldText"><span class="fldLabel">Running slot</span></span>
               <span class="fldCtl"><span class="fwVal">{ota.runningSlot || '?'}</span></span>
             </label>
-            <label class="fld">
-              <span class="fldText"><span class="fldLabel">Version</span></span>
-              <span class="fldCtl"><span class="fwVal">{ota.runningVersion != null ? ota.runningVersion : '?'}</span></span>
-            </label>
             {dash.info?.build && (
               <label class="fld">
-                <span class="fldText"><span class="fldLabel">Build</span></span>
+                <span class="fldText"><span class="fldLabel">Version</span></span>
                 <span class="fldCtl"><span class="fwVal">{dash.info.build}</span></span>
               </label>
             )}
