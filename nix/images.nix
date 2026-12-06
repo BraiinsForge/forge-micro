@@ -172,31 +172,6 @@ let
       meta.description = "Copy the ${name} ${what} into the repo build/ directory";
     };
 
-  rp2350Image = mkArmImage {
-    name = "rp2350";
-    target = "thumbv8m.main-none-eabihf";
-  };
-
-  bmmPicoImage = mkArmImage {
-    name = "bmm-pico";
-    target = "thumbv8m.main-none-eabihf";
-  };
-
-  rp2040Image = mkArmImage {
-    name = "rp2040";
-    target = "thumbv6m-none-eabi";
-  };
-
-  hashnodeImage = mkArmImage {
-    name = "hashnode";
-    target = "thumbv8m.main-none-eabihf";
-  };
-
-  forgeAxeImage = mkArmImage {
-    name = "forge-axe";
-    target = "thumbv8m.main-none-eabihf";
-  };
-
   # Production esp32s3 firmware image. espflash converts the linked
   # ELF into the esp-idf app-image format the OTA endpoint writes into
   # an ota_N slot. The size guard uses the 3 MiB app-slot budget,
@@ -238,165 +213,99 @@ let
     // webuiDistEnv
   );
 
-  # Bootloader for the rp2350, bmm-pico, hashnode and forge-axe boards, all
-  # built from the rp2350-bootloader crate. It is built with the
-  # rp235xa feature but touches no GPIO, so the binary also runs on
-  # the RP2350B of the hashnode and the forge-axe.
-  rp2350Bootloader = mkBootloaderElf {
-    name = "rp2350-bootloader";
-    target = "thumbv8m.main-none-eabihf";
-  };
-
-  rp2040Bootloader = mkBootloaderElf {
-    name = "rp2040-bootloader";
-    target = "thumbv6m-none-eabi";
-  };
-
-  rp2350Uf2 = mkCombinedUf2 {
-    name = "rp2350";
-    appBin = "${rp2350Image}/${stem "rp2350"}.bin";
-    bootElf = rp2350Bootloader;
-    family = "rp2350-arm-s";
-  };
-
-  bmmPicoUf2 = mkCombinedUf2 {
-    name = "bmm-pico";
-    appBin = "${bmmPicoImage}/${stem "bmm-pico"}.bin";
-    bootElf = rp2350Bootloader;
-    family = "rp2350-arm-s";
-  };
-
-  rp2040Uf2 = mkCombinedUf2 {
-    name = "rp2040";
-    appBin = "${rp2040Image}/${stem "rp2040"}.bin";
-    bootElf = rp2040Bootloader;
-    family = "rp2040";
-  };
-
-  hashnodeUf2 = mkCombinedUf2 {
-    name = "hashnode";
-    appBin = "${hashnodeImage}/${stem "hashnode"}.bin";
-    bootElf = rp2350Bootloader;
-    family = "rp2350-arm-s";
-  };
-
-  forgeAxeUf2 = mkCombinedUf2 {
-    name = "forge-axe";
-    appBin = "${forgeAxeImage}/${stem "forge-axe"}.bin";
-    bootElf = rp2350Bootloader;
-    family = "rp2350-arm-s";
-  };
-
-  # A raw image is gated on its board being a member; a combined UF2
-  # additionally needs its bootloader crate. In this repo every crate is
-  # a member and every output is present.
-  imageOutputs =
-    drvOf:
-    lib.optionalAttrs (hasCrate "rp2350") { rp2350-image = drvOf "rp2350-image"; }
-    // lib.optionalAttrs (hasCrate "bmm-pico") { bmm-pico-image = drvOf "bmm-pico-image"; }
-    // lib.optionalAttrs (hasCrate "rp2040") { rp2040-image = drvOf "rp2040-image"; }
-    // lib.optionalAttrs (hasCrate "hashnode") { hashnode-image = drvOf "hashnode-image"; }
-    // lib.optionalAttrs (hasCrate "forge-axe") { forge-axe-image = drvOf "forge-axe-image"; }
-    // lib.optionalAttrs (hasCrate "esp32s3") { esp32s3-image = drvOf "esp32s3-image"; }
-    // lib.optionalAttrs (hasCrate "rp2350" && hasCrate "rp2350-bootloader") {
-      rp2350-uf2 = drvOf "rp2350-uf2";
-    }
-    // lib.optionalAttrs (hasCrate "bmm-pico" && hasCrate "rp2350-bootloader") {
-      bmm-pico-uf2 = drvOf "bmm-pico-uf2";
-    }
-    // lib.optionalAttrs (hasCrate "rp2040" && hasCrate "rp2040-bootloader") {
-      rp2040-uf2 = drvOf "rp2040-uf2";
-    }
-    // lib.optionalAttrs (hasCrate "hashnode" && hasCrate "rp2350-bootloader") {
-      hashnode-uf2 = drvOf "hashnode-uf2";
-    }
-    // lib.optionalAttrs (hasCrate "forge-axe" && hasCrate "rp2350-bootloader") {
-      forge-axe-uf2 = drvOf "forge-axe-uf2";
-    };
-
-  # Package and app metadata per output key: the built derivation, the
-  # copy-app board name, extension, and label.
-  meta = {
-    rp2350-image = {
-      drv = rp2350Image;
+  # The RP boards. `bootloader` names the crate whose ELF the combined
+  # UF2 carries, and `family` the UF2 family of the chip. The
+  # rp2350-bootloader is built with the rp235xa feature but touches no
+  # GPIO, so the binary also runs on the RP2350B of the hashnode and the
+  # forge-axe.
+  armBoards = [
+    {
       name = "rp2350";
-      ext = "bin";
-      what = "image";
-    };
-    bmm-pico-image = {
-      drv = bmmPicoImage;
+      target = "thumbv8m.main-none-eabihf";
+      bootloader = "rp2350-bootloader";
+      family = "rp2350-arm-s";
+    }
+    {
       name = "bmm-pico";
-      ext = "bin";
-      what = "image";
-    };
-    rp2040-image = {
-      drv = rp2040Image;
+      target = "thumbv8m.main-none-eabihf";
+      bootloader = "rp2350-bootloader";
+      family = "rp2350-arm-s";
+    }
+    {
       name = "rp2040";
-      ext = "bin";
-      what = "image";
-    };
-    hashnode-image = {
-      drv = hashnodeImage;
+      target = "thumbv6m-none-eabi";
+      bootloader = "rp2040-bootloader";
+      family = "rp2040";
+    }
+    {
       name = "hashnode";
-      ext = "bin";
-      what = "image";
-    };
-    forge-axe-image = {
-      drv = forgeAxeImage;
+      target = "thumbv8m.main-none-eabihf";
+      bootloader = "rp2350-bootloader";
+      family = "rp2350-arm-s";
+    }
+    {
       name = "forge-axe";
-      ext = "bin";
-      what = "image";
+      target = "thumbv8m.main-none-eabihf";
+      bootloader = "rp2350-bootloader";
+      family = "rp2350-arm-s";
+    }
+  ];
+
+  # The outputs of one RP board, by output key: the built derivation and
+  # the board name, extension and label its copy app prints. A raw image
+  # is gated on its board being a member; a combined UF2 additionally
+  # needs its bootloader crate. In this repo every crate is a member and
+  # every output is present.
+  armOutputs =
+    {
+      name,
+      target,
+      bootloader,
+      family,
+    }:
+    let
+      image = mkArmImage { inherit name target; };
+      uf2 = mkCombinedUf2 {
+        inherit name family;
+        appBin = "${image}/${stem name}.bin";
+        bootElf = mkBootloaderElf {
+          name = bootloader;
+          inherit target;
+        };
+      };
+    in
+    lib.optionalAttrs (hasCrate name) (
+      {
+        "${name}-image" = {
+          drv = image;
+          inherit name;
+          ext = "bin";
+          what = "image";
+        };
+      }
+      // lib.optionalAttrs (hasCrate bootloader) {
+        "${name}-uf2" = {
+          drv = uf2;
+          inherit name;
+          ext = "uf2";
+          what = "UF2";
+        };
+      }
+    );
+
+  outputs =
+    lib.mergeAttrsList (map armOutputs armBoards)
+    // lib.optionalAttrs (hasCrate "esp32s3") {
+      esp32s3-image = {
+        drv = esp32s3Image;
+        name = "esp32s3";
+        ext = "bin";
+        what = "image";
+      };
     };
-    esp32s3-image = {
-      drv = esp32s3Image;
-      name = "esp32s3";
-      ext = "bin";
-      what = "image";
-    };
-    rp2350-uf2 = {
-      drv = rp2350Uf2;
-      name = "rp2350";
-      ext = "uf2";
-      what = "UF2";
-    };
-    bmm-pico-uf2 = {
-      drv = bmmPicoUf2;
-      name = "bmm-pico";
-      ext = "uf2";
-      what = "UF2";
-    };
-    rp2040-uf2 = {
-      drv = rp2040Uf2;
-      name = "rp2040";
-      ext = "uf2";
-      what = "UF2";
-    };
-    hashnode-uf2 = {
-      drv = hashnodeUf2;
-      name = "hashnode";
-      ext = "uf2";
-      what = "UF2";
-    };
-    forge-axe-uf2 = {
-      drv = forgeAxeUf2;
-      name = "forge-axe";
-      ext = "uf2";
-      what = "UF2";
-    };
-  };
 in
 {
-  packages = imageOutputs (key: meta.${key}.drv);
+  packages = lib.mapAttrs (_: output: output.drv) outputs;
 
-  apps = imageOutputs (
-    key:
-    mkCopyApp {
-      inherit (meta.${key})
-        name
-        drv
-        ext
-        what
-        ;
-    }
-  );
+  apps = lib.mapAttrs (_: mkCopyApp) outputs;
 }
