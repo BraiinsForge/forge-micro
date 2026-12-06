@@ -29,6 +29,9 @@
 #   UBOS_FW_VERSION=42 nix build --impure .#rp2350-uf2
 # This produces result/rp2350-v42-<build id>.uf2.
 #
+#   UBOS_FW_VERSION=42 nix build --impure .#firmware-files
+# This produces every file of every board in result/, with SHA256SUMS.
+#
 # A build with no --impure has version 1; see `fwVersion` in nix/lib.nix.
 {
   pkgs,
@@ -108,6 +111,9 @@ let
     fwVersion
     stem
     ;
+
+  # The name `sha256sum -c` is given in the directory of the files.
+  sumsFile = "SHA256SUMS";
 
   # The release build of one board, with the ELF at `bin/<name>`.
   # Cargo plans from the flake root, so the per-crate .cargo/config.toml
@@ -337,6 +343,21 @@ let
         };
       }
     );
+
+  # Every file of `outputs` in one directory, with the checksums a
+  # download is checked against. The files are links, so the package
+  # costs no second copy of an ELF.
+  mkFirmwareFiles =
+    outputs:
+    pkgs.runCommand "firmware-files" { } ''
+      mkdir -p "$out"
+      cd "$out"
+      ln -s ${
+        lib.concatMapStringsSep " " (output: "${output.drv}/*.${output.ext}") (lib.attrValues outputs)
+      } .
+      files=(*)
+      sha256sum "''${files[@]}" > ${sumsFile}
+    '';
 in
 {
   # For the rows of a board that takes the plan and the ELF of an RP
@@ -360,12 +381,24 @@ in
       };
     };
 
-  # The packages and the copy apps of a set of output rows. A flake
-  # merges the rows of the boards no builder here makes into `outputs`
-  # and bundles once.
-  bundle = outputs: {
-    packages = lib.mapAttrs (_: output: output.drv) outputs;
+  # The packages and the copy apps of a set of output rows, with
+  # `firmware-files` over all of them. A flake merges the rows of the
+  # boards no builder here makes into `outputs` and bundles once. A tree
+  # with no row has no `firmware-files`, because the package needs a
+  # file to link.
+  bundle =
+    outputs:
+    let
+      firmwareFiles = mkFirmwareFiles outputs;
+      hasRows = outputs != { };
+    in
+    {
+      packages =
+        lib.mapAttrs (_: output: output.drv) outputs
+        // lib.optionalAttrs hasRows {
+          firmware-files = firmwareFiles;
+        };
 
-    apps = lib.mapAttrs (_: mkCopyApp) outputs;
-  };
+      apps = lib.mapAttrs (_: mkCopyApp) outputs;
+    };
 }
