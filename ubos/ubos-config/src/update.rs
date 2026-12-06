@@ -49,7 +49,8 @@ pub struct CoolingUpdate {
     /// The duty held in fixed mode, 0 to 100; a missing key leaves it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fixed_fan_pwm: Option<u8>,
-    /// The fan floor in auto mode, 0 to 100; a missing key leaves it.
+    /// The fan floor in auto mode and the duty of an idle fan, 0 to 100;
+    /// a missing key leaves it. A floor of 0 stops an idle fan.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_fan_pwm: Option<u8>,
 }

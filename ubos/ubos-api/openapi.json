@@ -702,7 +702,7 @@
             ]
           },
           "min_fan_pwm": {
-            "description": "The fan floor in auto mode, 0 to 100; a missing key leaves it.",
+            "description": "The fan floor in auto mode and the duty of an idle fan, 0 to 100;\na missing key leaves it. A floor of 0 stops an idle fan.",
             "format": "uint8",
             "maximum": 255,
             "minimum": 0,
@@ -860,7 +860,7 @@
         "type": "object"
       },
       "FanMode": {
-        "description": "How the cooling loop decides the fan duty.\n\n`Auto` runs the PID against `target`; `Fixed` holds the fan at\n`fixed_fan_pwm` and ignores the temperature. Neither mode disables\nthe dangerous temperature flag, which forces the fan to full in both.",
+        "description": "How the cooling loop decides the fan duty.\n\n`Auto` runs the PID against `target`; `Fixed` holds the fan at\n`fixed_fan_pwm` and ignores the temperature. Neither mode disables\nthe dangerous temperature flag, which forces the fan to full in both\nwhile the hashboard rail is on. A rail that stays off puts the fan at\nthe floor, `pid.min_fan_pwm`, in both.",
         "oneOf": [
           {
             "const": "auto",

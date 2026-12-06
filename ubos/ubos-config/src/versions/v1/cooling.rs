@@ -54,7 +54,9 @@ pub struct PidTarget {
 ///
 /// `Auto` runs the PID against `target`; `Fixed` holds the fan at
 /// `fixed_fan_pwm` and ignores the temperature. Neither mode disables
-/// the dangerous temperature flag, which forces the fan to full in both.
+/// the dangerous temperature flag, which forces the fan to full in both
+/// while the hashboard rail is on. A rail that stays off puts the fan at
+/// the floor, `pid.min_fan_pwm`, in both.
 #[derive(
     Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, postcard_schema::Schema,
 )]
@@ -77,8 +79,11 @@ pub enum FanMode {
 )]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub struct PidConfig {
-    /// Floor on the PID's output duty. Bounds nothing in
-    /// [`FanMode::Fixed`].
+    /// Floor on the PID's output duty, and the duty of the fan in both
+    /// modes while the hashboard rail stays off. The percent flows
+    /// straight through, so a floor of 0 stops the fan of a board whose
+    /// rail is off; a board that needs a minimum duty clamps it in its
+    /// own `FanOutput`.
     pub min_fan_pwm: u8,
     pub p_gain: f64,
     pub i_gain: f64,
@@ -100,8 +105,8 @@ pub struct CoolingConfig {
     /// The only reading the PID follows, so a sample that lacks its kind
     /// gives the PID nothing to follow. Ignored in [`FanMode::Fixed`].
     pub target: PidTarget,
-    /// Duty held in [`FanMode::Fixed`]. Not floored by
-    /// [`PidConfig::min_fan_pwm`], which bounds PID output only; a board
+    /// Duty held in [`FanMode::Fixed`] while the hashboard rail is on.
+    /// Not floored by [`PidConfig::min_fan_pwm`] then; a board
     /// that needs a minimum duty clamps it in its own `FanOutput`.
     pub fixed_fan_pwm: u8,
     pub pid: PidConfig,
