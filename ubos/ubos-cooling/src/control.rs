@@ -21,14 +21,14 @@
 //! wake of the loop takes on it.
 
 use embassy_time::{Duration, Instant};
-use transitions::{Lift, Machine};
+use transitions::Machine;
 use ubos_config::{Config, CoolingConfig, PidTarget};
 use ubos_core::units::{FanPwm, Temperature};
 use ubos_thermal::PidTemperature;
 
 use crate::PidTuning;
 use crate::context::Context;
-use crate::machine::{Anywhere, Dangerous, Event, FanMachine, Pid, Step};
+use crate::machine::{Event, FanMachine, Pid, Step};
 
 #[cfg(test)]
 #[path = "tests/decide.rs"]
@@ -104,12 +104,9 @@ impl Cooling {
         self.step(Event::Tick, now).await
     }
 
-    /// Take the [`Anywhere::Danger`] edge. The loop takes it on each wake
-    /// while the flag is set, in place of the event of that wake, so the
-    /// fan answers the flag within one [`CONTROL_INTERVAL`].
-    pub(crate) fn on_danger(&mut self) -> FanPwm {
-        self.machine = Anywhere::Danger(Dangerous::enter(&mut self.context)).lift();
-        self.context.pwm()
+    /// Take the dangerous temperature flag: see [`Event::Danger`].
+    pub(crate) async fn on_danger(&mut self, now: Instant) -> FanPwm {
+        self.step(Event::Danger, now).await
     }
 
     /// Run the machine on one event at `now` and answer the duty it

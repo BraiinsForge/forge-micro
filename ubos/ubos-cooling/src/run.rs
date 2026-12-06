@@ -213,7 +213,7 @@ where
             cooling.reconfigure(&updated, now).await;
         }
         let pwm = if thermal_handle.is_dangerous() {
-            cooling.on_danger()
+            cooling.on_danger(now).await
         } else {
             match &event {
                 Either::First(reading) => cooling.on_reading(*reading, now).await,

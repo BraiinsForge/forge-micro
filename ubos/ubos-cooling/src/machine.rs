@@ -47,6 +47,10 @@ pub(crate) enum Event<'a> {
     /// cadence of a fixed duty, so a new one reaches the fan within one
     /// `CONTROL_INTERVAL`.
     Tick,
+    /// The dangerous temperature flag is set. The loop sends it on each
+    /// wake while the flag is set, in place of the event of that wake,
+    /// so the fan answers the flag within one `CONTROL_INTERVAL`.
+    Danger,
 }
 
 /// What the states run against: the context, the event of one step and
@@ -95,6 +99,8 @@ successors! {
         Measure(Pid),
         /// The config changed to fixed mode.
         Fix(Fixed),
+        /// The dangerous temperature flag is set.
+        Danger(Dangerous),
     }
 }
 
@@ -110,6 +116,8 @@ successors! {
         Replace(NoMeasurement),
         /// The config changed to fixed mode.
         Fix(Fixed),
+        /// The dangerous temperature flag is set.
+        Danger(Dangerous),
     }
 }
 
@@ -121,6 +129,10 @@ successors! {
         /// The config changed to auto mode, and no reading of it has
         /// arrived.
         Release(NoMeasurement),
+        /// The dangerous temperature flag is set. It overrides the fixed
+        /// duty as it overrides the PID, so a low fixed duty costs
+        /// hashrate, not the board.
+        Danger(Dangerous),
     }
 }
 
@@ -128,7 +140,7 @@ successors! {
     /// What [`Dangerous`] may lead to.
     pub(crate) enum DangerousNext {
         /// A step that brings no reading of the target, which a config
-        /// change is too.
+        /// change and a flag that stays set are too.
         Hold(Dangerous),
         /// A temperature of the target arrived in auto mode.
         Recover(Pid),
@@ -140,13 +152,10 @@ successors! {
 }
 
 successors! {
-    /// The transition that applies to every state.
-    pub(crate) enum Anywhere {
-        /// The dangerous temperature flag is set. It overrides the PID
-        /// and the fixed duty alike, so a low fixed duty costs hashrate,
-        /// not the board.
-        Danger(Dangerous),
-    }
+    /// The loop sends the dangerous temperature flag as an event, so
+    /// each state handles it in its own `run` and no transition applies
+    /// to every state.
+    pub(crate) enum Anywhere {}
 }
 
 machine! {
@@ -187,7 +196,7 @@ impl Pid {
 
 impl Dangerous {
     /// Set the fan to full.
-    pub(crate) fn enter(context: &mut Context) -> Self {
+    fn enter(context: &mut Context) -> Self {
         context.full();
         Self
     }
@@ -205,6 +214,7 @@ impl<'a> State<Step<'a>> for NoMeasurement {
             // A fan that keeps its duty for want of a measurement still
             // takes a raised floor.
             Event::Tick => step.context.raise_to_floor(),
+            Event::Danger => return NoMeasurementNext::Danger(Dangerous::enter(step.context)),
             Event::Reading(None) => {}
             Event::Reading(Some(temp)) => {
                 return NoMeasurementNext::Measure(Pid::enter(step.context, temp));
@@ -225,6 +235,7 @@ impl<'a> State<Step<'a>> for Pid {
                 Change::Neither => {}
             },
             Event::Tick => step.context.raise_to_floor(),
+            Event::Danger => return PidNext::Danger(Dangerous::enter(step.context)),
             Event::Reading(None) => return PidNext::Lose(NoMeasurement),
             Event::Reading(Some(temp)) => {
                 return PidNext::Follow(Self::follow(step.context, temp));
@@ -246,6 +257,7 @@ impl<'a> State<Step<'a>> for Fixed {
                 Change::Mode => return FixedNext::Release(NoMeasurement),
                 Change::Target | Change::Neither => {}
             },
+            Event::Danger => return FixedNext::Danger(Dangerous::enter(step.context)),
             Event::Reading(_) | Event::Tick => step.context.take_fixed_duty(),
         }
         FixedNext::Stay(self)
@@ -260,7 +272,7 @@ impl<'a> State<Step<'a>> for Dangerous {
     async fn run(self, step: &mut Step<'a>) -> DangerousNext {
         let temp = match step.event {
             Event::Reading(temp) => temp,
-            Event::Tick => return DangerousNext::Hold(self),
+            Event::Tick | Event::Danger => return DangerousNext::Hold(self),
             Event::Config(new) => {
                 step.context.take_config(new);
                 return DangerousNext::Hold(self);

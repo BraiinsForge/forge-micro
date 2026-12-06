@@ -100,7 +100,7 @@ impl Driven {
     }
 
     fn on_danger(&mut self) -> FanPwm {
-        self.cooling.on_danger()
+        finish(self.cooling.on_danger(self.now))
     }
 
     fn reconfigure(&mut self, updated: &Config) {
