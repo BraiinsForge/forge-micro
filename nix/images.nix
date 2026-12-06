@@ -45,6 +45,51 @@
   # Workspace package names present in the tree; see nix/checks.nix.
   # `armOutputs` gates the outputs of a board on them.
   members,
+  # The directory that holds the crate of each board. A flake outside
+  # this tree names its own, with its own `armBoards`.
+  firmwareDir ? ../firmware,
+  # The units and the members of the workspace that holds the bootloader
+  # crates. A flake outside this tree has its boards in another
+  # workspace than the bootloaders it reuses.
+  bootloaders ? {
+    inherit units members;
+  },
+  # The RP boards, each with the crate of its bootloader and the UF2
+  # family of its chip. The rp2350-bootloader is built with the rp235xa
+  # feature but touches no GPIO, so the binary also runs on the RP2350B
+  # of the hashnode and the forge-axe.
+  armBoards ? [
+    {
+      name = "rp2350";
+      target = "thumbv8m.main-none-eabihf";
+      bootloader = "rp2350-bootloader";
+      family = "rp2350-arm-s";
+    }
+    {
+      name = "bmm-pico";
+      target = "thumbv8m.main-none-eabihf";
+      bootloader = "rp2350-bootloader";
+      family = "rp2350-arm-s";
+    }
+    {
+      name = "rp2040";
+      target = "thumbv6m-none-eabi";
+      bootloader = "rp2040-bootloader";
+      family = "rp2040";
+    }
+    {
+      name = "hashnode";
+      target = "thumbv8m.main-none-eabihf";
+      bootloader = "rp2350-bootloader";
+      family = "rp2350-arm-s";
+    }
+    {
+      name = "forge-axe";
+      target = "thumbv8m.main-none-eabihf";
+      bootloader = "rp2350-bootloader";
+      family = "rp2350-arm-s";
+    }
+  ],
 }:
 let
   inherit (pkgs) lib;
@@ -53,7 +98,7 @@ let
   # The fee state each image ships, read from the board's own cargo
   # config; see nix/fee.nix.
   fee = import ./fee.nix;
-  feeEnv = name: fee.envFor (../firmware + "/${name}");
+  feeEnv = name: fee.envFor (firmwareDir + "/${name}");
   inherit (helpers)
     buildIdEnv
     webuiDistEnv
@@ -134,7 +179,7 @@ let
     }:
     pkgs.runCommand "${name}-elf" { } ''
       mkdir -p "$out"
-      cp ${units.boardPlan { inherit name target; }}/bin/${name} "$out/boot.elf"
+      cp ${bootloaders.units.boardPlan { inherit name target; }}/bin/${name} "$out/boot.elf"
     '';
 
   # Build a combined BOOTSEL UF2 image from a raw app binary and a
@@ -240,44 +285,6 @@ let
     // webuiDistEnv
   );
 
-  # The RP boards. `bootloader` names the crate whose ELF the combined
-  # UF2 carries, and `family` the UF2 family of the chip. The
-  # rp2350-bootloader is built with the rp235xa feature but touches no
-  # GPIO, so the binary also runs on the RP2350B of the hashnode and the
-  # forge-axe.
-  armBoards = [
-    {
-      name = "rp2350";
-      target = "thumbv8m.main-none-eabihf";
-      bootloader = "rp2350-bootloader";
-      family = "rp2350-arm-s";
-    }
-    {
-      name = "bmm-pico";
-      target = "thumbv8m.main-none-eabihf";
-      bootloader = "rp2350-bootloader";
-      family = "rp2350-arm-s";
-    }
-    {
-      name = "rp2040";
-      target = "thumbv6m-none-eabi";
-      bootloader = "rp2040-bootloader";
-      family = "rp2040";
-    }
-    {
-      name = "hashnode";
-      target = "thumbv8m.main-none-eabihf";
-      bootloader = "rp2350-bootloader";
-      family = "rp2350-arm-s";
-    }
-    {
-      name = "forge-axe";
-      target = "thumbv8m.main-none-eabihf";
-      bootloader = "rp2350-bootloader";
-      family = "rp2350-arm-s";
-    }
-  ];
-
   # The outputs of one RP board, by output key: the built derivation and
   # the board name, extension and label its copy app prints. A raw image
   # and its ELF are gated on the board being a member; a combined UF2
@@ -317,7 +324,7 @@ let
           what = "ELF";
         };
       }
-      // lib.optionalAttrs (hasCrate bootloader) {
+      // lib.optionalAttrs (builtins.elem bootloader bootloaders.members) {
         "${name}-uf2" = {
           drv = uf2;
           inherit name;
