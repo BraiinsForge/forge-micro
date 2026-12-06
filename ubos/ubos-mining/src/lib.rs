@@ -88,7 +88,7 @@ ubos_events::events! {
     bring_up_completed(present: u8, wired: u8)    info  = "Bring-up complete; {} of {} chains present",
     tuner_cancel_timed_out()                      warn  = "The tuner did not stop in time",
     chain_serial_lost(chain: u8)                  error = "Chain {} lost its serial port",
-    chain_idle_version_mask(chain: u8)            error = "Chain {} is idle. The version mask of the pool has too few bits",
+    chain_version_mask_unusable(chain: u8)            error = "Chain {} is idle. The version mask of the pool has too few bits",
     chain_version_mask_usable(chain: u8)          info  = "Chain {} works again. The version mask of the pool has enough bits",
     chain_shares_dropped(chain: u8, count: u32)         warn  = "Chain {} dropped {} shares because the pool queue was full",
     chains_parked(cycles: u8)                     error = "No chain answered in {} cycles. The miner is parked until Start",

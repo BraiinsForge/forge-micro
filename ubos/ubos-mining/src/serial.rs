@@ -970,7 +970,7 @@ impl Serial {
         let unsplittable = self.chain.0 != 0 && self.chains > 1 && job_version.rolled_mask == 0;
         if mask_watch.is_new(assignment.version_mask) {
             match mask_watch.edge(unsplittable) {
-                Some(MaskEdge::Idle) => crate::events::chain_idle_version_mask(self.chain.0),
+                Some(MaskEdge::Idle) => crate::events::chain_version_mask_unusable(self.chain.0),
                 Some(MaskEdge::Usable) => crate::events::chain_version_mask_usable(self.chain.0),
                 None => {}
             }
