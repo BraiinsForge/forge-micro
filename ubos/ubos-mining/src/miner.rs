@@ -49,7 +49,7 @@ use crate::stats::ChainPresence;
 use embassy_time::{Duration, Instant};
 use ubos_core::units::{Frequency, Temperature, Voltage};
 use ubos_logging::{Debug2Format, info, warn};
-use ubos_machine::HashboardDescriptor;
+use ubos_machine::{HashboardDescriptor, MachineDescriptor};
 use ubos_psu::{Error as PsuError, Handle as PsuHandle, PsuFailure};
 use ubos_tuner::{ChainReadings, Plan, Readings};
 
@@ -83,14 +83,17 @@ pub async fn run_idle(runner: Runner) -> ! {
 }
 
 /// The ASIC mining state machine driving the injected chain driver. `T`
-/// is the machine's tuner set.
-pub struct Miner<R, T, const CHAINS: usize>
+/// is the machine's tuner set, and `P` the PSU family of its descriptor.
+pub struct Miner<R, T, P, const CHAINS: usize>
 where
     R: ResetPin,
     T: MachineTuner<CHAINS>,
+    P: Copy + 'static,
 {
     psu_handle: PsuHandle,
-    board: &'static HashboardDescriptor,
+    /// The machine this miner drives. Its hashboard gives the chip facts
+    /// that drive the tuner.
+    machine: &'static MachineDescriptor<P>,
     chains: [ChainHandle<R>; CHAINS],
     /// Readings only this board's platform has. Read once per step and
     /// passed to the tuner.
@@ -106,19 +109,21 @@ where
     empty_cycles: u8,
 }
 
-impl<R, T, const CHAINS: usize> Miner<R, T, CHAINS>
+impl<R, T, P, const CHAINS: usize> Miner<R, T, P, CHAINS>
 where
     R: ResetPin,
     T: MachineTuner<CHAINS>,
+    P: Copy + 'static,
 {
-    /// Construct a `Miner` from the PSU handle, the board descriptor
-    /// whose chip facts drive the tuner, one serial actor with its reset
-    /// pin per chain of the machine, in chain order, and the function that
-    /// reads what the platform reports beyond the common readings.
+    /// Construct a `Miner` from the PSU handle, the descriptor of the
+    /// machine, one serial actor with its reset pin per chain of the
+    /// machine, in chain order, and the function that reads what the
+    /// platform reports beyond the common readings.
     ///
     /// # Panics
     ///
-    /// Panics if a `Serial` declares an index other than its position
+    /// Panics if `machine` has a chain count other than `CHAINS`, or if
+    /// a `Serial` declares an index other than its position
     /// in `chains`, or a chain count other than `CHAINS`: an actor that
     /// counts the machine's chains differently partitions the version
     /// mask differently, and two chains would hash the same headers.
@@ -128,7 +133,7 @@ where
     /// compile.
     pub fn new(
         psu_handle: PsuHandle,
-        board: &'static HashboardDescriptor,
+        machine: &'static MachineDescriptor<P>,
         chains: [(&'static Serial, R); CHAINS],
         read_platform: fn() -> T::PlatformReadings,
         mining: Runner,
@@ -140,6 +145,10 @@ where
                 "the machine has more chains than MAX_CHAINS"
             );
         }
+        assert_eq!(
+            machine.num_chains, CHAINS,
+            "BUG: the miner is built for another number of chains than the machine has"
+        );
         // Checked before the accounting slots are taken, not after: the
         // lookup below indexes the table by the actor's own declared
         // index, so an actor declaring one past the table would panic
@@ -168,7 +177,7 @@ where
         crate::control::publish_chains();
         Self {
             psu_handle,
-            board,
+            machine,
             chains,
             read_platform,
             mining,
@@ -176,6 +185,12 @@ where
             empty_cycles: 0,
         }
     }
+
+    /// The hashboard that every chain of the machine carries.
+    fn board(&self) -> &'static HashboardDescriptor {
+        &self.machine.hashboard
+    }
+
     /// Count one bring-up cycle that brought no chain up, and report
     /// whether that spends `BRING_UP_CYCLES`.
     ///
@@ -234,7 +249,7 @@ where
     async fn start_chains(&self) -> Result<(), MinerError> {
         const WORK_PERIOD: Duration = Duration::from_secs(1);
         self.psu_handle
-            .set_voltage(self.board.max_rail_voltage())
+            .set_voltage(self.board().max_rail_voltage())
             .await
             .map_err(|error| MinerError::Psu(PsuFailure::from(&error)))?;
         for chain in self.chains.iter().filter(|chain| chain.is_present()) {
@@ -286,7 +301,7 @@ where
             let Some(next) = plan.frequencies[index] else {
                 continue;
             };
-            let range = self.board.chip.frequency_range;
+            let range = self.board().chip.frequency_range;
             let next = next.clamp(range.min(), range.max());
             match next.cmp(&chain.stats.frequency()) {
                 Ordering::Less => decreases[index] = Some(next),
@@ -303,7 +318,7 @@ where
         let rail = self
             .set_voltage_if_different(
                 plan.rail
-                    .map(|rail| rail.min(self.board.max_rail_voltage())),
+                    .map(|rail| rail.min(self.board().max_rail_voltage())),
             )
             .await?;
         let quickened = self.set_frequencies(increases).await?;
@@ -345,12 +360,13 @@ where
 /// [`Miner::run`] returns only when [`Handle::shutdown`] fires, which on bare
 /// metal never happens. The shell parks afterwards for the same reason
 /// `ubos_mining::serial_task` does.
+///
+/// The second argument is the machine descriptor. A board that knows its
+/// machine only after boot writes `machine: <Psu>` there instead, and its
+/// task then takes the descriptor as its last spawn argument.
 #[macro_export]
 macro_rules! miner_task {
-    ($reset:ty, $board:expr, $chains:expr, $tuner:ty) => {
-        ubos_mining::miner_task!($reset, $board, $chains, $tuner, || ());
-    };
-    ($reset:ty, $board:expr, $chains:expr, $tuner:ty, $platform:expr) => {
+    (@task $reset:ty, $machine:expr, $chains:expr, $tuner:ty, $platform:expr, $($spawned:tt)*) => {
         #[embassy_executor::task]
         pub async fn miner_task(
             psu_handle: ubos_psu::Handle,
@@ -358,12 +374,13 @@ macro_rules! miner_task {
             mining: ubos_mining::Runner,
             thermal: ubos_thermal::Handle,
             config: ubos_config::Handle,
+            $($spawned)*
         ) -> ! {
             /// Park interval after the state machine returns.
             const PARK_INTERVAL: embassy_time::Duration = embassy_time::Duration::from_secs(60);
 
-            let mut miner = ubos_mining::Miner::<_, $tuner, { $chains }>::new(
-                psu_handle, $board, chains, $platform, mining, thermal,
+            let mut miner = ubos_mining::Miner::<_, $tuner, _, { $chains }>::new(
+                psu_handle, $machine, chains, $platform, mining, thermal,
             );
             miner.run(config).await;
             defmt::info!("ubos-mining miner exited");
@@ -371,5 +388,17 @@ macro_rules! miner_task {
                 embassy_time::Timer::after(PARK_INTERVAL).await;
             }
         }
+    };
+    ($reset:ty, machine: $psu:ty, $chains:expr, $tuner:ty) => {
+        ubos_mining::miner_task!(
+            @task $reset, machine, $chains, $tuner, || (),
+            machine: &'static ubos_machine::MachineDescriptor<$psu>,
+        );
+    };
+    ($reset:ty, $machine:expr, $chains:expr, $tuner:ty) => {
+        ubos_mining::miner_task!($reset, $machine, $chains, $tuner, || ());
+    };
+    ($reset:ty, $machine:expr, $chains:expr, $tuner:ty, $platform:expr) => {
+        ubos_mining::miner_task!(@task $reset, $machine, $chains, $tuner, $platform,);
     };
 }

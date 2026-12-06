@@ -59,7 +59,10 @@ use ubos_asic::{ChainDriver, ChipDescriptor, ChipError};
 use ubos_asic::{PollBatch, PollProgress, ResultMode, ShareTarget, SolutionBatch, Transport};
 use ubos_core::index::HashboardIndex;
 use ubos_core::units::Frequency;
-use ubos_machine::{BMM101_HASHBOARD, HashboardDescriptor};
+use ubos_machine::{BMM101_HASHBOARD, HashboardDescriptor, MINIMINER_RP2350, MachineDescriptor};
+
+/// The miner the tests build: a miniminer of `CHAINS` chains.
+type TestMiner<T, const CHAINS: usize> = Miner<LoggingResetPin, T, ubos_psu::BmmPsu, CHAINS>;
 
 use crate::chain::ChainHandle;
 use crate::reset::ResetPin;
@@ -941,10 +944,14 @@ fn test_miner<T: MachineTuner<CHAINS, PlatformReadings = ()>, const CHAINS: usiz
     psu: &'static TestSupply,
     actors: [&'static Serial; CHAINS],
     stats: [&'static ChainStats; CHAINS],
-) -> Miner<LoggingResetPin, T, CHAINS> {
+) -> TestMiner<T, CHAINS> {
     Miner {
         psu_handle: psu.handle,
-        board: &BMM101_HASHBOARD,
+        // Leaked, because a miner holds its machine for the whole program.
+        machine: std::boxed::Box::leak(std::boxed::Box::new(MachineDescriptor {
+            num_chains: CHAINS,
+            ..MINIMINER_RP2350
+        })),
         chains: core::array::from_fn(|index| ChainHandle {
             serial: actors[index],
             stats: stats[index],
@@ -1092,7 +1099,7 @@ rusty_fork_test! {
 }
 
 async fn check_voltage_only_plans(
-    miner: &mut Miner<LoggingResetPin, crate::tuner::Tuners, 3>,
+    miner: &mut TestMiner<crate::tuner::Tuners, 3>,
     log: &HardwareLog,
     plan: &Plan<3>,
 ) {
@@ -1117,7 +1124,7 @@ async fn check_voltage_only_plans(
 }
 
 async fn check_partial_plan_failures(
-    miner: &mut Miner<LoggingResetPin, crate::tuner::Tuners, 3>,
+    miner: &mut TestMiner<crate::tuner::Tuners, 3>,
     log: &HardwareLog,
     refused: Frequency,
     voltage: Voltage,
@@ -1156,11 +1163,8 @@ async fn check_partial_plan_failures(
     });
 }
 
-async fn check_plan_bounds(
-    miner: &mut Miner<LoggingResetPin, crate::tuner::Tuners, 3>,
-    log: &HardwareLog,
-) {
-    let range = miner.board.chip.frequency_range;
+async fn check_plan_bounds(miner: &mut TestMiner<crate::tuner::Tuners, 3>, log: &HardwareLog) {
+    let range = miner.board().chip.frequency_range;
     log.lock(|log| log.borrow_mut().clear());
     miner
         .apply_plan(&Plan {
@@ -1179,7 +1183,7 @@ async fn check_plan_bounds(
             log.borrow().as_slice(),
             &[
                 Write::Frequency(0, range.min()),
-                Write::Voltage(miner.board.max_rail_voltage()),
+                Write::Voltage(miner.board().max_rail_voltage()),
                 Write::Frequency(2, range.max()),
             ]
         );

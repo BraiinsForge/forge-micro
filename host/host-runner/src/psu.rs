@@ -23,10 +23,9 @@
 //! `open()` returns `None` and the runner skips the miner spawn, and
 //! every other task reads the handle that [`absent`] returns instead.
 //!
-//! The host harness is not one of the boards and has no
-//! `MachineDescriptor`, so it builds its driver from `BMM_PSU`, the
-//! descriptor that every miniminer holds, and cannot drift from the
-//! firmware.
+//! The host harness is not one of the boards, so it builds its driver
+//! from `BMM_PSU`, the descriptor that every miniminer holds, and cannot
+//! drift from the firmware.
 
 use embedded_i2c_unix::I2c as HostI2c;
 use log::{error, info};

@@ -38,7 +38,7 @@ pub type BoardResetPin = ubos_mining::reset::OutputResetPin<embassy_rp::gpio::Ou
 
 ubos_mining::miner_task!(
     BoardResetPin,
-    crate::config::BOARD,
+    &crate::config::MACHINE,
     crate::config::CHAINS,
     crate::config::TunerSet
 );

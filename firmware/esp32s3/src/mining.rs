@@ -43,7 +43,7 @@ ubos_mining::serial_task!(
 
 ubos_mining::miner_task!(
     ubos_esp32::expander::ExpanderResetPin,
-    crate::config::BOARD,
+    &crate::config::MACHINE,
     crate::config::CHAINS,
     crate::config::TunerSet
 );

@@ -457,6 +457,10 @@ async fn boot(spawner: Spawner) {
         error!("boot: the EEPROMs name no known machine, so it stays off");
         return;
     };
+    // The EEPROMs name the machine, so no const holds it and the miner
+    // task takes it at spawn.
+    static MACHINE: StaticCell<MachineDescriptor<ForgeAxePsu>> = StaticCell::new();
+    let machine: &'static MachineDescriptor<ForgeAxePsu> = MACHINE.init(machine);
 
     let psu = psu::init(
         &machine.psu,
@@ -474,7 +478,8 @@ async fn boot(spawner: Spawner) {
         ubos_mining::serial::Serial::wire(&mining::CHAINS, [reset]),
         runners.mining,
         handles.thermal,
-        handles.config
+        handles.config,
+        machine
     )));
 
     let hashboard_temp =

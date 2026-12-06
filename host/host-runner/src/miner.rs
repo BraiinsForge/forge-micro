@@ -40,9 +40,9 @@ pub async fn miner_task(
         }
     };
     info!("host-runner: miner bringup");
-    let mut miner = ubos_mining::Miner::<_, crate::TunerSet, 1>::new(
+    let mut miner = ubos_mining::Miner::<_, crate::TunerSet, _, 1>::new(
         psu_handle,
-        crate::BOARD,
+        &crate::MACHINE,
         [(&crate::miner_serial::CHAINS[0], reset_pin)],
         || (),
         mining_runner,

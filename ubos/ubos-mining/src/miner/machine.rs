@@ -45,10 +45,11 @@ use crate::tuner::MachineTuner;
 /// still on the bus its own `COMMAND_GRACE` before it starts the cut.
 pub(super) const INTERRUPT_TIMEOUT: Duration = Duration::from_millis(100);
 
-impl<R, T, const CHAINS: usize> Miner<R, T, CHAINS>
+impl<R, T, P, const CHAINS: usize> Miner<R, T, P, CHAINS>
 where
     R: ResetPin,
     T: MachineTuner<CHAINS>,
+    P: Copy + 'static,
 {
     /// Drive the mining state machine from [`Choose`] until
     /// [`Handle::shutdown`](crate::Handle::shutdown) fires, which on bare metal is
@@ -56,7 +57,7 @@ where
     /// bring-up from a known-off supply, whatever the previous boot left
     /// it in.
     pub async fn run(&mut self, config: ubos_config::Handle) {
-        crate::publishers::publish_machine_facts(self.board, CHAINS).await;
+        crate::publishers::publish_machine_facts(self.board(), self.machine.num_chains).await;
         let mut subscription = config.subscribe();
         // This task is spawned before the configuration task, and the
         // first state reads the tuning through this subscription, so it
@@ -199,12 +200,13 @@ async fn next_stop(
 /// subscription the state reads the tuning through. The subscription is
 /// a borrow, so a test drives the machine from a configuration of its
 /// own.
-pub(super) struct Context<'m, R, T, const CHAINS: usize>
+pub(super) struct Context<'m, R, T, P, const CHAINS: usize>
 where
     R: ResetPin,
     T: MachineTuner<CHAINS>,
+    P: Copy + 'static,
 {
-    pub(super) miner: &'m mut Miner<R, T, CHAINS>,
+    pub(super) miner: &'m mut Miner<R, T, P, CHAINS>,
     pub(super) config: &'m mut ConfigSubscription,
 }
 

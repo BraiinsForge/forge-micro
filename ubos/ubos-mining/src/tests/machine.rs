@@ -47,7 +47,7 @@ fn run<M>(tuner: M) -> Run<M> {
 /// Run the machine from `state` until SHUTDOWN ends it, which returns `None`,
 /// or until it reaches [`Stopped`], which is returned.
 async fn drive<M: MachineTuner<CHAINS>, const CHAINS: usize>(
-    miner: &mut Miner<LoggingResetPin, M, CHAINS>,
+    miner: &mut TestMiner<M, CHAINS>,
     mut state: MinerState<M>,
     subscription: &mut ubos_config::ConfigSubscription,
 ) -> Option<MinerState<M>> {
@@ -63,7 +63,7 @@ async fn drive<M: MachineTuner<CHAINS>, const CHAINS: usize>(
 /// writes can complete after the rail cut. Returns what [`drive`] returns.
 fn run_mining_with_driver<M: MachineTuner<1>>(
     psu: &'static TestSupply,
-    miner: &mut Miner<LoggingResetPin, M, 1>,
+    miner: &mut TestMiner<M, 1>,
     tuner: M,
     subscription: &mut ubos_config::ConfigSubscription,
     driver: BringUpDriver,
@@ -1787,7 +1787,7 @@ rusty_fork_test! {
     // only a stop can leave.
     #[test]
     fn every_state_is_reachable_and_leads_back_to_choose() {
-        type TestContext = Context<'static, LoggingResetPin, OnePlanTuner, 1>;
+        type TestContext = Context<'static, LoggingResetPin, OnePlanTuner, ubos_psu::BmmPsu, 1>;
         assert_eq!(
             transitions::check::<MinerState<OnePlanTuner>, TestContext>(
                 <Choose as transitions::Named>::NAME

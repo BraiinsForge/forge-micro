@@ -74,7 +74,7 @@ and drives the mining handle from the stop reasons it aggregates;
 hardware and protocol crates sit beside the chain without participating
 in it. `ubos-machine`'s pure descriptor data sits below the crates
 that read it: `ubos-mining` depends on
-`ubos-machine` for the hashboard descriptor, `ubos-cooling` depends on it
+`ubos-machine` for the machine descriptor, `ubos-cooling` depends on it
 for `PidTuning`, and `MAX_CHAINS`, which `ubos-core` defines, reaches them
 through `ubos-machine` or `ubos-core`. `ubos-cooling` depends on
 `ubos-psu` for the handle that publishes the rail state, and on

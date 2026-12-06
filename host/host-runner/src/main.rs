@@ -82,9 +82,16 @@ use hosted_network::HostDevice;
 const SOCKET_COUNT: usize = 24;
 const BOARD_NAME: &str = "host-runner";
 
+/// The machine the host runner drives: the hashboard and the PSU of a
+/// miniminer.
+// NOTE: the host is no control board, so the descriptor names the one
+// of the RP2350 miniminer. Nothing here reads that part.
+pub const MACHINE: ubos_machine::MachineDescriptor<ubos_psu::BmmPsu> =
+    ubos_machine::MINIMINER_RP2350;
+
 /// The host runner simulates the BMM101 hashboard, so it threads that
 /// board descriptor through the mining, config, and API layers.
-pub const BOARD: &ubos_machine::HashboardDescriptor = &ubos_machine::BMM101_HASHBOARD;
+pub const BOARD: &ubos_machine::HashboardDescriptor = &MACHINE.hashboard;
 /// The tuners the host runner runs. The miner builds them, and
 /// [`BOUNDS`] lists them for the config and the mining form.
 pub type TunerSet = ubos_mining::tuner::Tuners;

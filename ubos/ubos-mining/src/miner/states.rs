@@ -58,16 +58,17 @@ pub(super) struct Choose;
 
 successors! { pub(super) enum ChooseNext { Missing(NoTuner), Found(Reset) } }
 
-impl<R, T, const CHAINS: usize> State<Context<'_, R, T, CHAINS>> for Choose
+impl<R, T, P, const CHAINS: usize> State<Context<'_, R, T, P, CHAINS>> for Choose
 where
     R: ResetPin,
     T: MachineTuner<CHAINS>,
+    P: Copy + 'static,
 {
     type Next = ChooseNext;
 
-    async fn run(self, context: &mut Context<'_, R, T, CHAINS>) -> ChooseNext {
+    async fn run(self, context: &mut Context<'_, R, T, P, CHAINS>) -> ChooseNext {
         let tuning = context.config.get().await.miner.tuning;
-        if T::select(&tuning, context.miner.board).is_none() {
+        if T::select(&tuning, context.miner.board()).is_none() {
             return ChooseNext::Missing(NoTuner::missing(&tuning));
         }
         ChooseNext::Found(Reset)
@@ -79,14 +80,15 @@ pub(super) struct Reset;
 
 successors! { pub(super) enum ResetNext { Held(WaitForPool) } }
 
-impl<R, T, const CHAINS: usize> State<Context<'_, R, T, CHAINS>> for Reset
+impl<R, T, P, const CHAINS: usize> State<Context<'_, R, T, P, CHAINS>> for Reset
 where
     R: ResetPin,
     T: MachineTuner<CHAINS>,
+    P: Copy + 'static,
 {
     type Next = ResetNext;
 
-    async fn run(self, context: &mut Context<'_, R, T, CHAINS>) -> ResetNext {
+    async fn run(self, context: &mut Context<'_, R, T, P, CHAINS>) -> ResetNext {
         info!("mining: entering reset");
         crate::events::miner_reset();
         for chain in &mut context.miner.chains {
@@ -101,14 +103,15 @@ pub(super) struct WaitForPool;
 
 successors! { pub(super) enum WaitForPoolNext { Job(Enable) } }
 
-impl<R, T, const CHAINS: usize> State<Context<'_, R, T, CHAINS>> for WaitForPool
+impl<R, T, P, const CHAINS: usize> State<Context<'_, R, T, P, CHAINS>> for WaitForPool
 where
     R: ResetPin,
     T: MachineTuner<CHAINS>,
+    P: Copy + 'static,
 {
     type Next = WaitForPoolNext;
 
-    async fn run(self, context: &mut Context<'_, R, T, CHAINS>) -> WaitForPoolNext {
+    async fn run(self, context: &mut Context<'_, R, T, P, CHAINS>) -> WaitForPoolNext {
         info!("mining: waiting for a pool to hold a job");
         while !context.miner.pool_serial().work_available().await {
             Timer::after(POOL_POLL_PERIOD).await;
@@ -123,16 +126,17 @@ pub(super) struct Enable;
 
 successors! { pub(super) enum EnableNext { Enabled(ExitReset) } }
 
-impl<R, T, const CHAINS: usize> State<Context<'_, R, T, CHAINS>> for Enable
+impl<R, T, P, const CHAINS: usize> State<Context<'_, R, T, P, CHAINS>> for Enable
 where
     R: ResetPin,
     T: MachineTuner<CHAINS>,
+    P: Copy + 'static,
 {
     type Next = EnableNext;
 
     /// A failed enable is recorded and bring-up goes on, because enumeration
     /// finds a rail that did not come up.
-    async fn run(self, context: &mut Context<'_, R, T, CHAINS>) -> EnableNext {
+    async fn run(self, context: &mut Context<'_, R, T, P, CHAINS>) -> EnableNext {
         Timer::after(RESET_HOLD).await;
         info!("mining: enabling PSU");
         match context.miner.psu_handle.enable().await {
@@ -152,14 +156,15 @@ pub(super) struct ExitReset;
 
 successors! { pub(super) enum ExitResetNext { Released(BringUp) } }
 
-impl<R, T, const CHAINS: usize> State<Context<'_, R, T, CHAINS>> for ExitReset
+impl<R, T, P, const CHAINS: usize> State<Context<'_, R, T, P, CHAINS>> for ExitReset
 where
     R: ResetPin,
     T: MachineTuner<CHAINS>,
+    P: Copy + 'static,
 {
     type Next = ExitResetNext;
 
-    async fn run(self, context: &mut Context<'_, R, T, CHAINS>) -> ExitResetNext {
+    async fn run(self, context: &mut Context<'_, R, T, P, CHAINS>) -> ExitResetNext {
         info!("mining: exiting reset");
         for chain in &mut context.miner.chains {
             chain.reset.exit_reset().await;
@@ -176,10 +181,11 @@ successors! {
     pub(super) enum BringUpNext { Present(AwaitTemperature), Retry(Recover), Park(Stopped) }
 }
 
-impl<R, T, const CHAINS: usize> State<Context<'_, R, T, CHAINS>> for BringUp
+impl<R, T, P, const CHAINS: usize> State<Context<'_, R, T, P, CHAINS>> for BringUp
 where
     R: ResetPin,
     T: MachineTuner<CHAINS>,
+    P: Copy + 'static,
 {
     type Next = BringUpNext;
 
@@ -188,9 +194,9 @@ where
     /// counts against `BRING_UP_CYCLES`, and a spent budget parks the
     /// machine in [`Stopped`], which waits for the start the manager sends
     /// for a Start that finds nothing stopped.
-    async fn run(self, context: &mut Context<'_, R, T, CHAINS>) -> BringUpNext {
+    async fn run(self, context: &mut Context<'_, R, T, P, CHAINS>) -> BringUpNext {
         let miner = &mut *context.miner;
-        let expected = miner.board.num_chips;
+        let expected = miner.board().num_chips;
         join_array(
             miner
                 .chains
@@ -230,10 +236,11 @@ pub(super) struct AwaitTemperature;
 
 successors! { pub(super) enum AwaitTemperatureNext { Read(StartWork), Missing(Stopped) } }
 
-impl<R, T, const CHAINS: usize> State<Context<'_, R, T, CHAINS>> for AwaitTemperature
+impl<R, T, P, const CHAINS: usize> State<Context<'_, R, T, P, CHAINS>> for AwaitTemperature
 where
     R: ResetPin,
     T: MachineTuner<CHAINS>,
+    P: Copy + 'static,
 {
     type Next = AwaitTemperatureNext;
 
@@ -245,7 +252,7 @@ where
     /// reading.
     /// Thermal drops the dies of every chain on a rail cut, so no die
     /// from before the cut ends this wait.
-    async fn run(self, context: &mut Context<'_, R, T, CHAINS>) -> AwaitTemperatureNext {
+    async fn run(self, context: &mut Context<'_, R, T, P, CHAINS>) -> AwaitTemperatureNext {
         let thermal = context.miner.thermal;
         if with_timeout(FIRST_READING_GRACE, temperature_present(thermal))
             .await
@@ -266,20 +273,21 @@ successors! {
     pub(super) enum StartWorkNext<T> { Missing(NoTuner), Failed(Recover), Started(Step<T>) }
 }
 
-impl<R, T, const CHAINS: usize> State<Context<'_, R, T, CHAINS>> for StartWork
+impl<R, T, P, const CHAINS: usize> State<Context<'_, R, T, P, CHAINS>> for StartWork
 where
     R: ResetPin,
     T: MachineTuner<CHAINS>,
+    P: Copy + 'static,
 {
     type Next = StartWorkNext<T>;
 
     /// The tuner is built at the end of bring-up, so a tuning that changed
     /// during bring-up to another tuner this machine has is the one that
     /// runs, without another power cycle.
-    async fn run(self, context: &mut Context<'_, R, T, CHAINS>) -> StartWorkNext<T> {
+    async fn run(self, context: &mut Context<'_, R, T, P, CHAINS>) -> StartWorkNext<T> {
         let tuning = context.config.get().await.miner.tuning;
         let miner = &mut *context.miner;
-        let Some(tuner) = T::select(&tuning, miner.board) else {
+        let Some(tuner) = T::select(&tuning, miner.board()) else {
             return StartWorkNext::Missing(NoTuner::missing(&tuning));
         };
         info!("mining: running work initialization");
@@ -320,10 +328,11 @@ successors! {
     pub(super) enum StepNext<T> { Superseded(Choose), Faulted(Recover), Applied(Settle<T>) }
 }
 
-impl<R, T, const CHAINS: usize> State<Context<'_, R, T, CHAINS>> for Step<T>
+impl<R, T, P, const CHAINS: usize> State<Context<'_, R, T, P, CHAINS>> for Step<T>
 where
     R: ResetPin,
     T: MachineTuner<CHAINS>,
+    P: Copy + 'static,
 {
     type Next = StepNext<T>;
 
@@ -331,7 +340,7 @@ where
     /// before another plan, so an algorithm change takes effect when the
     /// plan before it is complete. A failed plan is planned again at the
     /// next step, from the settings the hardware confirmed.
-    async fn run(self, context: &mut Context<'_, R, T, CHAINS>) -> StepNext<T> {
+    async fn run(self, context: &mut Context<'_, R, T, P, CHAINS>) -> StepNext<T> {
         let mut run = self.run;
         let snapshot = context.config.get().await;
         if !run.selected.serves(&snapshot.miner.tuning) {
@@ -386,16 +395,17 @@ successors! {
     }
 }
 
-impl<R, T, const CHAINS: usize> State<Context<'_, R, T, CHAINS>> for Settle<T>
+impl<R, T, P, const CHAINS: usize> State<Context<'_, R, T, P, CHAINS>> for Settle<T>
 where
     R: ResetPin,
     T: MachineTuner<CHAINS>,
+    P: Copy + 'static,
 {
     type Next = SettleNext<T>;
 
     /// A new target for the running tuner does not end the wait; it
     /// reaches the tuner at the next step.
-    async fn run(self, context: &mut Context<'_, R, T, CHAINS>) -> SettleNext<T> {
+    async fn run(self, context: &mut Context<'_, R, T, P, CHAINS>) -> SettleNext<T> {
         let Self { mut run, until } = self;
         match select3(
             Timer::at(until),
@@ -420,14 +430,15 @@ pub(super) struct Recover;
 
 successors! { pub(super) enum RecoverNext { Retry(Choose) } }
 
-impl<R, T, const CHAINS: usize> State<Context<'_, R, T, CHAINS>> for Recover
+impl<R, T, P, const CHAINS: usize> State<Context<'_, R, T, P, CHAINS>> for Recover
 where
     R: ResetPin,
     T: MachineTuner<CHAINS>,
+    P: Copy + 'static,
 {
     type Next = RecoverNext;
 
-    async fn run(self, _context: &mut Context<'_, R, T, CHAINS>) -> RecoverNext {
+    async fn run(self, _context: &mut Context<'_, R, T, P, CHAINS>) -> RecoverNext {
         Timer::after(RETRY_DELAY).await;
         RecoverNext::Retry(Choose)
     }
@@ -451,14 +462,15 @@ impl NoTuner {
 
 successors! { pub(super) enum NoTunerNext { Configured(Choose) } }
 
-impl<R, T, const CHAINS: usize> State<Context<'_, R, T, CHAINS>> for NoTuner
+impl<R, T, P, const CHAINS: usize> State<Context<'_, R, T, P, CHAINS>> for NoTuner
 where
     R: ResetPin,
     T: MachineTuner<CHAINS>,
+    P: Copy + 'static,
 {
     type Next = NoTunerNext;
 
-    async fn run(self, context: &mut Context<'_, R, T, CHAINS>) -> NoTunerNext {
+    async fn run(self, context: &mut Context<'_, R, T, P, CHAINS>) -> NoTunerNext {
         self.selected.superseded(context.config).await;
         NoTunerNext::Configured(Choose)
     }
@@ -521,16 +533,17 @@ pub(super) fn report_no_temperature() {
 
 successors! { pub(super) enum StoppedNext { Start(Choose) } }
 
-impl<R, T, const CHAINS: usize> State<Context<'_, R, T, CHAINS>> for Stopped
+impl<R, T, P, const CHAINS: usize> State<Context<'_, R, T, P, CHAINS>> for Stopped
 where
     R: ResetPin,
     T: MachineTuner<CHAINS>,
+    P: Copy + 'static,
 {
     type Next = StoppedNext;
 
     /// A started machine has been asked for the whole budget of empty
     /// bring-up cycles again, so the count starts from zero.
-    async fn run(self, context: &mut Context<'_, R, T, CHAINS>) -> StoppedNext {
+    async fn run(self, context: &mut Context<'_, R, T, P, CHAINS>) -> StoppedNext {
         info!("mining: rail down; awaiting start");
         let thermal = context.miner.thermal;
         let mut awaits_start = self.awaits_start;
