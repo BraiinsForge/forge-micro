@@ -10,7 +10,7 @@ workspace = true
 
 [features]
 default = ["defmt", "metrics"]
-defmt   = ["dep:defmt", "ubos-core/defmt", "ubos-events/defmt", "ubos-logging/defmt"]
+defmt   = ["dep:defmt", "ubos-core/defmt", "ubos-logging/defmt"]
 # The metrics store: the channel, the series map and the render buffer.
 # A firmware without it frees the RAM they hold, and every push then
 # returns at once. Only a firmware asks for it, through `ubos-firmware`,
@@ -25,7 +25,6 @@ heapless          = { workspace = true }
 portable-atomic   = { workspace = true }
 defmt             = { workspace = true, optional = true }
 ubos-core         = { workspace = true }
-ubos-events       = { workspace = true, default-features = false }
 ubos-logging      = { workspace = true }
 
 [dev-dependencies]

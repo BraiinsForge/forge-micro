@@ -4530,7 +4530,6 @@ dependencies = [
  "heapless 0.9.4",
  "portable-atomic",
  "ubos-core",
- "ubos-events",
  "ubos-logging",
 ]
 

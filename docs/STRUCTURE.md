@@ -55,8 +55,7 @@ The firmware framework is split along domain lines. `ubos-core` and
 `ubos-logging` are leaf crates with no workspace dependency.
 `ubos-events` depends only on `ubos-logging`. `ubos-config` depends only
 on those three crates and on `transitions`, and it names no board.
-`ubos-metrics` depends on `ubos-core`, `ubos-events` and `ubos-logging`
-only.
+`ubos-metrics` depends on `ubos-core` and `ubos-logging` only.
 `ubos-psu` depends on `ubos-core`, `ubos-events`, `ubos-logging` and
 `ubos-metrics` only.
 `ubos-asic` depends on `ubos-core` only. A chip driver names no board.

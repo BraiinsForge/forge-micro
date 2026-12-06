@@ -68,11 +68,9 @@ let
     ];
     # The metrics store holds the metric types, the store and the render.
     # A module that owns a state calculates it, holds it and pushes it,
-    # and depends on this crate, so an edge back would close a cycle. It
-    # records the events of its own overflows.
+    # and depends on this crate, so an edge back would close a cycle.
     ubos-metrics = [
       "ubos-core"
-      "ubos-events"
       "ubos-logging"
     ];
     # The EEPROM reader holds indexes, logs, and records the events of a
