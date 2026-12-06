@@ -15,8 +15,8 @@ written as a test on some other fact about it.
 Prefer the shape that states the fact.
 
 - **Data, not a test.** A value that differs by kind is stated on the
-  kind. `nix/images.nix` builds the rp2350 and the rp2040 bootloader
-  with two calls to `mkBootloaderElf`, each stating its own target,
+  kind. `nix/images.nix` states the target on the row of each board in
+  `armBoards`, and a bootloader builds for the target of its row,
   rather than one call asking `if chip == "rp2040" then
   "thumbv6m-none-eabi" else "thumbv8m.main-none-eabihf"`. An enum
   variant carries its own fields; a match on a tag to pick a value that
