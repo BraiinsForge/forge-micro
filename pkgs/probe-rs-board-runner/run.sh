@@ -43,11 +43,16 @@ log_format=(--log-format "{t:>10} {f:<14} [{L}] {s}")
 # PROBE_RS_ELF overrides it so `cargo attach` decodes defmt against the
 # binary already on the board rather than this build's; mismatched symbol
 # tables decode to garbage. Trailing args after `--` forward either way.
-if [ -n "${PROBE_RS_ELF:-}" ]; then
-  shift || true
-  args+=("${log_format[@]}" "$PROBE_RS_ELF" "$@")
-else
-  args+=("${log_format[@]}" "$@")
+elf="${PROBE_RS_ELF:-$1}"
+shift || true
+
+# A build does not hold its version, so the ELF that goes to the board
+# gets the version of the tree first. `attach` flashes nothing, so it
+# leaves the file as it is. A file that PROBE_RS_ELF names is not this
+# build, so it goes to the board with the version it holds.
+if [ "${PROBE_RS_ACTION:-run}" = "run" ] && [ -z "${PROBE_RS_ELF:-}" ]; then
+  version="$(tree-version)"
+  stamp-id "$elf" "$version"
 fi
 
-exec probe-rs-runner "${args[@]}"
+exec probe-rs-runner "${args[@]}" "${log_format[@]}" "$elf" "$@"

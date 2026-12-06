@@ -18,15 +18,20 @@
 # shall be considered distinct from the grant above.
 
 # Cargo runner shared by the boards:
-# a writeShellApplication so shellcheck and the probe-rs-runner PATH dep
+# a writeShellApplication so shellcheck and the PATH deps
 # come for free. Each crate's .cargo/config.toml sets PROBE_RS_CHIP in
 # [env] and points its runner at this binary.
 {
   writeShellApplication,
+  callPackage,
   probe-rs-runner,
 }:
 writeShellApplication {
   name = "probe-rs-board-run";
-  runtimeInputs = [ probe-rs-runner ];
+  runtimeInputs = [
+    probe-rs-runner
+    (callPackage ../stamp-id { })
+    (callPackage ../tree-version { })
+  ];
   text = builtins.readFile ./run.sh;
 }

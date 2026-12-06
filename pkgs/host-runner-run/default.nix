@@ -20,8 +20,9 @@
 # Cargo runner for cross-compiled host-runner binaries: copies the binary
 # to a remote target via scp and runs it under ssh. Packaged with
 # writePython3Bin so pyflakes and its library deps come for free. It shells
-# out to ssh/scp/sshpass/md5sum, which are not runtimeInputs of a Python
-# writer; the consuming shell must put them on PATH.
+# out to ssh/scp/sshpass/md5sum and to tree-version/stamp-id, which are
+# not runtimeInputs of a Python writer; the consuming shell must put
+# them on PATH.
 {
   writers,
 }:

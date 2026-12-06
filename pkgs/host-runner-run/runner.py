@@ -42,6 +42,9 @@ from datetime import datetime
 DEFAULT_USER = 'root'
 DEFAULT_PATH = '/tmp'
 PROPAGATE_ENV_VARS = ['RUST_BACKTRACE', 'RUST_LOG']
+# The file name of the binary that `cargo run -p host-runner` builds. A
+# test binary of the same crate is `host_runner-<hash>`.
+STAMPED_BINARY = 'host-runner'
 
 
 def main():
@@ -100,6 +103,17 @@ def main():
     test_name = os.path.basename(args.test)
     remote_argv = list(extra_args)
     remote_test = os.path.join(args.host_path, test_name)
+
+    # A build does not hold its version, so the binary gets the version
+    # of the tree before it reaches the target. Cargo sends each test
+    # binary through this runner too, and a test binary gets no stamp:
+    # most hold no build id symbol, and a test of that symbol reads the
+    # text of a build that nothing stamped.
+    if test_name == STAMPED_BINARY:
+        version = runner(
+            'tree-version', check=True, capture_output=True, text=True
+        ).stdout.strip()
+        runner('stamp-id', test_path, version, check=True)
 
     # build a runner
     host_runner = Runner(

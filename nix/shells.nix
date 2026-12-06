@@ -66,7 +66,7 @@ let
 
   # Cargo runner shared by the boards,
   # packaged as a writeShellApplication so it self-lints and
-  # carries its probe-rs-runner PATH dep; each crate's .cargo/config.toml
+  # carries its PATH deps; each crate's .cargo/config.toml
   # sets PROBE_RS_CHIP and points its runner at this binary.
   probeRsBoardRunner = pkgs.callPackage ../pkgs/probe-rs-board-runner { };
 
@@ -247,6 +247,9 @@ forThisSystem {
       # The host-runner cross-build cargo runner (bakes its own python);
       # it ssh/scp/sshpass's the binary to the target and streams logs.
       hostRunnerRun
+      # The runner stamps the binary with the version of the tree.
+      (pkgs.callPackage ../pkgs/tree-version { })
+      (pkgs.callPackage ../pkgs/stamp-id { })
       pkgs.openssh
       pkgs.sshpass
     ];
