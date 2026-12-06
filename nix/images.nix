@@ -17,10 +17,10 @@
 # to this program, or any part thereof, under any terms, and such a grant
 # shall be considered distinct from the grant above.
 
-# Production firmware images, their ELFs, bootloader ELFs and combined
-# BOOTSEL UF2 images, and `bundle`, which turns the output rows of any
-# board into packages and the `nix run` apps that copy them into the
-# repo's build/ directory.
+# The production images of the RP boards with their ELFs, bootloader
+# ELFs and combined BOOTSEL UF2 images, and `bundle`, which turns the
+# output rows of any board into packages and the `nix run` apps that
+# copy them into the repo's build/ directory.
 #
 # Build with a version number:
 #   UBOS_FW_VERSION=42 nix build --impure .#rp2350-image
@@ -35,17 +35,9 @@
 # A build with no --impure has version 1; see `fwVersion` in nix/lib.nix.
 {
   pkgs,
-  srcFor,
   units,
-  espCraneLib,
-  espCargoVendorDir,
-  xtensaEspToolchain,
   guards,
   helpers,
-  # Which brand each board ships, from nix/brands.nix. A shipped image
-  # is the artifact that carries the brand to an operator, so it takes
-  # UBOS_BRAND from the same table the checks read.
-  brands,
   # Workspace package names present in the tree; see nix/checks.nix.
   # `armOutputs` gates the outputs of a board on them.
   members,
@@ -103,14 +95,7 @@ let
   # config; see nix/fee.nix.
   fee = import ./fee.nix;
   feeEnv = name: fee.envFor (firmwareDir + "/${name}");
-  inherit (helpers)
-    buildIdEnv
-    webuiDistEnv
-    espCrossEnv
-    espRustflags
-    fwVersion
-    stem
-    ;
+  inherit (helpers) buildIdEnv fwVersion stem;
 
   # The name `sha256sum -c` is given in the directory of the files.
   sumsFile = "SHA256SUMS";
@@ -246,55 +231,6 @@ let
       meta.description = "Copy the ${name} ${what} into the repo build/ directory";
     };
 
-  # Production esp32s3 firmware image. espflash converts the linked
-  # ELF into the esp-idf app-image format the OTA endpoint writes into
-  # an ota_N slot. The size guard uses the 3 MiB app-slot budget,
-  # esp32s3SlotBytes, which is what the REST handler enforces on the
-  # upload for this board.
-  esp32s3Image = espCraneLib.cargoBuild (
-    espCrossEnv
-    // espRustflags
-    // {
-      src = srcFor [ "esp32s3" ];
-      cargoArtifacts = null;
-      cargoVendorDir = espCargoVendorDir;
-      cargoBuildCommand = "cargo build --release";
-      cargoExtraArgs = "-p esp32s3@0.1.0 --target xtensa-esp32s3-none-elf -Z build-std=core";
-      nativeBuildInputs = [
-        xtensaEspToolchain
-        pkgs.espflash
-      ];
-      UBOS_FW_VERSION = fwVersion;
-      # The ELF goes to an output of its own, as `mkElf` gives an RP
-      # board, so the image output holds the one file its copy app reads.
-      outputs = [
-        "out"
-        "elf"
-      ];
-      doInstallCargoArtifacts = false;
-      installPhaseCommand = ''
-        mkdir -p "$out"
-        # espflash reads/writes a user cache dir; keep it in the sandbox.
-        export HOME="$TMPDIR"
-        espflash save-image --chip esp32s3 --flash-size 8mb \
-          target/xtensa-esp32s3-none-elf/release/esp32s3 \
-          "$out/${stem "esp32s3"}.bin"
-        mkdir -p "$elf"
-        cp target/xtensa-esp32s3-none-elf/release/esp32s3 "$elf/${stem "esp32s3"}.elf"
-      ''
-      + guards.imageGuard {
-        name = "esp32s3";
-        bin = ''"$out/${stem "esp32s3"}.bin"'';
-        maxBytes = guards.esp32s3SlotBytes;
-        budgetLabel = "OTA app slot";
-      };
-    }
-    // buildIdEnv
-    // brands.envFor "esp32s3"
-    // feeEnv "esp32s3"
-    // webuiDistEnv
-  );
-
   # The output rows of one RP board, by output key: each is the
   # derivation that holds one file, with the board name, extension and
   # label its copy app prints. The image and the ELF need the board to
@@ -383,22 +319,7 @@ in
   # board and cuts its other files itself.
   inherit mkPlan mkElf;
 
-  outputs =
-    lib.mergeAttrsList (map armOutputs armBoards)
-    // lib.optionalAttrs (hasCrate "esp32s3") {
-      esp32s3-image = {
-        drv = esp32s3Image;
-        name = "esp32s3";
-        ext = "bin";
-        what = "image";
-      };
-      esp32s3-elf = {
-        drv = esp32s3Image.elf;
-        name = "esp32s3";
-        ext = "elf";
-        what = "ELF";
-      };
-    };
+  outputs = lib.mergeAttrsList (map armOutputs armBoards);
 
   # The packages and the copy apps of a set of output rows, with
   # `firmware-files` over all of them. A flake merges the rows of the

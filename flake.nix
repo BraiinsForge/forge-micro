@@ -239,12 +239,22 @@
         inherit (guards) slotMaxKiB slotMaxBytes esp32s3SlotBytes;
 
         # The builders of the production images and the output rows of
-        # every board; see nix/images.nix for the UBOS_FW_VERSION usage.
+        # the RP boards; see nix/images.nix for the UBOS_FW_VERSION usage.
         imageBuilders = import ./nix/images.nix {
           inherit
             pkgs
-            srcFor
             units
+            guards
+            helpers
+            members
+            ;
+        };
+
+        # The output rows of the esp32s3; see nix/esp32s3-image.nix.
+        esp32s3Image = import ./nix/esp32s3-image.nix {
+          inherit
+            pkgs
+            srcFor
             espCraneLib
             espCargoVendorDir
             xtensaEspToolchain
@@ -256,7 +266,7 @@
         };
 
         # The packages and the `nix run` copy apps of every board.
-        images = imageBuilders.bundle imageBuilders.outputs;
+        images = imageBuilders.bundle (imageBuilders.outputs // esp32s3Image);
 
       in
       {
