@@ -30,7 +30,8 @@ use ubos_metrics::metric;
 use ubos_metrics::value::Flag;
 use ubos_thermal::Handle as ThermalHandle;
 
-use crate::control::{CONTROL_INTERVAL, Cooling, PidInput, log_cooling};
+use crate::context::log_cooling;
+use crate::control::{CONTROL_INTERVAL, Cooling, PidInput};
 use crate::{FanOutput, FanState, PidTuning, Runner, TachReader};
 
 /// The longest the loop awaits one fan write or one tach read. Both calls
@@ -193,11 +194,11 @@ where
     let mut io = BoundedIo::new(fan, tach);
 
     // Published at once, so the display shows fan state from boot.
-    io.write(cooling.pwm).await;
+    io.write(cooling.pwm()).await;
 
     let mut last_rpms = io.read().await;
-    publish_state(runner, cooling.pwm, None, &last_rpms, &tach_labels);
-    log_cooling("cooling: started", &cooling.config);
+    publish_state(runner, cooling.pwm(), None, &last_rpms, &tach_labels);
+    log_cooling("cooling: started", cooling.config());
     // The stored config holds no gain, so this line is the only place
     // an operator reads the tuning the loop runs on.
     info!("cooling: tuning {:?}", Debug2Format(&tuning));

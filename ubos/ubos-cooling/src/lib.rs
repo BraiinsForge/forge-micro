@@ -47,6 +47,7 @@
 #[cfg(test)]
 extern crate std;
 
+mod context;
 mod control;
 pub mod emc2302_1;
 mod fan;

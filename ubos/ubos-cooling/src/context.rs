@@ -1,0 +1,173 @@
+// Copyright (C) 2026  Braiins Systems s.r.o.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+//
+// Braiins Systems s.r.o. reserves the right to grant any party a license
+// to this program, or any part thereof, under any terms, and such a grant
+// shall be considered distinct from the grant above.
+
+//! The context of the fan states: the config, the PID and the duty.
+
+use ubos_config::{Config, CoolingConfig, FanMode, PidTarget, Source, Statistic};
+use ubos_core::units::{FanPwm, Temperature};
+use ubos_logging::info;
+use ubos_thermal::PidTemperature;
+
+use crate::PidTuning;
+use crate::pid::TempControl;
+
+/// The configured percent flows straight through, so a fixed 0 stops
+/// the fan: [`ubos_config::PidConfig::min_fan_pwm`] bounds PID output
+/// only.
+fn fixed_pwm(config: &CoolingConfig) -> FanPwm {
+    FanPwm::from_percent(config.fixed_fan_pwm)
+}
+
+/// Log the whole resulting state, not the field that moved: it is what
+/// an operator reading the log wants, and it needs no branching.
+pub(crate) fn log_cooling(prefix: &str, config: &CoolingConfig) {
+    info!(
+        "{} (mode={}, target={} {} {}°C, floor={}%, fixed={}%)",
+        prefix,
+        config.mode.as_str(),
+        config.target.source.as_str(),
+        config.target.statistic.as_str(),
+        config.target.temp.celsius_f64(),
+        config.pid.min_fan_pwm,
+        config.fixed_fan_pwm
+    );
+}
+
+/// What a config change moved, of what the states read.
+pub(crate) enum Change {
+    /// The fan mode.
+    Mode,
+    /// The kind or the statistic of the PID target, in the same mode.
+    Target,
+    /// Neither of them.
+    Neither,
+}
+
+/// What selects the temperature that thermal publishes for a target.
+fn selection(target: PidTarget) -> (Source, Statistic) {
+    (target.source, target.statistic)
+}
+
+/// What the fan states borrow to do their work: the config, the PID
+/// and the duty. Each write of the duty is a method here, so the states
+/// name what they do to the fan and hold none of its parts.
+pub(crate) struct Context {
+    config: CoolingConfig,
+    control: TempControl,
+    /// Survives between steps: a control tick in auto raises it to the
+    /// floor and otherwise leaves it.
+    pwm: FanPwm,
+}
+
+impl Context {
+    /// Start at the configured floor, or at the fixed duty. Either
+    /// percent flows straight through, so a configured 0 holds the fan
+    /// stopped until the first reading.
+    pub(crate) fn new(config: &Config, tuning: PidTuning) -> Self {
+        let cooling = config.cooling.clone();
+        let pwm = match cooling.mode {
+            FanMode::Auto => FanPwm::from_percent(cooling.pid.min_fan_pwm),
+            FanMode::Fixed => fixed_pwm(&cooling),
+        };
+        Self {
+            control: TempControl::from_config(&cooling, tuning),
+            config: cooling,
+            pwm,
+        }
+    }
+
+    pub(crate) fn config(&self) -> &CoolingConfig {
+        &self.config
+    }
+
+    pub(crate) fn pwm(&self) -> FanPwm {
+        self.pwm
+    }
+
+    /// Whether `reading` answers the target that the loop follows.
+    /// Thermal and this loop take a config change on their own schedules,
+    /// so a reading can answer a target this loop has already left, and
+    /// its value would reach the PID as an input of another kind.
+    pub(crate) fn follows(&self, reading: PidTemperature) -> bool {
+        (reading.source, reading.statistic) == selection(self.config.target)
+    }
+
+    /// Raise the duty to the floor, which a tick in auto mode does. The
+    /// PID commands nothing until the next reading, so a low fixed duty
+    /// would otherwise hold for a whole sample interval after the
+    /// operator left fixed mode.
+    pub(crate) fn raise_to_floor(&mut self) {
+        self.pwm = self
+            .pwm
+            .max(FanPwm::from_percent(self.config.pid.min_fan_pwm));
+    }
+
+    /// Take the configured fixed duty.
+    pub(crate) fn take_fixed_duty(&mut self) {
+        self.pwm = fixed_pwm(&self.config);
+    }
+
+    /// Set the fan to full.
+    pub(crate) fn full(&mut self) {
+        self.pwm = FanPwm::FULL;
+    }
+
+    /// Restart the input smoother and the derivative of the PID, which a
+    /// state does when it hands the fan to the PID. A stale value in
+    /// either would drive the fan on every tick until its smoother
+    /// caught up.
+    pub(crate) fn restart_input(&mut self) {
+        self.control.forget_input();
+    }
+
+    /// Advance the PID by `temp` and take its output as the duty.
+    pub(crate) fn follow(&mut self, temp: Temperature) {
+        self.pwm = self.control.update(temp);
+    }
+
+    /// Take the cooling section of a published config, which is the part
+    /// of a config change that every state shares. An unchanged section
+    /// returns before logging, so an unrelated config update is silent
+    /// here.
+    pub(crate) fn take_config(&mut self, new: &CoolingConfig) -> Change {
+        let old = &self.config;
+        if new == old {
+            return Change::Neither;
+        }
+        let mode_changed = new.mode != old.mode;
+        let target_changed = selection(new.target) != selection(old.target);
+        // The accumulated integral describes a loop that a new mode or
+        // floor ends, so either rebuilds the controller. Anything else
+        // only moves the setpoint.
+        if mode_changed || new.pid.min_fan_pwm != old.pid.min_fan_pwm {
+            self.control.reconfigure(new);
+        } else {
+            self.control.set_target(new.target.temp);
+        }
+        log_cooling("cooling: updated", new);
+        self.config = new.clone();
+        if mode_changed {
+            return Change::Mode;
+        }
+        if target_changed {
+            return Change::Target;
+        }
+        Change::Neither
+    }
+}

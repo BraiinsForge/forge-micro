@@ -47,8 +47,8 @@ const READS_BACK: PidTuning = PidTuning {
 /// What thermal publishes for the target that `cooling` follows.
 fn followed(cooling: &Cooling, temp: Option<Temperature>) -> PidTemperature {
     PidTemperature {
-        source: cooling.config.target.source,
-        statistic: cooling.config.target.statistic,
+        source: cooling.config().target.source,
+        statistic: cooling.config().target.statistic,
         temp,
     }
 }
@@ -79,7 +79,7 @@ fn reads_back() -> Config {
 fn auto_starts_at_the_floor_and_a_temperature_hands_the_fan_to_the_pid() {
     let config = default_config();
     let mut cooling = Cooling::new(&config, PidTuning::FACTORY);
-    assert_eq!(cooling.pwm, floor(&config));
+    assert_eq!(cooling.pwm(), floor(&config));
     assert_eq!(cooling.state, State::NoMeasurement);
 
     // A control tick before any reading keeps the floor.
@@ -241,7 +241,7 @@ fn a_temperature_for_a_replaced_target_steers_nothing() {
 fn a_fixed_duty_ignores_the_temperature_and_the_lack_of_one() {
     let duty = FanPwm::from_percent(30);
     let mut cooling = Cooling::new(&fixed(30), PidTuning::FACTORY);
-    assert_eq!(cooling.pwm, duty);
+    assert_eq!(cooling.pwm(), duty);
     assert_eq!(cooling.state, State::Fixed);
 
     // A temperature does not move the duty and the tick carries it.
