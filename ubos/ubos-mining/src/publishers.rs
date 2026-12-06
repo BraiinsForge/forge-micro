@@ -83,7 +83,7 @@ fn emit_count_events() {
         let chain = u8::try_from(chain).unwrap_or(u8::MAX);
         let dropped = stats.take_dropped_shares();
         if dropped != 0 {
-            crate::events::shares_dropped(chain, dropped);
+            crate::events::chain_shares_dropped(chain, dropped);
         }
     }
 }
