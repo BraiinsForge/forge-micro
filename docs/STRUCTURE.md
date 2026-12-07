@@ -272,8 +272,9 @@ root, because they are the entry points for humans and for agents.
   at the workspace root.
 
 - **Per-crate `.cargo/config.toml` only for firmware crates.** It
-  pins the target triple and the probe-rs runner; the workspace-wide
-  `.cargo/config.toml` carries shared env vars only.
+  pins the target triple and the probe-rs runner. It also states the
+  `[env]` of the board, for example `DEVFEE` and `DEFMT_LOG`. The
+  workspace-wide `.cargo/config.toml` carries shared env vars only.
 
 - **`ubos/` crates are `no_std`. `host/` and `tools/` crates use
   `std`.** The grouping enforces the boundary; a crate's location
