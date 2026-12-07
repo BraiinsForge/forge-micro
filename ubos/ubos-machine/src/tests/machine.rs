@@ -94,3 +94,35 @@ fn the_bounds_of_a_machine_with_no_power_tuner_hold_no_power() {
     assert_eq!(bounds.input_power, None);
     assert_eq!(bounds.tuners, FIXED);
 }
+
+#[test]
+fn the_bounds_hold_the_frequency_range_of_the_chip() {
+    const FIXED: &[TunerInfo] = &[TunerInfo::Fixed { name: "Fixed" }];
+    assert_eq!(
+        MINIMINER_RP2350.bounds(FIXED).frequency,
+        Frequency::from_mhz(50)..=Frequency::from_mhz(1000)
+    );
+}
+
+#[test]
+fn the_voltage_of_a_config_runs_from_the_floor_of_the_psu_to_the_rail_ceiling() {
+    const FIXED: &[TunerInfo] = &[TunerInfo::Fixed { name: "Fixed" }];
+    let forge_axe = MachineDescriptor::forge_axe(
+        CONTROL_BOARD_FORGE_AXE,
+        crate::FORGE_AXE_HASHBOARD,
+        FAPS0001_PSU,
+    );
+    assert_eq!(
+        forge_axe.voltage_range(),
+        Voltage::from_mv(250)..=Voltage::from_mv(1200)
+    );
+    assert_eq!(
+        HASHNODE.voltage_range(),
+        Voltage::from_mv(400)..=Voltage::from_mv(4800)
+    );
+    assert_eq!(
+        MINIMINER_RP2350.voltage_range(),
+        BMM_PSU.voltage.start..=Voltage::from_mv(1675)
+    );
+    assert_eq!(forge_axe.bounds(FIXED).voltage, forge_axe.voltage_range());
+}

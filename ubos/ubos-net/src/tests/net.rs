@@ -361,7 +361,7 @@ rusty_fork_test! {
 
 /// The bounds of a machine that offers the fixed tuner alone.
 static MINING_BOUNDS: ubos_config::MiningBounds =
-    ubos_machine::BMM101_HASHBOARD.bounds(&[ubos_config::TunerInfo::Fixed { name: "Fixed" }], None);
+    ubos_machine::MINIMINER_RP2350.bounds(&[ubos_config::TunerInfo::Fixed { name: "Fixed" }]);
 
 /// The board facts the config task starts on.
 static MINING_INFO: ubos_config::MiningInfo =

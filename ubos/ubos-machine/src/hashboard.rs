@@ -46,15 +46,14 @@
 //! that stands beside the driver crate of that vendor.
 
 use core::num::NonZeroU32;
-use core::ops::RangeInclusive;
 
 use ubos_asic::{ChainTopology, Chip, ChipDescriptor};
 use ubos_config::{
     DefaultTuning, HashboardDefaults, MiningBounds, MiningInfo, PidTarget, Source, Statistic,
-    TemperatureDescriptor, ThermalInfo, TunerInfo,
+    TemperatureDescriptor, ThermalInfo,
 };
 use ubos_core::index::ChipAddress;
-use ubos_core::units::{Efficiency, FanPwm, Frequency, Power, Temperature, Voltage};
+use ubos_core::units::{Efficiency, FanPwm, Frequency, Temperature, Voltage};
 use ubos_temperature::SensorDescriptor;
 use ubos_temperature::lm75a::Lm75a;
 use ubos_temperature::tmp102::Tmp102;
@@ -143,25 +142,6 @@ impl HashboardDescriptor {
             board_max
         };
         Voltage::from_mv(ceiling)
-    }
-
-    /// Accepted tuning ranges on this hashboard, and the machine's
-    /// `tuners`. The frequency range is the chip's own, and the voltage
-    /// ceiling is [`Self::max_rail_voltage`]. The config crate takes
-    /// both as plain values, so the crate that owns the hardware reads
-    /// it here. It panics as [`ubos_config::bounds`] does.
-    #[must_use]
-    pub const fn bounds(
-        &self,
-        tuners: &'static [TunerInfo],
-        input_power: Option<RangeInclusive<Power>>,
-    ) -> MiningBounds {
-        ubos_config::bounds(
-            self.chip.frequency_range.min()..=self.chip.frequency_range.max(),
-            self.max_rail_voltage(),
-            tuners,
-            input_power,
-        )
     }
 
     /// Static capability metadata of this hashboard: its chip model, its

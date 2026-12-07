@@ -129,12 +129,16 @@ pub const CHIP: ubos_asic::Chip = ubos_asic::Chip::Bm1370;
 /// has measured what this board may draw.
 pub type TunerSet = ubos_mining::tuner::fixed::FixedTuner;
 
-/// Accepted tuning ranges and tuners for [`BOARD`]; the API validates
-/// against these.
-pub const BOUNDS: ubos_config::MiningBounds = BOARD.bounds(
-    <TunerSet as ubos_mining::tuner::MachineTuner<CHAINS>>::TUNERS,
-    None,
-);
+/// Accepted tuning ranges and tuners for [`BOARD`] on the one PSU that
+/// the lookup gives; the API validates against these. The bounds are a
+/// constant and the EEPROMs name the boards at run time, so the machine
+/// here is composed at build time.
+pub const BOUNDS: ubos_config::MiningBounds = ubos_machine::MachineDescriptor::forge_axe(
+    ubos_machine::CONTROL_BOARD_FORGE_AXE,
+    *BOARD,
+    ubos_psu::FAPS0001_PSU,
+)
+.bounds(<TunerSet as ubos_mining::tuner::MachineTuner<CHAINS>>::TUNERS);
 
 pub const MINING_INFO: ubos_config::MiningInfo =
     BOARD.mining_info(&BOUNDS, ubos_config::DefaultTuning::Fixed);

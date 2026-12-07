@@ -125,7 +125,8 @@ impl Drop for Rig {
 const BOARD: &ubos_machine::HashboardDescriptor = &ubos_machine::BMM101_HASHBOARD;
 
 /// The bounds of a machine that offers the fixed tuner alone.
-static BOUNDS: MiningBounds = BOARD.bounds(&[TunerInfo::Fixed { name: "Fixed" }], None);
+static BOUNDS: MiningBounds =
+    ubos_machine::MINIMINER_RP2350.bounds(&[TunerInfo::Fixed { name: "Fixed" }]);
 
 /// The mining metadata the config task runs on.
 static INFO: MiningInfo = BOARD.mining_info(&BOUNDS, DefaultTuning::Fixed);

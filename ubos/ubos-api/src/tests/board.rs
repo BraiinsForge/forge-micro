@@ -72,7 +72,7 @@ const BOARD_DESCRIPTOR: &ubos_machine::HashboardDescriptor = &ubos_machine::BMM1
 
 /// The bounds of a machine that offers the fixed tuner alone.
 static MINING_BOUNDS: ubos_config::MiningBounds =
-    BOARD_DESCRIPTOR.bounds(&[ubos_config::TunerInfo::Fixed { name: "Fixed" }], None);
+    ubos_machine::MINIMINER_RP2350.bounds(&[ubos_config::TunerInfo::Fixed { name: "Fixed" }]);
 
 /// The board facts the service reports.
 pub(crate) static MINING_INFO: ubos_config::MiningInfo = ubos_config::mining_info(

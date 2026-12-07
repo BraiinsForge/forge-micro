@@ -137,11 +137,10 @@ impl MiningBounds {
 /// Accepted value ranges for a [`Tuning`], and the machine's `tuners`.
 ///
 /// `frequency` is the range of the chip, which the fixed tuner clamps
-/// to. `voltage_ceiling` is the highest rail voltage the board may
-/// carry, and the floor is zero. The firmware states `input_power`
-/// itself, because it knows what the machine may draw. The crate that
-/// holds the hardware numbers of a board calls this with them, and each
-/// firmware crate builds its own `BOUNDS` const through that crate.
+/// to. `voltage` is the range of the rail that the supply reaches and
+/// the board may carry. The crate that holds the hardware numbers of a
+/// machine calls this with them, and each firmware crate builds its own
+/// `BOUNDS` const through that crate.
 ///
 /// # Panics
 ///
@@ -150,7 +149,7 @@ impl MiningBounds {
 #[must_use]
 pub const fn bounds(
     frequency: RangeInclusive<Frequency>,
-    voltage_ceiling: Voltage,
+    voltage: RangeInclusive<Voltage>,
     tuners: &'static [TunerInfo],
     input_power: Option<RangeInclusive<Power>>,
 ) -> MiningBounds {
@@ -164,7 +163,7 @@ pub const fn bounds(
     );
     MiningBounds {
         frequency,
-        voltage: Voltage::from_mv(0)..=voltage_ceiling,
+        voltage,
         input_power,
         tuners,
     }

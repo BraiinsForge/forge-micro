@@ -18,6 +18,7 @@
 // shall be considered distinct from the grant above.
 
 use super::*;
+use ubos_config::TunerInfo;
 
 #[test]
 fn bmm101_max_rail_voltage_clamps_to_psu_ceiling() {
@@ -43,7 +44,7 @@ fn forge_axe_max_rail_voltage_clamps_to_psu_ceiling() {
     );
 }
 
-/// The tuners and the input power of the boards that carry the BMM101.
+/// The tuners of the boards that carry the BMM101.
 const TUNERS: &[TunerInfo] = &[
     TunerInfo::Fixed { name: "Fixed" },
     TunerInfo::Power {
@@ -53,10 +54,7 @@ const TUNERS: &[TunerInfo] = &[
 ];
 
 /// The bounds of a BMM101 machine with both tuners.
-static BMM101_BOUNDS: MiningBounds = BMM101_HASHBOARD.bounds(
-    TUNERS,
-    Some(Power::from_mw(19_000)..=Power::from_mw(67_000)),
-);
+static BMM101_BOUNDS: MiningBounds = crate::MINIMINER_RP2350.bounds(TUNERS);
 
 /// The values a BMM101 hands to a new config are the ones the board has
 /// always started on.
@@ -104,25 +102,6 @@ fn bfmx4_defaults_hold_its_start_values() {
             min_fan_pwm: FanPwm::from_percent(20),
         }
     );
-}
-
-/// The bounds take the frequency range of the chip and the rail ceiling
-/// of the board, with a floor of zero.
-#[test]
-fn bounds_read_the_chip_range_and_the_rail_ceiling() {
-    assert_eq!(
-        BMM101_BOUNDS.frequency,
-        Frequency::from_mhz(50)..=Frequency::from_mhz(1000)
-    );
-    assert_eq!(
-        BMM101_BOUNDS.voltage,
-        Voltage::from_mv(0)..=Voltage::from_mv(1675)
-    );
-    assert_eq!(
-        BMM101_BOUNDS.input_power,
-        Some(Power::from_mw(19_000)..=Power::from_mw(67_000))
-    );
-    assert_eq!(BMM101_BOUNDS.tuners, TUNERS);
 }
 
 /// The mining metadata names the chip and the board, and carries the

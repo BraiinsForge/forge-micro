@@ -21,7 +21,7 @@
 
 use crate::HashboardDescriptor;
 use ubos_config::{MiningBounds, TunerInfo};
-use ubos_core::units::Frequency;
+use ubos_core::units::{Frequency, Voltage};
 use ubos_psu::{BFM_PSU, BMM_PSU, BfmPsu, BmmPsu, PsuDescriptor};
 
 use crate::control_board::{
@@ -110,10 +110,21 @@ impl<B> MachineDescriptor<B> {
             && self.hashboard.max_voltage.mv() <= self.psu.voltage.last.mv()
     }
 
+    /// The rail voltages that a config may ask this machine for: from the
+    /// lowest output of the PSU to
+    /// [`HashboardDescriptor::max_rail_voltage`], which
+    /// [`Self::rail_fits_psu`] holds at or below the highest output.
+    #[must_use]
+    pub const fn voltage_range(&self) -> core::ops::RangeInclusive<Voltage> {
+        self.psu.voltage.start..=self.hashboard.max_rail_voltage()
+    }
+
     /// Accepted tuning ranges on this machine, and its `tuners`. The
-    /// input power range of the PSU is one of them when a tuner reads a
-    /// power target. It panics as [`ubos_config::bounds`] does, so a
-    /// power tuner on a PSU with no measured range stops the build.
+    /// frequency range is that of the chip and the voltage range is
+    /// [`Self::voltage_range`]. The input power range of the PSU is one
+    /// of them when a tuner reads a power target. It panics as
+    /// [`ubos_config::bounds`] does, so a power tuner on a PSU with no
+    /// measured range stops the build.
     #[must_use]
     pub const fn bounds(&self, tuners: &'static [TunerInfo]) -> MiningBounds {
         let mut index = 0;
@@ -124,7 +135,13 @@ impl<B> MachineDescriptor<B> {
             Some(power) if index < tuners.len() => Some(power.start..=power.last),
             _ => None,
         };
-        self.hashboard.bounds(tuners, input_power)
+        let frequency = self.hashboard.chip.frequency_range;
+        ubos_config::bounds(
+            frequency.min()..=frequency.max(),
+            self.voltage_range(),
+            tuners,
+            input_power,
+        )
     }
 }
 

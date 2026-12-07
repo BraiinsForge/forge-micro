@@ -61,7 +61,7 @@ const VOLTAGE_CEILING: Voltage = Voltage::from_mv(1675);
 /// Bounds of a machine with a fixed and a power tuner.
 pub(crate) const BOUNDS: MiningBounds = crate::bounds(
     FREQUENCY,
-    VOLTAGE_CEILING,
+    Voltage::from_mv(0)..=VOLTAGE_CEILING,
     &[
         TunerInfo::Fixed { name: "Fixed" },
         TunerInfo::Power {
@@ -75,7 +75,7 @@ pub(crate) const BOUNDS: MiningBounds = crate::bounds(
 /// Bounds of a machine with a fixed tuner alone.
 pub(crate) static FIXED_ONLY_BOUNDS: MiningBounds = crate::bounds(
     FREQUENCY,
-    VOLTAGE_CEILING,
+    Voltage::from_mv(0)..=VOLTAGE_CEILING,
     &[TunerInfo::Fixed { name: "Fixed" }],
     None,
 );

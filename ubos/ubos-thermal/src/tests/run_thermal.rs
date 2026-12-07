@@ -70,7 +70,7 @@ impl Drop for StoreDir {
 /// The bounds of a machine that offers the fixed tuner alone.
 static BOUNDS: MiningBounds = ubos_config::bounds(
     Frequency::from_mhz(400)..=Frequency::from_mhz(600),
-    Voltage::from_mv(1675),
+    Voltage::from_mv(0)..=Voltage::from_mv(1675),
     &[TunerInfo::Fixed { name: "Fixed" }],
     None,
 );
