@@ -24,28 +24,24 @@
 //! every other task reads the handle that [`absent`] returns instead.
 //!
 //! The host harness is not one of the boards and has no
-//! `MachineDescriptor`, so it initializes from
-//! `BmmPsuDescriptor::DEFAULT`, the same const the miniminer machines
-//! wrap, and cannot drift from the firmware.
+//! `MachineDescriptor`, so it builds its driver from `BMM_PSU`, the
+//! descriptor that every miniminer holds, and cannot drift from the
+//! firmware.
 
 use embedded_i2c_unix::I2c as HostI2c;
 use log::{error, info};
-use static_cell::StaticCell;
-use ubos_psu::{BmmPsuDescriptor, BmmPsuDriver, PowerSupply};
+use ubos_psu::{BMM_PSU, BmmPsu, PowerSupply};
 
 /// Env var that points at the i2c-dev character device wired to the
 /// BMM101 PSU. Unset means no hashboard is attached and the runner
 /// skips the miner.
 pub const I2C_BUS_ENV: &str = "UBOS_I2C_BUS";
 
-pub type HostPsu = BmmPsuDriver<HostI2c>;
-
-static DRIVER: StaticCell<HostPsu> = StaticCell::new();
-static PSU: StaticCell<PowerSupply<HostPsu>> = StaticCell::new();
+ubos_psu::psu!(BmmPsu, HostI2c);
 
 /// Returns `None` if the env var is unset/empty or the bus cannot be
 /// opened.
-pub fn open() -> Option<&'static PowerSupply<HostPsu>> {
+pub fn open() -> Option<&'static PowerSupply<BoardPsu>> {
     let env_path = std::env::var(I2C_BUS_ENV);
     let path = env_path.as_deref().unwrap_or("/dev/i2c-0");
     if path.is_empty() {
@@ -59,8 +55,5 @@ pub fn open() -> Option<&'static PowerSupply<HostPsu>> {
         }
     };
     info!("psu: opened {path}");
-    let driver: &'static HostPsu = DRIVER.init(BmmPsuDriver::new(i2c, BmmPsuDescriptor::DEFAULT));
-    Some(PSU.init(PowerSupply::new(driver)))
+    Some(init(&BMM_PSU, i2c))
 }
-
-ubos_psu::psu_task!(HostPsu);

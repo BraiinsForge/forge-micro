@@ -40,7 +40,6 @@ struct FakePsu {
     calls: RefCell<Vec<&'static str>>,
     enable_hangs: Cell<bool>,
     set_voltage_hangs: Cell<bool>,
-    heartbeat_interval: Cell<Option<embassy_time::Duration>>,
     heartbeats: Cell<u32>,
     heartbeat_hangs: Cell<bool>,
     heartbeat_fails: Cell<bool>,
@@ -135,9 +134,6 @@ impl PsuDriver for FakePsu {
             .get()
             .then(|| ModelString::try_from(MODEL).expect("the model fits"))
     }
-    async fn heartbeat_interval(&self) -> Option<embassy_time::Duration> {
-        self.heartbeat_interval.get()
-    }
     async fn heartbeat(&self) -> Result<(), Error<Infallible>> {
         self.heartbeats.set(self.heartbeats.get() + 1);
         while self.heartbeat_hangs.get() {
@@ -158,22 +154,46 @@ const MODEL: &str = "fake";
 /// sees several heartbeats.
 const HEARTBEAT_INTERVAL: embassy_time::Duration = embassy_time::Duration::from_millis(5);
 
-/// A supply over a fresh fake driver, leaked so it is `'static` the way a
-/// board's is.
-fn fake_supply() -> (
+/// The descriptor of the fake supply, which needs its heartbeat every
+/// `heartbeat_period`.
+fn fake_descriptor(heartbeat_period: Option<embassy_time::Duration>) -> PsuDescriptor<()> {
+    PsuDescriptor {
+        voltage: (Voltage::from_mv(0)..=LANDED).into(),
+        voltage_step: Voltage::from_mv(1),
+        input_power: None,
+        heartbeat_period,
+        builder: (),
+    }
+}
+
+type FakeSupply = (
     &'static FakePsu,
     &'static PowerSupply<FakePsu>,
     Handle,
     Runner,
-) {
+);
+
+/// A supply over a fresh fake driver, leaked so it is `'static` the way a
+/// board's is.
+fn supply_of(descriptor: &PsuDescriptor<()>) -> FakeSupply {
     let driver: &'static FakePsu = Box::leak(Box::default());
     let (runner, handle) = Handle::take();
     (
         driver,
-        Box::leak(Box::new(PowerSupply::new(driver))),
+        Box::leak(Box::new(PowerSupply::new(driver, descriptor))),
         handle,
         runner,
     )
+}
+
+/// A supply with no heartbeat.
+fn fake_supply() -> FakeSupply {
+    supply_of(&fake_descriptor(None))
+}
+
+/// A supply that needs its heartbeat every [`HEARTBEAT_INTERVAL`].
+fn beating_supply() -> FakeSupply {
+    supply_of(&fake_descriptor(Some(HEARTBEAT_INTERVAL)))
 }
 
 /// Run `future` to completion with the PSU task polled beside it.
@@ -552,8 +572,7 @@ rusty_fork_test! {
 
     #[test]
     fn heartbeat_is_sent_on_its_own_interval_beside_the_commands() {
-        let (driver, psu, handle, mut runner) = fake_supply();
-        driver.heartbeat_interval.set(Some(HEARTBEAT_INTERVAL));
+        let (driver, psu, handle, mut runner) = beating_supply();
         let disabled = beside(psu, &mut runner, async {
             poll_until(pending::<()>(), || driver.heartbeats.get() > 1).await;
             handle.disable().await
@@ -564,13 +583,12 @@ rusty_fork_test! {
 
     #[test]
     fn heartbeat_that_fails_and_works_again_records_one_pair() {
-        let (driver, psu, _, mut runner) = fake_supply();
+        let (driver, psu, _, mut runner) = beating_supply();
         ubos_events::test_util::install();
         let failed = (
             ubos_events::const_fnv1a("psu_heartbeat_lost"),
             crate::PsuFailure::OutOfRange.code(),
         );
-        driver.heartbeat_interval.set(Some(HEARTBEAT_INTERVAL));
         driver.heartbeat_fails.set(true);
         beside(psu, &mut runner, async {
             poll_until(pending::<()>(), || driver.heartbeats.get() > 2).await;
@@ -585,8 +603,7 @@ rusty_fork_test! {
 
     #[test]
     fn terminated_driver_gets_no_more_heartbeats() {
-        let (driver, psu, _, mut runner) = fake_supply();
-        driver.heartbeat_interval.set(Some(HEARTBEAT_INTERVAL));
+        let (driver, psu, _, mut runner) = beating_supply();
         driver.terminated.set(true);
         beside(psu, &mut runner, async {
             poll_until(pending::<()>(), || driver.heartbeats.get() > 0).await;
@@ -597,8 +614,7 @@ rusty_fork_test! {
 
     #[test]
     fn heartbeat_held_past_its_interval_is_followed_by_one_pulse() {
-        let (driver, psu, _, mut runner) = fake_supply();
-        driver.heartbeat_interval.set(Some(HEARTBEAT_INTERVAL));
+        let (driver, psu, _, mut runner) = beating_supply();
         driver.heartbeat_hangs.set(true);
         beside(psu, &mut runner, async {
             poll_until(pending::<()>(), || driver.heartbeats.get() > 0).await;
@@ -613,8 +629,7 @@ rusty_fork_test! {
 
     #[test]
     fn command_is_answered_behind_a_heartbeat_that_is_stuck() {
-        let (driver, psu, handle, mut runner) = fake_supply();
-        driver.heartbeat_interval.set(Some(HEARTBEAT_INTERVAL));
+        let (driver, psu, handle, mut runner) = beating_supply();
         driver.heartbeat_hangs.set(true);
         let disabled = beside(psu, &mut runner, async {
             poll_until(pending::<()>(), || driver.heartbeats.get() > 0).await;
@@ -665,8 +680,7 @@ rusty_fork_test! {
 
     #[test]
     fn heartbeat_is_sent_between_the_commands_that_stop_a_poll() {
-        let (driver, psu, handle, mut runner) = fake_supply();
-        driver.heartbeat_interval.set(Some(HEARTBEAT_INTERVAL));
+        let (driver, psu, handle, mut runner) = beating_supply();
         driver.reads_hang.set(true);
         let (before, after) = beside(psu, &mut runner, async {
             poll_until(pending::<()>(), || driver.polls.get() > 0).await;

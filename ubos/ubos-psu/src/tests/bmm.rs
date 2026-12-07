@@ -31,7 +31,7 @@ const INA_CONFIG: u16 = 0b0100_0001_0010_0111;
 
 // The I2C transaction sequence that the init of the device produces for
 // `config`.
-fn init_transactions(config: &crate::BmmPsuDescriptor) -> Vec<Transaction> {
+fn init_transactions(config: &BmmPsuConfig) -> Vec<Transaction> {
     let dac = config
         .dcdc
         .voltage_range
@@ -76,7 +76,7 @@ fn init_transactions(config: &crate::BmmPsuDescriptor) -> Vec<Transaction> {
     ]
 }
 
-fn make_handle(bus: Mock, config: crate::BmmPsuDescriptor) -> (BmmPsuDriver<Mock>, Mock) {
+fn make_handle(bus: Mock, config: BmmPsuConfig) -> (BmmPsuDriver<Mock>, Mock) {
     let bus_handle = bus.clone();
     (BmmPsuDriver::new(bus, config), bus_handle)
 }
@@ -84,7 +84,7 @@ fn make_handle(bus: Mock, config: crate::BmmPsuDescriptor) -> (BmmPsuDriver<Mock
 #[test]
 fn terminated_short_circuits_methods() {
     let bus = Mock::new(&[]);
-    let config = crate::BmmPsuDescriptor::DEFAULT;
+    let config = BmmPsu::config(&BMM_PSU);
     let (psu, mut bus) = make_handle(bus, config);
     run(psu.terminate());
     let result = run(psu.set_voltage(Voltage::from_mv(700)));
@@ -94,7 +94,7 @@ fn terminated_short_circuits_methods() {
 
 #[test]
 fn dropped_set_voltage_future_does_not_corrupt_bus() {
-    let config = crate::BmmPsuDescriptor::DEFAULT;
+    let config = BmmPsu::config(&BMM_PSU);
     let dac_700 = config
         .dcdc
         .voltage_range
@@ -138,7 +138,7 @@ fn dropped_set_voltage_future_does_not_corrupt_bus() {
 
 #[test]
 fn terminate_disables_dcdc_and_short_circuits_subsequent_calls() {
-    let config = crate::BmmPsuDescriptor::DEFAULT;
+    let config = BmmPsu::config(&BMM_PSU);
     let dac_700 = config
         .dcdc
         .voltage_range
@@ -172,7 +172,7 @@ fn terminate_disables_dcdc_and_short_circuits_subsequent_calls() {
 /// Read the status of a converter whose CONTROL1 reads `control1` and
 /// whose STATUS reports undervoltage.
 fn undervoltage_status(control1: u8) -> crate::StatusFlags {
-    let config = crate::BmmPsuDescriptor::DEFAULT;
+    let config = BmmPsu::config(&BMM_PSU);
     let mut transactions = init_transactions(&config);
     transactions.push(Transaction::write_read(
         config.dcdc.address,
@@ -202,7 +202,7 @@ fn undervoltage_is_reported_while_the_converter_switches() {
 
 #[test]
 fn undervoltage_latched_before_a_disable_is_reported_once() {
-    let config = crate::BmmPsuDescriptor::DEFAULT;
+    let config = BmmPsu::config(&BMM_PSU);
     let control1 = |value: u8| {
         Transaction::write_read(
             config.dcdc.address,
@@ -251,7 +251,7 @@ rusty_fork_test! {
     // clock: another test moving it would end the wait.
     #[test]
     fn undervoltage_of_a_ramp_cut_short_is_not_latched_by_the_disable() {
-        let config = crate::BmmPsuDescriptor::DEFAULT;
+        let config = BmmPsu::config(&BMM_PSU);
         let switch = |on: bool| {
             Transaction::write(
                 config.dcdc.address,
@@ -295,4 +295,11 @@ rusty_fork_test! {
         assert!(!flags.undervoltage);
         bus.done();
     }
+}
+
+#[test]
+fn driver_programs_the_range_of_the_descriptor() {
+    let range = BmmPsu::config(&BMM_PSU).dcdc.voltage_range;
+    assert_eq!(range.start(), BMM_PSU.voltage.start);
+    assert_eq!(range.end(), BMM_PSU.voltage.last);
 }

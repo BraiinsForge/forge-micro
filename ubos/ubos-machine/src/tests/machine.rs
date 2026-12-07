@@ -22,11 +22,11 @@
 
 use super::*;
 use crate::control_board::CONTROL_BOARD_FORGE_AXE;
-use crate::forge_axe::FORGE_AXE_PSU;
+use ubos_psu::FAPS0001_PSU;
 
 /// Whether `machine` has a threshold for the kind that its cooling
 /// setpoint names.
-fn target_has_a_threshold<Psu: Copy>(machine: &MachineDescriptor<Psu>) -> bool {
+fn target_has_a_threshold<B>(machine: &MachineDescriptor<B>) -> bool {
     let defaults = machine.hashboard.defaults;
     defaults
         .dangerous
@@ -44,7 +44,7 @@ fn every_machine_has_a_threshold_for_the_kind_its_fan_follows() {
     assert!(target_has_a_threshold(&MachineDescriptor::forge_axe(
         CONTROL_BOARD_FORGE_AXE,
         crate::FORGE_AXE_HASHBOARD,
-        FORGE_AXE_PSU,
+        FAPS0001_PSU,
     )));
 }
 
@@ -63,7 +63,7 @@ fn every_machine_has_three_negative_gains() {
     let forge_axe = MachineDescriptor::forge_axe(
         CONTROL_BOARD_FORGE_AXE,
         crate::FORGE_AXE_HASHBOARD,
-        FORGE_AXE_PSU,
+        FAPS0001_PSU,
     );
     assert!(gains_are_negative(forge_axe.cooling_pid));
 }

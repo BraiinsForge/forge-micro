@@ -23,6 +23,8 @@
 //! converter as `&Tps6287xConfig`, for the same reason as
 //! [`crate::sic45x`]: see its module doc.
 
+use core::range::RangeInclusive;
+
 use ubos_core::units::Voltage;
 
 #[cfg(test)]
@@ -100,6 +102,31 @@ pub enum VoltageRange {
 }
 
 impl VoltageRange {
+    /// The setting whose ends and step are `voltage` and `step`, or `None`
+    /// when the register offers no such range. The driver takes its
+    /// setting from the descriptor of the supply through this.
+    pub(crate) const fn of(voltage: RangeInclusive<Voltage>, step: Voltage) -> Option<Self> {
+        const SETTINGS: [VoltageRange; 4] = [
+            VoltageRange::VRange0,
+            VoltageRange::VRange1,
+            VoltageRange::VRange2,
+            VoltageRange::VRange3,
+        ];
+        const MICROVOLTS_PER_MILLIVOLT: u32 = 1_000;
+        let mut index = 0;
+        while index < SETTINGS.len() {
+            let setting = SETTINGS[index];
+            if setting.start().mv() == voltage.start.mv()
+                && setting.end().mv() == voltage.last.mv()
+                && setting.step_microvolts() == step.mv() * MICROVOLTS_PER_MILLIVOLT
+            {
+                return Some(setting);
+            }
+            index += 1;
+        }
+        None
+    }
+
     /// The lowest voltage the range reaches.
     pub const fn start(self) -> Voltage {
         match self {

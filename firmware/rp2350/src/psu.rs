@@ -21,6 +21,6 @@
 //!
 //! Backend architecture: `../../../docs/MINING.md`.
 
-use ubos_rp::i2c::{Bus, Device};
+use ubos_rp::i2c::Device;
 
-ubos_psu::bmm_psu!(Bus, Device, crate::config::MACHINE.psu);
+ubos_psu::psu!(ubos_psu::BmmPsu, Device);

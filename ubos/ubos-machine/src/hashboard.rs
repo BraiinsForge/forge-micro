@@ -242,9 +242,8 @@ impl HashboardDescriptor {
     }
 }
 
-/// Hashboard descriptor. The `max_psu_voltage` mirrors
-/// `BmmPsuDescriptor::DEFAULT.dcdc.voltage_range` (`VRange2`, end
-/// 1675 mV).
+/// Hashboard descriptor. The `max_psu_voltage` mirrors the highest
+/// output of `ubos_psu::BMM_PSU`.
 pub const BMM101_HASHBOARD: HashboardDescriptor = HashboardDescriptor {
     chip: Chip::Bm1362.chip_descriptor(),
     num_voltage_domains: 4,
@@ -271,7 +270,7 @@ pub const BMM101_HASHBOARD: HashboardDescriptor = HashboardDescriptor {
     swarm_color: "blue",
     model: "miniminer",
     // 0x50 does not collide with the 0x40/0x43/0x46/0x08 PSU addresses
-    // `BmmPsuDescriptor::DEFAULT` uses on the same I2C bus.
+    // the driver of the BMM power stage uses on the same I2C bus.
     eeprom_i2c_address: Some(0x50),
     // The four LM75A board sensors, IC12D..IC12A at `0x49..=0x4c`.
     temp: &[

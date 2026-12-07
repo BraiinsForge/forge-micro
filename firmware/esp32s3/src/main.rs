@@ -470,7 +470,10 @@ async fn boot(spawner: Spawner) {
             ubos_api::publish_hashboard_id(serial);
         }
 
-        let psu = psu::init(bus);
+        let psu = psu::init(
+            &config::MACHINE.psu,
+            embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice::new(bus),
+        );
         spawner.spawn(unwrap!(psu::psu_task(psu, runners.psu, handles.thermal)));
 
         // Held asserted until the miner task sequences the release during

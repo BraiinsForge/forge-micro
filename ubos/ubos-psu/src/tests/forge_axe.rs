@@ -28,30 +28,41 @@ fn run<F: core::future::Future>(future: F) -> F::Output {
 
 fn make_handle(bus: Mock) -> (ForgeAxePsuDriver<Mock>, Mock) {
     let bus_handle = bus.clone();
-    (
-        ForgeAxePsuDriver::new(bus, ForgeAxePsuDescriptor::DEFAULT),
-        bus_handle,
-    )
+    (ForgeAxePsuDriver::new(bus, CONFIG), bus_handle)
 }
 
-/// The heartbeat pulse for `ForgeAxePsuDescriptor::DEFAULT`.
+/// The config that the wire sequences below are written for: a regulator
+/// that takes the whole VR12.0 table and keeps its strapped phase count.
+const CONFIG: ForgeAxePsuConfig = ForgeAxePsuConfig {
+    tps: crate::tps53647::Tps53647Config::new(
+        RangeInclusive {
+            start: Voltage::from_mv(250),
+            last: Voltage::from_mv(1520),
+        },
+        Voltage::from_mv(5),
+    ),
+    heartbeat_address: 0x08,
+    temperature_address: 0x49,
+};
+
+/// The heartbeat pulse for `CONFIG`.
 fn pulse_transactions() -> [Transaction; 3] {
-    crate::state::test_support::pulse_transactions(ForgeAxePsuDescriptor::DEFAULT.heartbeat_address)
+    crate::state::test_support::pulse_transactions(CONFIG.heartbeat_address)
 }
 
-/// The init wire sequence for `ForgeAxePsuDescriptor::DEFAULT`, mirroring
+/// The init wire sequence for `CONFIG`, mirroring
 /// `tests/tps53647.rs::init_transactions`.
 fn init_transactions() -> Vec<Transaction> {
     use crate::tps53647::{
-        CLEAR_FAULTS, OT_FAULT_LIMIT, OT_WARN_LIMIT, Tps53647Config, VIN_OV_FAULT_LIMIT,
-        VOUT_COMMAND, VOUT_MAX, VOUT_MODE, VOUT_MODE_VID_VR120, encode_vid,
+        CLEAR_FAULTS, OT_FAULT_LIMIT, OT_WARN_LIMIT, VIN_OV_FAULT_LIMIT, VOUT_COMMAND, VOUT_MAX,
+        VOUT_MODE, VOUT_MODE_VID_VR120, encode_vid,
     };
-    let config = Tps53647Config::DEFAULT;
-    let vout_max = u16::from(encode_vid(config.voltage_max)).to_le_bytes();
+    let config = CONFIG.tps;
+    let vout_max = u16::from(encode_vid(&config, config.voltage_max)).to_le_bytes();
     let ot_fault = crate::sic45x::encode_temp(config.ot_fault).to_le_bytes();
     let ot_warn = crate::sic45x::encode_temp(config.ot_warn).to_le_bytes();
     let vin_ov = crate::tps53647::encode_vin_ov(config.vin_ov_fault).to_le_bytes();
-    let vout_cmd = u16::from(encode_vid(config.initial_voltage)).to_le_bytes();
+    let vout_cmd = u16::from(encode_vid(&config, config.initial_voltage)).to_le_bytes();
     vec![
         Transaction::write_read(config.address, vec![VOUT_MODE], vec![VOUT_MODE_VID_VR120]),
         Transaction::write(config.address, vec![VOUT_MAX, vout_max[0], vout_max[1]]),
@@ -71,8 +82,8 @@ fn init_transactions() -> Vec<Transaction> {
 
 #[test]
 fn first_call_runs_init_then_the_operation() {
-    use crate::tps53647::{READ_POUT, Tps53647Config};
-    let address = Tps53647Config::DEFAULT.address;
+    use crate::tps53647::READ_POUT;
+    let address = CONFIG.tps.address;
     // linear11 exponent 0, mantissa 50 -> 50 W.
     let raw = 50u16.to_le_bytes();
     let mut transactions = init_transactions();
@@ -98,7 +109,7 @@ fn first_call_runs_init_then_the_operation() {
 
 #[test]
 fn temperature_is_read_while_the_regulator_is_down() {
-    let config = ForgeAxePsuDescriptor::DEFAULT;
+    let config = CONFIG;
     // The read stands alone on the bus, with no init of the regulator
     // before it.
     let expectations = [Transaction::write_read(
@@ -134,20 +145,16 @@ fn terminated_psu_rejects_operations() {
 
 #[test]
 fn heartbeat_pulses_only_an_initialized_supply() {
-    use crate::tps53647::{READ_POUT, Tps53647Config};
+    use crate::tps53647::READ_POUT;
     let raw = 50u16.to_le_bytes();
     let mut transactions = init_transactions();
     transactions.push(Transaction::write_read(
-        Tps53647Config::DEFAULT.address,
+        CONFIG.tps.address,
         vec![READ_POUT],
         vec![raw[0], raw[1]],
     ));
     transactions.extend(pulse_transactions());
     let (psu, mut bus) = make_handle(Mock::new(&transactions));
-    assert_eq!(
-        run(psu.heartbeat_interval()),
-        Some(ForgeAxePsuDescriptor::DEFAULT.heartbeat_interval)
-    );
     // Before init the heartbeat reaches no register.
     run(psu.heartbeat()).expect("heartbeat should succeed");
     run(psu.read_output_power()).expect("read should succeed");
@@ -160,10 +167,10 @@ rusty_fork_test! {
     // clock: another test moving it would end the wait.
     #[test]
     fn gated_enable_raises_pwr_en_only_after_a_heartbeat() {
-        use crate::tps53647::{CLEAR_FAULTS, OPERATION, STATUS_BYTE, Tps53647Config};
+        use crate::tps53647::{CLEAR_FAULTS, OPERATION, STATUS_BYTE};
         use crate::{GatedPsu, InnerGate};
         use embedded_hal_mock::eh1::digital::{Mock as Pin, State, Transaction as PinTransaction};
-        let address = Tps53647Config::DEFAULT.address;
+        let address = CONFIG.tps.address;
         let mut transactions = init_transactions();
         transactions.push(Transaction::write_read(
             address,
@@ -198,8 +205,8 @@ rusty_fork_test! {
 
 #[test]
 fn terminate_disables_an_initialized_rail_once() {
-    use crate::tps53647::{OPERATION, READ_VOUT, Tps53647Config};
-    let address = Tps53647Config::DEFAULT.address;
+    use crate::tps53647::{OPERATION, READ_VOUT};
+    let address = CONFIG.tps.address;
     let vid = 0xBFu8;
     let mut transactions = init_transactions();
     transactions.extend([
@@ -222,4 +229,12 @@ fn voltage_source_is_the_supply_and_there_is_no_second_one() {
     assert_eq!(psu.voltage_source(), crate::VoltageSource::Psu);
     assert!(run(psu.read_secondary_voltage()).is_none());
     bus.done();
+}
+
+#[test]
+fn regulator_takes_its_table_and_its_limits_from_the_descriptor() {
+    let tps = FAPS0001_PSU.builder.config(&FAPS0001_PSU).tps;
+    assert_eq!(tps.voltage_min, FAPS0001_PSU.voltage.start);
+    assert_eq!(tps.voltage_max, FAPS0001_PSU.voltage.last);
+    assert_eq!(tps.voltage_step, FAPS0001_PSU.voltage_step);
 }

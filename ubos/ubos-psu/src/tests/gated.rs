@@ -39,8 +39,6 @@ const INPUT_POWER: Power = Power::from_mw(40_000);
 const OUTPUT_POWER: Power = Power::from_mw(36_000);
 const OUTPUT_VOLTAGE: Voltage = Voltage::from_mv(1190);
 const FEEDBACK_VOLTAGE: Voltage = Voltage::from_mv(1185);
-const HEARTBEAT: Duration = Duration::from_secs(1);
-
 /// An enable line that logs each level written to it.
 struct Line {
     log: Log,
@@ -143,9 +141,6 @@ impl PsuDriver for Inner {
         let mut model = ModelString::new();
         let _ = model.push_str("fake");
         Some(model)
-    }
-    async fn heartbeat_interval(&self) -> Option<Duration> {
-        Some(HEARTBEAT)
     }
     async fn heartbeat(&self) -> Result<(), Error<Infallible>> {
         self.call("heartbeat", ())
@@ -351,7 +346,6 @@ fn every_other_call_reaches_the_inner_supply_unchanged() {
     assert_eq!(psu.voltage_source(), VoltageSource::Feedback);
     assert!(psu.read_status().block_on_mock().is_ok());
     assert_eq!(psu.model().block_on_mock().as_deref(), Some("fake"));
-    assert_eq!(psu.heartbeat_interval().block_on_mock(), Some(HEARTBEAT));
     assert!(psu.heartbeat().block_on_mock().is_ok());
 
     assert_eq!(

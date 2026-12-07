@@ -25,7 +25,7 @@
 use ubos_asic::bm13xx::registers::PllParameterReg;
 use ubos_core::units::{Frequency, Hashrate, Voltage};
 use ubos_machine::BMM101_HASHBOARD;
-use ubos_psu::BmmPsuDescriptor;
+use ubos_psu::BMM_PSU;
 
 use super::FixedTarget;
 use super::FixedTuner;
@@ -71,17 +71,17 @@ fn walk_steps(from: FixedTarget, target: FixedTarget) -> heapless::Vec<(u32, u32
 #[test]
 fn open_core_voltage_fits_default_psu_range() {
     // Gates the BMM101_HASHBOARD descriptor's `max_psu_voltage` mirror against
-    // the actual PSU range the firmware configures. The clamp inside
+    // the range of the PSU descriptor. The clamp inside
     // `max_rail_voltage` only hides a descriptor / PSU range mismatch;
     // this test surfaces it.
     let open_core = BMM101_HASHBOARD.max_rail_voltage();
-    let range = BmmPsuDescriptor::DEFAULT.dcdc.voltage_range;
+    let range = BMM_PSU.voltage;
     assert!(
-        range.voltage_to_dac(open_core).is_some(),
+        range.start <= open_core && open_core <= range.last,
         "open core {} mV is outside PSU range [{}, {}] mV",
         open_core.mv(),
-        range.start().mv(),
-        range.end().mv(),
+        range.start.mv(),
+        range.last.mv(),
     );
 }
 

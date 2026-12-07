@@ -23,7 +23,9 @@
 //! Linux (via `embedded-i2c-unix`) and on rp2040/rp2350 (via
 //! `embassy-rp::i2c`).
 //!
-//! A board builds one [`PowerSupply`] over its driver and spawns
+//! A [`PsuDescriptor`] says what a supply can do and names the builder
+//! of its driver. A board builds the driver through that builder, one
+//! [`PowerSupply`] over the driver, and spawns
 //! [`PowerSupply::run`] with the [`Runner`] that [`Handle::take`]
 //! returns; every other task reaches the PSU through a copy of the
 //! [`Handle`].
@@ -46,7 +48,7 @@ pub mod bmm;
 #[cfg(test)]
 #[path = "tests/clock.rs"]
 mod clock;
-pub mod config;
+mod descriptor;
 mod error;
 pub mod forge_axe;
 pub mod gated;
@@ -62,12 +64,12 @@ mod tmp102;
 pub mod tps53647;
 pub mod tps6287x;
 
-pub use bfm::{BfmDevice, BfmPsuDescriptor, BfmPsuDriver, BfmShared};
-pub use bmm::{BmmDevice, BmmPsuDriver, BmmShared};
-pub use config::BmmPsuDescriptor;
+pub use bfm::{BFM_PSU, BfmPsu, BfmPsuDriver};
+pub use bmm::{BMM_PSU, BmmPsu, BmmPsuDriver};
+pub use descriptor::{PsuBuilder, PsuDescriptor};
 pub use error::{CommandError, Error, PsuFailure};
-pub use forge_axe::{ForgeAxeDevice, ForgeAxePsuDescriptor, ForgeAxePsuDriver, ForgeAxeShared};
-pub use gated::{GatedPsu, InnerGate};
+pub use forge_axe::{FAPS0001_PSU, ForgeAxePsu, ForgeAxePsuDriver};
+pub use gated::{GatedPsu, InnerGate, NoPin};
 pub use psu::{MODEL_LEN, ModelString, PsuDriver, StatusHold, VoltageSource};
 pub use state::{Device, RawMutex, Ready, Shared, State};
 pub use status::{FaultKind, StatusFlags};

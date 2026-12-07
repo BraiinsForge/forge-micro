@@ -26,20 +26,30 @@ fn run<F: core::future::Future>(future: F) -> F::Output {
     future.block_on_mock()
 }
 
+/// The config of a regulator that takes the whole `VR12.0` table: `01h` is
+/// 250 mV, each code adds 5 mV, and `FFh` is 1520 mV.
+const CONFIG: Tps53647Config = Tps53647Config::new(
+    core::range::RangeInclusive {
+        start: Voltage::from_mv(250),
+        last: Voltage::from_mv(1520),
+    },
+    Voltage::from_mv(5),
+);
+
 #[test]
 fn vid_codec_round_trips_the_vr120_table() {
     // VID table anchors: 01h = 250 mV, floor + 5 mV per step, FFh = 1520 mV.
-    assert_eq!(encode_vid(Voltage::from_mv(250)), 0x01);
-    assert_eq!(encode_vid(Voltage::from_mv(1200)), 0xBF);
-    assert_eq!(encode_vid(Voltage::from_mv(1520)), 0xFF);
-    assert_eq!(Voltage::from(RawVid(0x01)), Voltage::from_mv(250));
-    assert_eq!(Voltage::from(RawVid(0xBF)), Voltage::from_mv(1200));
-    assert_eq!(Voltage::from(RawVid(0xFF)), Voltage::from_mv(1520));
+    assert_eq!(encode_vid(&CONFIG, Voltage::from_mv(250)), 0x01);
+    assert_eq!(encode_vid(&CONFIG, Voltage::from_mv(1200)), 0xBF);
+    assert_eq!(encode_vid(&CONFIG, Voltage::from_mv(1520)), 0xFF);
+    assert_eq!(RawVid(0x01).voltage(&CONFIG), Voltage::from_mv(250));
+    assert_eq!(RawVid(0xBF).voltage(&CONFIG), Voltage::from_mv(1200));
+    assert_eq!(RawVid(0xFF).voltage(&CONFIG), Voltage::from_mv(1520));
     // VID 0 means "off", not a voltage.
-    assert_eq!(Voltage::from(RawVid(0x00)), Voltage::from_mv(0));
+    assert_eq!(RawVid(0x00).voltage(&CONFIG), Voltage::from_mv(0));
     // Off-grid values round to the nearest 5 mV step.
-    assert_eq!(encode_vid(Voltage::from_mv(1202)), 0xBF);
-    assert_eq!(encode_vid(Voltage::from_mv(1203)), 0xC0);
+    assert_eq!(encode_vid(&CONFIG, Voltage::from_mv(1202)), 0xBF);
+    assert_eq!(encode_vid(&CONFIG, Voltage::from_mv(1203)), 0xC0);
 }
 
 #[test]
@@ -59,11 +69,11 @@ fn status_decode_maps_the_pmbus_fault_bits() {
 
 /// Build the init wire sequence for a `Tps53647Config`.
 fn init_transactions(config: &Tps53647Config) -> Vec<Transaction> {
-    let vout_max = u16::from(encode_vid(config.voltage_max)).to_le_bytes();
+    let vout_max = u16::from(encode_vid(config, config.voltage_max)).to_le_bytes();
     let ot_fault = crate::sic45x::encode_temp(config.ot_fault).to_le_bytes();
     let ot_warn = crate::sic45x::encode_temp(config.ot_warn).to_le_bytes();
     let vin_ov = encode_vin_ov(config.vin_ov_fault).to_le_bytes();
-    let vout_cmd = u16::from(encode_vid(config.initial_voltage)).to_le_bytes();
+    let vout_cmd = u16::from(encode_vid(config, config.initial_voltage)).to_le_bytes();
     let mut transactions = vec![Transaction::write_read(
         config.address,
         vec![VOUT_MODE],
@@ -103,7 +113,7 @@ fn phases_transactions(address: u8, phases: Phases, readback: u8) -> [Transactio
 
 #[test]
 fn init_programs_limits_and_initial_voltage() {
-    let config = Tps53647Config::DEFAULT;
+    let config = CONFIG;
     let mut bus = Mock::new(&init_transactions(&config));
     run(init(&mut bus, &config)).expect("init should succeed");
     bus.done();
@@ -113,7 +123,7 @@ fn init_programs_limits_and_initial_voltage() {
 fn init_programs_the_phase_count() {
     let config = Tps53647Config {
         phases: Some(Phases::Three),
-        ..Tps53647Config::DEFAULT
+        ..CONFIG
     };
     let mut bus = Mock::new(&init_transactions(&config));
     run(init(&mut bus, &config)).expect("init should succeed");
@@ -124,7 +134,7 @@ fn init_programs_the_phase_count() {
 fn init_rejects_a_phase_count_the_pinstraps_do_not_populate() {
     let config = Tps53647Config {
         phases: Some(Phases::Three),
-        ..Tps53647Config::DEFAULT
+        ..CONFIG
     };
     // 0x01 = two phases: the device kept its pinstrapped count.
     let mut transactions = vec![Transaction::write_read(
@@ -141,7 +151,7 @@ fn init_rejects_a_phase_count_the_pinstraps_do_not_populate() {
 
 #[test]
 fn init_rejects_a_non_vr120_vout_mode() {
-    let config = Tps53647Config::DEFAULT;
+    let config = CONFIG;
     // 0x22 = VID mode but the VR12.5 table: the strap disagrees with
     // the driver's VID encoding, so no voltage may be commanded.
     let mut bus = Mock::new(&[Transaction::write_read(
@@ -156,7 +166,7 @@ fn init_rejects_a_non_vr120_vout_mode() {
 
 #[test]
 fn enable_sets_the_operation_on_bit_and_clears_faults() {
-    let config = Tps53647Config::DEFAULT;
+    let config = CONFIG;
     let mut bus = Mock::new(&[
         Transaction::write_read(config.address, vec![OPERATION], vec![0x00]),
         Transaction::write(config.address, vec![OPERATION, 0x80]),
@@ -168,7 +178,7 @@ fn enable_sets_the_operation_on_bit_and_clears_faults() {
 
 #[test]
 fn disable_clears_the_operation_on_bit() {
-    let config = Tps53647Config::DEFAULT;
+    let config = CONFIG;
     let mut bus = Mock::new(&[
         Transaction::write_read(config.address, vec![OPERATION], vec![0x80]),
         Transaction::write(config.address, vec![OPERATION, 0x00]),
@@ -179,7 +189,7 @@ fn disable_clears_the_operation_on_bit() {
 
 #[test]
 fn set_voltage_writes_the_vid_and_rejects_out_of_range() {
-    let config = Tps53647Config::DEFAULT;
+    let config = CONFIG;
     let mut bus = Mock::new(&[Transaction::write(
         config.address,
         vec![VOUT_COMMAND, 0xBF, 0x00],
@@ -204,7 +214,7 @@ fn set_voltage_writes_the_vid_and_rejects_out_of_range() {
 
 #[test]
 fn read_vout_decodes_the_vid_word() {
-    let config = Tps53647Config::DEFAULT;
+    let config = CONFIG;
     let mut bus = Mock::new(&[Transaction::write_read(
         config.address,
         vec![READ_VOUT],
@@ -217,7 +227,7 @@ fn read_vout_decodes_the_vid_word() {
 
 #[test]
 fn read_pout_decodes_linear11_to_milliwatts() {
-    let config = Tps53647Config::DEFAULT;
+    let config = CONFIG;
     // linear11: exponent 0 (upper 5 bits zero), mantissa 100 -> 100 W.
     let raw = 100u16.to_le_bytes();
     let mut bus = Mock::new(&[Transaction::write_read(
@@ -232,7 +242,7 @@ fn read_pout_decodes_linear11_to_milliwatts() {
 
 #[test]
 fn read_pin_decodes_linear11_to_milliwatts() {
-    let config = Tps53647Config::DEFAULT;
+    let config = CONFIG;
     // linear11: exponent -2 (0x1E in the top 5 bits), mantissa 402
     // -> 100.5 W.
     let raw = ((0x1Eu16 << 11) | 0x192).to_le_bytes();

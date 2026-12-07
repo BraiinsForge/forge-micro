@@ -36,14 +36,17 @@
 //! | [`PlatformDescriptor`] | this crate | [`RP2040`], [`RP2350`], [`ESP32S3`] |
 //! | [`ControlBoardDescriptor`] | this crate | `CONTROL_BOARD_*` |
 //! | [`MachineDescriptor`] | this crate | `MINIMINER_*`, [`HASHNODE`] |
+//! | [`ubos_psu::PsuDescriptor`] | `ubos-psu` | [`ubos_psu::BMM_PSU`], [`ubos_psu::BFM_PSU`], and the one that [`forge_axe::forge_axe_psu`] returns for the PSU an EEPROM names |
 //! | [`ubos_asic::ChipDescriptor`] | `ubos-asic` | one for each chip model, from [`ubos_asic::Chip::chip_descriptor`] |
-//! | [`ubos_psu::BmmPsuDescriptor`], [`ubos_psu::BfmPsuDescriptor`], [`ubos_psu::ForgeAxePsuDescriptor`] | `ubos-psu` | the `DEFAULT` of each |
 //! | [`ubos_temperature::SensorDescriptor`] | `ubos-temperature` | none: the `temp` field of a hashboard lists the sensors |
 //!
-//! A chip, a PSU and a sensor each have a driver, and the descriptor is
-//! the input of that driver, so it lives in the driver crate. A
-//! hashboard, a control board and a platform are parts of a machine with
-//! no driver of their own, so they live here. This crate depends on the
+//! A chip, a sensor and a PSU each have a driver, and the descriptor is
+//! the input of that driver, so it lives in the driver crate. The
+//! descriptor of a PSU also names the builder of its driver, which is the
+//! type parameter of a [`MachineDescriptor`], so a firmware builds the
+//! driver that its machine names and no other. A hashboard, a control
+//! board and a platform are parts of a machine with no driver of their
+//! own, so they live here. This crate depends on the
 //! driver crates, so a chip driver cannot name a hashboard, and it takes
 //! a [`ubos_asic::ChainTopology`] in its place.
 //!

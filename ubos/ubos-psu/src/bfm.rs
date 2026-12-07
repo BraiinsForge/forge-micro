@@ -23,20 +23,100 @@
 
 use core::fmt::Write as _;
 use core::marker::PhantomData;
+use core::range::RangeInclusive;
 
+use embedded_hal::digital::OutputPin;
 use embedded_hal_async::i2c::{I2c, SevenBitAddress};
-use ubos_core::units::{Current, Power, Voltage};
+use ubos_core::units::{Current, Power, Temperature, Voltage};
 
+use crate::gated::{GatedPsu, InnerGate, NoPin};
+use crate::sic45x::{LoopScale, Sic45xConfig};
 use crate::state::{Device, Shared};
-use crate::{Error, ModelString, PsuDriver, VoltageSource, ina230, sic45x};
+use crate::{
+    Error, ModelString, PsuBuilder, PsuDescriptor, PsuDriver, VoltageSource, ina230, sic45x,
+};
 
 #[cfg(test)]
 #[path = "tests/bfm.rs"]
 mod tests;
 
+/// The power stage of the Hashnode, as the descriptor of a machine names
+/// it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BfmPsu;
+
+/// What the BFM power stage can do. The step is that of the output word
+/// of its converter, to the nearest millivolt.
+pub const BFM_PSU: PsuDescriptor<BfmPsu> = PsuDescriptor {
+    voltage: RangeInclusive {
+        start: Voltage::from_mv(400),
+        last: Voltage::from_mv(4800),
+    },
+    voltage_step: Voltage::from_mv(2),
+    input_power: None,
+    heartbeat_period: None,
+    builder: BfmPsu,
+};
+
+/// The config of the driver on the Hashnode, whose rail has four voltage
+/// domains and tops at 4.8 V. The driver refuses a voltage outside
+/// `voltage`.
+///
+/// The 3.3 V to 5.0 V VOUT range selects register `0xE802`, whose
+/// LINEAR11 decode is 0.25, so `loop_scale` is `Scale0_25`.
+const fn hashnode_config(voltage: RangeInclusive<Voltage>) -> BfmPsuConfig {
+    BfmPsuConfig {
+        sic: Sic45xConfig {
+            address: 0x10,
+            // Idle at the pre-open-core floor. The tuner programs the
+            // operating voltage before enumerating the chips.
+            initial_voltage: Voltage::from_mv(600),
+            loop_scale: LoopScale::Scale0_25,
+            // Headroom above the 4.8 V operating ceiling.
+            vout_ov_fault: Voltage::from_mv(5000),
+            vout_uv_fault: Voltage::from_mv(700),
+            vin_ov_fault: Voltage::from_mv(22_000),
+            vin_uv_warn: Voltage::from_mv(9_000),
+            // Under the regulator's own 40 A limit, to protect the chips.
+            // The highest output current measured on this board was
+            // 25.9 A.
+            iout_oc_fault: Current::from_ma(28_000),
+            iout_oc_warn: Current::from_ma(26_000),
+            // Warning only, because the device has no input-current fault
+            // trip. The highest input current measured was 16 A.
+            iin_oc_warn: Current::from_ma(16_000),
+            ot_fault: Temperature::from_celsius(115),
+            ot_warn: Temperature::from_celsius(95),
+            power_good_on: Voltage::from_mv(1080),
+            power_good_off: Voltage::from_mv(1020),
+            voltage_min: voltage.start,
+            voltage_max: voltage.last,
+        },
+        ..BfmPsuConfig::DEFAULT
+    }
+}
+
+impl<I: I2c + 'static, EN: OutputPin> PsuBuilder<(I, EN)> for BfmPsu {
+    type Driver = GatedPsu<BfmPsuDriver<I>, EN, NoPin, 1>;
+
+    /// The converter is gated by its `SIC_EN` pin alone, because it
+    /// rejects the `PMBus` `OPERATION` register, so the driver is built
+    /// with no settle delay, no power-good input and no inner enable.
+    /// The pin arrives driven low.
+    fn build(self, descriptor: &PsuDescriptor<Self>, (i2c, enable): (I, EN)) -> Self::Driver {
+        GatedPsu::new(
+            BfmPsuDriver::new(i2c, hashnode_config(descriptor.voltage)),
+            [enable],
+            None,
+            None,
+            InnerGate::PinsOnly,
+        )
+    }
+}
+
 /// Runtime configuration for `BfmPsuDriver`.
 #[derive(Clone, Copy, Debug)]
-pub struct BfmPsuDescriptor {
+struct BfmPsuConfig {
     /// `SIC45x` `PMBus` converter configuration.
     pub sic: crate::sic45x::Sic45xConfig,
     /// INA230 7-bit I2C address. The hardware answers on 0x43 regardless
@@ -48,7 +128,7 @@ pub struct BfmPsuDescriptor {
     pub ina_shunt_microohm: u32,
 }
 
-impl BfmPsuDescriptor {
+impl BfmPsuConfig {
     /// Default configuration for the BOS Hashnode board.
     pub const DEFAULT: Self = Self {
         sic: crate::sic45x::Sic45xConfig::DEFAULT,
@@ -61,18 +141,18 @@ impl BfmPsuDescriptor {
 /// The BFM power stage as a [`Device`]. A marker type: it names the bus
 /// and the config the guarded state is built from, and carries the init
 /// sequence. Nothing constructs it.
-pub struct BfmDevice<I>(PhantomData<I>);
+struct BfmDevice<I>(PhantomData<I>);
 
 impl<I: I2c> Device for BfmDevice<I> {
     type Bus = I;
-    type Config = BfmPsuDescriptor;
+    type Config = BfmPsuConfig;
     type BusError = I::Error;
 
     /// Initialization sequence for the BFM power stage: INA230 monitor,
     /// then the `SIC45x` converter.
     async fn init(
         i2c: &mut I,
-        config: &mut BfmPsuDescriptor,
+        config: &mut BfmPsuConfig,
     ) -> Result<Option<ModelString>, Error<I::Error>> {
         // The INA230's VS pin is powered from the SIC output rail, so
         // during init it sits below its ~2.7 V operating voltage and
@@ -106,7 +186,7 @@ impl<I: I2c> Device for BfmDevice<I> {
 
 /// The lock, the termination flag and the guarded state of a
 /// [`BfmPsuDriver`], which owns it.
-pub type BfmShared<I> = Shared<BfmDevice<I>>;
+type BfmShared<I> = Shared<BfmDevice<I>>;
 
 /// The driver of the BFM PSU, over the bus it reaches the power stage by.
 pub struct BfmPsuDriver<I: I2c + 'static> {
@@ -114,7 +194,7 @@ pub struct BfmPsuDriver<I: I2c + 'static> {
 }
 
 impl<I: I2c + 'static> BfmPsuDriver<I> {
-    pub fn new(i2c: I, config: BfmPsuDescriptor) -> Self {
+    fn new(i2c: I, config: BfmPsuConfig) -> Self {
         Self {
             shared: BfmShared::new(i2c, config),
         }

@@ -65,7 +65,7 @@ use ubos_machine::forge_axe::{
     forge_axe_control_board, forge_axe_hashboard, forge_axe_psu,
 };
 use ubos_machine::{ControlBoardDescriptor, MachineDescriptor};
-use ubos_psu::ForgeAxePsuDescriptor;
+use ubos_psu::ForgeAxePsu;
 use ubos_rp::i2c;
 use ubos_rp::rgb::Ws2812Ring;
 
@@ -239,15 +239,12 @@ fn main() -> ! {
 }
 
 /// Read the EEPROMs and return the machine descriptor composed of the
-/// boards they specify, and the MAC address of the control board when its
-/// EEPROM holds a valid one. Publishes the brand and device names that
-/// the control-board EEPROM holds.
+/// boards they specify, and the MAC address of the control board when
+/// its EEPROM holds a valid one. Publishes the brand and device names
+/// that the control-board EEPROM holds.
 async fn read_machine(
     bus: &'static i2c::Bus,
-) -> Option<(
-    MachineDescriptor<ForgeAxePsuDescriptor>,
-    Option<EthernetAddress>,
-)> {
+) -> Option<(MachineDescriptor<ForgeAxePsu>, Option<EthernetAddress>)> {
     let mut device = I2cDevice::new(bus);
     let mut raw = [[0; RECORD_LEN]; 4];
     let [hashboard, psu, control_board, front_panel] = &mut raw;
@@ -461,7 +458,14 @@ async fn boot(spawner: Spawner) {
         return;
     };
 
-    let psu = psu::init(bus, machine.psu, pwr_en, Input::new(hw.vr_rdy, Pull::None));
+    let psu = psu::init(
+        &machine.psu,
+        (
+            I2cDevice::new(bus),
+            pwr_en,
+            Input::new(hw.vr_rdy, Pull::None),
+        ),
+    );
     spawner.spawn(unwrap!(psu::psu_task(psu, runners.psu, handles.thermal)));
 
     let reset = mining::BoardResetPin::new(hb_rst);

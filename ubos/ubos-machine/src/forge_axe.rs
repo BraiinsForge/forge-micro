@@ -31,8 +31,7 @@
 use crate::HashboardDescriptor;
 use ubos_core::units::Frequency;
 use ubos_eeprom::forge::{self, ControlBoardEeprom, HardwareType, Record};
-use ubos_psu::ForgeAxePsuDescriptor;
-use ubos_psu::tps53647::{Phases, Tps53647Config};
+use ubos_psu::{FAPS0001_PSU, ForgeAxePsu, PsuDescriptor};
 use ubos_temperature::SensorDescriptor;
 
 use crate::control_board::{CONTROL_BOARD_FORGE_AXE, ControlBoardDescriptor, HttpPoolSizes};
@@ -91,32 +90,17 @@ pub fn forge_axe_hashboard<'a>(record: &Record<'a>) -> Result<HashboardDescripto
     Ok(hashboard)
 }
 
-/// TPS53647 configuration for the Forge Axe 1.2 V rail. The `PMBus`
-/// address is the ADDR-TRISE strap candidate, pending hardware
-/// confirmation.
-const FORGE_AXE_TPS: Tps53647Config = Tps53647Config {
-    // Single-sourced for the reason given in `HASHNODE_SIC` of `machine`.
-    voltage_max: crate::FORGE_AXE_HASHBOARD.max_psu_voltage,
-    // The board populates three power stages.
-    phases: Some(Phases::Three),
-    ..Tps53647Config::DEFAULT
-};
-
-/// The config of the driver of the Forge Axe PSU.
-pub(crate) const FORGE_AXE_PSU: ForgeAxePsuDescriptor = ForgeAxePsuDescriptor {
-    tps: FORGE_AXE_TPS,
-    ..ForgeAxePsuDescriptor::DEFAULT
-};
-
-/// The config of the driver of the Forge Axe PSU that `record` names.
+/// The descriptor of the Forge Axe PSU that `record` names.
 ///
 /// # Errors
 ///
 /// Returns a [`BoardError`] when `record` is not of a PSU, names no known
 /// PSU, or holds data in its reserved bytes.
-pub fn forge_axe_psu<'a>(record: &Record<'a>) -> Result<ForgeAxePsuDescriptor, BoardError<'a>> {
+pub fn forge_axe_psu<'a>(
+    record: &Record<'a>,
+) -> Result<PsuDescriptor<ForgeAxePsu>, BoardError<'a>> {
     let psu = match hw_version(record, HardwareType::Psu)? {
-        "FAPS0001" => FORGE_AXE_PSU,
+        "FAPS0001" => FAPS0001_PSU,
         unknown => return Err(BoardError::HwVersion(unknown)),
     };
     erased(record)?;
@@ -200,13 +184,13 @@ pub const FORGE_AXE_PSU_BUS_FREQUENCY: Frequency = crate::STANDARD_BUS_FREQUENCY
 // NOTE: the list names every hashboard that the lookup gives.
 pub const FORGE_AXE_MAX_SENSORS: usize = most_sensors(&[crate::FORGE_AXE_HASHBOARD.temp]);
 
-impl MachineDescriptor<ForgeAxePsuDescriptor> {
+impl MachineDescriptor<ForgeAxePsu> {
     /// Compose the Forge Axe of its control board, hashboard and PSU.
     #[must_use]
     pub const fn forge_axe(
         control_board: ControlBoardDescriptor,
         hashboard: HashboardDescriptor,
-        psu: ForgeAxePsuDescriptor,
+        psu: PsuDescriptor<ForgeAxePsu>,
     ) -> Self {
         Self {
             model: "Forge Axe",

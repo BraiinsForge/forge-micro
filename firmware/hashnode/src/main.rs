@@ -330,7 +330,13 @@ async fn boot(spawner: Spawner) {
     }
 
     // SIC_EN starts low; the rail stays off until the miner task enables it.
-    let psu = psu::init(bus, Output::new(hw.sic_en, Level::Low));
+    let psu = psu::init(
+        &config::MACHINE.psu,
+        (
+            embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice::new(bus),
+            Output::new(hw.sic_en, Level::Low),
+        ),
+    );
     spawner.spawn(unwrap!(psu::psu_task(psu, runners.psu, handles.thermal)));
 
     let reset = mining::BoardResetPin::new(Output::new(hw.hb_rst, Level::Low));

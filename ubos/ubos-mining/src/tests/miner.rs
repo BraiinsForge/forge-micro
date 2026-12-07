@@ -868,7 +868,16 @@ fn test_psu(driver: TestPsu) -> (&'static TestPsu, &'static TestSupply) {
     let driver: &'static TestPsu = std::boxed::Box::leak(std::boxed::Box::new(driver));
     let (runner, handle) = ubos_psu::Handle::take();
     let psu = std::boxed::Box::leak(std::boxed::Box::new(TestSupply {
-        supply: PowerSupply::new(driver),
+        supply: PowerSupply::new(
+            driver,
+            &ubos_psu::PsuDescriptor {
+                voltage: (Voltage::from_mv(0)..=Voltage::from_mv(u32::MAX)).into(),
+                voltage_step: Voltage::from_mv(1),
+                input_power: None,
+                heartbeat_period: None,
+                builder: (),
+            },
+        ),
         handle,
         runner: RefCell::new(runner),
     }));

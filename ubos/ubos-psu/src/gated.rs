@@ -45,6 +45,24 @@ mod tests;
 /// executor, is the board's to document where it builds the driver.
 type PinCell<P> = BlockingMutex<NoopRawMutex, RefCell<P>>;
 
+/// The power-good input of a supply that has none. It has no value, so a
+/// [`GatedPsu`] of it holds no pin.
+pub enum NoPin {}
+
+impl embedded_hal::digital::ErrorType for NoPin {
+    type Error = core::convert::Infallible;
+}
+
+impl InputPin for NoPin {
+    fn is_high(&mut self) -> Result<bool, Self::Error> {
+        match *self {}
+    }
+
+    fn is_low(&mut self) -> Result<bool, Self::Error> {
+        match *self {}
+    }
+}
+
 /// Whether the inner device's own on and off commands are part of the
 /// sequence.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -204,10 +222,6 @@ where
 
     async fn model(&self) -> Option<ModelString> {
         self.inner.model().await
-    }
-
-    async fn heartbeat_interval(&self) -> Option<Duration> {
-        self.inner.heartbeat_interval().await
     }
 
     async fn heartbeat(&self) -> Result<(), Error<D::BusError>> {

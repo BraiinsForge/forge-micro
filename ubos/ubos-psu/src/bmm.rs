@@ -21,40 +21,112 @@
 
 use core::cell::Cell;
 use core::marker::PhantomData;
+use core::range::RangeInclusive;
 
 use embassy_sync::blocking_mutex::Mutex as BlockingMutex;
 use embassy_time::Duration;
-use embedded_hal_async::i2c::I2c;
+use embedded_hal_async::i2c::{I2c, SevenBitAddress};
 use portable_atomic::{AtomicBool, Ordering};
 use ubos_logging::info;
 
-use ubos_core::units::{Power, Voltage};
+use ubos_core::units::{Current, Power, Voltage};
 
 use crate::state::{Device, RawMutex, Shared};
+use crate::tps6287x::{SoftStartRampTime, Tps6287xConfig, VoltageRampSpeed, VoltageRange};
 use crate::{
-    BmmPsuDescriptor, Error, ModelString, PsuDriver, StatusFlags, StatusHold, VoltageSource,
-    heartbeat, ina230, tps6287x,
+    Error, ModelString, PsuBuilder, PsuDescriptor, PsuDriver, StatusFlags, StatusHold,
+    VoltageSource, heartbeat, ina230, tps6287x,
 };
 
 #[cfg(test)]
 #[path = "tests/bmm.rs"]
 mod tests;
 
+/// The power stage of the BMM101, which every miniminer carries, as the
+/// descriptor of a machine names it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BmmPsu;
+
+/// What the BMM power stage can do.
+pub const BMM_PSU: PsuDescriptor<BmmPsu> = PsuDescriptor {
+    voltage: RangeInclusive {
+        start: Voltage::from_mv(400),
+        last: Voltage::from_mv(1675),
+    },
+    voltage_step: Voltage::from_mv(5),
+    input_power: Some(RangeInclusive {
+        start: Power::from_mw(19_000),
+        last: Power::from_mw(67_000),
+    }),
+    heartbeat_period: Some(Duration::from_secs(5)),
+    builder: BmmPsu,
+};
+
+impl BmmPsu {
+    /// The config of the driver of a supply that `descriptor` describes.
+    /// The converter is set to the range of the descriptor, and a
+    /// descriptor that its register has no setting for is a bug.
+    const fn config(descriptor: &PsuDescriptor<Self>) -> BmmPsuConfig {
+        BmmPsuConfig {
+            dcdc: Tps6287xConfig {
+                address: 0x40,
+                initial_voltage: Voltage::from_mv(750),
+                voltage_range: VoltageRange::of(descriptor.voltage, descriptor.voltage_step)
+                    .expect("BUG: the converter has no setting for the range of the descriptor"),
+                ramp_speed: VoltageRampSpeed::VRamp1_25,
+                soft_start: SoftStartRampTime::SSTime1,
+            },
+            heartbeat_address: 0x08,
+            ina_input_address: 0x46,
+            ina_output_address: 0x43,
+            ina_input_max_current: Current::from_amps(6),
+            ina_output_max_current: Current::from_amps(30),
+            ina_input_shunt_microohm: 6_000,
+            ina_output_shunt_microohm: 1_960,
+        }
+    }
+}
+
+// A descriptor that the converter has no setting for stops the build.
+const _: BmmPsuConfig = BmmPsu::config(&BMM_PSU);
+
+impl<I: I2c + 'static> PsuBuilder<I> for BmmPsu {
+    type Driver = BmmPsuDriver<I>;
+
+    fn build(self, descriptor: &PsuDescriptor<Self>, i2c: I) -> Self::Driver {
+        BmmPsuDriver::new(i2c, Self::config(descriptor))
+    }
+}
+
+/// Runtime configuration for `BmmPsuDriver`, shared verbatim between the
+/// BMM100 and BMM101 boards.
+#[derive(Clone, Copy, Debug)]
+struct BmmPsuConfig {
+    dcdc: Tps6287xConfig,
+    heartbeat_address: SevenBitAddress,
+    ina_input_address: SevenBitAddress,
+    ina_output_address: SevenBitAddress,
+    ina_input_max_current: Current,
+    ina_output_max_current: Current,
+    ina_input_shunt_microohm: u32,
+    ina_output_shunt_microohm: u32,
+}
+
 /// The BMM power stage as a [`Device`]. A marker type: it names the bus
 /// and the config the guarded state is built from, and carries the init
 /// sequence. Nothing constructs it.
-pub struct BmmDevice<I>(PhantomData<I>);
+struct BmmDevice<I>(PhantomData<I>);
 
 impl<I: I2c> Device for BmmDevice<I> {
     type Bus = I;
-    type Config = BmmPsuDescriptor;
+    type Config = BmmPsuConfig;
     type BusError = I::Error;
 
     /// Initialization sequence for the BMM power stage: both INA230
     /// monitors and the `TPS6287x` converter.
     async fn init(
         i2c: &mut I,
-        config: &mut BmmPsuDescriptor,
+        config: &mut BmmPsuConfig,
     ) -> Result<Option<ModelString>, Error<I::Error>> {
         ina230::init(
             i2c,
@@ -79,7 +151,7 @@ impl<I: I2c> Device for BmmDevice<I> {
 
 /// The lock, the termination flag and the guarded state of a
 /// [`BmmPsuDriver`], which owns it.
-pub type BmmShared<I> = Shared<BmmDevice<I>>;
+type BmmShared<I> = Shared<BmmDevice<I>>;
 
 /// The driver of the BMM PSU, over the bus it reaches the power stage by.
 pub struct BmmPsuDriver<I: I2c + 'static> {
@@ -96,7 +168,7 @@ pub struct BmmPsuDriver<I: I2c + 'static> {
 }
 
 impl<I: I2c + 'static> BmmPsuDriver<I> {
-    pub fn new(i2c: I, config: BmmPsuDescriptor) -> Self {
+    fn new(i2c: I, config: BmmPsuConfig) -> Self {
         Self {
             shared: BmmShared::new(i2c, config),
             latched: BlockingMutex::new(Cell::new(StatusFlags::default())),
@@ -199,14 +271,6 @@ impl<I: I2c + 'static> PsuDriver for BmmPsuDriver<I> {
         StatusHold::OneRead
     }
 
-    async fn heartbeat_interval(&self) -> Option<Duration> {
-        Some(
-            self.shared
-                .with_config(|config| config.heartbeat_interval)
-                .await,
-        )
-    }
-
     /// Send a heartbeat to the `SLG46826G` if init has succeeded.
     ///
     /// A heartbeat keeps a running device alive, so it takes the lock
@@ -232,43 +296,4 @@ impl<I: I2c + 'static> PsuDriver for BmmPsuDriver<I> {
             let _ = tps6287x::disable(i2c, &config.dcdc).await;
         }
     }
-}
-
-/// The whole of a board's `psu` module where the power stage is a
-/// [`BmmPsuDriver`] on a shared I2C bus: the `'static` storage, the
-/// constructor, and the PSU task.
-///
-/// `init` answers the [`PowerSupply`](crate::PowerSupply) over the
-/// driver, whose handle every other task takes.
-///
-/// Takes the board's bus mutex type, the `I2cDevice` handle carved from
-/// it, and the machine descriptor's PSU entry. The board keeps those two
-/// aliases, because they name its own HAL I2C peripheral; everything
-/// built on top of them is the same on every board that has this power
-/// stage.
-///
-/// A board whose power stage is its own wrapper rather than a [`BmmPsuDriver`]
-/// keeps its module and invokes `ubos_psu::psu_task!` alone.
-#[macro_export]
-macro_rules! bmm_psu {
-    ($bus:ty, $device:ty, $descriptor:expr) => {
-        /// Concrete `BmmPsuDriver` for this board.
-        pub type BoardPsu = ubos_psu::BmmPsuDriver<$device>;
-
-        static DRIVER: static_cell::StaticCell<BoardPsu> = static_cell::StaticCell::new();
-        static PSU: static_cell::StaticCell<ubos_psu::PowerSupply<BoardPsu>> =
-            static_cell::StaticCell::new();
-
-        /// Construct the `BmmPsuDriver` over an `I2cDevice` carved from `bus`,
-        /// and the `PowerSupply` over it.
-        #[must_use]
-        pub fn init(bus: &'static $bus) -> &'static ubos_psu::PowerSupply<BoardPsu> {
-            let device = embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice::new(bus);
-            let driver: &'static BoardPsu =
-                DRIVER.init(ubos_psu::BmmPsuDriver::new(device, $descriptor));
-            PSU.init(ubos_psu::PowerSupply::new(driver))
-        }
-
-        ubos_psu::psu_task!(BoardPsu);
-    };
 }

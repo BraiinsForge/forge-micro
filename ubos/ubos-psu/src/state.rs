@@ -78,8 +78,8 @@ pub struct State<I, C> {
     /// The I2C bus the driver talks to the device over. A driver locks the
     /// enclosing mutex and reaches the bus through this field.
     pub i2c: I,
-    /// Driver-defined configuration or discovered device data. `BmmPsuDriver`
-    /// stores its `BmmPsuDescriptor`; another driver might store a
+    /// Driver-defined configuration or discovered device data. One driver
+    /// stores the addresses and limits of its parts; another might store a
     /// calibration constant it discovers during device identification.
     pub config: C,
     // Init gate. `pub(crate)` so [`Shared`]'s own methods reach it, and
@@ -283,9 +283,8 @@ impl<D: Device> Shared<D> {
 
     /// Read from the driver config under the lock, without running init.
     ///
-    /// The heartbeat needs its interval before the device is up, which
-    /// is the one read that neither [`Shared::acquire`] nor
-    /// [`Shared::initialized`] can serve.
+    /// A driver reads what it holds for a device that is not up, which
+    /// neither [`Shared::acquire`] nor [`Shared::initialized`] can serve.
     pub async fn with_config<T>(&self, read: impl FnOnce(&D::Config) -> T) -> T {
         read(&self.state.lock().await.config)
     }

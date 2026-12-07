@@ -110,14 +110,8 @@ pub trait PsuDriver {
     async fn model(&self) -> Option<ModelString> {
         None
     }
-    /// How often [`PsuDriver::heartbeat`] is due, or `None` for a supply with
-    /// no heartbeat, which is the default. [`crate::PowerSupply::run`]
-    /// asks once, before its first driver call.
-    async fn heartbeat_interval(&self) -> Option<embassy_time::Duration> {
-        None
-    }
     /// Send the supply its heartbeat. [`crate::PowerSupply::run`] calls it
-    /// every [`PsuDriver::heartbeat_interval`], so the PSU task stays the one
+    /// every [`crate::PsuDescriptor::heartbeat_period`], so the PSU task stays the one
     /// task that reaches the driver.
     async fn heartbeat(&self) -> Result<(), Error<Self::BusError>> {
         Ok(())

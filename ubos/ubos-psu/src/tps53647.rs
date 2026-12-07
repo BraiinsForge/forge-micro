@@ -28,6 +28,8 @@
 //! by reference rather than a method on a handle, for the same reason
 //! as [`crate::sic45x`]: see its module doc.
 
+use core::range::RangeInclusive;
+
 use embedded_hal_async::i2c::{I2c, SevenBitAddress};
 use ubos_core::units::{Power, Temperature, Voltage};
 
@@ -63,18 +65,13 @@ const OPERATION_ON: u8 = 1 << 7;
 /// VID encoding and no voltage may be commanded.
 pub(crate) const VOUT_MODE_VID_VR120: u8 = 0x21;
 
-/// VR12.0 VID table: code 01h is 250 mV, each step adds 5 mV, code
-/// 00h is "off".
-pub(crate) const VID_FLOOR_MILLIVOLTS: u32 = 250;
-pub(crate) const VID_STEP_MILLIVOLTS: u32 = 5;
-/// Highest voltage the 8-bit table expresses (code `FFh`).
-pub(crate) const VID_CEILING_MILLIVOLTS: u32 = 1520;
-
-/// Encode a voltage to the nearest VR12.0 VID code.
-/// Callers guarantee `VID_FLOOR_MILLIVOLTS ..= VID_CEILING_MILLIVOLTS`.
-pub(crate) const fn encode_vid(voltage: Voltage) -> u8 {
-    let steps =
-        (voltage.mv() - VID_FLOOR_MILLIVOLTS + VID_STEP_MILLIVOLTS / 2) / VID_STEP_MILLIVOLTS;
+/// Encode a voltage to the nearest VR12.0 VID code. Code 01h is the
+/// floor of the table, each code adds one step, and code 00h is "off".
+/// The config holds the floor and the step, which the descriptor of the
+/// supply states. Callers guarantee a voltage inside the table.
+pub(crate) const fn encode_vid(config: &Tps53647Config, voltage: Voltage) -> u8 {
+    let step = config.voltage_step.mv();
+    let steps = (voltage.mv() - config.voltage_min.mv() + step / 2) / step;
     (steps + 1) as u8
 }
 
@@ -82,14 +79,16 @@ pub(crate) const fn encode_vid(voltage: Voltage) -> u8 {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct RawVid(pub(crate) u8);
 
-/// Decode a VR12.0 VID code to a voltage. Code 0 is "off" and
-/// decodes to 0 mV.
-impl From<RawVid> for Voltage {
-    fn from(raw: RawVid) -> Self {
-        if raw.0 == 0 {
-            return Self::from_mv(0);
+impl RawVid {
+    /// Decode the code to a voltage on the table of `config`. Code 0 is
+    /// "off" and decodes to 0 mV.
+    pub(crate) fn voltage(self, config: &Tps53647Config) -> Voltage {
+        if self.0 == 0 {
+            return Voltage::from_mv(0);
         }
-        Self::from_mv(VID_FLOOR_MILLIVOLTS + (u32::from(raw.0) - 1) * VID_STEP_MILLIVOLTS)
+        Voltage::from_mv(
+            config.voltage_min.mv() + (u32::from(self.0) - 1) * config.voltage_step.mv(),
+        )
     }
 }
 
@@ -142,29 +141,37 @@ pub struct Tps53647Config {
     pub ot_fault: Temperature,
     /// Overtemperature warning threshold.
     pub ot_warn: Temperature,
-    /// Minimum voltage accepted by [`set_voltage`].
+    /// Minimum voltage accepted by [`set_voltage`], which is the floor
+    /// of the VID table.
     pub voltage_min: Voltage,
     /// Maximum voltage accepted by [`set_voltage`]; also programmed
     /// into `VOUT_MAX` so the device enforces it.
     pub voltage_max: Voltage,
+    /// The voltage that one code of the VID table adds.
+    pub voltage_step: Voltage,
     /// Phase count to program during init; `None` keeps the count the
     /// CSP pinstraps latched at power-up.
     pub phases: Option<Phases>,
 }
 
 impl Tps53647Config {
-    /// Default TPS53647 configuration. The address is the Forge Axe
-    /// ADDR-TRISE strap candidate, pending hardware confirmation.
-    pub const DEFAULT: Self = Self {
-        address: 0x71,
-        initial_voltage: Voltage::from_mv(VID_FLOOR_MILLIVOLTS),
-        vin_ov_fault: Voltage::from_mv(14_000),
-        ot_fault: Temperature::from_celsius(115),
-        ot_warn: Temperature::from_celsius(95),
-        voltage_min: Voltage::from_mv(VID_FLOOR_MILLIVOLTS),
-        voltage_max: Voltage::from_mv(VID_CEILING_MILLIVOLTS),
-        phases: None,
-    };
+    /// The TPS53647 configuration of a supply with the output range
+    /// `voltage` in steps of `step`, which starts at the floor of the
+    /// range. The address is the Forge Axe ADDR-TRISE strap candidate,
+    /// pending hardware confirmation.
+    pub const fn new(voltage: RangeInclusive<Voltage>, step: Voltage) -> Self {
+        Self {
+            address: 0x71,
+            initial_voltage: voltage.start,
+            vin_ov_fault: Voltage::from_mv(14_000),
+            ot_fault: Temperature::from_celsius(115),
+            ot_warn: Temperature::from_celsius(95),
+            voltage_min: voltage.start,
+            voltage_max: voltage.last,
+            voltage_step: step,
+            phases: None,
+        }
+    }
 }
 
 /// Verify the VID mode and program the phase count, limits and the
@@ -225,7 +232,7 @@ where
         i2c,
         address,
         VOUT_MAX,
-        u16::from(encode_vid(config.voltage_max)),
+        u16::from(encode_vid(config, config.voltage_max)),
     )
     .await?;
     // OT limits are linear11 with exponent 0: plain degrees Celsius.
@@ -255,7 +262,7 @@ where
         i2c,
         address,
         VOUT_COMMAND,
-        u16::from(encode_vid(config.initial_voltage)),
+        u16::from(encode_vid(config, config.initial_voltage)),
     )
     .await?;
 
@@ -327,9 +334,9 @@ where
     if voltage < config.voltage_min || voltage > config.voltage_max {
         return Err(Error::OutOfRange);
     }
-    let vid = encode_vid(voltage);
+    let vid = encode_vid(config, voltage);
     write_word(i2c, config.address, VOUT_COMMAND, u16::from(vid)).await?;
-    Ok(RawVid(vid).into())
+    Ok(RawVid(vid).voltage(config))
 }
 
 /// Read the measured output voltage.
@@ -347,7 +354,7 @@ where
     E: embedded_hal_async::i2c::Error,
 {
     let raw = read_word(i2c, config.address, READ_VOUT).await?;
-    Ok(RawVid(raw as u8).into())
+    Ok(RawVid(raw as u8).voltage(config))
 }
 
 /// Read the output power.

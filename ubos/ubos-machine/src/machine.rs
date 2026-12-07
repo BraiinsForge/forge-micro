@@ -20,9 +20,8 @@
 //! Machine composition: control board plus hashboard, PSU, and sensors.
 
 use crate::HashboardDescriptor;
-use ubos_core::units::{Current, Frequency, Power, Temperature, Voltage};
-use ubos_psu::sic45x::{LoopScale, Sic45xConfig};
-use ubos_psu::{BfmPsuDescriptor, BmmPsuDescriptor};
+use ubos_core::units::{Frequency, Power};
+use ubos_psu::{BFM_PSU, BMM_PSU, BfmPsu, BmmPsu, PsuDescriptor};
 
 use crate::control_board::{
     CONTROL_BOARD_BMM_ADAPTER, CONTROL_BOARD_ESP32S3, CONTROL_BOARD_HASHNODE, CONTROL_BOARD_RP2040,
@@ -72,12 +71,8 @@ impl PidTuning {
 /// serves it from the per-board `HashboardDescriptor::mining_info` const
 /// fn, which reads it from the hashboard descriptor so a second chip
 /// model reports its own values.
-///
-/// Generic over `Psu` because every board names its own concrete const,
-/// so the PSU family is fixed at compile time per board rather than
-/// needing a sum type unwrapped at each call site.
 #[derive(Clone, Copy)]
-pub struct MachineDescriptor<Psu: Copy> {
+pub struct MachineDescriptor<B> {
     pub model: &'static str,
     pub control_board: ControlBoardDescriptor,
     /// The hashboard the machine drives. Every chain of the machine
@@ -89,7 +84,10 @@ pub struct MachineDescriptor<Psu: Copy> {
     /// bring-up, so a connector with no board answers zero chips and is
     /// marked absent.
     pub chains: usize,
-    pub psu: Psu,
+    /// What the supply can do, with the builder of its driver. `B` is
+    /// the type of that builder, so the machine fixes the driver that a
+    /// firmware can build for it.
+    pub psu: PsuDescriptor<B>,
     /// The clock of the I2C bus that the PSU is on. The firmware builds
     /// the bus at this clock, so the slowest part on the bus fixes it.
     pub psu_bus_frequency: Frequency,
@@ -99,7 +97,7 @@ pub struct MachineDescriptor<Psu: Copy> {
     pub cooling_pid: PidTuning,
 }
 
-impl MachineDescriptor<BmmPsuDescriptor> {
+impl MachineDescriptor<BmmPsu> {
     /// Compose the miniminer machine on a given control board. Every
     /// miniminer shares the same hashboard, PSU, and sensor topology;
     /// only the control board varies.
@@ -115,23 +113,23 @@ impl MachineDescriptor<BmmPsuDescriptor> {
             control_board,
             hashboard: crate::BMM101_HASHBOARD,
             chains: CHAINS,
-            psu: BmmPsuDescriptor::DEFAULT,
+            psu: BMM_PSU,
             psu_bus_frequency: STANDARD_BUS_FREQUENCY,
             cooling_pid: PidTuning::FACTORY,
         }
     }
 }
 
-pub const MINIMINER_RP2040: MachineDescriptor<BmmPsuDescriptor> =
+pub const MINIMINER_RP2040: MachineDescriptor<BmmPsu> =
     MachineDescriptor::miniminer(CONTROL_BOARD_RP2040);
 
-pub const MINIMINER_RP2350: MachineDescriptor<BmmPsuDescriptor> =
+pub const MINIMINER_RP2350: MachineDescriptor<BmmPsu> =
     MachineDescriptor::miniminer(CONTROL_BOARD_RP2350);
 
-pub const MINIMINER_BMM_ADAPTER: MachineDescriptor<BmmPsuDescriptor> =
+pub const MINIMINER_BMM_ADAPTER: MachineDescriptor<BmmPsu> =
     MachineDescriptor::miniminer(CONTROL_BOARD_BMM_ADAPTER);
 
-pub const MINIMINER_ESP32S3: MachineDescriptor<BmmPsuDescriptor> =
+pub const MINIMINER_ESP32S3: MachineDescriptor<BmmPsu> =
     MachineDescriptor::miniminer(CONTROL_BOARD_ESP32S3);
 
 /// PSU input power a miniminer's power target may ask for, from the
@@ -139,53 +137,14 @@ pub const MINIMINER_ESP32S3: MachineDescriptor<BmmPsuDescriptor> =
 pub const MINIMINER_INPUT_POWER: core::ops::RangeInclusive<Power> =
     Power::from_mw(19_000)..=Power::from_mw(67_000);
 
-/// `SIC45x` configuration for the Hashnode 4-domain 4.8 V rail.
-///
-/// The 3.3 V to 5.0 V VOUT range selects register `0xE802`, whose
-/// LINEAR11 decode is 0.25, so `loop_scale` is `Scale0_25`.
-const HASHNODE_SIC: Sic45xConfig = Sic45xConfig {
-    address: 0x10,
-    // Idle at the pre-open-core floor. The tuner programs the 4.8 V
-    // operating voltage before enumerating the chips.
-    initial_voltage: Voltage::from_mv(600),
-    loop_scale: LoopScale::Scale0_25,
-    // Headroom above the 4.8 V operating ceiling.
-    vout_ov_fault: Voltage::from_mv(5000),
-    vout_uv_fault: Voltage::from_mv(700),
-    vin_ov_fault: Voltage::from_mv(22_000),
-    vin_uv_warn: Voltage::from_mv(9_000),
-    // Under the regulator's own 40 A limit, to protect the chips. The
-    // highest output current measured on this board was 25.9 A.
-    iout_oc_fault: Current::from_ma(28_000),
-    iout_oc_warn: Current::from_ma(26_000),
-    // Warning only, because the device has no input-current fault trip.
-    // The highest input current measured was 16 A.
-    iin_oc_warn: Current::from_ma(16_000),
-    ot_fault: Temperature::from_celsius(115),
-    ot_warn: Temperature::from_celsius(95),
-    power_good_on: Voltage::from_mv(1080),
-    power_good_off: Voltage::from_mv(1020),
-    voltage_min: Voltage::from_mv(400),
-    // Single-sourced from the board descriptor so the regulator ceiling and
-    // the tuner's `max_rail_voltage()` can never disagree.
-    voltage_max: crate::BFMX4_HASHBOARD.max_psu_voltage,
-};
-
-/// Hashnode PSU config. Only the `SIC45x` voltage rail is board-specific;
-/// the rest comes from `BfmPsuDescriptor::DEFAULT`.
-const HASHNODE_PSU: BfmPsuDescriptor = BfmPsuDescriptor {
-    sic: HASHNODE_SIC,
-    ..BfmPsuDescriptor::DEFAULT
-};
-
 /// A hashboard on its own integrated control board, with a
 /// `SIC45x`-based PSU rather than the miniminer's `TPS6287x`.
-pub const HASHNODE: MachineDescriptor<BfmPsuDescriptor> = MachineDescriptor {
+pub const HASHNODE: MachineDescriptor<BfmPsu> = MachineDescriptor {
     model: "Braiins Forge Miner x4",
     control_board: CONTROL_BOARD_HASHNODE,
     hashboard: crate::BFMX4_HASHBOARD,
     chains: 1,
-    psu: HASHNODE_PSU,
+    psu: BFM_PSU,
     psu_bus_frequency: STANDARD_BUS_FREQUENCY,
     cooling_pid: PidTuning::FACTORY,
 };

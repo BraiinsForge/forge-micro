@@ -40,8 +40,8 @@ use ubos_metrics::value::Flag;
 use ubos_thermal::{Reading, TempSource};
 
 use crate::{
-    CommandError, Error, FaultKind, ModelString, PsuDriver, PsuFailure, StatusFlags, StatusHold,
-    VoltageSource,
+    CommandError, Error, FaultKind, ModelString, PsuDescriptor, PsuDriver, PsuFailure, StatusFlags,
+    StatusHold, VoltageSource,
 };
 
 #[cfg(test)]
@@ -331,6 +331,8 @@ impl Handle {
 /// driver answers rather than by each caller.
 pub struct PowerSupply<P: 'static> {
     driver: &'static P,
+    /// How often the supply needs its heartbeat, from its descriptor.
+    heartbeat_period: Option<embassy_time::Duration>,
 }
 
 /// What a poll measured when its two power reads and its voltage read
@@ -373,16 +375,19 @@ struct Poll {
 }
 
 impl<P: PsuDriver> PowerSupply<P> {
-    /// A supply over `driver`. The first call into the driver comes
-    /// from [`PowerSupply::run`].
+    /// A supply over `driver`, which `descriptor` describes. The first
+    /// call into the driver comes from [`PowerSupply::run`].
     #[must_use]
-    pub const fn new(driver: &'static P) -> Self {
-        Self { driver }
+    pub const fn new<B>(driver: &'static P, descriptor: &PsuDescriptor<B>) -> Self {
+        Self {
+            driver,
+            heartbeat_period: descriptor.heartbeat_period,
+        }
     }
 
     /// Run the PSU forever: carry out each command from the [`Handle`],
     /// poll every [`POWER_STATS_INTERVAL`], and send the heartbeat every
-    /// [`PsuDriver::heartbeat_interval`]. A poll submits the temperature
+    /// [`PsuDescriptor::heartbeat_period`]. A poll submits the temperature
     /// of a supply that has a sensor to `thermal`.
     ///
     /// A poll stops between its calls for a queued command and runs again
@@ -393,11 +398,7 @@ impl<P: PsuDriver> PowerSupply<P> {
     /// one.
     pub async fn run(&self, _runner: &mut Runner, thermal: ubos_thermal::Handle) -> ! {
         let mut ticker = embassy_time::Ticker::every(POWER_STATS_INTERVAL);
-        let mut heartbeat = self
-            .driver
-            .heartbeat_interval()
-            .await
-            .map(embassy_time::Ticker::every);
+        let mut heartbeat = self.heartbeat_period.map(embassy_time::Ticker::every);
         let mut poll = Poll {
             thermal,
             last_known: None,
@@ -804,6 +805,42 @@ fn publish_measured_voltage(voltage: Voltage, source: VoltageSource) {
     metric!("psu_voltage_volts", voltage)
         .label(TYPE_LABEL, source.label())
         .try_push();
+}
+
+/// The whole of a firmware's `psu` module: the `'static` storage of the
+/// driver and of the [`PowerSupply`] over it, `init`, and the PSU task.
+///
+/// Takes the type of the builder that the PSU descriptor of the machine
+/// holds, and the type of what the firmware hands that builder. A
+/// `static` needs both spelled, and a builder that is not the one of the
+/// machine does not compile at the call of `init`.
+#[macro_export]
+macro_rules! psu {
+    ($builder:ty, $io:ty) => {
+        /// The driver that the builder of this machine's PSU builds.
+        pub type BoardPsu = <$builder as $crate::PsuBuilder<$io>>::Driver;
+
+        static DRIVER: static_cell::StaticCell<BoardPsu> = static_cell::StaticCell::new();
+        static PSU: static_cell::StaticCell<$crate::PowerSupply<BoardPsu>> =
+            static_cell::StaticCell::new();
+
+        /// Build the driver that `descriptor` names over `io`, and the
+        /// `PowerSupply` over it, whose handle every other task takes.
+        #[must_use]
+        pub fn init(
+            descriptor: &$crate::PsuDescriptor<$builder>,
+            io: $io,
+        ) -> &'static $crate::PowerSupply<BoardPsu> {
+            let driver: &'static BoardPsu = DRIVER.init($crate::PsuBuilder::build(
+                descriptor.builder,
+                descriptor,
+                io,
+            ));
+            PSU.init($crate::PowerSupply::new(driver, descriptor))
+        }
+
+        $crate::psu_task!(BoardPsu);
+    };
 }
 
 /// Task shell around [`PowerSupply::run`]. Takes the board's driver

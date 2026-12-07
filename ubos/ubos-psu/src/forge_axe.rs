@@ -22,57 +22,114 @@
 //! from the controller itself — there is no separate output monitor.
 
 use core::marker::PhantomData;
+use core::range::RangeInclusive;
 
 use embassy_time::Duration;
+use embedded_hal::digital::{InputPin, OutputPin};
 use embedded_hal_async::i2c::{I2c, SevenBitAddress};
 use ubos_core::units::{Power, Temperature, Voltage};
 use ubos_logging::info;
 
+use crate::gated::{GatedPsu, InnerGate};
 use crate::state::{Device, Shared};
-use crate::tps53647::{self, Tps53647Config};
-use crate::{Error, ModelString, PsuDriver, VoltageSource, heartbeat, tmp102};
+use crate::tps53647::{self, Phases, Tps53647Config};
+use crate::{
+    Error, ModelString, PsuBuilder, PsuDescriptor, PsuDriver, VoltageSource, heartbeat, tmp102,
+};
 
 #[cfg(test)]
 #[path = "tests/forge_axe.rs"]
 mod tests;
 
-/// Runtime configuration for `ForgeAxePsuDriver`.
-#[derive(Clone, Copy)]
-pub struct ForgeAxePsuDescriptor {
-    /// TPS53647 VRM configuration.
-    pub tps: Tps53647Config,
-    /// I2C address of the `SLG46826G` supervisor that takes the heartbeat.
-    pub heartbeat_address: SevenBitAddress,
-    /// How often the supervisor is sent its heartbeat.
-    pub heartbeat_interval: Duration,
-    /// I2C address of the TMP102 on the PSU.
-    pub temperature_address: SevenBitAddress,
+/// A PSU board of the Forge Axe, as the descriptor of a machine names
+/// it. The EEPROM of the board picks the variant.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ForgeAxePsu {
+    /// The board whose EEPROM reads `FAPS0001`.
+    Faps0001,
 }
 
-impl ForgeAxePsuDescriptor {
-    /// Default configuration for the Forge Axe board.
-    pub const DEFAULT: Self = Self {
-        tps: Tps53647Config::DEFAULT,
-        heartbeat_address: 0x08,
-        heartbeat_interval: Duration::from_secs(5),
-        temperature_address: 0x49,
-    };
+/// What the `FAPS0001` board can do. The floor and the step are those of
+/// the VID table of its regulator, which the driver takes from here.
+pub const FAPS0001_PSU: PsuDescriptor<ForgeAxePsu> = PsuDescriptor {
+    voltage: RangeInclusive {
+        start: Voltage::from_mv(250),
+        last: Voltage::from_mv(1200),
+    },
+    voltage_step: Voltage::from_mv(5),
+    input_power: None,
+    heartbeat_period: Some(Duration::from_secs(5)),
+    builder: ForgeAxePsu::Faps0001,
+};
+
+/// Covers the soft-start ramp between raising the enable pin and
+/// sampling `VR_RDY`.
+const VR_RDY_SETTLE: Duration = Duration::from_millis(10);
+
+impl ForgeAxePsu {
+    /// The config of the driver of this board, whose regulator takes its
+    /// range and its step from `descriptor`. The driver refuses a voltage
+    /// outside that range.
+    const fn config(self, descriptor: &PsuDescriptor<Self>) -> ForgeAxePsuConfig {
+        match self {
+            Self::Faps0001 => ForgeAxePsuConfig {
+                tps: Tps53647Config {
+                    // The board populates three power stages.
+                    phases: Some(Phases::Three),
+                    ..Tps53647Config::new(descriptor.voltage, descriptor.voltage_step)
+                },
+                heartbeat_address: 0x08,
+                temperature_address: 0x49,
+            },
+        }
+    }
+}
+
+impl<I: I2c + 'static, EN: OutputPin, PG: InputPin> PsuBuilder<(I, EN, PG)> for ForgeAxePsu {
+    type Driver = GatedPsu<ForgeAxePsuDriver<I>, EN, PG, 1>;
+
+    /// The regulator is gated by `PWR_EN`, which arrives driven low, with
+    /// a check of `VR_RDY` after the ramp.
+    fn build(
+        self,
+        descriptor: &PsuDescriptor<Self>,
+        (i2c, enable, power_good): (I, EN, PG),
+    ) -> Self::Driver {
+        GatedPsu::new(
+            ForgeAxePsuDriver::new(i2c, self.config(descriptor)),
+            [enable],
+            Some(power_good),
+            Some(VR_RDY_SETTLE),
+            InnerGate::DriveOperation,
+        )
+    }
+}
+
+/// Runtime configuration for `ForgeAxePsuDriver`.
+#[derive(Clone, Copy)]
+struct ForgeAxePsuConfig {
+    /// TPS53647 VRM configuration.
+    tps: Tps53647Config,
+    /// I2C address of the `SLG46826G` supervisor that takes the heartbeat.
+    heartbeat_address: SevenBitAddress,
+    /// I2C address of the TMP102 on the PSU.
+    temperature_address: SevenBitAddress,
 }
 
 /// The Forge Axe power stage as a [`Device`]. A marker type: it names
 /// the bus and the config the guarded state is built from, and carries
 /// the init sequence. Nothing constructs it.
-pub struct ForgeAxeDevice<I>(PhantomData<I>);
+struct ForgeAxeDevice<I>(PhantomData<I>);
 
 impl<I: I2c> Device for ForgeAxeDevice<I> {
     type Bus = I;
-    type Config = ForgeAxePsuDescriptor;
+    type Config = ForgeAxePsuConfig;
     type BusError = I::Error;
 
     /// Initialization sequence for the TPS53647 VRM.
     async fn init(
         i2c: &mut I,
-        config: &mut ForgeAxePsuDescriptor,
+        config: &mut ForgeAxePsuConfig,
     ) -> Result<Option<ModelString>, Error<I::Error>> {
         tps53647::init(i2c, &config.tps).await?;
         Ok(None)
@@ -81,7 +138,7 @@ impl<I: I2c> Device for ForgeAxeDevice<I> {
 
 /// The lock, the termination flag and the guarded state of a
 /// [`ForgeAxePsuDriver`], which owns it.
-pub type ForgeAxeShared<I> = Shared<ForgeAxeDevice<I>>;
+type ForgeAxeShared<I> = Shared<ForgeAxeDevice<I>>;
 
 /// The driver of the Forge Axe PSU, over the bus it reaches the power
 /// stage by.
@@ -90,7 +147,7 @@ pub struct ForgeAxePsuDriver<I: I2c + 'static> {
 }
 
 impl<I: I2c + 'static> ForgeAxePsuDriver<I> {
-    pub fn new(i2c: I, config: ForgeAxePsuDescriptor) -> Self {
+    fn new(i2c: I, config: ForgeAxePsuConfig) -> Self {
         Self {
             shared: ForgeAxeShared::new(i2c, config),
         }
@@ -139,7 +196,7 @@ impl<I: I2c + 'static> PsuDriver for ForgeAxePsuDriver<I> {
     /// The TMP102 is a part of its own on the bus, so it is read through
     /// [`Shared::with_bus`] and answers while the regulator is down.
     async fn read_temperature(&self) -> Option<Result<Temperature, Error<I::Error>>> {
-        let read = async |i2c: &mut I, config: &ForgeAxePsuDescriptor| {
+        let read = async |i2c: &mut I, config: &ForgeAxePsuConfig| {
             tmp102::read(i2c, config.temperature_address).await
         };
         Some(self.shared.with_bus(read).await)
@@ -153,14 +210,6 @@ impl<I: I2c + 'static> PsuDriver for ForgeAxePsuDriver<I> {
         let mut psu = self.shared.acquire().await?;
         let (i2c, config) = psu.split();
         tps53647::read_status(i2c, &config.tps).await
-    }
-
-    async fn heartbeat_interval(&self) -> Option<Duration> {
-        Some(
-            self.shared
-                .with_config(|config| config.heartbeat_interval)
-                .await,
-        )
     }
 
     /// Send a heartbeat to the `SLG46826G` if init has succeeded.

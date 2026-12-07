@@ -107,21 +107,28 @@ impl LoopScale {
     }
 }
 
-/// Encode a VOUT voltage to the ULINEAR16 register format.
-///
-/// LSB = 1/512 V. Rounds to nearest representable value.
+/// Steps of the ULINEAR16 VOUT word in one volt, so the LSB is 1/512 V.
+pub const VOUT_STEPS_PER_VOLT: u32 = 512;
+
+const MILLIVOLTS_PER_VOLT: u32 = 1_000;
+
+/// Encode a VOUT voltage to the ULINEAR16 register format, rounded to
+/// the nearest step.
 pub(crate) const fn encode_vout(voltage: Voltage) -> u16 {
-    ((voltage.mv() * 512 + 500) / 1000) as u16
+    ((voltage.mv() * VOUT_STEPS_PER_VOLT + MILLIVOLTS_PER_VOLT / 2) / MILLIVOLTS_PER_VOLT) as u16
 }
 
 /// A raw `READ_VOUT` word in the ULINEAR16 register format.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct RawVout(pub(crate) u16);
 
-/// Inverse of [`encode_vout`]: LSB = 1/512 V, rounded to nearest mV.
+/// Inverse of [`encode_vout`], rounded to the nearest millivolt.
 impl From<RawVout> for Voltage {
     fn from(raw: RawVout) -> Self {
-        Self::from_mv((u32::from(raw.0) * 1000 + 256) / 512)
+        Self::from_mv(
+            (u32::from(raw.0) * MILLIVOLTS_PER_VOLT + VOUT_STEPS_PER_VOLT / 2)
+                / VOUT_STEPS_PER_VOLT,
+        )
     }
 }
 

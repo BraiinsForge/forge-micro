@@ -26,7 +26,7 @@ fn run<F: core::future::Future>(future: F) -> F::Output {
     future.block_on_mock()
 }
 
-fn make_handle(bus: Mock, config: BfmPsuDescriptor) -> (BfmPsuDriver<Mock>, Mock) {
+fn make_handle(bus: Mock, config: BfmPsuConfig) -> (BfmPsuDriver<Mock>, Mock) {
     let bus_handle = bus.clone();
     (BfmPsuDriver::new(bus, config), bus_handle)
 }
@@ -148,7 +148,7 @@ fn identity_probe_transactions(address: u8) -> [Transaction; 1] {
 
 /// Build the full init sequence: INA230, then `SIC45x`, then the
 /// post-init identity probe.
-fn init_transactions(config: &BfmPsuDescriptor) -> Vec<Transaction> {
+fn init_transactions(config: &BfmPsuConfig) -> Vec<Transaction> {
     let [ina_config, ina_cal] = ina_init_transactions(
         config.ina_address,
         config.ina_max_current,
@@ -164,7 +164,7 @@ fn init_transactions(config: &BfmPsuDescriptor) -> Vec<Transaction> {
 /// the on-bit set, then write `CLEAR_FAULTS`.
 fn sic_enable_transactions() -> [Transaction; 3] {
     use crate::sic45x::{CLEAR_FAULTS, OPERATION};
-    let address = BfmPsuDescriptor::DEFAULT.sic.address;
+    let address = BfmPsuConfig::DEFAULT.sic.address;
     [
         Transaction::write_read(address, vec![OPERATION], vec![0x00]),
         Transaction::write(address, vec![OPERATION, 0x80]),
@@ -174,7 +174,7 @@ fn sic_enable_transactions() -> [Transaction; 3] {
 
 #[test]
 fn init_wire_sequence_ina_then_sic_then_enable() {
-    let config = BfmPsuDescriptor::DEFAULT;
+    let config = BfmPsuConfig::DEFAULT;
 
     let mut transactions = init_transactions(&config);
     transactions.extend_from_slice(&sic_enable_transactions());
@@ -191,7 +191,7 @@ fn init_wire_sequence_ina_then_sic_then_enable() {
 fn set_voltage_happy_path() {
     use crate::sic45x::{VOUT_COMMAND, encode_vout};
 
-    let config = BfmPsuDescriptor::DEFAULT;
+    let config = BfmPsuConfig::DEFAULT;
     let address = config.sic.address;
     let voltage = Voltage::from_mv(1_000);
     let bytes = encode_vout(voltage).to_le_bytes();
@@ -212,7 +212,7 @@ fn set_voltage_happy_path() {
 
 #[test]
 fn set_voltage_out_of_range_runs_init_first_then_errors() {
-    let config = BfmPsuDescriptor::DEFAULT;
+    let config = BfmPsuConfig::DEFAULT;
     // Init still runs before the range check happens inside sic45x::set_voltage.
     let transactions = init_transactions(&config);
     let bus = Mock::new(&transactions);
@@ -229,7 +229,7 @@ fn set_voltage_out_of_range_runs_init_first_then_errors() {
 fn terminate_flips_flag_and_subsequent_calls_return_terminated() {
     use crate::sic45x::{OPERATION, VOUT_COMMAND, encode_vout};
 
-    let config = BfmPsuDescriptor::DEFAULT;
+    let config = BfmPsuConfig::DEFAULT;
     let address = config.sic.address;
 
     let mut transactions = init_transactions(&config);
@@ -263,7 +263,7 @@ fn terminate_flips_flag_and_subsequent_calls_return_terminated() {
 #[test]
 fn read_input_power_reports_zero() {
     // See `BfmPsuDriver::read_input_power` for why this reports zero.
-    let config = BfmPsuDescriptor::DEFAULT;
+    let config = BfmPsuConfig::DEFAULT;
     let bus = Mock::new(&[]);
     let (psu, mut bus) = make_handle(bus, config);
 
@@ -275,7 +275,7 @@ fn read_input_power_reports_zero() {
 
 #[test]
 fn read_output_power_reads_ina230_power_register() {
-    let config = BfmPsuDescriptor::DEFAULT;
+    let config = BfmPsuConfig::DEFAULT;
 
     let mut transactions = init_transactions(&config);
     // INA230 REG_POWER is 0x03; two BE bytes. power_register=1000 = [0x03, 0xE8].
@@ -294,4 +294,23 @@ fn read_output_power_reads_ina230_power_register() {
     assert_eq!(power.mw(), 22875);
 
     bus.done();
+}
+
+#[test]
+fn driver_refuses_by_the_limits_of_the_descriptor() {
+    let sic = hashnode_config(BFM_PSU.voltage).sic;
+    assert_eq!(sic.voltage_min, BFM_PSU.voltage.start);
+    assert_eq!(sic.voltage_max, BFM_PSU.voltage.last);
+    // One part in 512 of a volt is 1.953 mV.
+    assert_eq!(BFM_PSU.voltage_step, Voltage::from_mv(2));
+}
+
+#[test]
+fn descriptor_step_is_that_of_the_output_word_to_the_millivolt() {
+    use crate::sic45x::VOUT_STEPS_PER_VOLT;
+    const MILLIVOLTS_PER_VOLT: u32 = 1_000;
+    assert_eq!(
+        BFM_PSU.voltage_step.mv(),
+        (MILLIVOLTS_PER_VOLT + VOUT_STEPS_PER_VOLT / 2) / VOUT_STEPS_PER_VOLT
+    );
 }
