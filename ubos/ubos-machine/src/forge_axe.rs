@@ -29,6 +29,7 @@
 //! is a type of another crate, and the four lookups keep one shape.
 
 use crate::HashboardDescriptor;
+use ubos_core::units::Frequency;
 use ubos_eeprom::forge::{self, ControlBoardEeprom, HardwareType, Record};
 use ubos_psu::ForgeAxePsuDescriptor;
 use ubos_psu::tps53647::{Phases, Tps53647Config};
@@ -189,6 +190,11 @@ fn erased<'a>(record: &Record<'a>) -> Result<(), BoardError<'a>> {
     record.check_erased().map_err(BoardError::Reserved)
 }
 
+/// The clock of the PSU bus of every Forge Axe. The EEPROMs that name
+/// the boards are on that bus, so the firmware builds it before it has a
+/// machine, from this constant.
+pub const FORGE_AXE_PSU_BUS_FREQUENCY: Frequency = crate::STANDARD_BUS_FREQUENCY;
+
 /// The most temperature sensors that a Forge Axe of any of its
 /// hashboards reads.
 // NOTE: the list names every hashboard that the lookup gives.
@@ -208,6 +214,7 @@ impl MachineDescriptor<ForgeAxePsuDescriptor> {
             hashboard,
             chains: FORGE_AXE_CHAINS,
             psu,
+            psu_bus_frequency: FORGE_AXE_PSU_BUS_FREQUENCY,
             cooling_pid: PidTuning::FACTORY,
         }
     }

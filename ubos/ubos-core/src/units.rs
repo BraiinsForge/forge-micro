@@ -108,6 +108,11 @@ impl Frequency {
         self.0
     }
 
+    #[must_use]
+    pub const fn hz(self) -> u32 {
+        self.0.saturating_mul(1000)
+    }
+
     /// Round down to a multiple of `step` so the frequency fits a discrete clock grid.
     ///
     /// # Panics

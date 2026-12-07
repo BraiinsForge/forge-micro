@@ -451,7 +451,10 @@ async fn boot(spawner: Spawner) {
     {
         static I2C0_BUS: StaticCell<i2c::Bus> = StaticCell::new();
         // Valid I2C0 peripheral with GPIO15/7 routed via the GPIO matrix; cannot fail.
-        let i2c = I2c::new(hw.i2c, I2cConfig::default())
+        let i2c_config = I2cConfig::default().with_frequency(esp_hal::time::Rate::from_khz(
+            config::MACHINE.psu_bus_frequency.khz(),
+        ));
+        let i2c = I2c::new(hw.i2c, i2c_config)
             .expect("BUG: I2C0 configuration failed")
             .with_sda(hw.sda)
             .with_scl(hw.scl)

@@ -20,7 +20,7 @@
 //! Machine composition: control board plus hashboard, PSU, and sensors.
 
 use crate::HashboardDescriptor;
-use ubos_core::units::{Current, Power, Temperature, Voltage};
+use ubos_core::units::{Current, Frequency, Power, Temperature, Voltage};
 use ubos_psu::sic45x::{LoopScale, Sic45xConfig};
 use ubos_psu::{BfmPsuDescriptor, BmmPsuDescriptor};
 
@@ -30,6 +30,10 @@ use crate::control_board::{
 };
 
 pub use ubos_core::index::MAX_CHAINS;
+
+/// The clock of an I2C bus in standard mode, which every part on the
+/// PSU bus of the open machines answers at.
+pub const STANDARD_BUS_FREQUENCY: Frequency = Frequency::from_khz(100);
 
 /// How the cooling PID of a machine answers a temperature.
 ///
@@ -86,6 +90,9 @@ pub struct MachineDescriptor<Psu: Copy> {
     /// marked absent.
     pub chains: usize,
     pub psu: Psu,
+    /// The clock of the I2C bus that the PSU is on. The firmware builds
+    /// the bus at this clock, so the slowest part on the bus fixes it.
+    pub psu_bus_frequency: Frequency,
     /// The tuning the cooling loop runs its PID on. It is a fact of the
     /// whole machine, because the fans, the heatsinks and the airflow
     /// between them fix it together.
@@ -109,6 +116,7 @@ impl MachineDescriptor<BmmPsuDescriptor> {
             hashboard: crate::BMM101_HASHBOARD,
             chains: CHAINS,
             psu: BmmPsuDescriptor::DEFAULT,
+            psu_bus_frequency: STANDARD_BUS_FREQUENCY,
             cooling_pid: PidTuning::FACTORY,
         }
     }
@@ -178,6 +186,7 @@ pub const HASHNODE: MachineDescriptor<BfmPsuDescriptor> = MachineDescriptor {
     hashboard: crate::BFMX4_HASHBOARD,
     chains: 1,
     psu: HASHNODE_PSU,
+    psu_bus_frequency: STANDARD_BUS_FREQUENCY,
     cooling_pid: PidTuning::FACTORY,
 };
 const _: () = assert!(

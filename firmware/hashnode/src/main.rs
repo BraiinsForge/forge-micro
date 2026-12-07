@@ -315,7 +315,9 @@ async fn boot(spawner: Spawner) {
     use embassy_rp::i2c::{Config as I2cConfig, I2c};
 
     static I2C1_BUS: StaticCell<i2c::Bus> = StaticCell::new();
-    let i2c = I2c::new_async(hw.i2c, hw.scl, hw.sda, Irqs, I2cConfig::default());
+    let mut i2c_config = I2cConfig::default();
+    i2c_config.frequency = config::MACHINE.psu_bus_frequency.hz();
+    let i2c = I2c::new_async(hw.i2c, hw.scl, hw.sda, Irqs, i2c_config);
     let bus: &'static i2c::Bus = I2C1_BUS.init(Mutex::new(i2c));
 
     // Before anything is powered; see `HashboardEeprom::log_identity`.
