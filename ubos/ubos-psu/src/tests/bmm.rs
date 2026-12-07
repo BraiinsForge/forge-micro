@@ -82,17 +82,6 @@ fn make_handle(bus: Mock, config: BmmPsuConfig) -> (BmmPsuDriver<Mock>, Mock) {
 }
 
 #[test]
-fn terminated_short_circuits_methods() {
-    let bus = Mock::new(&[]);
-    let config = BmmPsu::config(&BMM_PSU);
-    let (psu, mut bus) = make_handle(bus, config);
-    run(psu.terminate());
-    let result = run(psu.set_voltage(Voltage::from_mv(700)));
-    assert!(matches!(result, Err(Error::Terminated)));
-    bus.done();
-}
-
-#[test]
 fn dropped_set_voltage_future_does_not_corrupt_bus() {
     let config = BmmPsu::config(&BMM_PSU);
     let dac_700 = config
@@ -132,39 +121,6 @@ fn dropped_set_voltage_future_does_not_corrupt_bus() {
 
     // Third call must complete cleanly with the bus advancing.
     run(psu.set_voltage(Voltage::from_mv(800))).expect("BUG: third call");
-
-    bus.done();
-}
-
-#[test]
-fn terminate_disables_dcdc_and_short_circuits_subsequent_calls() {
-    let config = BmmPsu::config(&BMM_PSU);
-    let dac_700 = config
-        .dcdc
-        .voltage_range
-        .voltage_to_dac(Voltage::from_mv(700))
-        .expect("BUG: 700 mv");
-
-    let mut transactions = init_transactions(&config);
-    // set_voltage(700) forces init.
-    transactions.push(Transaction::write(
-        config.dcdc.address,
-        tps6287x::encode_vset(dac_700).to_vec(),
-    ));
-    // terminate disables the DC/DC.
-    transactions.push(Transaction::write(
-        config.dcdc.address,
-        tps6287x::encode_control1(false, config.dcdc.ramp_speed).to_vec(),
-    ));
-
-    let bus = Mock::new(&transactions);
-    let (psu, mut bus) = make_handle(bus, config);
-
-    run(psu.set_voltage(Voltage::from_mv(700))).expect("BUG: set_voltage");
-    run(psu.terminate());
-
-    let post = run(psu.set_voltage(Voltage::from_mv(800)));
-    assert!(matches!(post, Err(Error::Terminated)));
 
     bus.done();
 }

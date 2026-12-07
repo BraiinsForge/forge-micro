@@ -24,17 +24,16 @@
 //! A driver owns a `Shared<D>` and it implements
 //! [`crate::PsuDriver`]. The recurring shape is:
 //!
-//! - Hold [`Shared`], which owns the lock, the termination flag, the I2C bus
-//!   and the driver's own config, and gates one-time device init.
+//! - Hold [`Shared`], which owns the lock, the I2C bus and the driver's own
+//!   config, and gates one-time device init.
 //! - Describe the device with [`Device`], whose [`Device::init`] is the one
 //!   part that differs between drivers.
-//! - Open every method with [`Shared::acquire`], which refuses a terminated
-//!   driver, takes the lock, runs init once, and hands back a [`Ready`].
+//! - Open every method with [`Shared::acquire`], which takes the lock, runs
+//!   init once, and hands back a [`Ready`].
 //!   Reach the bus and the config through [`Ready::split`] and never through
 //!   the guard.
 //!
-//! Three callers want a different protocol and get their own method.
-//! [`Shared::terminate`] must proceed where `acquire` refuses,
+//! Two callers want a different protocol and get their own method.
 //! [`Shared::initialized`] must not bring the device up, and
 //! [`Shared::with_bus`] reaches a second part on the bus, which answers
 //! whatever the state of the device.
@@ -46,7 +45,6 @@
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::mutex::{Mutex, MutexGuard};
 use embedded_hal_async::i2c::ErrorKind;
-use portable_atomic::{AtomicBool, Ordering};
 
 use crate::{Error, ModelString};
 
@@ -125,11 +123,9 @@ impl<I, C> State<I, C> {
         };
     }
 
-    /// Whether init has run and succeeded. An out-of-tree driver's `terminate`
-    /// checks this before a final device-off command, so it does not touch the
-    /// bus for a device that never came up. The in-tree drivers get the same
-    /// check from [`Shared::terminate`] and [`Shared::initialized`], which call
-    /// this on their behalf.
+    /// Whether init has run and succeeded. [`Shared::initialized`] reads it
+    /// for a caller that must not touch the bus of a device that never came
+    /// up.
     #[must_use]
     pub fn is_initialized(&self) -> bool {
         self.init == InitStatus::Initialized
@@ -140,7 +136,7 @@ impl<I, C> State<I, C> {
 /// types the guarded state is built from, and the device init sequence.
 ///
 /// A driver implements this on a marker type and holds a [`Shared`] over
-/// it. Everything else about locking, termination and init caching is
+/// it. Everything else about locking and init caching is
 /// [`Shared`]'s.
 pub trait Device {
     /// The I2C bus the driver reaches the device over.
@@ -166,23 +162,18 @@ pub trait Device {
     ) -> Result<Option<ModelString>, Error<Self::BusError>>;
 }
 
-/// The lock, the termination flag and the guarded state of one PSU
-/// driver, which owns it.
+/// The lock and the guarded state of one PSU driver, which owns it.
 ///
-/// Both the lock and the flag are private, so the four-step prologue every
-/// driver method needs cannot be spelled by hand or partly forgotten.
-/// [`Shared::acquire`] is that prologue.
+/// The lock is private, so the prologue every driver method needs cannot
+/// be spelled by hand or partly forgotten. [`Shared::acquire`] is that
+/// prologue.
 pub struct Shared<D: Device> {
     state: Mutex<RawMutex, State<D::Bus, D::Config>>,
-    /// Set by [`Shared::terminate`] before it takes the lock, and read
-    /// twice by [`Shared::acquire`] and once under the lock by
-    /// [`Shared::initialized`]. One storage location is the truth.
-    terminated: AtomicBool,
 }
 
 /// A held lock over a device that init has brought up. Returned by
-/// [`Shared::acquire`], and by [`Shared::terminate`] and
-/// [`Shared::initialized`] when the device is up.
+/// [`Shared::acquire`], and by [`Shared::initialized`] when the device is
+/// up.
 ///
 /// The guard is private: a caller reaches the device through
 /// [`Ready::split`] and cannot reach the init gate or the raw state.
@@ -196,41 +187,18 @@ impl<D: Device> Shared<D> {
     pub fn new(bus: D::Bus, config: D::Config) -> Self {
         Self {
             state: Mutex::new(State::new(bus, config)),
-            terminated: AtomicBool::new(false),
         }
     }
 
-    /// Whether [`Shared::terminate`] has run. A hint outside the lock, and
-    /// the authoritative answer only where the lock is held.
-    #[must_use]
-    pub fn is_terminated(&self) -> bool {
-        self.terminated.load(Ordering::Acquire)
-    }
-
-    /// Refuse a terminated driver, take the lock, refuse it again, and run
-    /// the device init once.
-    ///
-    /// The flag is read twice on purpose, and both reads are of the same
-    /// storage. The first rejects a terminated caller before it queues on
-    /// the lock. The second is the authoritative one: [`Shared::terminate`]
-    /// sets the flag before it takes the lock, so a caller that queued
-    /// behind a termination sees it here instead of driving a device that
-    /// was deliberately stopped.
+    /// Take the lock and run the device init once.
     ///
     /// # Errors
     ///
-    /// [`Error::Terminated`] when the driver is stopped, on either read of
-    /// the flag. Whatever [`Device::init`] returned on the attempt that ran
-    /// the device init, or [`Error::InitFailed`] for every caller after an
+    /// Whatever [`Device::init`] returned on the attempt that ran the
+    /// device init, or [`Error::InitFailed`] for every caller after an
     /// attempt that failed.
     pub async fn acquire(&self) -> Result<Ready<'_, D>, Error<D::BusError>> {
-        if self.is_terminated() {
-            return Err(Error::Terminated);
-        }
         let mut guard = self.state.lock().await;
-        if self.is_terminated() {
-            return Err(Error::Terminated);
-        }
         if let Some(cached) = guard.cached_init() {
             cached?;
         } else {
@@ -256,17 +224,8 @@ impl<D: Device> Shared<D> {
     ///
     /// This is the heartbeat's entry point. A heartbeat keeps a running
     /// device alive and must never be what brings one up.
-    ///
-    /// Returns `None` for a terminated driver, read under the lock for the
-    /// same reason [`Shared::acquire`] reads it there. The init status is a
-    /// cache that [`Shared::terminate`] does not clear, so it cannot answer
-    /// this on its own: a heartbeat that queued before the termination would
-    /// otherwise reach a device that was deliberately stopped.
     pub async fn initialized(&self) -> Option<Ready<'_, D>> {
         let guard = self.state.lock().await;
-        if self.is_terminated() {
-            return None;
-        }
         if guard.is_initialized() {
             Some(Ready { guard })
         } else {
@@ -297,24 +256,6 @@ impl<D: Device> Shared<D> {
     pub async fn with_bus<T>(&self, call: impl AsyncFnOnce(&mut D::Bus, &D::Config) -> T) -> T {
         let State { i2c, config, .. } = &mut *self.state.lock().await;
         call(i2c, config).await
-    }
-
-    /// Stop the driver: set the flag, then take the lock.
-    ///
-    /// Returns the device only when init had succeeded and there is
-    /// therefore something on the bus to switch off, and `None` when the
-    /// device never came up or a previous call already terminated. It
-    /// must proceed where [`Shared::acquire`] refuses.
-    pub async fn terminate(&self) -> Option<Ready<'_, D>> {
-        if self.terminated.swap(true, Ordering::AcqRel) {
-            return None;
-        }
-        let guard = self.state.lock().await;
-        if guard.is_initialized() {
-            Some(Ready { guard })
-        } else {
-            None
-        }
     }
 }
 

@@ -149,7 +149,7 @@ impl<I: I2c> Device for BmmDevice<I> {
     }
 }
 
-/// The lock, the termination flag and the guarded state of a
+/// The lock and the guarded state of a
 /// [`BmmPsuDriver`], which owns it.
 type BmmShared<I> = Shared<BmmDevice<I>>;
 
@@ -277,9 +277,6 @@ impl<I: I2c + 'static> PsuDriver for BmmPsuDriver<I> {
     /// through [`Shared::initialized`] and never brings the device up
     /// itself.
     async fn heartbeat(&self) -> Result<(), Error<I::Error>> {
-        if self.shared.is_terminated() {
-            return Err(Error::Terminated);
-        }
         let Some(mut psu) = self.shared.initialized().await else {
             return Ok(());
         };
@@ -288,12 +285,5 @@ impl<I: I2c + 'static> PsuDriver for BmmPsuDriver<I> {
         heartbeat::pulse(i2c, config.heartbeat_address)
             .await
             .map_err(Error::Bus)
-    }
-
-    async fn terminate(&self) {
-        if let Some(mut psu) = self.shared.terminate().await {
-            let (i2c, config) = psu.split();
-            let _ = tps6287x::disable(i2c, &config.dcdc).await;
-        }
     }
 }

@@ -365,9 +365,6 @@ struct Poll {
     /// Set from a failed pulse to the next good one, so a heartbeat that
     /// stays down is recorded once.
     heartbeat_lost: bool,
-    /// Cleared once the driver reports itself terminated, which it never
-    /// recovers from.
-    live: bool,
     /// Set once the driver has named its model, or has answered that it
     /// has none on a poll whose read succeeded, so a supply that reports
     /// no model is asked once.
@@ -407,7 +404,6 @@ impl<P: PsuDriver> PowerSupply<P> {
             failed_status_reads: 0,
             failed_temperature_reads: 0,
             heartbeat_lost: false,
-            live: true,
             model_settled: false,
         };
         // Set while a poll that stopped for a command has still to run.
@@ -439,14 +435,12 @@ impl<P: PsuDriver> PowerSupply<P> {
                     // a poll held past several intervals is followed by
                     // one and not by one for each interval it missed.
                     ticker.reset();
-                    poll_due = poll.live && self.poll(&mut poll).await.is_none();
+                    poll_due = self.poll(&mut poll).await.is_none();
                 }
                 Either3::Second(()) => {
                     let pulse = self.driver.heartbeat();
                     match embassy_time::with_timeout(HEARTBEAT_TIMEOUT, pulse).await {
                         Ok(Ok(())) => poll.record_heartbeat(None),
-                        // A terminated supply takes no more heartbeats.
-                        Ok(Err(Error::Terminated)) => heartbeat = None,
                         Ok(Err(error)) => poll.record_heartbeat(Some(PsuFailure::from(&error))),
                         Err(embassy_time::TimeoutError) => {
                             poll.record_heartbeat(Some(PsuFailure::Timeout));
@@ -643,9 +637,8 @@ impl Poll {
     }
 
     /// Record the status a poll read: push its gauges, record a fault
-    /// event on each edge of a flag that tells of its fault, record a
-    /// supply that stops and starts to answer, and end the polls once the
-    /// supply reports itself terminated.
+    /// event on each edge of a flag that tells of its fault, and record a
+    /// supply that stops and starts to answer.
     fn record_status<E: embedded_hal_async::i2c::Error>(
         &mut self,
         status: Result<StatusFlags, Error<E>>,
@@ -675,13 +668,6 @@ impl Poll {
                     }
                 }
                 self.status = flags;
-            }
-            // A terminated PSU stays terminated, so the polling stops and
-            // the log stays quiet. The task goes on answering commands,
-            // which the driver refuses.
-            Err(Error::Terminated) => {
-                ubos_logging::warn!("psu status: device terminated; polling stops");
-                self.live = false;
             }
             Err(error) => {
                 ubos_logging::warn!(

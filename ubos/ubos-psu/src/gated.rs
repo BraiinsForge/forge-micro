@@ -80,7 +80,7 @@ pub enum InnerGate {
 ///
 /// `enable` sends the inner heartbeat, raises the enable lines in array
 /// order, waits `settle` if set, then samples `power_good` if present
-/// and logs a warning when it reads low. `disable` and `terminate` drop
+/// and logs a warning when it reads low. `disable` drops
 /// the lines in reverse order, and so does an `enable` whose inner
 /// [`PsuDriver::enable`] fails. `inner_gate` says whether the inner device's
 /// own [`PsuDriver::enable`] and [`PsuDriver::disable`] are part of the sequence.
@@ -100,7 +100,7 @@ where
 {
     /// Construct a `GatedPsu` from an inner driver and already-configured
     /// pins. `enables` are raised on `enable` in array order and dropped
-    /// on `disable`/`terminate` in reverse order.
+    /// on `disable` in reverse order.
     pub fn new(
         inner: D,
         enables: [EN; N],
@@ -226,13 +226,5 @@ where
 
     async fn heartbeat(&self) -> Result<(), Error<D::BusError>> {
         self.inner.heartbeat().await
-    }
-
-    async fn terminate(&self) {
-        if self.inner_gate == InnerGate::DriveOperation {
-            let _ = self.inner.disable().await;
-        }
-        self.drop_lines();
-        self.inner.terminate().await;
     }
 }

@@ -219,9 +219,9 @@ where
         crate::control::publish_chains();
         if let Err(error) = self.psu_handle.disable().await {
             match error {
-                // The terminate cut the rail, and a failed init has its
-                // own event, so each cut after either is logged alone.
-                PsuError::Terminated | PsuError::InitFailed(_) => {
+                // A failed init has its own event, so each cut after it
+                // is logged alone.
+                PsuError::InitFailed(_) => {
                     warn!("psu disable failed: {:?}", Debug2Format(&error));
                 }
                 error => crate::events::psu_disable_failed(PsuFailure::from(&error)),

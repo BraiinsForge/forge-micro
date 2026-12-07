@@ -55,10 +55,6 @@ fn reduce_keeps_the_variant_and_the_bus_kind() {
         Error::Fault(kept) if kept == flags
     ));
     assert!(matches!(
-        Error::<ErrorKind>::Terminated.reduce(),
-        Error::Terminated
-    ));
-    assert!(matches!(
         Error::<ErrorKind>::Timeout.reduce(),
         Error::Timeout
     ));
@@ -80,6 +76,5 @@ fn failure_names_each_variant() {
     assert_eq!(word(Error::InitFailed(ErrorKind::Bus)), "init_failed");
     assert_eq!(word(Error::OutOfRange), "out_of_range");
     assert_eq!(word(Error::Fault(StatusFlags::default())), "fault");
-    assert_eq!(word(Error::Terminated), "terminated");
     assert_eq!(word(Error::Timeout), "timeout");
 }

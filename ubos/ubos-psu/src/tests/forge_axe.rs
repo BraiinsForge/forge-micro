@@ -126,24 +126,6 @@ fn temperature_is_read_while_the_regulator_is_down() {
 }
 
 #[test]
-fn terminated_psu_rejects_operations() {
-    let (psu, mut bus) = make_handle(Mock::new(&[]));
-    run(psu.terminate());
-    assert!(matches!(run(psu.enable()), Err(Error::Terminated)));
-    assert!(matches!(
-        run(psu.set_voltage(ubos_core::units::Voltage::from_mv(1200))),
-        Err(Error::Terminated)
-    ));
-    assert!(matches!(run(psu.read_status()), Err(Error::Terminated)));
-    assert!(matches!(
-        run(psu.read_input_power()),
-        Err(Error::Terminated)
-    ));
-    assert!(matches!(run(psu.heartbeat()), Err(Error::Terminated)));
-    bus.done();
-}
-
-#[test]
 fn heartbeat_pulses_only_an_initialized_supply() {
     use crate::tps53647::READ_POUT;
     let raw = 50u16.to_le_bytes();
@@ -201,26 +183,6 @@ rusty_fork_test! {
         bus.done();
         pwr_en.done();
     }
-}
-
-#[test]
-fn terminate_disables_an_initialized_rail_once() {
-    use crate::tps53647::{OPERATION, READ_VOUT};
-    let address = CONFIG.tps.address;
-    let vid = 0xBFu8;
-    let mut transactions = init_transactions();
-    transactions.extend([
-        Transaction::write_read(address, vec![READ_VOUT], vec![vid, 0x00]),
-        Transaction::write_read(address, vec![OPERATION], vec![0x80]),
-        Transaction::write(address, vec![OPERATION, 0x00]),
-    ]);
-    let (psu, mut bus) = make_handle(Mock::new(&transactions));
-    let voltage = run(psu.read_output_voltage()).expect("read should succeed");
-    assert_eq!(voltage.mv(), 1200);
-    run(psu.terminate());
-    // Second terminate is a no-op; the mock would fail on extra I2C.
-    run(psu.terminate());
-    bus.done();
 }
 
 #[test]

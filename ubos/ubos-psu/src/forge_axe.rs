@@ -136,7 +136,7 @@ impl<I: I2c> Device for ForgeAxeDevice<I> {
     }
 }
 
-/// The lock, the termination flag and the guarded state of a
+/// The lock and the guarded state of a
 /// [`ForgeAxePsuDriver`], which owns it.
 type ForgeAxeShared<I> = Shared<ForgeAxeDevice<I>>;
 
@@ -218,9 +218,6 @@ impl<I: I2c + 'static> PsuDriver for ForgeAxePsuDriver<I> {
     /// through [`Shared::initialized`] and never brings the device up
     /// itself.
     async fn heartbeat(&self) -> Result<(), Error<I::Error>> {
-        if self.shared.is_terminated() {
-            return Err(Error::Terminated);
-        }
         let Some(mut psu) = self.shared.initialized().await else {
             return Ok(());
         };
@@ -229,12 +226,5 @@ impl<I: I2c + 'static> PsuDriver for ForgeAxePsuDriver<I> {
         heartbeat::pulse(i2c, config.heartbeat_address)
             .await
             .map_err(Error::Bus)
-    }
-
-    async fn terminate(&self) {
-        if let Some(mut psu) = self.shared.terminate().await {
-            let (i2c, config) = psu.split();
-            let _ = tps53647::disable(i2c, &config.tps).await;
-        }
     }
 }

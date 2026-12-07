@@ -45,7 +45,7 @@ struct FakePsu {
     heartbeat_fails: Cell<bool>,
     reads_hang: Cell<bool>,
     temperature_reads: Cell<u32>,
-    terminated: Cell<bool>,
+    disable_fails: Cell<bool>,
     polls: Cell<u32>,
     model_asks: Cell<u32>,
     /// Makes the two power reads and the voltage read fail, as a supply
@@ -62,20 +62,12 @@ struct FakePsu {
 }
 
 impl FakePsu {
-    fn read<T>(&self, value: T) -> Result<T, Error<Infallible>> {
-        if self.terminated.get() {
-            Err(Error::Terminated)
-        } else {
-            Ok(value)
-        }
-    }
-
     /// The answer of a sensor read that would carry `value`.
     fn sensor<T>(&self, value: T) -> Result<T, Error<Infallible>> {
         if self.sensors_fail.get() {
             return Err(Error::Timeout);
         }
-        self.read(value)
+        Ok(value)
     }
 }
 
@@ -87,18 +79,21 @@ impl PsuDriver for FakePsu {
             yield_now().await;
         }
         self.calls.borrow_mut().push("enabled");
-        self.read(())
+        Ok(())
     }
     async fn disable(&self) -> Result<(), Error<Infallible>> {
         self.calls.borrow_mut().push("disable");
-        self.read(())
+        if self.disable_fails.get() {
+            return Err(Error::Timeout);
+        }
+        Ok(())
     }
     async fn set_voltage(&self, _voltage: Voltage) -> Result<Voltage, Error<Infallible>> {
         self.calls.borrow_mut().push("set_voltage");
         while self.set_voltage_hangs.get() {
             yield_now().await;
         }
-        self.read(LANDED)
+        Ok(LANDED)
     }
     async fn read_input_power(&self) -> Result<Power, Error<Infallible>> {
         self.polls.set(self.polls.get() + 1);
@@ -126,7 +121,7 @@ impl PsuDriver for FakePsu {
         if self.status_fails.get() {
             return Err(Error::Timeout);
         }
-        self.read(self.status.get())
+        Ok(self.status.get())
     }
     async fn model(&self) -> Option<ModelString> {
         self.model_asks.set(self.model_asks.get() + 1);
@@ -142,9 +137,8 @@ impl PsuDriver for FakePsu {
         if self.heartbeat_fails.get() {
             return Err(Error::OutOfRange);
         }
-        self.read(())
+        Ok(())
     }
-    async fn terminate(&self) {}
 }
 
 /// The model the fake supply names when a test asks it to.
@@ -254,7 +248,6 @@ fn fresh_poll() -> Poll {
         failed_status_reads: 0,
         failed_temperature_reads: 0,
         heartbeat_lost: false,
-        live: true,
         model_settled: false,
     }
 }
@@ -452,7 +445,6 @@ rusty_fork_test! {
             current_limit: true,
             ..StatusFlags::default()
         }));
-        assert!(poll.live);
         assert_eq!(
             recorded_events(),
             [OVERVOLTAGE_RAISED, current_limit_raised, OVERVOLTAGE_CLEARED]
@@ -470,15 +462,6 @@ rusty_fork_test! {
         poll.record_status::<Infallible>(Ok(StatusFlags::default()));
         poll.record_status::<Infallible>(Ok(TRIPPED));
         assert_eq!(recorded_events(), [OVERVOLTAGE_RAISED, OVERVOLTAGE_RAISED]);
-    }
-
-    #[test]
-    fn status_of_a_terminated_supply_alone_ends_the_polls() {
-        let mut poll = fresh_poll();
-        poll.record_status::<Infallible>(Err(Error::Timeout));
-        assert!(poll.live);
-        poll.record_status::<Infallible>(Err(Error::Terminated));
-        assert!(!poll.live);
     }
 
     #[test]
@@ -602,17 +585,6 @@ rusty_fork_test! {
     }
 
     #[test]
-    fn terminated_driver_gets_no_more_heartbeats() {
-        let (driver, psu, _, mut runner) = beating_supply();
-        driver.terminated.set(true);
-        beside(psu, &mut runner, async {
-            poll_until(pending::<()>(), || driver.heartbeats.get() > 0).await;
-            embassy_time::Timer::after(HEARTBEAT_INTERVAL * 4).await;
-        });
-        assert_eq!(driver.heartbeats.get(), 1);
-    }
-
-    #[test]
     fn heartbeat_held_past_its_interval_is_followed_by_one_pulse() {
         let (driver, psu, _, mut runner) = beating_supply();
         driver.heartbeat_hangs.set(true);
@@ -696,19 +668,6 @@ rusty_fork_test! {
     }
 
     #[test]
-    fn terminated_driver_stops_the_polls_and_still_answers() {
-        let (driver, psu, handle, mut runner) = fake_supply();
-        driver.terminated.set(true);
-        let enabled = beside(psu, &mut runner, async {
-            poll_until(pending::<()>(), || driver.polls.get() > 0).await;
-            embassy_time::Timer::after(POWER_STATS_INTERVAL + POWER_STATS_INTERVAL).await;
-            handle.enable().await
-        });
-        assert!(matches!(enabled, Err(Error::Terminated)));
-        assert_eq!(driver.polls.get(), 1);
-    }
-
-    #[test]
     fn rail_follows_the_commands() {
         let (_, psu, handle, mut runner) = fake_supply();
         let mut edges = handle.subscribe_rail();
@@ -726,9 +685,9 @@ rusty_fork_test! {
     #[test]
     fn failed_disable_keeps_the_rail_on() {
         let (driver, psu, handle, mut runner) = fake_supply();
-        driver.terminated.set(true);
+        driver.disable_fails.set(true);
         let disabled = beside(psu, &mut runner, handle.disable());
-        assert!(matches!(disabled, Err(Error::Terminated)));
+        assert!(matches!(disabled, Err(Error::Timeout)));
         assert_eq!(handle.rail(), RailState::On);
     }
 

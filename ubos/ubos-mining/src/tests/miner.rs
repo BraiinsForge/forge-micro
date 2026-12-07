@@ -850,9 +850,6 @@ impl PsuDriver for TestPsu {
     async fn read_status(&self) -> Result<StatusFlags, PsuError<Infallible>> {
         Ok(StatusFlags::default())
     }
-    async fn terminate(&self) {
-        panic!("unexpected termination")
-    }
 }
 
 /// The supply, handle and runner a board holds for its PSU.

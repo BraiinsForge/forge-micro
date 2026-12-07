@@ -116,5 +116,4 @@ pub trait PsuDriver {
     async fn heartbeat(&self) -> Result<(), Error<Self::BusError>> {
         Ok(())
     }
-    async fn terminate(&self);
 }

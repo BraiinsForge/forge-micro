@@ -226,41 +226,6 @@ fn set_voltage_out_of_range_runs_init_first_then_errors() {
 }
 
 #[test]
-fn terminate_flips_flag_and_subsequent_calls_return_terminated() {
-    use crate::sic45x::{OPERATION, VOUT_COMMAND, encode_vout};
-
-    let config = BfmPsuConfig::DEFAULT;
-    let address = config.sic.address;
-
-    let mut transactions = init_transactions(&config);
-    // set_voltage forces init, then programs the SIC.
-    let voltage = Voltage::from_mv(800);
-    let bytes = encode_vout(voltage).to_le_bytes();
-    transactions.push(Transaction::write(
-        address,
-        vec![VOUT_COMMAND, bytes[0], bytes[1]],
-    ));
-    // terminate calls sic45x::disable (write_read OPERATION, write OPERATION).
-    transactions.push(Transaction::write_read(
-        address,
-        vec![OPERATION],
-        vec![0x80],
-    ));
-    transactions.push(Transaction::write(address, vec![OPERATION, 0x00]));
-
-    let bus = Mock::new(&transactions);
-    let (psu, mut bus) = make_handle(bus, config);
-
-    run(psu.set_voltage(voltage)).expect("BUG: set_voltage");
-    run(psu.terminate());
-
-    let post = run(psu.set_voltage(Voltage::from_mv(900)));
-    assert!(matches!(post, Err(Error::Terminated)));
-
-    bus.done();
-}
-
-#[test]
 fn read_input_power_reports_zero() {
     // See `BfmPsuDriver::read_input_power` for why this reports zero.
     let config = BfmPsuConfig::DEFAULT;

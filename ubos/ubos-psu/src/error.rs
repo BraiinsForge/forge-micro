@@ -38,7 +38,6 @@ pub enum Error<E> {
     InitFailed(embedded_hal_async::i2c::ErrorKind),
     OutOfRange,
     Fault(StatusFlags),
-    Terminated,
     /// A bounded retry or poll loop exhausted its budget without ever
     /// observing the expected device state. Distinct from `Bus`: every
     /// individual transaction in the loop completed without a bus
@@ -54,7 +53,6 @@ ubos_events::cause! {
         InitFailed = "init_failed",
         OutOfRange = "out_of_range",
         Fault = "fault",
-        Terminated = "terminated",
         Timeout = "timeout",
     }
 }
@@ -77,7 +75,6 @@ impl<E: embedded_hal_async::i2c::Error> From<&Error<E>> for PsuFailure {
             Error::InitFailed(_) => PsuFailure::InitFailed,
             Error::OutOfRange => PsuFailure::OutOfRange,
             Error::Fault(_) => PsuFailure::Fault,
-            Error::Terminated => PsuFailure::Terminated,
             Error::Timeout => PsuFailure::Timeout,
         }
     }
@@ -91,7 +88,6 @@ impl<E: embedded_hal_async::i2c::Error> Error<E> {
             Error::InitFailed(kind) => Error::InitFailed(kind),
             Error::OutOfRange => Error::OutOfRange,
             Error::Fault(flags) => Error::Fault(flags),
-            Error::Terminated => Error::Terminated,
             Error::Timeout => Error::Timeout,
         }
     }

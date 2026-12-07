@@ -145,9 +145,6 @@ impl PsuDriver for Inner {
     async fn heartbeat(&self) -> Result<(), Error<Infallible>> {
         self.call("heartbeat", ())
     }
-    async fn terminate(&self) {
-        self.log.borrow_mut().push("inner terminate");
-    }
 }
 
 /// A supply behind two enable lines, with the log all of its parts
@@ -289,35 +286,6 @@ fn pins_only_disable_leaves_the_inner_supply_alone() {
     assert!(psu.disable().block_on_mock().is_ok());
 
     assert_eq!(*log.borrow(), ["second low", "first low"]);
-}
-
-#[test]
-fn terminate_drops_the_lines_before_the_inner_supply_ends() {
-    let (psu, log) = gated(true, None, InnerGate::DriveOperation);
-
-    psu.terminate().block_on_mock();
-
-    assert_eq!(
-        *log.borrow(),
-        [
-            "inner disable",
-            "second low",
-            "first low",
-            "inner terminate"
-        ]
-    );
-}
-
-#[test]
-fn pins_only_terminate_sends_no_inner_disable() {
-    let (psu, log) = gated(false, None, InnerGate::PinsOnly);
-
-    psu.terminate().block_on_mock();
-
-    assert_eq!(
-        *log.borrow(),
-        ["second low", "first low", "inner terminate"]
-    );
 }
 
 #[test]

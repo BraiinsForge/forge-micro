@@ -184,7 +184,7 @@ impl<I: I2c> Device for BfmDevice<I> {
     }
 }
 
-/// The lock, the termination flag and the guarded state of a
+/// The lock and the guarded state of a
 /// [`BfmPsuDriver`], which owns it.
 type BfmShared<I> = Shared<BfmDevice<I>>;
 
@@ -227,9 +227,6 @@ impl<I: I2c + 'static> PsuDriver for BfmPsuDriver<I> {
         // INA230, sits on the output rail and is reported by
         // read_output_power. Report zero so callers leave input blank
         // instead of echoing the output reading under the wrong label.
-        if self.shared.is_terminated() {
-            return Err(Error::Terminated);
-        }
         Ok(Power::from_mw(0))
     }
 
@@ -281,12 +278,5 @@ impl<I: I2c + 'static> PsuDriver for BfmPsuDriver<I> {
 
     async fn model(&self) -> Option<ModelString> {
         self.shared.model().await
-    }
-
-    async fn terminate(&self) {
-        if let Some(mut psu) = self.shared.terminate().await {
-            let (i2c, config) = psu.split();
-            let _ = sic45x::disable(i2c, &config.sic).await;
-        }
     }
 }
