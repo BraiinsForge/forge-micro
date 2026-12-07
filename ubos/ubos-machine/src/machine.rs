@@ -99,6 +99,17 @@ pub struct MachineDescriptor<B> {
 }
 
 impl<B> MachineDescriptor<B> {
+    /// Whether the PSU reaches the rail that a new config boots at and
+    /// the highest rail that the hashboard mines at. One machine of each
+    /// pair of hashboard and PSU asserts it, so the boot and a tuner that
+    /// anchors at [`HashboardDescriptor::max_rail_voltage`] both ask the
+    /// PSU for a voltage that it accepts.
+    #[must_use]
+    pub const fn rail_fits_psu(&self) -> bool {
+        self.psu.voltage.start.mv() <= self.hashboard.defaults.voltage.mv()
+            && self.hashboard.max_voltage.mv() <= self.psu.voltage.last.mv()
+    }
+
     /// Accepted tuning ranges on this machine, and its `tuners`. The
     /// input power range of the PSU is one of them when a tuner reads a
     /// power target. It panics as [`ubos_config::bounds`] does, so a
@@ -152,6 +163,12 @@ pub const MINIMINER_BMM_ADAPTER: MachineDescriptor<BmmPsu> =
 pub const MINIMINER_ESP32S3: MachineDescriptor<BmmPsu> =
     MachineDescriptor::miniminer(CONTROL_BOARD_ESP32S3);
 
+// Every miniminer carries the same hashboard and the same PSU.
+const _: () = assert!(
+    MINIMINER_RP2350.rail_fits_psu(),
+    "the miniminer mines outside the output range of its PSU"
+);
+
 /// A hashboard on its own integrated control board, with a
 /// `SIC45x`-based PSU rather than the miniminer's `TPS6287x`.
 pub const HASHNODE: MachineDescriptor<BfmPsu> = MachineDescriptor {
@@ -166,6 +183,10 @@ pub const HASHNODE: MachineDescriptor<BfmPsu> = MachineDescriptor {
 const _: () = assert!(
     HASHNODE.chains <= MAX_CHAINS,
     "the Hashnode has more chains than MAX_CHAINS"
+);
+const _: () = assert!(
+    HASHNODE.rail_fits_psu(),
+    "the Hashnode mines outside the output range of its PSU"
 );
 
 #[cfg(test)]

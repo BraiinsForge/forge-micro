@@ -204,6 +204,18 @@ impl MachineDescriptor<ForgeAxePsu> {
     }
 }
 
+// The lookups compose a machine at run time, so the boards that they give
+// are held here, where a wrong pair stops the build.
+const _: () = assert!(
+    MachineDescriptor::forge_axe(
+        CONTROL_BOARD_FORGE_AXE,
+        crate::FORGE_AXE_HASHBOARD,
+        FAPS0001_PSU
+    )
+    .rail_fits_psu(),
+    "the Forge Axe mines outside the output range of its PSU"
+);
+
 /// The length of the longest of `lists`.
 const fn most_sensors(lists: &[&[SensorDescriptor]]) -> usize {
     let mut most = 0;

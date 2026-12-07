@@ -36,7 +36,7 @@
 //! rail, and the chips of one domain are in parallel. A domain holds
 //! `num_chips / num_voltage_domains` chips, and the open-core rail
 //! voltage is `chip.max_chip_voltage * num_voltage_domains`, clamped to
-//! `max_psu_voltage`. A chain driver reads the two counts through
+//! `max_voltage`. A chain driver reads the two counts through
 //! [`HashboardDescriptor::topology`] and nothing else of the board.
 //!
 //! # Other chip vendors
@@ -84,13 +84,13 @@ pub struct HashboardDescriptor {
     /// bring-up loops and the nonce-space division. Equals
     /// `num_voltage_domains` only when each chip is a single domain.
     pub num_chips: u8,
-    /// Upper bound the PSU enforces on this board's rail. The
-    /// `max_rail_voltage` accessor clamps the chip-stack product
-    /// against this so `Psu::set_voltage` never returns
-    /// `Error::OutOfRange` from a descriptor / PSU range mismatch.
-    /// Matches the `end()` of the `VoltageRange` the firmware
-    /// configures on the board's PSU.
-    pub max_psu_voltage: Voltage,
+    /// The highest rail that the board mines at. It is a choice of the
+    /// board, at or below the highest output of the PSU of each machine
+    /// that carries the board, which
+    /// [`MachineDescriptor::rail_fits_psu`](crate::MachineDescriptor::rail_fits_psu)
+    /// holds. The `max_rail_voltage` accessor clamps the chip-stack
+    /// product against this.
+    pub max_voltage: Voltage,
     /// The values a new config starts with on this hashboard: the boot
     /// operating point, the stop thresholds and the cooling profile. They
     /// travel with the model, so a board comes up at its correct rail and
@@ -123,8 +123,8 @@ impl HashboardDescriptor {
     }
 
     /// Open-core rail voltage: the per-chip maximum scaled by the
-    /// number of series-stacked voltage domains, clamped against the
-    /// PSU's configured upper bound. The tuner anchors the
+    /// number of series-stacked voltage domains, clamped against
+    /// `max_voltage`. The tuner anchors the
     /// `V^2 * f` curve here before any clock is applied, and the
     /// rail walks down V as f climbs. Doubles as the tuning ceiling
     /// (`ubos-config` bounds), so there is no separate tuning-voltage
@@ -136,11 +136,11 @@ impl HashboardDescriptor {
             .max_chip_voltage
             .mv()
             .saturating_mul(self.num_voltage_domains as u32);
-        let psu_max = self.max_psu_voltage.mv();
-        let ceiling = if chip_stack < psu_max {
+        let board_max = self.max_voltage.mv();
+        let ceiling = if chip_stack < board_max {
             chip_stack
         } else {
-            psu_max
+            board_max
         };
         Voltage::from_mv(ceiling)
     }
@@ -242,13 +242,13 @@ impl HashboardDescriptor {
     }
 }
 
-/// Hashboard descriptor. The `max_psu_voltage` mirrors the highest
-/// output of `ubos_psu::BMM_PSU`.
+/// Hashboard descriptor. The `max_voltage` is the highest output of
+/// the miniminer supply.
 pub const BMM101_HASHBOARD: HashboardDescriptor = HashboardDescriptor {
     chip: Chip::Bm1362.chip_descriptor(),
     num_voltage_domains: 4,
     num_chips: 4,
-    max_psu_voltage: Voltage::from_mv(1675),
+    max_voltage: Voltage::from_mv(1675),
     defaults: HashboardDefaults {
         frequency: Frequency::from_mhz(525),
         voltage: Voltage::from_mv(1400),
@@ -288,7 +288,7 @@ pub const BFMX4_HASHBOARD: HashboardDescriptor = HashboardDescriptor {
     chip: Chip::Bm1370.chip_descriptor(),
     num_voltage_domains: 4,
     num_chips: 4,
-    max_psu_voltage: Voltage::from_mv(4800),
+    max_voltage: Voltage::from_mv(4800),
     defaults: HashboardDefaults {
         frequency: Frequency::from_mhz(600),
         voltage: Voltage::from_mv(4550),
@@ -333,7 +333,7 @@ pub const FORGE_AXE_HASHBOARD: HashboardDescriptor = HashboardDescriptor {
     num_chips: 4,
     // Caps max_rail_voltage below the chip's 1250 mV policy ceiling;
     // the tuner opens the cores at this 1.2 V rail.
-    max_psu_voltage: Voltage::from_mv(1200),
+    max_voltage: Voltage::from_mv(1200),
     defaults: HashboardDefaults {
         frequency: Frequency::from_mhz(600),
         voltage: Voltage::from_mv(1150),
