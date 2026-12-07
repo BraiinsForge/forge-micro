@@ -24,7 +24,7 @@ Fixing this first kept the EEPROM work from naming the wrong board:
   not a second supported board. Renamed pervasively: the const
   definition, every call site, and prose comments that describe "the
   board this firmware runs on" now read `BMM101`. One exception:
-  `ubos-psu/src/config.rs`'s `BmmPsuDescriptor::DEFAULT` doc comment
+  the doc comment of the driver config in `ubos-psu/src/bmm.rs`
   names both revisions, because that PSU configuration is shared
   verbatim between them.
 - **`HASHNODE` (hashboard descriptor) → `BFMX4_HASHBOARD`**;
@@ -102,9 +102,10 @@ board: `forge_axe_hashboard`, `forge_axe_psu`, `forge_axe_control_board`
 and `forge_axe_front_panel`. Each lookup takes the record of its board and
 gives the descriptor that the `hw_version` of the record names. Each
 hashboard descriptor lists the temperature sensors on that board. The
-PSU lookup gives a `ForgeAxePsuBoard`, which holds the descriptor of the
-PSU and the temperature sensors on it. `MachineDescriptor::forge_axe`
-composes the machine of a control board, a hashboard and that PSU.
+PSU lookup gives a `PsuDescriptor<ForgeAxePsu>`, whose builder names the
+PSU board, and the driver that it builds reads the sensor on that board.
+`MachineDescriptor::forge_axe` composes the machine of a control board,
+a hashboard and that PSU.
 
 The `hw_version` strings are placeholders until the boards have product
 codes:

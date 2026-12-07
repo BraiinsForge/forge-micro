@@ -4,7 +4,7 @@ Status: implemented — the code wins. When this file and the code
 disagree, the code is right and this file needs a patch.
 
 The miner is modeled as composed `const` data: every physical
-component — asic chip, hashboard, PSU, temperature-sensor group,
+component — asic chip, hashboard, PSU, temperature sensor,
 control board, platform/MCU, machine — is described by a data
 descriptor, and a `MachineDescriptor` composes them into the single
 source of truth a firmware binary builds from. The firmware binary
@@ -19,8 +19,20 @@ contracts:
 
 - `ubos_machine::MAX_CHAINS` is the ceiling on the chains of a machine.
   Its rustdoc says which tables take their size from it.
-- `MachineDescriptor` says what `chains` counts, and why the type is
-  generic over its PSU.
+- `MachineDescriptor` says what `chains` counts.
+- `ubos_psu::PsuDescriptor` says what the supply of a machine can do
+  and names the builder of its driver, which is the one way to a
+  driver. Its rustdoc holds the fields and what reads them.
+- The type of that builder is the parameter of `MachineDescriptor`,
+  because each supply builds a driver of its own type. A firmware that
+  pairs a machine with the driver of another supply does not compile.
+- `MachineDescriptor::psu_bus_frequency` is the clock of the I2C bus
+  that the PSU is on. The firmware builds the bus at it.
+- `MachineDescriptor::rail_fits_psu` says whether the hashboard mines
+  inside the output range of the PSU. One machine of each pair of
+  hashboard and PSU asserts it at build time.
+- A PSU reads its own temperature through its driver, and the PSU task
+  submits the reading to thermal. The path is in `METRICS.md`.
 - `MachineDescriptor::cooling_pid` is the tuning of the cooling PID.
   The firmware gives it to the cooling task, and the cooling loop reads
   no gain from the stored config.
@@ -71,7 +83,10 @@ that names types and singletons, and nothing else:
 // 1. init the HAL, extract peripherals                  (per MCU)
 // 2. impl the hardware bindings: pins, buses, PHY, reset (per board)
 // 3. name the machine it builds (the Forge Axe composes it at boot):
-const MACHINE: MachineDescriptor<BmmPsuDescriptor> = ubos_machine::MINIMINER_RP2350;
+const MACHINE: MachineDescriptor<BmmPsu> = ubos_machine::MINIMINER_RP2350;
+// 4. build the PSU driver that the machine names, over the board's bus:
+ubos_psu::psu!(ubos_psu::BmmPsu, Device);
+let psu = psu::init(&MACHINE.psu, I2cDevice::new(bus));
 ```
 
 The descriptor declares *what* the machine is; the binding supplies

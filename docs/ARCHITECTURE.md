@@ -59,9 +59,9 @@ map and the dependency direction.
      to the task.
    - **The PSU.** Its task is generic over the board's driver, which
      the handle is not, so the handle and the runner follow the same
-     rule as the others and the `PowerSupply` holds only the driver. A
-     board with no supply takes the handle and spawns no task, so a read
-     answers `None`, the rail reads on, and a command waits.
+     rule as the others. A board with no supply takes the handle and
+     spawns no task, so a read answers `None`, the rail reads on, and a
+     command waits.
    - **Tests.** A test takes the handles as a firmware does. A process
      can take a handle once, so each test that takes one runs in a forked
      process through `rusty-fork`. A test that only reads a handle may
@@ -90,7 +90,8 @@ map and the dependency direction.
     `Command` enum. Thermal takes readings where another module takes
     commands. Every producer submits each reading through the handle of
     thermal when it measures it: a source of `ubos-temperature`, and the
-    driver of a chain for the die of a chip. All of them go to one
+    driver of a chain for the die of a chip, and the PSU task for the
+    sensor of a supply. All of them go to one
     private input channel, and no producer waits on it. Thermal takes a
     reading when it arrives and publishes on a timer of its own.
     `ubos-temperature` is no subsystem of this template: it has no state

@@ -443,6 +443,9 @@ hottest and the mean die of each chain as
   thermal. If the input channel of thermal is
   full, that reading is dropped, and the chip submits again on its next
   turn.
+- The PSU task reads the sensor of a supply that has one, and submits
+  each reading as `TempSource::Psu`, which is
+  `psu_temperature_celsius`, through the same `submit`.
 - A board that measures the air around it names a source for that
   sensor. The source submits the reading of `TempSource::Ambient`, which
   is `ambient_temperature_celsius`. The reading is for the operator and
@@ -503,6 +506,10 @@ address in decimal. The sensor records the event
 `sensor_down` when the second series becomes 1 and `sensor_restored`
 when it becomes 0 again. A read that fails now and then raises the
 count and records no event.
+
+The sensor of a PSU has neither series, because the PSU task reads it
+and it is no `TempSensor`. The events `psu_temperature_lost` and
+`psu_temperature_restored` report its outage.
 
 ### Units
 

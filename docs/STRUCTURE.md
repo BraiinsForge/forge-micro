@@ -57,8 +57,9 @@ The firmware framework is split along domain lines. `ubos-core` and
 `ubos-events` depends only on `ubos-logging` and `ubos-metrics`.
 `ubos-config` depends only on `ubos-core`, `ubos-logging`, `ubos-events`
 and `transitions`, and it names no board.
-`ubos-psu` depends on `ubos-core`, `ubos-events`, `ubos-logging` and
-`ubos-metrics` only.
+`ubos-psu` depends on `ubos-core`, `ubos-events`, `ubos-logging`,
+`ubos-metrics` and `ubos-thermal` only. It names the supplies that it
+drives, and it holds their descriptors beside their drivers.
 `ubos-asic` depends on `ubos-core` only. A chip driver names no board.
 `nix/crate-layers.nix` lists the workspace crates that each of these
 base crates can depend on. It has a row for `ubos-auth`, `ubos-eeprom`
@@ -145,9 +146,9 @@ typed `TaskPool` static and so rejects generic task functions.
 | `rp235x-sha256`    | RP2350 hardware SHA-256 driver                     |
 | `serial-baudrate`  | trait for runtime baud-rate changes on a serial line |
 | `transitions`      | state machine types: states own their data and name the states they lead to, checked for unreachable states and dead ends |
-| `ubos-psu`         | async PSU drivers over I2C, and the PSU task every other task reaches through its handle |
+| `ubos-psu`         | async PSU drivers over I2C, the `PsuDescriptor` of each supply with the builder of its driver, and the PSU task every other task reaches through its handle |
 | `ubos-temperature` | LM75A, TMP102, TMP461 and TMP464 drivers, the sensor descriptor types a board declares its topology with, the `Sensor` trait of a driver, the `TempSensor` that samples one driver and tells when it is down, the descriptor-driven `SensorArray`, the `ReadingSource` trait, and the task that samples the sources. It produces the readings and reads nothing back: it depends on `ubos-thermal`. Its metrics are the two series of each sensor |
-| `ubos-machine`     | the `HashboardDescriptor` consts, and the per-board `MachineDescriptor` consts composing the hashboard, PSU, and sensor descriptors with a control-board and platform descriptor; pure const data read by firmware and the host runner, the re-exported `MAX_CHAINS` ceiling, and the `PidTuning` of the cooling PID |
+| `ubos-machine`     | the `HashboardDescriptor` consts, and the per-board `MachineDescriptor` consts composing the hashboard and PSU descriptors with a control-board and platform descriptor; pure const data read by firmware and the host runner, the re-exported `MAX_CHAINS` ceiling, and the `PidTuning` of the cooling PID |
 | `ubos-rp`          | per-platform support for the RP2040 and RP2350 control boards: the `#[panic_handler]` and `HardFault` symbols, reset diagnostic, `BoardWatchdog`, fan PWM and tachometer, the shared I2C bus aliases, `MinerUart`, the WS2812 adapter for the breathing status LED, the boot glue for the MAC, the seeds, the in-place view of a flash partition and the WIZnet bring-up, the Cortex-M executor shell `run_cortex_m_executor`, the idle counter of each core, the `cpu_load_task!` macro, the `embassy-boot` OTA backend, and the `spawn_miner_core1!` macro |
 | `rp-bootloader`    | the `embassy-boot-rp` swap sequence shared by `rp2040-bootloader` and `rp2350-bootloader`; no `ubos` library above it |
 | `ubos-esp32`       | per-platform support for the ESP32-S3 control board: reset diagnostic, idle-accounting executor callbacks, the persistent event ring, `BoardWatchdog`, `MinerUart`, fan PWM and tachometer, the shared I2C bus aliases, the expander-driven reset pin, the idle counter of each core, the esp-idf OTA backend, the `cpu_load_task!` macro, and the `spawn_miner_core1!` macro |
