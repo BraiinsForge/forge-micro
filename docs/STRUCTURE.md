@@ -34,8 +34,9 @@ and which authoritative references it is based on.
 ```
 
 There is no `src/` at the workspace root. The root `Cargo.toml` is a
-virtual manifest containing only `[workspace]`, `[workspace.dependencies]`,
-`[workspace.lints]`, `[profile.*]`, and `[patch.crates-io]`.
+virtual manifest. It holds only `[workspace]`, `[workspace.package]`,
+`[workspace.metadata.*]`, `[workspace.dependencies]`, `[workspace.lints]`,
+`[profile.*]`, and `[patch.*]`.
 
 ## `ubos/` — no_std library crates
 
