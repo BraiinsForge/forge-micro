@@ -50,9 +50,10 @@ mod tests;
 
 type CSMutex = CriticalSectionRawMutex;
 
-/// One PSU sample, published on every poll. A failed poll republishes the
-/// last good values with `sensor_fault` set, so consumers see a stable
-/// reading beside the fault.
+/// One PSU sample, published at the end of every round of reads. Its
+/// values are those of one round, read [`READ_INTERVAL`] apart. A round
+/// with a failed read republishes the last good values with
+/// `sensor_fault` set, so consumers see a stable reading beside the fault.
 #[derive(Clone, Copy)]
 pub struct PsuReading {
     /// Input-side power (DC-DC primary).
@@ -65,9 +66,10 @@ pub struct PsuReading {
     /// Voltage observed on the output rail. Comparing against
     /// `output_voltage_set` exposes droop or sense-line loss.
     pub output_voltage_measured: Voltage,
-    /// Milliseconds since boot.
+    /// When the oldest read of these values began, in milliseconds since
+    /// boot, so a sample dated after a command was measured after it.
     pub timestamp_ms: u64,
-    /// True when one or more reads on this poll failed and the values
+    /// True when one or more reads of this round failed and the values
     /// above are the last successful sample carried forward.
     pub sensor_fault: bool,
 }
@@ -275,7 +277,7 @@ impl Handle {
     }
 
     /// Most recent published reading, or `None` if the PSU task has not
-    /// completed a first successful poll yet.
+    /// completed a first successful round yet.
     #[must_use]
     pub fn current(&self) -> Option<PsuReading> {
         STATE.reading.try_get()
@@ -336,24 +338,30 @@ pub struct PowerSupply<P> {
     seen: Seen,
 }
 
-/// What a poll measured when its two power reads and its voltage read
+/// What a round measured when its two power reads and its voltage read
 /// all succeeded.
 #[derive(Clone, Copy)]
 struct Sample {
+    /// When the first read of the sample began.
+    since: embassy_time::Instant,
     input_power: Power,
     output_power: Power,
     output_voltage: Voltage,
 }
 
-/// What the PSU task has seen of its supply, which each poll and each
+/// What the PSU task has seen of its supply, which each read and each
 /// pulse reads and records. It names no driver, so one copy of its code
 /// serves every board.
 struct Seen {
+    /// The read that the next tick makes.
+    next: Read,
+    /// What the reads of the round so far measured.
+    round: Round,
     /// The last fully successful sample, republished with a fault flag
-    /// when a later poll fails.
+    /// when a later round fails.
     last_known: Option<Sample>,
     /// The flags of the last status read that succeeded, so each fault
-    /// event fires on an edge of its flag and not on every poll.
+    /// event fires on an edge of its flag and not on every round.
     status: StatusFlags,
     /// Whether the fall of a flag of this driver is the end of its fault.
     status_hold: StatusHold,
@@ -367,7 +375,7 @@ struct Seen {
     /// stays down is recorded once.
     heartbeat_lost: bool,
     /// Set once the driver has named its model, or has answered that it
-    /// has none on a poll whose read succeeded, so a supply that reports
+    /// has none on a round whose read succeeded, so a supply that reports
     /// no model is asked once.
     model_settled: bool,
 }
@@ -386,61 +394,46 @@ impl<P: PsuDriver> PowerSupply<P> {
     }
 
     /// Run the PSU forever: carry out each command from the [`Handle`],
-    /// poll every [`POWER_STATS_INTERVAL`], and send the heartbeat every
-    /// [`PsuDescriptor::heartbeat_period`]. A poll submits the temperature
-    /// of a supply that has a sensor to `thermal`.
+    /// make one read of the supply every [`READ_INTERVAL`], and send the
+    /// heartbeat every [`PsuDescriptor::heartbeat_period`]. The read of
+    /// the temperature of a supply that has a sensor goes to `thermal`.
     ///
-    /// A poll stops between its calls for a queued command and runs again
-    /// once that command is answered. A call still running
-    /// [`COMMAND_GRACE`] after a command queued behind it is dropped, so a
-    /// rail cut waits that long at most. A heartbeat has
-    /// [`HEARTBEAT_TIMEOUT`] instead, because a pulse cut short is a missed
-    /// one.
+    /// The select takes the first ready arm in this order, so a command
+    /// runs ahead of a heartbeat that is due, and both run ahead of a
+    /// read. A command or a read still running [`COMMAND_GRACE`] after a
+    /// command queued behind it is dropped, so a rail cut waits that long
+    /// at most. A heartbeat runs to its end, because a pulse cut short is
+    /// a missed one, and the bus of the driver ends each of its transfers.
     pub async fn run(&mut self, _runner: &mut Runner, thermal: ubos_thermal::Handle) -> ! {
-        let mut ticker = embassy_time::Ticker::every(POWER_STATS_INTERVAL);
+        let mut ticker = embassy_time::Ticker::every(READ_INTERVAL);
         let mut heartbeat = self.heartbeat_period.map(embassy_time::Ticker::every);
-        // Set while a poll that stopped for a command has still to run.
-        let mut poll_due = false;
         loop {
             let beat = async {
                 match heartbeat.as_mut() {
                     Some(heartbeat) => {
                         heartbeat.next().await;
-                        // As for the poll, one pulse follows a held one.
+                        // One pulse follows a pulse that a long command
+                        // held past its time, and not one for each tick
+                        // that it missed.
                         heartbeat.reset();
                     }
                     None => core::future::pending().await,
                 }
             };
-            let poll_tick = async {
-                if !poll_due {
-                    ticker.next().await;
-                }
-            };
-            // The select takes the first ready arm in this order, so a
-            // poll that is due again runs behind the queued command and
-            // behind a due heartbeat, and a run of commands that keeps
-            // stopping the poll leaves the heartbeat on time.
-            match select3(STATE.commands.receive(), beat, poll_tick).await {
+            match select3(STATE.commands.receive(), beat, ticker.next()).await {
                 Either3::First(command) => self.answer(command).await,
-                Either3::Third(()) => {
-                    // The next poll is due one interval from this one, so
-                    // a poll held past several intervals is followed by
-                    // one and not by one for each interval it missed.
-                    ticker.reset();
-                    poll_due = self.poll(thermal).await.is_none();
-                }
                 Either3::Second(()) => {
-                    let pulse = self.driver.heartbeat();
-                    match embassy_time::with_timeout(HEARTBEAT_TIMEOUT, pulse).await {
-                        Ok(Ok(())) => self.seen.record_heartbeat(None),
-                        Ok(Err(error)) => {
-                            self.seen.record_heartbeat(Some(PsuFailure::from(&error)));
-                        }
-                        Err(embassy_time::TimeoutError) => {
-                            self.seen.record_heartbeat(Some(PsuFailure::Timeout));
-                        }
-                    }
+                    let pulse = self.driver.heartbeat().await;
+                    self.seen
+                        .record_heartbeat(pulse.err().map(|error| PsuFailure::from(&error)));
+                }
+                // A read that was dropped for a command recorded nothing,
+                // so the next tick makes the same read.
+                Either3::Third(()) => {
+                    let _ = finish(self.read_next(thermal)).await;
+                    // One read follows a tick that a long call held past
+                    // its time, and the next one is a full tick behind it.
+                    ticker.reset();
                 }
             }
         }
@@ -492,62 +485,58 @@ impl<P: PsuDriver> PowerSupply<P> {
         }
     }
 
-    /// One poll: read the temperature, the power, the voltage and the
-    /// status, push their gauges, and publish a [`PsuReading`]. Answers
-    /// `None` when it stopped for a queued command. A gauge is dropped
-    /// when the metrics channel is full, so a rail command never waits on
-    /// the channel's reader, and the next poll pushes the gauge again. A
-    /// status flag the supply clears on read is pushed by the one poll
-    /// that read it, and the fault event carries it when that gauge is
-    /// dropped.
+    /// Make the one read of this tick, record it, and move on to the
+    /// read of the next tick. The reads of a round are [`READ_INTERVAL`]
+    /// apart, so a command waits behind one read at most and never behind
+    /// a round of them.
     ///
-    /// Every driver call comes before the first gauge, so a poll that
-    /// stops for a command has published nothing and the poll that runs
-    /// again publishes once. The status read is the last call, because a
-    /// supply can clear its status on read, and a poll that stopped behind
-    /// it would lose the flags it read.
-    async fn poll(&mut self, thermal: ubos_thermal::Handle) -> Option<()> {
-        let temperature = step(self.driver.read_temperature()).await?;
-        let input = step(self.driver.read_input_power()).await?;
-        let output = step(self.driver.read_output_power()).await?;
-        let voltage = step(self.driver.read_output_voltage()).await?;
-        let secondary = step(self.driver.read_secondary_voltage()).await?;
-        // A read that succeeded ran the driver's init, which is where it
-        // identifies its part, so its answer on such a poll is final.
-        if !self.seen.model_settled {
-            let initialized = input.is_ok() || output.is_ok() || voltage.is_ok();
-            let model = self.driver.model();
-            self.seen.model_settled = initialized || model.is_some();
-            if let Some(model) = model {
-                STATE.model.sender().send(model);
+    /// The driver call is the one await and every record comes behind it,
+    /// so a read that is dropped has recorded nothing. A gauge is dropped
+    /// when the metrics channel is full, so a rail command never waits on
+    /// the reader of the channel, and the next round pushes the gauge
+    /// again. A status flag the supply clears on read is pushed by the one
+    /// round that read it, and the fault event carries it when that gauge
+    /// is dropped.
+    async fn read_next(&mut self, thermal: ubos_thermal::Handle) {
+        let seen = &mut self.seen;
+        match seen.next {
+            Read::Temperature => {
+                let temperature = self.driver.read_temperature().await;
+                seen.record_temperature(thermal, temperature);
+            }
+            Read::InputPower => {
+                let since = embassy_time::Instant::now();
+                let power = self.driver.read_input_power().await;
+                seen.round.since = Some(since);
+                seen.round.input_power = publish_power("input", power);
+            }
+            Read::OutputPower => {
+                let power = self.driver.read_output_power().await;
+                seen.round.output_power = publish_power("output", power);
+            }
+            Read::OutputVoltage => {
+                let voltage = self.driver.read_output_voltage().await;
+                seen.round.output_voltage =
+                    publish_voltage(Some(voltage), self.driver.voltage_source());
+            }
+            Read::SecondaryVoltage => {
+                let voltage = self.driver.read_secondary_voltage().await;
+                publish_voltage(voltage, VoltageSource::Feedback);
+            }
+            Read::Status => {
+                let status = self.driver.read_status().await;
+                // A supply that has named its model, or has none, is not
+                // asked again.
+                let model = if seen.model_settled {
+                    None
+                } else {
+                    self.driver.model()
+                };
+                seen.end_round(status, model);
             }
         }
-        let status = step(self.driver.read_status()).await?;
-
-        publish_power(&input, &output);
-        publish_voltage(&voltage, self.driver.voltage_source(), secondary);
-        let sample = match (input, output, voltage) {
-            (Ok(input_power), Ok(output_power), Ok(output_voltage)) => Some(Sample {
-                input_power,
-                output_power,
-                output_voltage,
-            }),
-            _ => None,
-        };
-        self.seen.record_temperature(thermal, temperature);
-        self.seen.publish_reading(sample);
-        self.seen.record_status(status);
-        Some(())
+        seen.next = seen.next.following();
     }
-}
-
-/// Run one driver call of a poll, or answer `None` and leave the call
-/// unstarted when a command is queued.
-async fn step<T>(call: impl Future<Output = T>) -> Option<T> {
-    if !STATE.commands.is_empty() {
-        return None;
-    }
-    finish(call).await
 }
 
 /// Run a driver call to its end. Once a command queues behind it the
@@ -561,10 +550,54 @@ async fn finish<T>(call: impl Future<Output = T>) -> Option<T> {
     }
 }
 
+/// One read of the supply. A round makes each of them once, in this
+/// order, one for each tick of [`READ_INTERVAL`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Read {
+    Temperature,
+    InputPower,
+    OutputPower,
+    OutputVoltage,
+    SecondaryVoltage,
+    Status,
+}
+
+impl Read {
+    /// The reads of one round.
+    const COUNT: u64 = 6;
+
+    /// The read of the next tick. The status read is the last of a round,
+    /// and the round is recorded behind it.
+    const fn following(self) -> Self {
+        match self {
+            Self::Temperature => Self::InputPower,
+            Self::InputPower => Self::OutputPower,
+            Self::OutputPower => Self::OutputVoltage,
+            Self::OutputVoltage => Self::SecondaryVoltage,
+            Self::SecondaryVoltage => Self::Status,
+            Self::Status => Self::Temperature,
+        }
+    }
+}
+
+/// What the reads of one round measured so far. A read that failed left
+/// its value out.
+#[derive(Default)]
+struct Round {
+    /// When the input power read began, which is the first read of a
+    /// sample.
+    since: Option<embassy_time::Instant>,
+    input_power: Option<Power>,
+    output_power: Option<Power>,
+    output_voltage: Option<Voltage>,
+}
+
 impl Seen {
     /// The record of a supply that no call has reached yet.
     fn new(status_hold: StatusHold) -> Self {
         Self {
+            next: Read::Temperature,
+            round: Round::default(),
             last_known: None,
             status: StatusFlags::default(),
             status_hold,
@@ -575,7 +608,45 @@ impl Seen {
         }
     }
 
-    /// Publish the reading of a poll from its `sample`. A poll with a
+    /// End a round behind its status read: publish its reading, record
+    /// the status, and take the `model` that the driver names.
+    ///
+    /// A read of the output that succeeded ran the init of the driver,
+    /// which is where it identifies its part, so its answer on such a
+    /// round is final. The input power read is no such proof, because a
+    /// supply with no part for it answers with no call to its device.
+    fn end_round<E: BusFault>(
+        &mut self,
+        status: Result<StatusFlags, Error<E>>,
+        model: Option<ModelString>,
+    ) {
+        let round = core::mem::take(&mut self.round);
+        if !self.model_settled {
+            let initialized = round.output_power.is_some() || round.output_voltage.is_some();
+            self.model_settled = initialized || model.is_some();
+            if let Some(model) = model {
+                STATE.model.sender().send(model);
+            }
+        }
+        let sample = match round {
+            Round {
+                since: Some(since),
+                input_power: Some(input_power),
+                output_power: Some(output_power),
+                output_voltage: Some(output_voltage),
+            } => Some(Sample {
+                since,
+                input_power,
+                output_power,
+                output_voltage,
+            }),
+            _ => None,
+        };
+        self.publish_reading(sample);
+        self.record_status(status);
+    }
+
+    /// Publish the reading of a round from its `sample`. A round with a
     /// failed read has no sample and republishes the last good one with
     /// the fault flag, so a consumer keeps a stable reading beside the
     /// flag.
@@ -594,12 +665,12 @@ impl Seen {
             output_power: sample.output_power,
             output_voltage_set: set_voltage,
             output_voltage_measured: sample.output_voltage,
-            timestamp_ms: embassy_time::Instant::now().as_millis(),
+            timestamp_ms: sample.since.as_millis(),
             sensor_fault,
         });
     }
 
-    /// Record the temperature a poll read: submit a good one to thermal
+    /// Record the temperature that a read measured: submit a good one to thermal
     /// when it is measured, as every producer of a reading does, and record
     /// a sensor that stops and starts to answer. A supply with no sensor
     /// answers `None`, which records nothing.
@@ -613,7 +684,7 @@ impl Seen {
         };
         match temperature {
             Ok(value) => {
-                if self.failed_temperature_reads >= COMMS_LOST_POLLS {
+                if self.failed_temperature_reads >= COMMS_LOST_ROUNDS {
                     crate::events::psu_temperature_restored();
                 }
                 self.failed_temperature_reads = 0;
@@ -628,7 +699,7 @@ impl Seen {
                     ubos_logging::Debug2Format(&error),
                 );
                 self.failed_temperature_reads = self.failed_temperature_reads.saturating_add(1);
-                if self.failed_temperature_reads == COMMS_LOST_POLLS {
+                if self.failed_temperature_reads == COMMS_LOST_ROUNDS {
                     crate::events::psu_temperature_lost(PsuFailure::from(&error));
                 }
             }
@@ -645,13 +716,13 @@ impl Seen {
         self.heartbeat_lost = failure.is_some();
     }
 
-    /// Record the status a poll read: push its gauges, record a fault
+    /// Record the status that ends a round: push its gauges, record a fault
     /// event on each edge of a flag that tells of its fault, and record a
     /// supply that stops and starts to answer.
     fn record_status<E: BusFault>(&mut self, status: Result<StatusFlags, Error<E>>) {
         match status {
             Ok(flags) => {
-                if self.failed_status_reads >= COMMS_LOST_POLLS {
+                if self.failed_status_reads >= COMMS_LOST_ROUNDS {
                     crate::events::psu_comms_restored();
                 }
                 self.failed_status_reads = 0;
@@ -664,7 +735,7 @@ impl Seen {
                         .try_push();
                     // On the edges alone: a supply can latch its rail off
                     // in hardware, so a trip must not be silent, but every
-                    // poll would spam.
+                    // round would spam.
                     match (self.status.has(kind), raised) {
                         (false, true) => crate::events::psu_fault_raised(kind),
                         (true, false) if self.status_hold == StatusHold::WhileReported => {
@@ -686,7 +757,7 @@ impl Seen {
                     return;
                 }
                 self.failed_status_reads = self.failed_status_reads.saturating_add(1);
-                if self.failed_status_reads == COMMS_LOST_POLLS {
+                if self.failed_status_reads == COMMS_LOST_ROUNDS {
                     crate::events::psu_comms_lost(PsuFailure::from(&error));
                 }
             }
@@ -703,92 +774,78 @@ fn record_rail(rail: RailState) {
         .send_if_modified(|recorded| recorded.replace(rail) != Some(rail));
 }
 
-/// Push the gauges of the input and the output power a poll read, or log
-/// the read that failed. The pair is pushed whole, so the two series
-/// always describe the same poll.
+/// Push the gauge of a power that a read measured, under its `kind`, or
+/// log the read that failed. Answers the power of a read that succeeded.
 fn publish_power<E: core::fmt::Debug>(
-    input: &Result<Power, Error<E>>,
-    output: &Result<Power, Error<E>>,
-) {
-    match (input, output) {
-        (Ok(input), Ok(output)) => {
-            ubos_logging::info!(
-                "psu sensors: input={} mW output={} mW",
-                input.mw(),
-                output.mw()
-            );
-            metric!(PSU_POWER, *input)
-                .label(TYPE_LABEL, "input")
-                .try_push();
-            metric!(PSU_POWER, *output)
-                .label(TYPE_LABEL, "output")
-                .try_push();
+    kind: &'static str,
+    power: Result<Power, Error<E>>,
+) -> Option<Power> {
+    match power {
+        Ok(power) => {
+            ubos_logging::info!("psu sensors: {}={} mW", kind, power.mw());
+            metric!(PSU_POWER, power).label(TYPE_LABEL, kind).try_push();
+            Some(power)
         }
-        (Err(error), Ok(_)) | (Ok(_), Err(error)) => {
+        Err(error) => {
             ubos_logging::error!(
-                "psu sensor read failed: {:?}",
-                ubos_logging::Debug2Format(error),
+                "psu {} power read failed: {:?}",
+                kind,
+                ubos_logging::Debug2Format(&error),
             );
-        }
-        (Err(input_error), Err(output_error)) => {
-            ubos_logging::error!(
-                "psu sensor read failed: input={:?} output={:?}",
-                ubos_logging::Debug2Format(input_error),
-                ubos_logging::Debug2Format(output_error),
-            );
+            None
         }
     }
 }
 
-/// Push the gauge of the rail voltage a poll read, tagged with its
-/// `source`, and the gauge of the `secondary` voltage of a board that
-/// reads one, or log the read that failed. The gauge of the set voltage
-/// follows on every poll once a command has set the rail.
+/// Push the gauge of a rail voltage that a read measured, tagged with its
+/// `source`, or log the read that failed. A board with no such read
+/// answers `None`, which pushes nothing. The gauge of the set voltage
+/// follows once a command has set the rail. Answers the voltage of a read
+/// that succeeded.
 fn publish_voltage<E: core::fmt::Debug>(
-    voltage: &Result<Voltage, Error<E>>,
+    voltage: Option<Result<Voltage, Error<E>>>,
     source: VoltageSource,
-    secondary: Option<Result<Voltage, Error<E>>>,
-) {
-    match voltage {
-        Ok(voltage) => publish_measured_voltage(*voltage, source),
+) -> Option<Voltage> {
+    let voltage = match voltage? {
+        Ok(voltage) => {
+            publish_measured_voltage(voltage, source);
+            Some(voltage)
+        }
         Err(error) => {
             ubos_logging::error!(
-                "psu voltage read failed: {:?}",
-                ubos_logging::Debug2Format(error),
-            );
-        }
-    }
-    match secondary {
-        Some(Ok(voltage)) => publish_measured_voltage(voltage, VoltageSource::Feedback),
-        Some(Err(error)) => {
-            ubos_logging::error!(
-                "psu secondary voltage read failed: {:?}",
+                "psu {} voltage read failed: {:?}",
+                source.label(),
                 ubos_logging::Debug2Format(&error),
             );
+            None
         }
-        None => {}
-    }
+    };
     if let Some(setpoint) = STATE.setpoint.try_get() {
         metric!("psu_set_voltage_volts", setpoint.landed).try_push();
     }
+    voltage
 }
 
-/// Poll cadence. Matches the host runner, so the Prometheus series rates
-/// are comparable across targets.
+/// How long a round of reads takes, which is how often each series of the
+/// supply gets a value. Matches the host runner, so the Prometheus series
+/// rates are comparable across targets.
 pub const POWER_STATS_INTERVAL: embassy_time::Duration = embassy_time::Duration::from_secs(2);
 
-/// The failed status reads in sequence that record a lost PSU. One failed
-/// read is a disturbed bus, and a supply that is gone fails each of them.
-const COMMS_LOST_POLLS: u8 = 3;
+/// The time between two reads of a round. A supply that has no part for
+/// a read still has its tick, so a round takes [`POWER_STATS_INTERVAL`] on
+/// every board.
+pub const READ_INTERVAL: embassy_time::Duration =
+    embassy_time::Duration::from_millis(POWER_STATS_INTERVAL.as_millis() / Read::COUNT);
+
+/// The failed status reads in sequence that record a lost PSU, one for
+/// each round. One failed read is a disturbed bus, and a supply that is
+/// gone fails each of them.
+const COMMS_LOST_ROUNDS: u8 = 3;
 
 /// How long a driver call may still run once a command has queued behind
 /// it. One bus transfer ends well inside it, so only a stuck call or a
 /// long step such as a device init is dropped.
 pub const COMMAND_GRACE: embassy_time::Duration = embassy_time::Duration::from_millis(100);
-
-/// How long one heartbeat may run. A healthy pulse ends well inside it,
-/// so only a pulse stuck on the bus is dropped.
-pub const HEARTBEAT_TIMEOUT: embassy_time::Duration = embassy_time::Duration::from_secs(1);
 
 /// Push a measured voltage of the output rail under the `type` of its
 /// source, so a board that reads the rail from the supply and from a

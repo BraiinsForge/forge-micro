@@ -56,7 +56,7 @@ struct FakePsu {
     output_voltage: Cell<Voltage>,
     status: Cell<StatusFlags>,
     status_fails: Cell<bool>,
-    /// The status reads that ended, one at the end of each poll.
+    /// The status reads that ended, one at the end of each round.
     status_reads: Cell<u32>,
     names_model: Cell<bool>,
 }
@@ -217,21 +217,21 @@ async fn poll_until(future: impl Future, done: impl Fn() -> bool) {
     .await;
 }
 
-/// Wait until the PSU task has ended `count` polls. The status read is the
-/// last driver call of a poll and nothing awaits behind it, so the poll
+/// Wait until the PSU task has ended `count` rounds. The status read is the
+/// last driver call of a round and nothing awaits behind it, so the round
 /// has published by the time a caller sees the count.
 async fn polls_ended(driver: &FakePsu, count: u32) {
     poll_until(pending::<()>(), || driver.status_reads.get() >= count).await;
 }
 
-/// The reading the handle holds, which a test asks for after a poll that
+/// The reading the handle holds, which a test asks for after a round that
 /// published one.
 fn published(handle: Handle) -> PsuReading {
     handle.current().expect("the poll published a reading")
 }
 
 /// The one thermal handle of the test process, with the runner that
-/// takes what a poll submitted.
+/// takes what a read submitted.
 fn thermal() -> &'static (ubos_thermal::Runner, ubos_thermal::Handle) {
     static THERMAL: std::sync::OnceLock<(ubos_thermal::Runner, ubos_thermal::Handle)> =
         std::sync::OnceLock::new();
@@ -326,7 +326,7 @@ rusty_fork_test! {
             crate::PsuFailure::Timeout.code(),
         );
         let mut poll = fresh_poll();
-        for _ in 1..COMMS_LOST_POLLS {
+        for _ in 1..COMMS_LOST_ROUNDS {
             poll.record_status::<Infallible>(Err(Error::Timeout));
         }
         assert_eq!(recorded_events(), []);
@@ -344,7 +344,7 @@ rusty_fork_test! {
     fn failed_init_is_no_lost_answer() {
         ubos_events::test_util::install();
         let mut poll = fresh_poll();
-        for _ in 0..=COMMS_LOST_POLLS {
+        for _ in 0..=COMMS_LOST_ROUNDS {
             poll.record_status::<Infallible>(Err(Error::InitFailed(
                 embedded_hal_async::i2c::ErrorKind::Other,
             )));
@@ -358,6 +358,7 @@ rusty_fork_test! {
         let (_, handle) = Handle::take();
         let mut poll = fresh_poll();
         let sample = Sample {
+            since: embassy_time::Instant::from_millis(0),
             input_power: Power::from_mw(11_000),
             output_power: Power::from_mw(10_000),
             output_voltage: Voltage::from_mv(1190),
@@ -402,7 +403,7 @@ rusty_fork_test! {
             crate::PsuFailure::OutOfRange.code(),
         );
         let mut poll = fresh_poll();
-        for _ in 1..COMMS_LOST_POLLS {
+        for _ in 1..COMMS_LOST_ROUNDS {
             poll.record_temperature::<Infallible>(thermal().1, Some(Err(Error::OutOfRange)));
         }
         assert_eq!(recorded_events(), []);
@@ -591,18 +592,6 @@ rusty_fork_test! {
     }
 
     #[test]
-    fn command_is_answered_behind_a_heartbeat_that_is_stuck() {
-        let (driver, psu, handle, mut runner) = beating_supply();
-        driver.heartbeat_hangs.set(true);
-        let disabled = beside(psu, &mut runner, async {
-            poll_until(pending::<()>(), || driver.heartbeats.get() > 0).await;
-            handle.disable().await
-        });
-        assert!(disabled.is_ok());
-        assert_eq!(*driver.calls.borrow(), ["disable"]);
-    }
-
-    #[test]
     fn command_drops_a_poll_read_that_is_stuck() {
         let (driver, psu, handle, mut runner) = fake_supply();
         driver.reads_hang.set(true);
@@ -624,38 +613,79 @@ rusty_fork_test! {
     }
 
     #[test]
-    fn poll_stops_for_a_queued_command_and_runs_again() {
+    fn reads_of_a_round_are_one_tick_apart() {
+        let (driver, psu, _, mut runner) = fake_supply();
+        let apart = beside(psu, &mut runner, async {
+            poll_until(pending::<()>(), || driver.polls.get() > 0).await;
+            let input_read = embassy_time::Instant::now();
+            poll_until(pending::<()>(), || !driver.calls.borrow().is_empty()).await;
+            input_read.elapsed()
+        });
+        assert_eq!(*driver.calls.borrow(), ["read_output_power"]);
+        assert_eq!(apart, READ_INTERVAL);
+    }
+
+    #[test]
+    fn read_follows_a_command_held_past_its_ticks_by_one_tick() {
+        let (driver, psu, handle, mut runner) = fake_supply();
+        driver.enable_hangs.set(true);
+        let apart = beside(psu, &mut runner, async {
+            poll_until(handle.enable(), || !driver.calls.borrow().is_empty()).await;
+            embassy_time::Timer::after(READ_INTERVAL * 3).await;
+            driver.enable_hangs.set(false);
+            poll_until(pending::<()>(), || driver.polls.get() > 0).await;
+            let input_read = embassy_time::Instant::now();
+            poll_until(pending::<()>(), || driver.calls.borrow().len() > 2).await;
+            input_read.elapsed()
+        });
+        assert_eq!(*driver.calls.borrow(), ["enable", "enabled", "read_output_power"]);
+        assert_eq!(apart, READ_INTERVAL);
+    }
+
+    #[test]
+    fn reading_is_dated_at_its_oldest_read() {
+        let (driver, psu, handle, mut runner) = fake_supply();
+        let published_at = beside(psu, &mut runner, async {
+            polls_ended(driver, 1).await;
+            embassy_time::Instant::now()
+        });
+        let dated = embassy_time::Instant::from_millis(published(handle).timestamp_ms);
+        // The status read ends a round four ticks behind the input power
+        // read, which is the first read of the sample.
+        let age = published_at - dated;
+        assert!(age >= READ_INTERVAL * 4, "{age:?}");
+        assert!(age < READ_INTERVAL * 5, "{age:?}");
+    }
+
+    #[test]
+    fn command_is_answered_between_two_reads_of_a_round() {
+        let (driver, psu, handle, mut runner) = fake_supply();
+        let disabled = beside(psu, &mut runner, async {
+            poll_until(pending::<()>(), || driver.polls.get() > 0).await;
+            let disabled = handle.disable().await;
+            poll_until(pending::<()>(), || driver.calls.borrow().len() > 1).await;
+            disabled
+        });
+        assert!(disabled.is_ok());
+        assert_eq!(*driver.calls.borrow(), ["disable", "read_output_power"]);
+        assert_eq!(driver.status_reads.get(), 0);
+    }
+
+    #[test]
+    fn read_that_a_command_dropped_is_made_again() {
         let (driver, psu, handle, mut runner) = fake_supply();
         driver.reads_hang.set(true);
         let disabled = beside(psu, &mut runner, async {
             poll_until(pending::<()>(), || driver.polls.get() > 0).await;
-            let (disabled, ()) = join(handle.disable(), async {
-                driver.reads_hang.set(false);
-            })
-            .await;
+            // The read is still stuck at the end of its grace.
+            let disabled = handle.disable().await;
+            driver.reads_hang.set(false);
             poll_until(pending::<()>(), || driver.calls.borrow().len() > 1).await;
             disabled
         });
         assert!(disabled.is_ok());
         assert_eq!(*driver.calls.borrow(), ["disable", "read_output_power"]);
         assert_eq!(driver.polls.get(), 2);
-    }
-
-    #[test]
-    fn heartbeat_is_sent_between_the_commands_that_stop_a_poll() {
-        let (driver, psu, handle, mut runner) = beating_supply();
-        driver.reads_hang.set(true);
-        let (before, after) = beside(psu, &mut runner, async {
-            poll_until(pending::<()>(), || driver.polls.get() > 0).await;
-            let before = driver.heartbeats.get();
-            // Every command stops the poll, which then runs again and hangs.
-            for _ in 0..3 {
-                assert!(handle.disable().await.is_ok());
-            }
-            (before, driver.heartbeats.get())
-        });
-        assert!(after > before);
-        assert!(driver.polls.get() > 1);
     }
 
     #[test]
