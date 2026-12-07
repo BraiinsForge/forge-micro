@@ -262,8 +262,8 @@ The board budget in `MAX_METRICS`, `METRICS_RESPONSE_BYTES`,
 `metrics_http_pool` stays in both builds and has no effect without the
 feature.
 
-The `board-metrics-feature` check fails when a board manifest does not
-hold the feature in its defaults, and it skips the `rp2040` and the
+The `board-metrics-feature` check fails when the defaults of a board
+manifest do not turn the feature on, and it skips the `rp2040` and the
 `esp32s3`. The checks `clippy-rp2040`, `build-rp2040`, `clippy-esp32s3`
 and `build-esp32s3` gate the build without the store, because that is
 the default build of those boards. The RAM that the store costs is in the size budget

@@ -69,11 +69,13 @@ let
   # the two halves cannot come to disagree on what a comment is.
   commentLine = "^[[:space:]]*//";
 
-  # The cargo feature that keeps the metrics store in a board image, and
-  # the one line that may define it in a board manifest: the forward to
-  # the feature ubos-firmware selects its listener macros by.
-  metricsFeature = "metrics";
-  metricsForward = [ "ubos-firmware/metrics" ];
+  # The features of ubos-firmware that keep the metrics store in a board
+  # image: the store itself, and the compressed scrape, which turns the
+  # store on.
+  metricsForwards = [
+    "ubos-firmware/metrics"
+    "ubos-firmware/metrics-gzip"
+  ];
 
   # The board crates of one tree: every directory under its `firmware/`
   # less `exclude`. Both gates below take their boards from here rather
@@ -210,8 +212,8 @@ in
     );
 
   # Every board keeps the metrics store by default. A board manifest
-  # that lost the feature, or dropped it from its defaults, builds an
-  # image with no store and no scrape endpoint, and every other check
+  # whose defaults no longer reach a feature of `metricsForwards` builds
+  # an image with no store and no scrape endpoint, and every other check
   # passes on that image. `exclude` names the crates that are no board,
   # and a board that has to ship without the store.
   boardMetricsFeature =
@@ -223,16 +225,19 @@ in
       features =
         board:
         (builtins.fromTOML (builtins.readFile (root + "/firmware/${board}/Cargo.toml"))).features or { };
-      keepsStore =
+      # The features that the defaults turn on, each default with the
+      # features of the manifest that it lists.
+      defaults =
         board:
-        builtins.elem metricsFeature ((features board).default or [ ])
-        && ((features board).${metricsFeature} or [ ]) == metricsForward;
+        lib.converge (
+          names: lib.unique (names ++ lib.concatMap (name: (features board).${name} or [ ]) names)
+        ) ((features board).default or [ ]);
+      keepsStore = board: lib.any (forward: builtins.elem forward (defaults board)) metricsForwards;
       failing = lib.filter (board: !keepsStore board) (boardsOf root exclude);
       report = board: ''
         echo "ERROR: firmware/${board}/Cargo.toml does not keep the metrics store by default." >&2
-        echo "       Its [features] section must hold these two lines:" >&2
-        echo '         default = [..., "${metricsFeature}"]' >&2
-        echo '         ${metricsFeature} = ${builtins.toJSON metricsForward}' >&2
+        echo "       Its default features must turn on one of these:" >&2
+        echo '         ${lib.concatStringsSep " " metricsForwards}' >&2
         echo "       A board without them has no scrape endpoint, and no other check fails." >&2
       '';
     in
