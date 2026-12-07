@@ -39,6 +39,10 @@ pub(crate) const REG_STATUS: u8 = 0x04;
 /// CONTROL1 bit that starts the converter switching.
 pub(crate) const CONTROL1_SWEN: u8 = 1 << 5;
 
+#[allow(
+    dead_code,
+    reason = "the enum names every setting of the register, and a supply uses one"
+)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum VoltageRampSpeed {
     VRamp10,
@@ -59,6 +63,10 @@ impl VoltageRampSpeed {
     }
 }
 
+#[allow(
+    dead_code,
+    reason = "the enum names every setting of the register, and a supply uses one"
+)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SoftStartRampTime {
     SSTime0_5,
@@ -88,6 +96,10 @@ impl SoftStartRampTime {
     }
 }
 
+#[allow(
+    dead_code,
+    reason = "the enum names every setting of the register, and a supply uses one"
+)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum VoltageRange {
     /// 400–718 mV in 1.25 mV steps.

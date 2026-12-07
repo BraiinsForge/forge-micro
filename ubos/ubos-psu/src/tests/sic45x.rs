@@ -384,21 +384,4 @@ mod bus_tests {
         assert!(!flags.undervoltage);
         assert!(!flags.thermal_shutdown);
     }
-
-    #[test]
-    fn read_pout_decodes_known_reading() {
-        let config = &Sic45xConfig::DEFAULT;
-        let address = config.address;
-        // 0xF81E encodes 15 W (15000 milli-units); LE wire = [0x1E, 0xF8].
-        let expectations = [Transaction::write_read(
-            address,
-            vec![READ_POUT],
-            vec![0x1E, 0xF8],
-        )];
-
-        let mut bus = Mock::new(&expectations);
-        let power = run(read_pout(&mut bus, config)).expect("BUG: read_pout failed");
-        bus.done();
-        assert_eq!(power, Power::from_mw(15_000));
-    }
 }

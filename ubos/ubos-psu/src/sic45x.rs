@@ -63,7 +63,6 @@ pub(crate) const POWER_GOOD_ON: u8 = 0x5E;
 pub(crate) const POWER_GOOD_OFF: u8 = 0x5F;
 pub(crate) const STATUS_BYTE: u8 = 0x78;
 pub(crate) const READ_VOUT: u8 = 0x8B;
-pub(crate) const READ_POUT: u8 = 0x96;
 pub(crate) const IC_DEVICE_ID: u8 = 0xAD;
 
 /// OPERATION register on-bit: sets the output enabled state.
@@ -82,6 +81,10 @@ const VIN_OV_FAULT_RESPONSE_DEFAULT: u8 = 0xB8;
 ///
 /// Each variant's name is the LINEAR11-decoded value of its register:
 /// exponent field `0b11101` = −3, so the scale = mantissa × 2^−3.
+#[allow(
+    dead_code,
+    reason = "the enum names every setting of the register, and a supply uses one"
+)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum LoopScale {
     /// Scale factor 0.125 (1/8): mantissa 1, register `0xE801`.
@@ -475,37 +478,6 @@ where
         .await
         .map_err(Error::Bus)?;
     Ok(RawVout(word).into())
-}
-
-/// Read the output power via `READ_POUT`.
-///
-/// Negative decoded values (e.g. during initial ramp) are clamped
-/// to zero.
-///
-/// # Errors
-///
-/// Returns [`Error::Bus`] on I2C failure.
-pub async fn read_pout<I, E>(i2c: &mut I, config: &Sic45xConfig) -> Result<Power, Error<E>>
-where
-    I: I2c<Error = E>,
-    E: embedded_hal_async::i2c::Error,
-{
-    let mut buffer = [0u8; 2];
-    i2c.write_read(config.address, &[READ_POUT], &mut buffer)
-        .await
-        .map_err(Error::Bus)?;
-    let raw = u16::from_le_bytes(buffer);
-    let power: Power = RawUlinear11(raw).into();
-    #[cfg(feature = "defmt")]
-    ubos_logging::trace!(
-        "SIC READ_POUT @{:x}: raw=[{:x} {:x}] word={:x} -> {} mW",
-        config.address,
-        buffer[0],
-        buffer[1],
-        raw,
-        power.mw(),
-    );
-    Ok(power)
 }
 
 /// Read `READ_VOUT` and decode the actual output voltage.

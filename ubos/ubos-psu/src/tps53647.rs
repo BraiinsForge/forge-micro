@@ -103,6 +103,10 @@ pub(crate) const fn encode_vin_ov(voltage: Voltage) -> u16 {
 /// phases, so the register's five- and six-phase codes are not modelled.
 /// The CSP pinstraps bound it: a count above what the board populates is
 /// ignored by the device.
+#[allow(
+    dead_code,
+    reason = "the enum names every setting of the register, and a supply uses one"
+)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Phases {
     One,
