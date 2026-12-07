@@ -134,7 +134,7 @@ and a blocking mutex makes that cost real where an async one hid it.
   others send it tagged messages. Prefer this shape where the trait allows
   it. `ubos_psu::PowerSupply` is that shape over a PSU driver: its task
   is the one caller of the driver, and every other task sends it commands
-  through the `Handle`. The `Psu` trait takes `&self`, so the driver under
+  through the `Handle`. The `PsuDriver` trait takes `&self`, so the driver under
   that task still reaches its bus through a lock, and the task is the
   lock's one taker. The tag is the part to copy for any
   request-and-acknowledgement pair: without it, a caller dropped mid-wait
