@@ -11,10 +11,14 @@ workspace = true
 [features]
 default = ["defmt"]
 defmt   = ["ubos-http/defmt", "ubos-mdns/defmt", "ubos-metrics/defmt", "ubos-net/defmt"]
+# Compress a scrape for a client that accepts gzip. A board turns it on
+# when its body is large enough for the transfer to dominate the scrape.
+gzip    = ["dep:embassy-futures"]
 
 [dependencies]
 edge-http         = { workspace = true, features = ["io"] }
 edge-nal          = { workspace = true }
+embassy-futures   = { workspace = true, optional = true }
 embassy-time      = { workspace = true }
 embedded-io-async = { workspace = true }
 ubos-core         = { workspace = true }
@@ -23,3 +27,7 @@ ubos-mdns         = { workspace = true, default-features = false }
 # The service reads the store, which exists only with this feature.
 ubos-metrics      = { workspace = true, default-features = false, features = ["metrics"] }
 ubos-net          = { workspace = true, default-features = false }
+
+[dev-dependencies]
+# The reference decoder the encoder tests read their streams back with.
+flate2 = "1"

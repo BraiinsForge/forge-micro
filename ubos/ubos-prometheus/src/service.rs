@@ -79,8 +79,36 @@ async fn serve_metrics<T, const N: usize, const MAX: usize, const BODY: usize, c
 where
     T: Read + Write + TcpSplit,
 {
+    // Read before the response starts, which ends the access to the
+    // request headers.
+    #[cfg(feature = "gzip")]
+    let accepts_gzip = connection
+        .headers()?
+        .headers
+        .get("Accept-Encoding")
+        .is_some_and(crate::gzip::accepts_gzip);
+
     let exposition = statics.render(net.ntp_epoch_offset()).await;
     let body = exposition.as_bytes();
+
+    #[cfg(feature = "gzip")]
+    if accepts_gzip {
+        // With no length the close of the connection ends the body.
+        start_response(
+            connection,
+            Status::OK,
+            &[
+                ("Content-Type", "text/plain; version=0.0.4"),
+                ("Content-Encoding", "gzip"),
+                ("Vary", "Accept-Encoding"),
+                ("Connection", "close"),
+                ("Access-Control-Allow-Origin", "*"),
+            ],
+        )
+        .await?;
+        crate::gzip::send(connection, body).await?;
+        return Ok(());
+    }
 
     let content_length = format_content_length(body.len());
 

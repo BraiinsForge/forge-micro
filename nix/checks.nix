@@ -148,6 +148,13 @@ let
     clippy-ubos-mdns.crate = "ubos-mdns";
     clippy-ubos-net.crate = "ubos-net";
     clippy-ubos-prometheus.crate = "ubos-prometheus";
+    # The gzip encoder is behind a feature that only some boards take.
+    # Its tests link only without defmt.
+    clippy-ubos-prometheus-gzip = {
+      crate = "ubos-prometheus";
+      noDefaultFeatures = true;
+      features = [ "gzip" ];
+    };
     clippy-ubos-psu.crate = "ubos-psu";
     clippy-snapshot.crate = "snapshot";
     clippy-ubos-eeprom.crate = "ubos-eeprom";
@@ -262,6 +269,11 @@ let
       features = [ "schema" ];
     };
     test-ubos-webui.crate = "ubos-webui";
+    test-ubos-prometheus = {
+      crate = "ubos-prometheus";
+      noDefaultFeatures = true;
+      features = [ "gzip" ];
+    };
     test-host-runner.crate = "host-runner";
     test-ubos-thermal = {
       crate = "ubos-thermal";

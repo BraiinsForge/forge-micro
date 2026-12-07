@@ -38,6 +38,8 @@ defmt = [
 # Keep the metrics store and serve it on the Prometheus port. A board
 # enables this by default unless its RAM cannot hold the store.
 metrics = ["dep:ubos-prometheus", "ubos-metrics/metrics"]
+# Compress the scrape for a client that accepts gzip.
+metrics-gzip = ["metrics", "ubos-prometheus/gzip"]
 
 [dependencies]
 # defmt is needed even though logging goes through the facade: the facade's

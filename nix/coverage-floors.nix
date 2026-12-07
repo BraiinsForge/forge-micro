@@ -67,6 +67,7 @@ in
     ubos-mdns = glue;
     ubos-metrics = glue;
     ubos-net = glue;
+    ubos-prometheus = glue;
 
     # Glue rows that have tests of their own. Each one is held to its
     # present coverage, so its tests cannot go away with no failed check.

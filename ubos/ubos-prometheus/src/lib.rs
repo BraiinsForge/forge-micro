@@ -25,6 +25,8 @@
 #![no_std]
 
 mod consts;
+#[cfg(feature = "gzip")]
+mod gzip;
 mod service;
 
 pub use consts::{PROMETHEUS_SERVICE, Prometheus};

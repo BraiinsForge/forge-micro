@@ -4605,8 +4605,10 @@ version = "0.1.0"
 dependencies = [
  "edge-http",
  "edge-nal",
+ "embassy-futures",
  "embassy-time",
  "embedded-io-async 0.7.0",
+ "flate2",
  "ubos-core",
  "ubos-http",
  "ubos-mdns",
