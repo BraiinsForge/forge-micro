@@ -273,7 +273,7 @@ let
             printf '\n[env]\n' >> "$out/.cargo/config.toml"
             ${lib.concatStrings (
               lib.mapAttrsToList (k: v: ''
-                printf '%s = "%s"\n' ${lib.escapeShellArg k} ${lib.escapeShellArg v} >> "$out/.cargo/config.toml"
+                printf '%s = %s\n' ${lib.escapeShellArg k} ${lib.escapeShellArg (builtins.toJSON v)} >> "$out/.cargo/config.toml"
               '') workspaceEnv
             )}
           '';
