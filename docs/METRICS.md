@@ -391,7 +391,9 @@ Code: `ubos/ubos-psu/src/supply.rs`.
 
 `psu_power_watts` is the power of the supply. Its `type` label is
 `input` or `output`. A sum over `type` adds the input to the output, so
-a query selects one type.
+a query selects one type. The PSU task reads the two one after the
+other, a third of a second apart, so a query that subtracts one from the
+other joins the values of two moments.
 
 `psu_status{flag="..."}` carries one series for each status flag of the
 supply: `current_limit`, `thermal_shutdown`, `overvoltage` and

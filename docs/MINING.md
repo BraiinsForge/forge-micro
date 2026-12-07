@@ -32,7 +32,7 @@ driver is exercised without a hashboard on the bench.
 |------|-------|------|
 | `serial_task` | `mining.rs` | Drives one entry of the board's static `mining::CHAINS` array through `Serial::run(...)`. One actor per hashboard chain: command dispatch, parser, in-flight work registry, baud-rate switch, and that chain's own `ChainStats`. Pinned to Core 1 so embassy-net on Core 0 stays responsive. |
 | `miner_task` | `mining.rs` | Drives `Miner::<_, T, CHAINS>::new(psu_handle, BOARD, chains, platform, mining, thermal).run(config)` against the tuner `MinerConfig::tuning` selects from the firmware's tuner set `T`. Bring-up / teardown state machine: reset assert, wait until the scheduler would dispatch work, PSU up, reset release, per-chain enumeration, per-chain safe-boot configuration, start work, apply tuner plans, PSU off. |
-| `psu_task` | `psu.rs` | Drives `ubos_psu::PowerSupply::run` with the PSU runner. Carries out the rail commands the other tasks send through the PSU handle, records the voltage each command sets and whether the rail is on, and polls the SIC45x input/output power every `POWER_STATS_INTERVAL` (two seconds) and publishes it. |
+| `psu_task` | `psu.rs` | Drives `ubos_psu::PowerSupply::run` with the PSU runner. Carries out the rail commands the other tasks send through the PSU handle, records the voltage each command sets and whether the rail is on, and reads the supply and publishes what it reads. The rustdoc of `PowerSupply::run` holds the order and the timing. |
 
 The SIC45x rail is gated by the `SIC_EN` GPIO the `BoardPsu` owns, not by
 a PMBus register, so there is no separate PSU-heartbeat task; only

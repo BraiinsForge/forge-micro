@@ -168,6 +168,9 @@ static TAKEN: TakeOnce = TakeOnce::new("psu");
 ///
 /// A firmware takes it once with [`Handle::take`] and passes a copy to
 /// each task that reaches the PSU.
+///
+/// A board with no supply takes the handle and spawns no task. A read
+/// then answers `None`, the rail reads on, and a command waits.
 #[derive(Clone, Copy)]
 pub struct Handle(());
 
