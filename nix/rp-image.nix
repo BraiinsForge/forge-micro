@@ -71,6 +71,7 @@
       target = "thumbv8m.main-none-eabihf";
       bootloader = "rp2350-bootloader";
       family = "rp2350-arm-s";
+      workspaceEnv = (import ./defmt-log.nix).envFor (firmwareDir + "/forge-axe");
     }
   ],
 }:
