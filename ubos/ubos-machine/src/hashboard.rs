@@ -243,7 +243,7 @@ impl HashboardDescriptor {
 }
 
 /// Hashboard descriptor. The `max_psu_voltage` mirrors
-/// `BmmPsuDescriptor::DEFAULT.dcdc_voltage_range` (`VRange2`, end
+/// `BmmPsuDescriptor::DEFAULT.dcdc.voltage_range` (`VRange2`, end
 /// 1675 mV).
 pub const BMM101_HASHBOARD: HashboardDescriptor = HashboardDescriptor {
     chip: Chip::Bm1362.chip_descriptor(),

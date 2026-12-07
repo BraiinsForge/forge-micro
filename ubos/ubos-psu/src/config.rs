@@ -23,15 +23,11 @@ use embassy_time::Duration;
 use embedded_hal_async::i2c::SevenBitAddress;
 use ubos_core::units::{Current, Voltage};
 
-use crate::tps6287x::{SoftStartRampTime, VoltageRampSpeed, VoltageRange};
+use crate::tps6287x::{SoftStartRampTime, Tps6287xConfig, VoltageRampSpeed, VoltageRange};
 
 #[derive(Clone, Copy, Debug)]
 pub struct BmmPsuDescriptor {
-    pub dcdc_address: SevenBitAddress,
-    pub dcdc_initial: Voltage,
-    pub dcdc_voltage_range: VoltageRange,
-    pub dcdc_ramp_speed: VoltageRampSpeed,
-    pub dcdc_soft_start: SoftStartRampTime,
+    pub dcdc: Tps6287xConfig,
     pub heartbeat_address: SevenBitAddress,
     pub heartbeat_interval: Duration,
     pub ina_input_address: SevenBitAddress,
@@ -45,11 +41,13 @@ pub struct BmmPsuDescriptor {
 impl BmmPsuDescriptor {
     /// Defaults shared verbatim between the BMM100 and BMM101 boards.
     pub const DEFAULT: Self = Self {
-        dcdc_address: 0x40,
-        dcdc_initial: Voltage::from_mv(750),
-        dcdc_voltage_range: VoltageRange::VRange2,
-        dcdc_ramp_speed: VoltageRampSpeed::VRamp1_25,
-        dcdc_soft_start: SoftStartRampTime::SSTime1,
+        dcdc: Tps6287xConfig {
+            address: 0x40,
+            initial_voltage: Voltage::from_mv(750),
+            voltage_range: VoltageRange::VRange2,
+            ramp_speed: VoltageRampSpeed::VRamp1_25,
+            soft_start: SoftStartRampTime::SSTime1,
+        },
         heartbeat_address: 0x08,
         heartbeat_interval: Duration::from_secs(5),
         ina_input_address: 0x46,

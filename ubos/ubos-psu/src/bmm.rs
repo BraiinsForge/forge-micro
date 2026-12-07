@@ -72,7 +72,7 @@ impl<I: I2c> Device for BmmDevice<I> {
         )
         .await
         .map_err(Error::Bus)?;
-        tps6287x::init(i2c, config).await?;
+        tps6287x::init(i2c, &config.dcdc).await?;
         Ok(None)
     }
 }
@@ -117,7 +117,7 @@ impl<I: I2c + 'static> Psu for BmmPsu<I> {
         heartbeat::pulse(i2c, config.heartbeat_address)
             .await
             .map_err(Error::Bus)?;
-        tps6287x::enable(i2c, config).await?;
+        tps6287x::enable(i2c, &config.dcdc).await?;
         self.ramped.store(true, Ordering::SeqCst);
         Ok(())
     }
@@ -133,19 +133,19 @@ impl<I: I2c + 'static> Psu for BmmPsu<I> {
         let mut psu = self.shared.acquire().await?;
         let (i2c, config) = psu.split();
         if self.ramped.swap(false, Ordering::SeqCst)
-            && let Ok(true) = tps6287x::is_switching(i2c, config).await
-            && let Ok(flags) = tps6287x::read_status(i2c, config).await
+            && let Ok(true) = tps6287x::is_switching(i2c, &config.dcdc).await
+            && let Ok(flags) = tps6287x::read_status(i2c, &config.dcdc).await
         {
             self.latched
                 .lock(|latched| latched.set(latched.get().union(flags)));
         }
-        tps6287x::disable(i2c, config).await
+        tps6287x::disable(i2c, &config.dcdc).await
     }
 
     async fn set_voltage(&self, voltage: Voltage) -> Result<Voltage, Error<I::Error>> {
         let mut psu = self.shared.acquire().await?;
         let (i2c, config) = psu.split();
-        tps6287x::set_voltage(i2c, config, voltage).await
+        tps6287x::set_voltage(i2c, &config.dcdc, voltage).await
     }
 
     async fn read_input_power(&self) -> Result<Power, Error<I::Error>> {
@@ -189,8 +189,8 @@ impl<I: I2c + 'static> Psu for BmmPsu<I> {
     async fn read_status(&self) -> Result<crate::StatusFlags, Error<I::Error>> {
         let mut psu = self.shared.acquire().await?;
         let (i2c, config) = psu.split();
-        let switching = tps6287x::is_switching(i2c, config).await?;
-        let mut flags = tps6287x::read_status(i2c, config).await?;
+        let switching = tps6287x::is_switching(i2c, &config.dcdc).await?;
+        let mut flags = tps6287x::read_status(i2c, &config.dcdc).await?;
         flags.undervoltage &= switching;
         Ok(flags.union(self.latched.lock(Cell::take)))
     }
@@ -231,7 +231,7 @@ impl<I: I2c + 'static> Psu for BmmPsu<I> {
     async fn terminate(&self) {
         if let Some(mut psu) = self.shared.terminate().await {
             let (i2c, config) = psu.split();
-            let _ = tps6287x::disable(i2c, config).await;
+            let _ = tps6287x::disable(i2c, &config.dcdc).await;
         }
     }
 }

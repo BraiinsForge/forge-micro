@@ -125,9 +125,17 @@ mod register_tests {
 
 #[cfg(test)]
 mod bus_tests {
-    use crate::BmmPsuDescriptor;
     use crate::tps6287x::*;
     use embedded_hal_mock::eh1::i2c::{Mock, Transaction};
+    use ubos_core::units::Voltage;
+
+    const CONFIG: Tps6287xConfig = Tps6287xConfig {
+        address: 0x40,
+        initial_voltage: Voltage::from_mv(750),
+        voltage_range: VoltageRange::VRange2,
+        ramp_speed: VoltageRampSpeed::VRamp1_25,
+        soft_start: SoftStartRampTime::SSTime1,
+    };
 
     fn run<F: core::future::Future>(future: F) -> F::Output {
         use crate::clock::BlockOnMock as _;
@@ -136,22 +144,19 @@ mod bus_tests {
 
     #[test]
     fn init_writes_reset_then_control1_then_control2_then_vset() {
-        let config = BmmPsuDescriptor::DEFAULT;
-        let address = config.dcdc_address;
+        let config = CONFIG;
+        let address = config.address;
         let dac = config
-            .dcdc_voltage_range
-            .voltage_to_dac(config.dcdc_initial)
+            .voltage_range
+            .voltage_to_dac(config.initial_voltage)
             .expect("BUG: initial mv must be in vrange2");
 
         let expectations = [
             Transaction::write(address, encode_control1_reset().to_vec()),
+            Transaction::write(address, encode_control1(false, config.ramp_speed).to_vec()),
             Transaction::write(
                 address,
-                encode_control1(false, config.dcdc_ramp_speed).to_vec(),
-            ),
-            Transaction::write(
-                address,
-                encode_control2(config.dcdc_voltage_range, config.dcdc_soft_start).to_vec(),
+                encode_control2(config.voltage_range, config.soft_start).to_vec(),
             ),
             Transaction::write(address, encode_vset(dac).to_vec()),
         ];
@@ -163,14 +168,11 @@ mod bus_tests {
 
     #[test]
     fn enable_writes_control1_with_swen_and_polls_status() {
-        let config = BmmPsuDescriptor::DEFAULT;
-        let address = config.dcdc_address;
+        let config = CONFIG;
+        let address = config.address;
 
         let expectations = [
-            Transaction::write(
-                address,
-                encode_control1(true, config.dcdc_ramp_speed).to_vec(),
-            ),
+            Transaction::write(address, encode_control1(true, config.ramp_speed).to_vec()),
             Transaction::write_read(address, vec![REG_STATUS], vec![0x00]),
         ];
 
@@ -183,14 +185,11 @@ mod bus_tests {
     fn enable_swallows_status_fault_to_clear_latched_bits() {
         // Soft-start ramp latches undervoltage briefly; reading
         // STATUS clears the bit and enable returns Ok regardless.
-        let config = BmmPsuDescriptor::DEFAULT;
-        let address = config.dcdc_address;
+        let config = CONFIG;
+        let address = config.address;
 
         let expectations = [
-            Transaction::write(
-                address,
-                encode_control1(true, config.dcdc_ramp_speed).to_vec(),
-            ),
+            Transaction::write(address, encode_control1(true, config.ramp_speed).to_vec()),
             Transaction::write_read(address, vec![REG_STATUS], vec![0b0000_0010]),
         ];
 
@@ -201,7 +200,7 @@ mod bus_tests {
 
     #[test]
     fn set_voltage_out_of_range_does_not_touch_bus() {
-        let config = BmmPsuDescriptor::DEFAULT;
+        let config = CONFIG;
         let mut bus = Mock::new(&[]);
         let result = run(set_voltage(&mut bus, &config, Voltage::from_mv(2_000)));
         bus.done();
@@ -210,10 +209,10 @@ mod bus_tests {
 
     #[test]
     fn set_voltage_writes_vset() {
-        let config = BmmPsuDescriptor::DEFAULT;
-        let address = config.dcdc_address;
+        let config = CONFIG;
+        let address = config.address;
         let dac = config
-            .dcdc_voltage_range
+            .voltage_range
             .voltage_to_dac(Voltage::from_mv(702))
             .expect("BUG: 702 mv must be in vrange2");
 
@@ -229,12 +228,12 @@ mod bus_tests {
 
     #[test]
     fn disable_writes_control1_with_swen_cleared() {
-        let config = BmmPsuDescriptor::DEFAULT;
-        let address = config.dcdc_address;
+        let config = CONFIG;
+        let address = config.address;
 
         let expectations = [Transaction::write(
             address,
-            encode_control1(false, config.dcdc_ramp_speed).to_vec(),
+            encode_control1(false, config.ramp_speed).to_vec(),
         )];
 
         let mut bus = Mock::new(&expectations);

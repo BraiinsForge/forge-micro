@@ -19,8 +19,8 @@
 
 //! `TPS6287x` DC/DC converter register layout and bus operations.
 //!
-//! Every operation here takes the bus as `&mut I` and the board's
-//! descriptor as `&BmmPsuDescriptor`, for the same reason as
+//! Every operation here takes the bus as `&mut I` and the config of the
+//! converter as `&Tps6287xConfig`, for the same reason as
 //! [`crate::sic45x`]: see its module doc.
 
 use ubos_core::units::Voltage;
@@ -217,9 +217,21 @@ pub(crate) fn decode_status(byte: u8) -> crate::StatusFlags {
 }
 
 use embassy_time::{Duration, Timer};
-use embedded_hal_async::i2c::I2c;
+use embedded_hal_async::i2c::{I2c, SevenBitAddress};
 
-use crate::{BmmPsuDescriptor, Error};
+use crate::Error;
+
+/// Runtime configuration of the converter.
+#[derive(Clone, Copy, Debug)]
+pub struct Tps6287xConfig {
+    pub address: SevenBitAddress,
+    /// The voltage the converter is programmed to at init, before the
+    /// first command.
+    pub initial_voltage: Voltage,
+    pub voltage_range: VoltageRange,
+    pub ramp_speed: VoltageRampSpeed,
+    pub soft_start: SoftStartRampTime,
+}
 
 /// `t_d(EN)2` = 100 µs after the reset pulse before further writes.
 const SW_ENABLE_DELAY: Duration = Duration::from_micros(100);
@@ -235,23 +247,23 @@ const SW_ENABLE_DELAY: Duration = Duration::from_micros(100);
 /// Returns [`Error::OutOfRange`] when the descriptor's initial voltage
 /// falls outside its configured range, and [`Error::Bus`] on any I2C
 /// failure.
-pub(crate) async fn init<I, E>(i2c: &mut I, config: &BmmPsuDescriptor) -> Result<(), Error<E>>
+pub(crate) async fn init<I, E>(i2c: &mut I, config: &Tps6287xConfig) -> Result<(), Error<E>>
 where
     I: I2c<Error = E>,
     E: embedded_hal_async::i2c::Error,
 {
     reset(i2c, config).await?;
     i2c.write(
-        config.dcdc_address,
-        &encode_control2(config.dcdc_voltage_range, config.dcdc_soft_start),
+        config.address,
+        &encode_control2(config.voltage_range, config.soft_start),
     )
     .await
     .map_err(Error::Bus)?;
     let dac = config
-        .dcdc_voltage_range
-        .voltage_to_dac(config.dcdc_initial)
+        .voltage_range
+        .voltage_to_dac(config.initial_voltage)
         .ok_or(Error::OutOfRange)?;
-    i2c.write(config.dcdc_address, &encode_vset(dac))
+    i2c.write(config.address, &encode_vset(dac))
         .await
         .map_err(Error::Bus)
 }
@@ -266,21 +278,18 @@ where
 /// # Errors
 ///
 /// Returns [`Error::Bus`] on any I2C failure.
-async fn reset<I, E>(i2c: &mut I, config: &BmmPsuDescriptor) -> Result<(), Error<E>>
+async fn reset<I, E>(i2c: &mut I, config: &Tps6287xConfig) -> Result<(), Error<E>>
 where
     I: I2c<Error = E>,
     E: embedded_hal_async::i2c::Error,
 {
-    i2c.write(config.dcdc_address, &encode_control1_reset())
+    i2c.write(config.address, &encode_control1_reset())
         .await
         .map_err(Error::Bus)?;
     Timer::after(SW_ENABLE_DELAY).await;
-    i2c.write(
-        config.dcdc_address,
-        &encode_control1(false, config.dcdc_ramp_speed),
-    )
-    .await
-    .map_err(Error::Bus)
+    i2c.write(config.address, &encode_control1(false, config.ramp_speed))
+        .await
+        .map_err(Error::Bus)
 }
 
 /// Start switching and wait out the soft-start ramp.
@@ -295,18 +304,15 @@ where
 ///
 /// Returns [`Error::Bus`] when the CONTROL1 write fails. A failure of
 /// the STATUS read is swallowed, because by then the rail is up.
-pub(crate) async fn enable<I, E>(i2c: &mut I, config: &BmmPsuDescriptor) -> Result<(), Error<E>>
+pub(crate) async fn enable<I, E>(i2c: &mut I, config: &Tps6287xConfig) -> Result<(), Error<E>>
 where
     I: I2c<Error = E>,
     E: embedded_hal_async::i2c::Error,
 {
-    i2c.write(
-        config.dcdc_address,
-        &encode_control1(true, config.dcdc_ramp_speed),
-    )
-    .await
-    .map_err(Error::Bus)?;
-    Timer::after(config.dcdc_soft_start.duration()).await;
+    i2c.write(config.address, &encode_control1(true, config.ramp_speed))
+        .await
+        .map_err(Error::Bus)?;
+    Timer::after(config.soft_start.duration()).await;
     let _ = read_status(i2c, config).await;
     Ok(())
 }
@@ -319,17 +325,14 @@ where
 /// # Errors
 ///
 /// Returns [`Error::Bus`] on any I2C failure.
-pub(crate) async fn disable<I, E>(i2c: &mut I, config: &BmmPsuDescriptor) -> Result<(), Error<E>>
+pub(crate) async fn disable<I, E>(i2c: &mut I, config: &Tps6287xConfig) -> Result<(), Error<E>>
 where
     I: I2c<Error = E>,
     E: embedded_hal_async::i2c::Error,
 {
-    i2c.write(
-        config.dcdc_address,
-        &encode_control1(false, config.dcdc_ramp_speed),
-    )
-    .await
-    .map_err(Error::Bus)
+    i2c.write(config.address, &encode_control1(false, config.ramp_speed))
+        .await
+        .map_err(Error::Bus)
 }
 
 /// Command a new output voltage.
@@ -343,7 +346,7 @@ where
 /// code in the configured range, and [`Error::Bus`] on I2C failure.
 pub(crate) async fn set_voltage<I, E>(
     i2c: &mut I,
-    config: &BmmPsuDescriptor,
+    config: &Tps6287xConfig,
     voltage: Voltage,
 ) -> Result<Voltage, Error<E>>
 where
@@ -351,13 +354,13 @@ where
     E: embedded_hal_async::i2c::Error,
 {
     let dac = config
-        .dcdc_voltage_range
+        .voltage_range
         .voltage_to_dac(voltage)
         .ok_or(Error::OutOfRange)?;
-    i2c.write(config.dcdc_address, &encode_vset(dac))
+    i2c.write(config.address, &encode_vset(dac))
         .await
         .map_err(Error::Bus)?;
-    Ok(config.dcdc_voltage_range.dac_to_voltage(dac))
+    Ok(config.voltage_range.dac_to_voltage(dac))
 }
 
 /// Read back from CONTROL1 whether the converter is switching.
@@ -371,14 +374,14 @@ where
 /// Returns [`Error::Bus`] on any I2C failure.
 pub(crate) async fn is_switching<I, E>(
     i2c: &mut I,
-    config: &BmmPsuDescriptor,
+    config: &Tps6287xConfig,
 ) -> Result<bool, Error<E>>
 where
     I: I2c<Error = E>,
     E: embedded_hal_async::i2c::Error,
 {
     let mut buffer = [0u8; 1];
-    i2c.write_read(config.dcdc_address, &[REG_CONTROL1], &mut buffer)
+    i2c.write_read(config.address, &[REG_CONTROL1], &mut buffer)
         .await
         .map_err(Error::Bus)?;
     Ok(buffer[0] & CONTROL1_SWEN != 0)
@@ -394,14 +397,14 @@ where
 /// Returns [`Error::Bus`] on any I2C failure.
 pub(crate) async fn read_status<I, E>(
     i2c: &mut I,
-    config: &BmmPsuDescriptor,
+    config: &Tps6287xConfig,
 ) -> Result<crate::StatusFlags, Error<E>>
 where
     I: I2c<Error = E>,
     E: embedded_hal_async::i2c::Error,
 {
     let mut buffer = [0u8; 1];
-    i2c.write_read(config.dcdc_address, &[REG_STATUS], &mut buffer)
+    i2c.write_read(config.address, &[REG_STATUS], &mut buffer)
         .await
         .map_err(Error::Bus)?;
     Ok(decode_status(buffer[0]))

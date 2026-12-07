@@ -75,7 +75,7 @@ fn open_core_voltage_fits_default_psu_range() {
     // `max_rail_voltage` only hides a descriptor / PSU range mismatch;
     // this test surfaces it.
     let open_core = BMM101_HASHBOARD.max_rail_voltage();
-    let range = BmmPsuDescriptor::DEFAULT.dcdc_voltage_range;
+    let range = BmmPsuDescriptor::DEFAULT.dcdc.voltage_range;
     assert!(
         range.voltage_to_dac(open_core).is_some(),
         "open core {} mV is outside PSU range [{}, {}] mV",

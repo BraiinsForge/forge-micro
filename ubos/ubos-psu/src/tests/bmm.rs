@@ -37,8 +37,9 @@ const INA_CONFIG: u16 = 0b0100_0001_0010_0111;
 // `config`.
 fn init_transactions(config: &crate::BmmPsuDescriptor) -> Vec<Transaction> {
     let dac = config
-        .dcdc_voltage_range
-        .voltage_to_dac(config.dcdc_initial)
+        .dcdc
+        .voltage_range
+        .voltage_to_dac(config.dcdc.initial_voltage)
         .expect("BUG: initial mv must be in vrange");
     let cal_in = ina230::calibration_value(
         ina230::current_lsb_microamps(config.ina_input_max_current),
@@ -64,18 +65,18 @@ fn init_transactions(config: &crate::BmmPsuDescriptor) -> Vec<Transaction> {
         Transaction::write(config.ina_output_address, buffer_out_config),
         Transaction::write(config.ina_output_address, buffer_out_cal),
         Transaction::write(
-            config.dcdc_address,
+            config.dcdc.address,
             tps6287x::encode_control1_reset().to_vec(),
         ),
         Transaction::write(
-            config.dcdc_address,
-            tps6287x::encode_control1(false, config.dcdc_ramp_speed).to_vec(),
+            config.dcdc.address,
+            tps6287x::encode_control1(false, config.dcdc.ramp_speed).to_vec(),
         ),
         Transaction::write(
-            config.dcdc_address,
-            tps6287x::encode_control2(config.dcdc_voltage_range, config.dcdc_soft_start).to_vec(),
+            config.dcdc.address,
+            tps6287x::encode_control2(config.dcdc.voltage_range, config.dcdc.soft_start).to_vec(),
         ),
-        Transaction::write(config.dcdc_address, tps6287x::encode_vset(dac).to_vec()),
+        Transaction::write(config.dcdc.address, tps6287x::encode_vset(dac).to_vec()),
     ]
 }
 
@@ -100,21 +101,23 @@ fn terminated_short_circuits_methods() {
 fn dropped_set_voltage_future_does_not_corrupt_bus() {
     let config = crate::BmmPsuDescriptor::DEFAULT;
     let dac_700 = config
-        .dcdc_voltage_range
+        .dcdc
+        .voltage_range
         .voltage_to_dac(Voltage::from_mv(700))
         .expect("BUG: 700 mv");
     let dac_800 = config
-        .dcdc_voltage_range
+        .dcdc
+        .voltage_range
         .voltage_to_dac(Voltage::from_mv(800))
         .expect("BUG: 800 mv");
 
     let mut transactions = init_transactions(&config);
     transactions.push(Transaction::write(
-        config.dcdc_address,
+        config.dcdc.address,
         tps6287x::encode_vset(dac_700).to_vec(),
     ));
     transactions.push(Transaction::write(
-        config.dcdc_address,
+        config.dcdc.address,
         tps6287x::encode_vset(dac_800).to_vec(),
     ));
 
@@ -142,20 +145,21 @@ fn dropped_set_voltage_future_does_not_corrupt_bus() {
 fn terminate_disables_dcdc_and_short_circuits_subsequent_calls() {
     let config = crate::BmmPsuDescriptor::DEFAULT;
     let dac_700 = config
-        .dcdc_voltage_range
+        .dcdc
+        .voltage_range
         .voltage_to_dac(Voltage::from_mv(700))
         .expect("BUG: 700 mv");
 
     let mut transactions = init_transactions(&config);
     // set_voltage(700) forces init.
     transactions.push(Transaction::write(
-        config.dcdc_address,
+        config.dcdc.address,
         tps6287x::encode_vset(dac_700).to_vec(),
     ));
     // terminate disables the DC/DC.
     transactions.push(Transaction::write(
-        config.dcdc_address,
-        tps6287x::encode_control1(false, config.dcdc_ramp_speed).to_vec(),
+        config.dcdc.address,
+        tps6287x::encode_control1(false, config.dcdc.ramp_speed).to_vec(),
     ));
 
     let bus = Mock::new(&transactions);
@@ -176,12 +180,12 @@ fn undervoltage_status(control1: u8) -> crate::StatusFlags {
     let config = crate::BmmPsuDescriptor::DEFAULT;
     let mut transactions = init_transactions(&config);
     transactions.push(Transaction::write_read(
-        config.dcdc_address,
+        config.dcdc.address,
         vec![tps6287x::REG_CONTROL1],
         vec![control1],
     ));
     transactions.push(Transaction::write_read(
-        config.dcdc_address,
+        config.dcdc.address,
         vec![tps6287x::REG_STATUS],
         vec![0b0000_0010],
     ));
@@ -206,28 +210,28 @@ fn undervoltage_latched_before_a_disable_is_reported_once() {
     let config = crate::BmmPsuDescriptor::DEFAULT;
     let control1 = |value: u8| {
         Transaction::write_read(
-            config.dcdc_address,
+            config.dcdc.address,
             vec![tps6287x::REG_CONTROL1],
             vec![value],
         )
     };
     let status = |value: u8| {
-        Transaction::write_read(config.dcdc_address, vec![tps6287x::REG_STATUS], vec![value])
+        Transaction::write_read(config.dcdc.address, vec![tps6287x::REG_STATUS], vec![value])
     };
     let mut transactions = init_transactions(&config);
     // The enable runs to its end and clears what the ramp latched.
     transactions.extend(test_support::pulse_transactions(config.heartbeat_address));
     transactions.push(Transaction::write(
-        config.dcdc_address,
-        tps6287x::encode_control1(true, config.dcdc_ramp_speed).to_vec(),
+        config.dcdc.address,
+        tps6287x::encode_control1(true, config.dcdc.ramp_speed).to_vec(),
     ));
     transactions.push(status(0b0000_0010));
     // The disable finds the converter switching with undervoltage latched.
     transactions.push(control1(tps6287x::CONTROL1_SWEN));
     transactions.push(status(0b0000_0010));
     transactions.push(Transaction::write(
-        config.dcdc_address,
-        tps6287x::encode_control1(false, config.dcdc_ramp_speed).to_vec(),
+        config.dcdc.address,
+        tps6287x::encode_control1(false, config.dcdc.ramp_speed).to_vec(),
     ));
     // Both status reads find the converter stopped and reporting that as
     // undervoltage.
@@ -255,8 +259,8 @@ rusty_fork_test! {
         let config = crate::BmmPsuDescriptor::DEFAULT;
         let switch = |on: bool| {
             Transaction::write(
-                config.dcdc_address,
-                tps6287x::encode_control1(on, config.dcdc_ramp_speed).to_vec(),
+                config.dcdc.address,
+                tps6287x::encode_control1(on, config.dcdc.ramp_speed).to_vec(),
             )
         };
         let mut transactions = init_transactions(&config);
@@ -269,12 +273,12 @@ rusty_fork_test! {
         // The status read finds the converter stopped, with the undervoltage
         // of the ramp still latched.
         transactions.push(Transaction::write_read(
-            config.dcdc_address,
+            config.dcdc.address,
             vec![tps6287x::REG_CONTROL1],
             vec![0],
         ));
         transactions.push(Transaction::write_read(
-            config.dcdc_address,
+            config.dcdc.address,
             vec![tps6287x::REG_STATUS],
             vec![0b0000_0010],
         ));
