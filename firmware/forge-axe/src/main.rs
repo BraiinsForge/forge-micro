@@ -19,7 +19,7 @@
 
 //! Firmware entry point for the Forge Axe, an RP2350B with a W5500
 //! ethernet controller, a four-chip single-domain BM1370 hashboard, and a
-//! TPS53647-based `ForgeAxePsu` power stage.
+//! TPS53647-based `ForgeAxePsuDriver` power stage.
 //!
 //! Board docs: `../../../docs/STRUCTURE.md`
 //! Wiring/build: `../../../docs/SETUP.md`

@@ -49,7 +49,7 @@ use embassy_time::{Duration, Timer};
 use portable_atomic::{AtomicU8, Ordering};
 use ubos_config::TunerInfo;
 use ubos_core::units::{Power, Voltage};
-use ubos_psu::{Error as PsuError, PowerSupply, Psu, StatusFlags, VoltageSource};
+use ubos_psu::{Error as PsuError, PowerSupply, PsuDriver, StatusFlags, VoltageSource};
 use ubos_tuner::{Plan, Readings};
 
 use crate::stats::{ChainPresence, ChainStats, ChainStatsHandle};
@@ -780,7 +780,7 @@ struct TestPsu {
     disable_fails: bool,
 }
 
-impl Psu for TestPsu {
+impl PsuDriver for TestPsu {
     type BusError = Infallible;
 
     async fn enable(&self) -> Result<(), PsuError<Infallible>> {

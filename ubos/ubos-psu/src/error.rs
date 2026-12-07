@@ -27,7 +27,7 @@ use crate::StatusFlags;
 #[path = "tests/error.rs"]
 mod tests;
 
-/// Errors surfaced by the [`crate::Psu`] trait. `E` is the underlying I2C
+/// Errors surfaced by the [`crate::PsuDriver`] trait. `E` is the underlying I2C
 /// bus error type.
 #[derive(Debug)]
 pub enum Error<E> {

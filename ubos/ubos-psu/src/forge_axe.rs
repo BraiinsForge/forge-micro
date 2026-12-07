@@ -17,7 +17,7 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! `ForgeAxePsu` handle and `Psu` trait impl for the Forge Axe power
+//! `ForgeAxePsuDriver` handle and `PsuDriver` trait impl for the Forge Axe power
 //! stage: one TPS53647 multiphase `PMBus` VRM. All telemetry comes
 //! from the controller itself — there is no separate output monitor.
 
@@ -30,13 +30,13 @@ use ubos_logging::info;
 
 use crate::state::{Device, Shared};
 use crate::tps53647::{self, Tps53647Config};
-use crate::{Error, ModelString, Psu, VoltageSource, heartbeat};
+use crate::{Error, ModelString, PsuDriver, VoltageSource, heartbeat};
 
 #[cfg(test)]
 #[path = "tests/forge_axe.rs"]
 mod tests;
 
-/// Runtime configuration for `ForgeAxePsu`.
+/// Runtime configuration for `ForgeAxePsuDriver`.
 #[derive(Clone, Copy)]
 pub struct ForgeAxePsuDescriptor {
     /// TPS53647 VRM configuration.
@@ -77,25 +77,25 @@ impl<I: I2c> Device for ForgeAxeDevice<I> {
 }
 
 /// The lock, the termination flag and the guarded state of a
-/// [`ForgeAxePsu`]. A board declares one of these and hands out
+/// [`ForgeAxePsuDriver`]. A board declares one of these and hands out
 /// `&'static` references.
 pub type ForgeAxeShared<I> = Shared<ForgeAxeDevice<I>>;
 
 /// Handle to the Forge Axe PSU. Cheap to clone-by-reference; the underlying
 /// state lives behind a `'static` [`ForgeAxeShared`] supplied by the
 /// caller.
-pub struct ForgeAxePsu<I: I2c + 'static> {
+pub struct ForgeAxePsuDriver<I: I2c + 'static> {
     shared: &'static ForgeAxeShared<I>,
 }
 
-impl<I: I2c + 'static> ForgeAxePsu<I> {
+impl<I: I2c + 'static> ForgeAxePsuDriver<I> {
     /// Construct a handle.
     pub fn new(shared: &'static ForgeAxeShared<I>) -> Self {
         Self { shared }
     }
 }
 
-impl<I: I2c + 'static> Psu for ForgeAxePsu<I> {
+impl<I: I2c + 'static> PsuDriver for ForgeAxePsuDriver<I> {
     type BusError = I::Error;
 
     async fn enable(&self) -> Result<(), Error<I::Error>> {

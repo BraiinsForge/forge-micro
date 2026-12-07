@@ -39,7 +39,7 @@ use ubos_metrics::metric;
 use ubos_metrics::value::Flag;
 
 use crate::{
-    CommandError, Error, FaultKind, ModelString, Psu, PsuFailure, StatusFlags, StatusHold,
+    CommandError, Error, FaultKind, ModelString, PsuDriver, PsuFailure, StatusFlags, StatusHold,
     VoltageSource,
 };
 
@@ -366,7 +366,7 @@ struct Poll {
     model_settled: bool,
 }
 
-impl<P: Psu> PowerSupply<P> {
+impl<P: PsuDriver> PowerSupply<P> {
     /// A supply over `driver`. The first call into the driver comes
     /// from [`PowerSupply::run`].
     #[must_use]
@@ -376,7 +376,7 @@ impl<P: Psu> PowerSupply<P> {
 
     /// Run the PSU forever: carry out each command from the [`Handle`],
     /// poll every [`POWER_STATS_INTERVAL`], and send the heartbeat every
-    /// [`Psu::heartbeat_interval`].
+    /// [`PsuDriver::heartbeat_interval`].
     ///
     /// A poll stops between its calls for a queued command and runs again
     /// once that command is answered. A call still running

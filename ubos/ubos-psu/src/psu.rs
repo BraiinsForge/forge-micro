@@ -17,7 +17,7 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! The [`Psu`] trait a board's driver implements.
+//! The [`PsuDriver`] trait a board's driver implements.
 
 use ubos_core::units::{Power, Voltage};
 
@@ -52,7 +52,7 @@ impl VoltageSource {
     }
 }
 
-/// How long a fault flag stays in the answers of [`Psu::read_status`]. It
+/// How long a fault flag stays in the answers of [`PsuDriver::read_status`]. It
 /// decides whether the fall of a flag is recorded as the end of its
 /// fault.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,7 +67,7 @@ pub enum StatusHold {
 
 /// Async PSU control surface, with one implementation per hardware
 /// platform.
-pub trait Psu {
+pub trait PsuDriver {
     type BusError: embedded_hal_async::i2c::Error;
 
     /// Enable the output rail, initializing the hardware if needed.
@@ -95,7 +95,7 @@ pub trait Psu {
     fn voltage_source(&self) -> VoltageSource;
     /// Read the PSU STATUS register and decode the four fault flags.
     async fn read_status(&self) -> Result<StatusFlags, Error<Self::BusError>>;
-    /// How long a flag stays in the answers of [`Psu::read_status`]. The
+    /// How long a flag stays in the answers of [`PsuDriver::read_status`]. The
     /// default is a supply that reports a fault for as long as it lasts.
     fn status_hold(&self) -> StatusHold {
         StatusHold::WhileReported
@@ -105,14 +105,14 @@ pub trait Psu {
     async fn model(&self) -> Option<ModelString> {
         None
     }
-    /// How often [`Psu::heartbeat`] is due, or `None` for a supply with
+    /// How often [`PsuDriver::heartbeat`] is due, or `None` for a supply with
     /// no heartbeat, which is the default. [`crate::PowerSupply::run`]
     /// asks once, before its first driver call.
     async fn heartbeat_interval(&self) -> Option<embassy_time::Duration> {
         None
     }
     /// Send the supply its heartbeat. [`crate::PowerSupply::run`] calls it
-    /// every [`Psu::heartbeat_interval`], so the PSU task stays the one
+    /// every [`PsuDriver::heartbeat_interval`], so the PSU task stays the one
     /// task that reaches the driver.
     async fn heartbeat(&self) -> Result<(), Error<Self::BusError>> {
         Ok(())

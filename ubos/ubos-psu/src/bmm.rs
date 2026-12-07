@@ -17,7 +17,7 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! `BmmPsu` handle and `Psu` trait impl.
+//! `BmmPsuDriver` handle and `PsuDriver` trait impl.
 
 use core::cell::Cell;
 use core::marker::PhantomData;
@@ -32,8 +32,8 @@ use ubos_core::units::{Power, Voltage};
 
 use crate::state::{Device, RawMutex, Shared};
 use crate::{
-    BmmPsuDescriptor, Error, ModelString, Psu, StatusFlags, StatusHold, VoltageSource, heartbeat,
-    ina230, tps6287x,
+    BmmPsuDescriptor, Error, ModelString, PsuDriver, StatusFlags, StatusHold, VoltageSource,
+    heartbeat, ina230, tps6287x,
 };
 
 #[cfg(test)]
@@ -77,14 +77,14 @@ impl<I: I2c> Device for BmmDevice<I> {
     }
 }
 
-/// The lock, the termination flag and the guarded state of a [`BmmPsu`].
+/// The lock, the termination flag and the guarded state of a [`BmmPsuDriver`].
 /// A board declares one of these and hands out `&'static` references.
 pub type BmmShared<I> = Shared<BmmDevice<I>>;
 
 /// Handle to the BMM PSU. Cheap to clone-by-reference; the
 /// underlying state lives behind a `'static` [`BmmShared`] supplied by
 /// the caller.
-pub struct BmmPsu<I: I2c + 'static> {
+pub struct BmmPsuDriver<I: I2c + 'static> {
     shared: &'static BmmShared<I>,
     /// The fault flags a disable read off the converter before it stopped
     /// it, kept until the next status read reports them. The STATUS
@@ -97,7 +97,7 @@ pub struct BmmPsu<I: I2c + 'static> {
     ramped: AtomicBool,
 }
 
-impl<I: I2c + 'static> BmmPsu<I> {
+impl<I: I2c + 'static> BmmPsuDriver<I> {
     pub fn new(shared: &'static BmmShared<I>) -> Self {
         Self {
             shared,
@@ -107,7 +107,7 @@ impl<I: I2c + 'static> BmmPsu<I> {
     }
 }
 
-impl<I: I2c + 'static> Psu for BmmPsu<I> {
+impl<I: I2c + 'static> PsuDriver for BmmPsuDriver<I> {
     type BusError = I::Error;
 
     async fn enable(&self) -> Result<(), Error<I::Error>> {
@@ -237,7 +237,7 @@ impl<I: I2c + 'static> Psu for BmmPsu<I> {
 }
 
 /// The whole of a board's `psu` module where the power stage is a
-/// [`BmmPsu`] on a shared I2C bus: the `'static` storage, the
+/// [`BmmPsuDriver`] on a shared I2C bus: the `'static` storage, the
 /// constructor, and the PSU task.
 ///
 /// `init` answers the [`PowerSupply`](crate::PowerSupply) over the
@@ -249,13 +249,13 @@ impl<I: I2c + 'static> Psu for BmmPsu<I> {
 /// built on top of them is the same on every board that has this power
 /// stage.
 ///
-/// A board whose power stage is its own wrapper rather than a [`BmmPsu`]
+/// A board whose power stage is its own wrapper rather than a [`BmmPsuDriver`]
 /// keeps its module and invokes `ubos_psu::psu_task!` alone.
 #[macro_export]
 macro_rules! bmm_psu {
     ($bus:ty, $device:ty, $descriptor:expr) => {
-        /// Concrete `BmmPsu` for this board.
-        pub type BoardPsu = ubos_psu::BmmPsu<$device>;
+        /// Concrete `BmmPsuDriver` for this board.
+        pub type BoardPsu = ubos_psu::BmmPsuDriver<$device>;
 
         static SHARED: static_cell::StaticCell<ubos_psu::BmmShared<$device>> =
             static_cell::StaticCell::new();
@@ -263,13 +263,13 @@ macro_rules! bmm_psu {
         static PSU: static_cell::StaticCell<ubos_psu::PowerSupply<BoardPsu>> =
             static_cell::StaticCell::new();
 
-        /// Construct the `BmmPsu` over an `I2cDevice` carved from `bus`,
+        /// Construct the `BmmPsuDriver` over an `I2cDevice` carved from `bus`,
         /// and the `PowerSupply` over it.
         #[must_use]
         pub fn init(bus: &'static $bus) -> &'static ubos_psu::PowerSupply<BoardPsu> {
             let device = embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice::new(bus);
             let shared: &'static _ = SHARED.init(ubos_psu::BmmShared::new(device, $descriptor));
-            let driver: &'static BoardPsu = DRIVER.init(ubos_psu::BmmPsu::new(shared));
+            let driver: &'static BoardPsu = DRIVER.init(ubos_psu::BmmPsuDriver::new(shared));
             PSU.init(ubos_psu::PowerSupply::new(driver))
         }
 

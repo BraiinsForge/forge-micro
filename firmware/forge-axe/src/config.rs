@@ -19,7 +19,7 @@
 
 //! Board constants and peripheral extraction for the Forge Axe, an
 //! RP2350B with a W5500 driving a four-chip single-domain BM1370
-//! hashboard and a TPS53647-based `ForgeAxePsu`.
+//! hashboard and a TPS53647-based `ForgeAxePsuDriver`.
 //!
 //! Pin source: `BRAIINS_AXE.kicad_sch` rev 1.00 and the `HASHNODEx4`
 //! to FORGE AXE firmware GPIO diff. That file keeps the name it was

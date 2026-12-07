@@ -19,7 +19,7 @@
 
 //! BMM101 PSU integration over the shared I2C0 bus.
 //!
-//! Owns the static cells for the shared `BmmPsu` state and the PSU
+//! Owns the static cells for the shared `BmmPsuDriver` state and the PSU
 //! handle, both of which `ubos_psu::bmm_psu!` writes. The bus mutex is
 //! owned by `main`, so another consumer takes its own `I2cDevice` from
 //! the same mutex rather than one of these.

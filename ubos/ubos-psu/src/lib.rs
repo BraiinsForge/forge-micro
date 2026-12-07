@@ -61,13 +61,13 @@ mod supply;
 pub mod tps53647;
 pub mod tps6287x;
 
-pub use bfm::{BfmDevice, BfmPsu, BfmPsuDescriptor, BfmShared};
-pub use bmm::{BmmDevice, BmmPsu, BmmShared};
+pub use bfm::{BfmDevice, BfmPsuDescriptor, BfmPsuDriver, BfmShared};
+pub use bmm::{BmmDevice, BmmPsuDriver, BmmShared};
 pub use config::BmmPsuDescriptor;
 pub use error::{CommandError, Error, PsuFailure};
-pub use forge_axe::{ForgeAxeDevice, ForgeAxePsu, ForgeAxePsuDescriptor, ForgeAxeShared};
+pub use forge_axe::{ForgeAxeDevice, ForgeAxePsuDescriptor, ForgeAxePsuDriver, ForgeAxeShared};
 pub use gated::{GatedPsu, InnerGate};
-pub use psu::{MODEL_LEN, ModelString, Psu, StatusHold, VoltageSource};
+pub use psu::{MODEL_LEN, ModelString, PsuDriver, StatusHold, VoltageSource};
 pub use state::{Device, RawMutex, Ready, Shared, State};
 pub use status::{FaultKind, StatusFlags};
 pub use supply::{

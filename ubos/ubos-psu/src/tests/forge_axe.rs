@@ -30,10 +30,10 @@ fn leak<T: 'static>(value: T) -> &'static T {
     Box::leak(Box::new(value))
 }
 
-fn make_handle(bus: Mock) -> (ForgeAxePsu<Mock>, Mock) {
+fn make_handle(bus: Mock) -> (ForgeAxePsuDriver<Mock>, Mock) {
     let bus_handle = bus.clone();
     let shared: &'static _ = leak(ForgeAxeShared::new(bus, ForgeAxePsuDescriptor::DEFAULT));
-    (ForgeAxePsu::new(shared), bus_handle)
+    (ForgeAxePsuDriver::new(shared), bus_handle)
 }
 
 /// The heartbeat pulse for `ForgeAxePsuDescriptor::DEFAULT`.

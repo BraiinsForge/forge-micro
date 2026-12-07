@@ -22,7 +22,7 @@
 //! This module is the support interface a PSU driver builds on, whether it
 //! lives in this crate, like [`crate::bmm`] and [`crate::bfm`], or out of tree.
 //! A driver is a handle over a `&'static Shared<D>` and it implements
-//! [`crate::Psu`]. The recurring shape is:
+//! [`crate::PsuDriver`]. The recurring shape is:
 //!
 //! - Hold [`Shared`], which owns the lock, the termination flag, the I2C bus
 //!   and the driver's own config, and gates one-time device init.
@@ -76,7 +76,7 @@ pub struct State<I, C> {
     /// The I2C bus the driver talks to the device over. A driver locks the
     /// enclosing mutex and reaches the bus through this field.
     pub i2c: I,
-    /// Driver-defined configuration or discovered device data. `BmmPsu`
+    /// Driver-defined configuration or discovered device data. `BmmPsuDriver`
     /// stores its `BmmPsuDescriptor`; another driver might store a
     /// calibration constant it discovers during device identification.
     pub config: C,
@@ -157,7 +157,7 @@ pub trait Device {
     /// [`Shared::model`] serves it once the whole init has succeeded. A
     /// driver whose model has to outlast an init that fails after the
     /// identification stores it through the config and serves it from its
-    /// own [`crate::Psu::model`].
+    /// own [`crate::PsuDriver::model`].
     async fn init(
         bus: &mut Self::Bus,
         config: &mut Self::Config,

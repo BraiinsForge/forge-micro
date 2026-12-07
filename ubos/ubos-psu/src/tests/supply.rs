@@ -79,7 +79,7 @@ impl FakePsu {
     }
 }
 
-impl Psu for FakePsu {
+impl PsuDriver for FakePsu {
     type BusError = Infallible;
     async fn enable(&self) -> Result<(), Error<Infallible>> {
         self.calls.borrow_mut().push("enable");

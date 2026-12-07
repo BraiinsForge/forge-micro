@@ -17,7 +17,7 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! `BfmPsu` handle and `Psu` trait impl for the Braiins Hashnode miner
+//! `BfmPsuDriver` handle and `PsuDriver` trait impl for the Braiins Hashnode miner
 //! power stage: one `SIC45x` `PMBus` DC/DC converter and one INA230
 //! output monitor.
 
@@ -28,13 +28,13 @@ use embedded_hal_async::i2c::{I2c, SevenBitAddress};
 use ubos_core::units::{Current, Power, Voltage};
 
 use crate::state::{Device, Shared};
-use crate::{Error, ModelString, Psu, VoltageSource, ina230, sic45x};
+use crate::{Error, ModelString, PsuDriver, VoltageSource, ina230, sic45x};
 
 #[cfg(test)]
 #[path = "tests/bfm.rs"]
 mod tests;
 
-/// Runtime configuration for `BfmPsu`.
+/// Runtime configuration for `BfmPsuDriver`.
 #[derive(Clone, Copy, Debug)]
 pub struct BfmPsuDescriptor {
     /// `SIC45x` `PMBus` converter configuration.
@@ -104,25 +104,25 @@ impl<I: I2c> Device for BfmDevice<I> {
     }
 }
 
-/// The lock, the termination flag and the guarded state of a [`BfmPsu`].
+/// The lock, the termination flag and the guarded state of a [`BfmPsuDriver`].
 /// A board declares one of these and hands out `&'static` references.
 pub type BfmShared<I> = Shared<BfmDevice<I>>;
 
 /// Handle to the BFM PSU. Cheap to clone-by-reference; the
 /// underlying state lives behind a `'static` [`BfmShared`] supplied by
 /// the caller.
-pub struct BfmPsu<I: I2c + 'static> {
+pub struct BfmPsuDriver<I: I2c + 'static> {
     shared: &'static BfmShared<I>,
 }
 
-impl<I: I2c + 'static> BfmPsu<I> {
+impl<I: I2c + 'static> BfmPsuDriver<I> {
     /// Construct a handle.
     pub fn new(shared: &'static BfmShared<I>) -> Self {
         Self { shared }
     }
 }
 
-impl<I: I2c + 'static> Psu for BfmPsu<I> {
+impl<I: I2c + 'static> PsuDriver for BfmPsuDriver<I> {
     type BusError = I::Error;
 
     async fn enable(&self) -> Result<(), Error<I::Error>> {

@@ -80,10 +80,10 @@ fn init_transactions(config: &crate::BmmPsuDescriptor) -> Vec<Transaction> {
     ]
 }
 
-fn make_handle(bus: Mock, config: crate::BmmPsuDescriptor) -> (BmmPsu<Mock>, Mock) {
+fn make_handle(bus: Mock, config: crate::BmmPsuDescriptor) -> (BmmPsuDriver<Mock>, Mock) {
     let bus_handle = bus.clone();
     let shared: &'static _ = leak(BmmShared::new(bus, config));
-    (BmmPsu::new(shared), bus_handle)
+    (BmmPsuDriver::new(shared), bus_handle)
 }
 
 #[test]

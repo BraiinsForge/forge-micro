@@ -30,10 +30,10 @@ fn leak<T: 'static>(value: T) -> &'static T {
     Box::leak(Box::new(value))
 }
 
-fn make_handle(bus: Mock, config: BfmPsuDescriptor) -> (BfmPsu<Mock>, Mock) {
+fn make_handle(bus: Mock, config: BfmPsuDescriptor) -> (BfmPsuDriver<Mock>, Mock) {
     let bus_handle = bus.clone();
     let shared: &'static _ = leak(BfmShared::new(bus, config));
-    (BfmPsu::new(shared), bus_handle)
+    (BfmPsuDriver::new(shared), bus_handle)
 }
 
 /// `INA230` CONFIG word (averaging=Avg1, `VBus` CT=1.1ms, Shunt CT=1.1ms,
@@ -267,7 +267,7 @@ fn terminate_flips_flag_and_subsequent_calls_return_terminated() {
 
 #[test]
 fn read_input_power_reports_zero() {
-    // See `BfmPsu::read_input_power` for why this reports zero.
+    // See `BfmPsuDriver::read_input_power` for why this reports zero.
     let config = BfmPsuDescriptor::DEFAULT;
     let bus = Mock::new(&[]);
     let (psu, mut bus) = make_handle(bus, config);

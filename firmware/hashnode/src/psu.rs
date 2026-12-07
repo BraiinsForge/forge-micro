@@ -28,10 +28,10 @@ use embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice;
 use embassy_rp::gpio::{Input, Output};
 use static_cell::StaticCell;
 use ubos_machine::HASHNODE as MACHINE;
-use ubos_psu::{BfmPsu, BfmShared, GatedPsu, InnerGate, PowerSupply};
+use ubos_psu::{BfmPsuDriver, BfmShared, GatedPsu, InnerGate, PowerSupply};
 use ubos_rp::i2c::{Bus, Device};
 
-type InnerPsu = BfmPsu<Device>;
+type InnerPsu = BfmPsuDriver<Device>;
 
 /// Board power stage: the `SIC45x` driver gated by the `SIC_EN` pin
 /// alone.
@@ -46,7 +46,7 @@ static PSU: StaticCell<PowerSupply<BoardPsu>> = StaticCell::new();
 pub fn init(bus: &'static Bus, sic_enable: Output<'static>) -> &'static PowerSupply<BoardPsu> {
     let device = I2cDevice::new(bus);
     let shared: &'static _ = SHARED.init(BfmShared::new(device, MACHINE.psu));
-    let inner = BfmPsu::new(shared);
+    let inner = BfmPsuDriver::new(shared);
     let driver: &'static BoardPsu = DRIVER.init(GatedPsu::new(
         inner,
         [sic_enable],

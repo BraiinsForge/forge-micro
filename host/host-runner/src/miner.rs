@@ -18,7 +18,7 @@
 // shall be considered distinct from the grant above.
 
 //! Drives `ubos_mining::Miner` against the gpiocdev-backed reset pin
-//! and the handle of the workspace-static `BmmPsu`.
+//! and the handle of the workspace-static `BmmPsuDriver`.
 
 use embassy_time::{Duration, Timer};
 use log::{error, info};

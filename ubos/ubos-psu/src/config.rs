@@ -17,7 +17,7 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! Runtime configuration for `BmmPsu`.
+//! Runtime configuration for `BmmPsuDriver`.
 
 use embassy_time::Duration;
 use embedded_hal_async::i2c::SevenBitAddress;

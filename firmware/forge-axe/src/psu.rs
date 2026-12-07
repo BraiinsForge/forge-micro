@@ -27,11 +27,11 @@ use embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice;
 use embassy_rp::gpio::{Input, Output};
 use static_cell::StaticCell;
 use ubos_psu::{
-    ForgeAxePsu, ForgeAxePsuDescriptor, ForgeAxeShared, GatedPsu, InnerGate, PowerSupply,
+    ForgeAxePsuDescriptor, ForgeAxePsuDriver, ForgeAxeShared, GatedPsu, InnerGate, PowerSupply,
 };
 use ubos_rp::i2c::{Bus, Device};
 
-type InnerPsu = ForgeAxePsu<Device>;
+type InnerPsu = ForgeAxePsuDriver<Device>;
 
 /// Board power stage: the TPS53647 driver gated by `PWR_EN` with a
 /// `VR_RDY` power-good check.
@@ -57,7 +57,7 @@ pub fn init(
 ) -> &'static PowerSupply<BoardPsu> {
     let device = I2cDevice::new(bus);
     let shared: &'static _ = SHARED.init(ForgeAxeShared::new(device, descriptor));
-    let inner = ForgeAxePsu::new(shared);
+    let inner = ForgeAxePsuDriver::new(shared);
     let driver: &'static BoardPsu = DRIVER.init(GatedPsu::new(
         inner,
         [pwr_en],

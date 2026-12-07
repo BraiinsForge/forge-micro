@@ -17,7 +17,7 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! Generic enable-pin sequencing around a [`Psu`].
+//! Generic enable-pin sequencing around a [`PsuDriver`].
 //!
 //! A board whose power stage needs one or more GPIO enable lines raised
 //! in order, an optional power-good input to sample, and a settle delay
@@ -32,13 +32,13 @@ use embassy_time::{Duration, Timer};
 use embedded_hal::digital::{InputPin, OutputPin};
 use ubos_core::units::{Power, Voltage};
 
-use crate::{Error, ModelString, Psu, StatusFlags, StatusHold, VoltageSource};
+use crate::{Error, ModelString, PsuDriver, StatusFlags, StatusHold, VoltageSource};
 
 #[cfg(test)]
 #[path = "tests/gated.rs"]
 mod tests;
 
-/// One GPIO line reached through `&self`. `Psu` methods take `&self`, but
+/// One GPIO line reached through `&self`. `PsuDriver` methods take `&self`, but
 /// the pin traits take `&mut self`, so the pin sits in a `RefCell`. The
 /// `NoopRawMutex` wrapper excludes nothing; it is what lets the cell live
 /// in a `Sync` static, and the claim it rests on, every caller on one
@@ -49,7 +49,7 @@ type PinCell<P> = BlockingMutex<NoopRawMutex, RefCell<P>>;
 /// sequence.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum InnerGate {
-    /// The inner [`Psu::enable`] and [`Psu::disable`] run inside the
+    /// The inner [`PsuDriver::enable`] and [`PsuDriver::disable`] run inside the
     /// sequence, after the lines rise and before they drop.
     DriveOperation,
     /// Only the enable lines gate the output, for a device that rejects
@@ -58,14 +58,14 @@ pub enum InnerGate {
 }
 
 /// Sequences up to `N` enable outputs, an optional power-good input, and
-/// a settle delay around an inner [`Psu`].
+/// a settle delay around an inner [`PsuDriver`].
 ///
 /// `enable` sends the inner heartbeat, raises the enable lines in array
 /// order, waits `settle` if set, then samples `power_good` if present
 /// and logs a warning when it reads low. `disable` and `terminate` drop
 /// the lines in reverse order, and so does an `enable` whose inner
-/// [`Psu::enable`] fails. `inner_gate` says whether the inner device's
-/// own [`Psu::enable`] and [`Psu::disable`] are part of the sequence.
+/// [`PsuDriver::enable`] fails. `inner_gate` says whether the inner device's
+/// own [`PsuDriver::enable`] and [`PsuDriver::disable`] are part of the sequence.
 pub struct GatedPsu<D, EN, PG, const N: usize> {
     inner: D,
     enables: [PinCell<EN>; N],
@@ -76,7 +76,7 @@ pub struct GatedPsu<D, EN, PG, const N: usize> {
 
 impl<D, EN, PG, const N: usize> GatedPsu<D, EN, PG, N>
 where
-    D: Psu,
+    D: PsuDriver,
     EN: OutputPin,
     PG: InputPin,
 {
@@ -110,9 +110,9 @@ where
     }
 }
 
-impl<D, EN, PG, const N: usize> Psu for GatedPsu<D, EN, PG, N>
+impl<D, EN, PG, const N: usize> PsuDriver for GatedPsu<D, EN, PG, N>
 where
-    D: Psu,
+    D: PsuDriver,
     EN: OutputPin,
     PG: InputPin,
 {

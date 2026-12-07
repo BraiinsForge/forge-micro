@@ -19,7 +19,7 @@
 
 //! Firmware entry point for the Hashnode, an RP2350 with a W5500
 //! ethernet controller, the ubos-mining backend driving a 4-chip BM1370
-//! hashboard, and a `SIC45x`-based `BfmPsu` power stage.
+//! hashboard, and a `SIC45x`-based `BfmPsuDriver` power stage.
 //!
 //! Core 0 runs embassy-net and every peripheral task; core 1 runs only the
 //! chip serial worker.

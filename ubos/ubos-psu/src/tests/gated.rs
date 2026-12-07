@@ -105,7 +105,7 @@ impl Inner {
     }
 }
 
-impl Psu for Inner {
+impl PsuDriver for Inner {
     type BusError = Infallible;
 
     async fn enable(&self) -> Result<(), Error<Infallible>> {

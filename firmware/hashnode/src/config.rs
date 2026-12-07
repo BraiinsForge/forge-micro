@@ -19,7 +19,7 @@
 
 //! Board constants and peripheral extraction for the Hashnode, an RP2350
 //! with a W5500 running the ubos-mining backend and a `SIC45x`-based
-//! `BfmPsu`. Every pin assignment the schematic fixes is claimed here
+//! `BfmPsuDriver`. Every pin assignment the schematic fixes is claimed here
 //! rather than in `main`.
 //!
 //! Wiring/pinout: `../../../docs/SETUP.md`
