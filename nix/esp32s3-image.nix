@@ -18,7 +18,7 @@
 # shall be considered distinct from the grant above.
 
 # The production image and the ELF of the esp32s3, as the output rows
-# `bundle` in nix/images.nix takes. The Xtensa build goes through crane
+# nix/images.nix takes. The Xtensa build goes through crane
 # and its own toolchain, so it shares no builder with the RP boards.
 {
   pkgs,
@@ -72,7 +72,7 @@ let
       ];
       UBOS_FW_VERSION = fwVersion;
       # The ELF goes to an output of its own, as `mkElf` in
-      # nix/images.nix gives an RP board, so the image output holds the
+      # nix/rp-image.nix gives an RP board, so the image output holds the
       # one file its copy app reads.
       outputs = [
         "out"

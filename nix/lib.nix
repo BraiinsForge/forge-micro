@@ -27,7 +27,7 @@
 # gates and the dev shells leave the build id unset: a gate stamped with
 # the commit would rebuild on every commit, and a dev build stamps
 # itself from its checkout. Defined once here so the copies in checks.nix
-# and images.nix cannot drift apart.
+# and the image modules cannot drift apart.
 {
   pkgs,
   buildIdEnv,

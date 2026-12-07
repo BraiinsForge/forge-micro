@@ -105,7 +105,7 @@ let
   # only under the features their test row names. `fee` is on unless the
   # row says `fee.off`. No gate takes the build id: it changes with every
   # commit, and a gate stamped with it would rebuild on every commit for
-  # an id nothing reads. Only the images in nix/images.nix carry it.
+  # an id nothing reads. Only the image modules carry it.
   mkHostClippy =
     name: row:
     pkgs.linkFarmFromDrvs name (units.unitsOf (units.hostPlan ({ fee = fee.on; } // row)) row.crate);
