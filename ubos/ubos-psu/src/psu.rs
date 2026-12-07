@@ -19,7 +19,7 @@
 
 //! The [`PsuDriver`] trait a board's driver implements.
 
-use ubos_core::units::{Power, Voltage};
+use ubos_core::units::{Power, Temperature, Voltage};
 
 use crate::{Error, StatusFlags};
 
@@ -89,6 +89,11 @@ pub trait PsuDriver {
     /// board exposes only one source. The reading is published as
     /// [`VoltageSource::Feedback`].
     async fn read_secondary_voltage(&self) -> Option<Result<Voltage, Error<Self::BusError>>> {
+        None
+    }
+    /// Read the temperature of the supply. `None`, the default, means the
+    /// supply has no sensor that the driver reads.
+    async fn read_temperature(&self) -> Option<Result<Temperature, Error<Self::BusError>>> {
         None
     }
     /// Where [`read_output_voltage`] reads the rail from.

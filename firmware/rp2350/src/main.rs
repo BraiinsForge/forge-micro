@@ -131,7 +131,7 @@ async fn mdns_task(stack: embassy_net::Stack<'static>, hostname: &'static str) -
 ubos_thermal::thermal_task!();
 
 ubos_temperature::temperature_task!(
-    ubos_temperature::SensorArray<{ config::MACHINE.sensor_count() }, i2c::Device>
+    ubos_temperature::SensorArray<{ config::MACHINE.hashboard.temp.len() }, i2c::Device>
 );
 
 ubos_manager::manager_task!();
@@ -303,7 +303,7 @@ async fn boot(spawner: Spawner) {
         }
 
         let psu = psu::init(bus);
-        spawner.spawn(unwrap!(psu::psu_task(psu, runners.psu)));
+        spawner.spawn(unwrap!(psu::psu_task(psu, runners.psu, handles.thermal)));
         let reset = mining::BoardResetPin::new(Output::new(hw.hb_rst, Level::Low));
         spawner.spawn(unwrap!(mining::miner_task(
             handles.psu,
@@ -313,10 +313,11 @@ async fn boot(spawner: Spawner) {
             handles.config
         )));
 
-        let hashboard_temp =
-            ubos_temperature::SensorArray::new(config::MACHINE.sensors(), handles.thermal, || {
-                embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice::new(bus)
-            });
+        let hashboard_temp = ubos_temperature::SensorArray::new(
+            config::MACHINE.hashboard.temp,
+            handles.thermal,
+            || embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice::new(bus),
+        );
         let board_fan =
             ubos_rp::fan::BoardFan::new(hw.fan_pwm_slice, hw.fan_pwm_pin, config::Fan::PWM_TOP);
         let board_tach = ubos_rp::fan::BoardTach::new(

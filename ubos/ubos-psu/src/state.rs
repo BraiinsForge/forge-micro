@@ -33,9 +33,11 @@
 //!   Reach the bus and the config through [`Ready::split`] and never through
 //!   the guard.
 //!
-//! Two callers want a different protocol and get their own method.
-//! [`Shared::terminate`] must proceed where `acquire` refuses, and
-//! [`Shared::initialized`] must not bring the device up.
+//! Three callers want a different protocol and get their own method.
+//! [`Shared::terminate`] must proceed where `acquire` refuses,
+//! [`Shared::initialized`] must not bring the device up, and
+//! [`Shared::with_bus`] reaches a second part on the bus, which answers
+//! whatever the state of the device.
 //!
 //! The concrete init sequence and the register protocol are the driver's own;
 //! this module carries the lock protocol, the bus ownership and the init
@@ -288,12 +290,22 @@ impl<D: Device> Shared<D> {
         read(&self.state.lock().await.config)
     }
 
+    /// Run `call` on the bus and the config under the lock, whatever the
+    /// state of the device.
+    ///
+    /// A driver reaches a second part on the bus of its device this way,
+    /// because that part answers while the device is down.
+    pub async fn with_bus<T>(&self, call: impl AsyncFnOnce(&mut D::Bus, &D::Config) -> T) -> T {
+        let State { i2c, config, .. } = &mut *self.state.lock().await;
+        call(i2c, config).await
+    }
+
     /// Stop the driver: set the flag, then take the lock.
     ///
     /// Returns the device only when init had succeeded and there is
     /// therefore something on the bus to switch off, and `None` when the
-    /// device never came up or a previous call already terminated. This is
-    /// the one caller that must proceed where [`Shared::acquire`] refuses.
+    /// device never came up or a previous call already terminated. It
+    /// must proceed where [`Shared::acquire`] refuses.
     pub async fn terminate(&self) -> Option<Ready<'_, D>> {
         if self.terminated.swap(true, Ordering::AcqRel) {
             return None;

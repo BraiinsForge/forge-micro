@@ -45,6 +45,7 @@ struct FakePsu {
     heartbeat_hangs: Cell<bool>,
     heartbeat_fails: Cell<bool>,
     reads_hang: Cell<bool>,
+    temperature_reads: Cell<u32>,
     terminated: Cell<bool>,
     polls: Cell<u32>,
     model_asks: Cell<u32>,
@@ -114,6 +115,10 @@ impl PsuDriver for FakePsu {
     async fn read_output_voltage(&self) -> Result<Voltage, Error<Infallible>> {
         self.sensor(self.output_voltage.get())
     }
+    async fn read_temperature(&self) -> Option<Result<Temperature, Error<Infallible>>> {
+        self.temperature_reads.set(self.temperature_reads.get() + 1);
+        None
+    }
     fn voltage_source(&self) -> VoltageSource {
         VoltageSource::Psu
     }
@@ -177,7 +182,7 @@ fn beside<F: Future>(
     runner: &mut Runner,
     future: F,
 ) -> F::Output {
-    match select(future, psu.run(runner)).block_on_mock() {
+    match select(future, psu.run(runner, thermal().1)).block_on_mock() {
         Either::First(output) => output,
         Either::Second(never) => never,
     }
@@ -211,13 +216,23 @@ fn published(handle: Handle) -> PsuReading {
     handle.current().expect("the poll published a reading")
 }
 
+/// The one thermal handle of the test process, with the runner that
+/// takes what a poll submitted.
+fn thermal() -> &'static (ubos_thermal::Runner, ubos_thermal::Handle) {
+    static THERMAL: std::sync::OnceLock<(ubos_thermal::Runner, ubos_thermal::Handle)> =
+        std::sync::OnceLock::new();
+    THERMAL.get_or_init(ubos_thermal::Handle::take)
+}
+
 /// The poll state the PSU task starts from.
 fn fresh_poll() -> Poll {
     Poll {
+        thermal: thermal().1,
         last_known: None,
         status: StatusFlags::default(),
         status_hold: StatusHold::WhileReported,
         failed_status_reads: 0,
+        failed_temperature_reads: 0,
         heartbeat_lost: false,
         live: true,
         model_settled: false,
@@ -361,6 +376,41 @@ rusty_fork_test! {
         poll.publish_reading(Some(recovered));
         assert!(!published(handle).sensor_fault);
         assert_eq!(published(handle).input_power, recovered.input_power);
+    }
+
+    #[test]
+    fn temperature_is_submitted_to_thermal_before_the_first_sample() {
+        let (_, handle) = Handle::take();
+        let mut poll = fresh_poll();
+        let warm = ubos_core::units::Temperature::from_celsius(40);
+        poll.record_temperature::<Infallible>(Some(Ok(warm)));
+        assert!(handle.current().is_none());
+        let reading = thermal().0.try_take_submitted().expect("the poll submitted one");
+        assert_eq!(reading.source, ubos_thermal::TempSource::Psu);
+        assert_eq!(reading.value, warm);
+    }
+
+    #[test]
+    fn sensor_that_stops_and_starts_to_answer_records_one_pair() {
+        ubos_events::test_util::install();
+        let lost = (
+            ubos_events::const_fnv1a("psu_temperature_lost"),
+            crate::PsuFailure::OutOfRange.code(),
+        );
+        let mut poll = fresh_poll();
+        for _ in 1..COMMS_LOST_POLLS {
+            poll.record_temperature::<Infallible>(Some(Err(Error::OutOfRange)));
+        }
+        assert_eq!(recorded_events(), []);
+        for _ in 0..3 {
+            poll.record_temperature::<Infallible>(Some(Err(Error::OutOfRange)));
+        }
+        assert_eq!(recorded_events(), [lost]);
+        let warm = ubos_core::units::Temperature::from_celsius(40);
+        poll.record_temperature::<Infallible>(Some(Ok(warm)));
+        poll.record_temperature::<Infallible>(Some(Ok(warm)));
+        let restored = (ubos_events::const_fnv1a("psu_temperature_restored"), 0);
+        assert_eq!(recorded_events(), [lost, restored]);
     }
 
     #[test]

@@ -23,7 +23,6 @@ use crate::HashboardDescriptor;
 use ubos_core::units::{Current, Power, Temperature, Voltage};
 use ubos_psu::sic45x::{LoopScale, Sic45xConfig};
 use ubos_psu::{BfmPsuDescriptor, BmmPsuDescriptor};
-use ubos_temperature::SensorDescriptor;
 
 use crate::control_board::{
     CONTROL_BOARD_BMM_ADAPTER, CONTROL_BOARD_ESP32S3, CONTROL_BOARD_HASHNODE, CONTROL_BOARD_RP2040,
@@ -62,8 +61,8 @@ impl PidTuning {
     };
 }
 
-/// A complete miner: the control board plus the hashboard, PSU, and
-/// temperature-sensor group it drives.
+/// A complete miner: the control board plus the hashboard and the PSU
+/// it drives.
 ///
 /// Identity and capability metadata is not carried here; the REST API
 /// serves it from the per-board `HashboardDescriptor::mining_info` const
@@ -87,28 +86,10 @@ pub struct MachineDescriptor<Psu: Copy> {
     /// marked absent.
     pub chains: usize,
     pub psu: Psu,
-    /// The temperature sensors on the PSU. The machine holds them,
-    /// because a PSU descriptor is the input of its driver and that
-    /// driver reads no sensor.
-    pub psu_temp: &'static [SensorDescriptor],
     /// The tuning the cooling loop runs its PID on. It is a fact of the
     /// whole machine, because the fans, the heatsinks and the airflow
     /// between them fix it together.
     pub cooling_pid: PidTuning,
-}
-
-impl<Psu: Copy> MachineDescriptor<Psu> {
-    /// How many temperature sensors the machine reads.
-    #[must_use]
-    pub const fn sensor_count(&self) -> usize {
-        self.hashboard.temp.len() + self.psu_temp.len()
-    }
-
-    /// The temperature sensors the machine reads: those on the hashboard,
-    /// then those on the PSU.
-    pub fn sensors(&self) -> impl Iterator<Item = &'static SensorDescriptor> + use<Psu> {
-        self.hashboard.temp.iter().chain(self.psu_temp)
-    }
 }
 
 impl MachineDescriptor<BmmPsuDescriptor> {
@@ -128,7 +109,6 @@ impl MachineDescriptor<BmmPsuDescriptor> {
             hashboard: crate::BMM101_HASHBOARD,
             chains: CHAINS,
             psu: BmmPsuDescriptor::DEFAULT,
-            psu_temp: &[],
             cooling_pid: PidTuning::FACTORY,
         }
     }
@@ -198,7 +178,6 @@ pub const HASHNODE: MachineDescriptor<BfmPsuDescriptor> = MachineDescriptor {
     hashboard: crate::BFMX4_HASHBOARD,
     chains: 1,
     psu: HASHNODE_PSU,
-    psu_temp: &[],
     cooling_pid: PidTuning::FACTORY,
 };
 const _: () = assert!(

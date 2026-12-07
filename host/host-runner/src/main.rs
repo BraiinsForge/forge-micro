@@ -681,7 +681,7 @@ fn main() {
         }
         match psu {
             Some(psu) => {
-                spawner.spawn(psu::psu_task(psu, psu_runner).expect("BUG: psu_task token"));
+                spawner.spawn(psu::psu_task(psu, psu_runner, thermal_handle).expect("BUG: psu_task token"));
                 spawner
                     .spawn(
                         miner_serial::miner_serial_task(&PARK)

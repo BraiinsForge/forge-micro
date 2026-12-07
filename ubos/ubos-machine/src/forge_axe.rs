@@ -33,7 +33,6 @@ use ubos_eeprom::forge::{self, ControlBoardEeprom, HardwareType, Record};
 use ubos_psu::ForgeAxePsuDescriptor;
 use ubos_psu::tps53647::{Phases, Tps53647Config};
 use ubos_temperature::SensorDescriptor;
-use ubos_temperature::tmp102::Tmp102;
 
 use crate::control_board::{CONTROL_BOARD_FORGE_AXE, ControlBoardDescriptor, HttpPoolSizes};
 use crate::front_panel::{FRONT_PANEL_FORGE_AXE, FrontPanelDescriptor};
@@ -91,14 +90,6 @@ pub fn forge_axe_hashboard<'a>(record: &Record<'a>) -> Result<HashboardDescripto
     Ok(hashboard)
 }
 
-/// A Forge Axe PSU with the temperature sensors on it. The lookup gives
-/// both as one value, so it is the one source of the pair.
-#[derive(Clone, Copy)]
-pub struct ForgeAxePsuBoard {
-    pub descriptor: ForgeAxePsuDescriptor,
-    pub temp: &'static [SensorDescriptor],
-}
-
 /// TPS53647 configuration for the Forge Axe 1.2 V rail. The `PMBus`
 /// address is the ADDR-TRISE strap candidate, pending hardware
 /// confirmation.
@@ -110,23 +101,19 @@ const FORGE_AXE_TPS: Tps53647Config = Tps53647Config {
     ..Tps53647Config::DEFAULT
 };
 
-/// The Forge Axe PSU, with the TMP102 that reads it.
-pub(crate) const FORGE_AXE_PSU: ForgeAxePsuBoard = ForgeAxePsuBoard {
-    descriptor: ForgeAxePsuDescriptor {
-        tps: FORGE_AXE_TPS,
-        ..ForgeAxePsuDescriptor::DEFAULT
-    },
-    temp: &[SensorDescriptor::Tmp102(Tmp102::psu(0x49))],
+/// The config of the driver of the Forge Axe PSU.
+pub(crate) const FORGE_AXE_PSU: ForgeAxePsuDescriptor = ForgeAxePsuDescriptor {
+    tps: FORGE_AXE_TPS,
+    ..ForgeAxePsuDescriptor::DEFAULT
 };
 
-/// The Forge Axe PSU that `record` names, with the temperature sensors
-/// on it.
+/// The config of the driver of the Forge Axe PSU that `record` names.
 ///
 /// # Errors
 ///
 /// Returns a [`BoardError`] when `record` is not of a PSU, names no known
 /// PSU, or holds data in its reserved bytes.
-pub fn forge_axe_psu<'a>(record: &Record<'a>) -> Result<ForgeAxePsuBoard, BoardError<'a>> {
+pub fn forge_axe_psu<'a>(record: &Record<'a>) -> Result<ForgeAxePsuDescriptor, BoardError<'a>> {
     let psu = match hw_version(record, HardwareType::Psu)? {
         "FAPS0001" => FORGE_AXE_PSU,
         unknown => return Err(BoardError::HwVersion(unknown)),
@@ -202,28 +189,25 @@ fn erased<'a>(record: &Record<'a>) -> Result<(), BoardError<'a>> {
     record.check_erased().map_err(BoardError::Reserved)
 }
 
-/// The most temperature sensors that a Forge Axe of any of its boards
-/// reads.
-// NOTE: the lists name every hashboard and PSU that the lookups give.
-pub const FORGE_AXE_MAX_SENSORS: usize =
-    most_sensors(&[crate::FORGE_AXE_HASHBOARD.temp]) + most_sensors(&[FORGE_AXE_PSU.temp]);
+/// The most temperature sensors that a Forge Axe of any of its
+/// hashboards reads.
+// NOTE: the list names every hashboard that the lookup gives.
+pub const FORGE_AXE_MAX_SENSORS: usize = most_sensors(&[crate::FORGE_AXE_HASHBOARD.temp]);
 
 impl MachineDescriptor<ForgeAxePsuDescriptor> {
-    /// Compose the Forge Axe of its control board, hashboard and PSU,
-    /// with the temperature sensors on the PSU.
+    /// Compose the Forge Axe of its control board, hashboard and PSU.
     #[must_use]
     pub const fn forge_axe(
         control_board: ControlBoardDescriptor,
         hashboard: HashboardDescriptor,
-        psu: ForgeAxePsuBoard,
+        psu: ForgeAxePsuDescriptor,
     ) -> Self {
         Self {
             model: "Forge Axe",
             control_board,
             hashboard,
             chains: FORGE_AXE_CHAINS,
-            psu: psu.descriptor,
-            psu_temp: psu.temp,
+            psu,
             cooling_pid: PidTuning::FACTORY,
         }
     }

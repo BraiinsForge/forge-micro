@@ -32,11 +32,12 @@ use embassy_sync::signal::Signal;
 use embassy_sync::watch::{Receiver, Watch};
 use portable_atomic::{AtomicU32, Ordering};
 use ubos_core::take_once::TakeOnce;
-use ubos_core::units::{Power, Voltage};
+use ubos_core::units::{Power, Temperature, Voltage};
 use ubos_events::Cause;
 use ubos_metrics::catalog::{PSU_POWER, TYPE_LABEL};
 use ubos_metrics::metric;
 use ubos_metrics::value::Flag;
+use ubos_thermal::{Reading, TempSource};
 
 use crate::{
     CommandError, Error, FaultKind, ModelString, PsuDriver, PsuFailure, StatusFlags, StatusHold,
@@ -343,6 +344,8 @@ struct Sample {
 
 /// What one poll or one pulse hands the next.
 struct Poll {
+    /// Where the temperature of the supply goes when a poll reads it.
+    thermal: ubos_thermal::Handle,
     /// The last fully successful sample, republished with a fault flag
     /// when a later poll fails.
     last_known: Option<Sample>,
@@ -354,6 +357,9 @@ struct Poll {
     /// The status reads that failed in sequence, so the lost PSU is
     /// recorded once and its return is known.
     failed_status_reads: u8,
+    /// The temperature reads that failed in sequence, so the lost sensor
+    /// is recorded once and its return is known.
+    failed_temperature_reads: u8,
     /// Set from a failed pulse to the next good one, so a heartbeat that
     /// stays down is recorded once.
     heartbeat_lost: bool,
@@ -376,7 +382,8 @@ impl<P: PsuDriver> PowerSupply<P> {
 
     /// Run the PSU forever: carry out each command from the [`Handle`],
     /// poll every [`POWER_STATS_INTERVAL`], and send the heartbeat every
-    /// [`PsuDriver::heartbeat_interval`].
+    /// [`PsuDriver::heartbeat_interval`]. A poll submits the temperature
+    /// of a supply that has a sensor to `thermal`.
     ///
     /// A poll stops between its calls for a queued command and runs again
     /// once that command is answered. A call still running
@@ -384,7 +391,7 @@ impl<P: PsuDriver> PowerSupply<P> {
     /// rail cut waits that long at most. A heartbeat has
     /// [`HEARTBEAT_TIMEOUT`] instead, because a pulse cut short is a missed
     /// one.
-    pub async fn run(&self, _runner: &mut Runner) -> ! {
+    pub async fn run(&self, _runner: &mut Runner, thermal: ubos_thermal::Handle) -> ! {
         let mut ticker = embassy_time::Ticker::every(POWER_STATS_INTERVAL);
         let mut heartbeat = self
             .driver
@@ -392,10 +399,12 @@ impl<P: PsuDriver> PowerSupply<P> {
             .await
             .map(embassy_time::Ticker::every);
         let mut poll = Poll {
+            thermal,
             last_known: None,
             status: StatusFlags::default(),
             status_hold: self.driver.status_hold(),
             failed_status_reads: 0,
+            failed_temperature_reads: 0,
             heartbeat_lost: false,
             live: true,
             model_settled: false,
@@ -513,13 +522,14 @@ impl<P: PsuDriver> PowerSupply<P> {
         }
     }
 
-    /// One poll: read the power, the voltage and the status, push their
-    /// gauges, and publish a [`PsuReading`]. Answers `None` when it
-    /// stopped for a queued command. A gauge is dropped when the metrics
-    /// channel is full, so a rail command never waits on the channel's
-    /// reader, and the next poll pushes the gauge again. A status flag
-    /// the supply clears on read is pushed by the one poll that read it,
-    /// and the fault event carries it when that gauge is dropped.
+    /// One poll: read the temperature, the power, the voltage and the
+    /// status, push their gauges, and publish a [`PsuReading`]. Answers
+    /// `None` when it stopped for a queued command. A gauge is dropped
+    /// when the metrics channel is full, so a rail command never waits on
+    /// the channel's reader, and the next poll pushes the gauge again. A
+    /// status flag the supply clears on read is pushed by the one poll
+    /// that read it, and the fault event carries it when that gauge is
+    /// dropped.
     ///
     /// Every driver call comes before the first gauge, so a poll that
     /// stops for a command has published nothing and the poll that runs
@@ -527,6 +537,7 @@ impl<P: PsuDriver> PowerSupply<P> {
     /// supply can clear its status on read, and a poll that stopped behind
     /// it would lose the flags it read.
     async fn poll(&self, poll: &mut Poll) -> Option<()> {
+        let temperature = self.step(self.driver.read_temperature()).await?;
         let input = self.step(self.driver.read_input_power()).await?;
         let output = self.step(self.driver.read_output_power()).await?;
         let voltage = self.step(self.driver.read_output_voltage()).await?;
@@ -553,6 +564,7 @@ impl<P: PsuDriver> PowerSupply<P> {
             }),
             _ => None,
         };
+        poll.record_temperature(temperature);
         poll.publish_reading(sample);
         poll.record_status(status);
         Some(())
@@ -582,6 +594,41 @@ impl Poll {
             timestamp_ms: embassy_time::Instant::now().as_millis(),
             sensor_fault,
         });
+    }
+
+    /// Record the temperature a poll read: submit a good one to thermal
+    /// when it is measured, as every producer of a reading does, and record
+    /// a sensor that stops and starts to answer. A supply with no sensor
+    /// answers `None`, which records nothing.
+    fn record_temperature<E: embedded_hal_async::i2c::Error>(
+        &mut self,
+        temperature: Option<Result<Temperature, Error<E>>>,
+    ) {
+        let Some(temperature) = temperature else {
+            return;
+        };
+        match temperature {
+            Ok(value) => {
+                if self.failed_temperature_reads >= COMMS_LOST_POLLS {
+                    crate::events::psu_temperature_restored();
+                }
+                self.failed_temperature_reads = 0;
+                self.thermal.submit(Reading {
+                    source: TempSource::Psu,
+                    value,
+                });
+            }
+            Err(error) => {
+                ubos_logging::debug!(
+                    "psu temperature read failed: {:?}",
+                    ubos_logging::Debug2Format(&error),
+                );
+                self.failed_temperature_reads = self.failed_temperature_reads.saturating_add(1);
+                if self.failed_temperature_reads == COMMS_LOST_POLLS {
+                    crate::events::psu_temperature_lost(PsuFailure::from(&error));
+                }
+            }
+        }
     }
 
     /// Record the result of a pulse, on the edges alone.
@@ -768,8 +815,9 @@ macro_rules! psu_task {
         pub async fn psu_task(
             psu: &'static ubos_psu::PowerSupply<$psu>,
             mut runner: ubos_psu::Runner,
+            thermal: ubos_thermal::Handle,
         ) -> ! {
-            psu.run(&mut runner).await
+            psu.run(&mut runner, thermal).await
         }
     };
 }

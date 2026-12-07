@@ -123,7 +123,7 @@ impl ubos_temperature::ReadingSource for McuTempSensor {
 ubos_thermal::thermal_task!();
 
 ubos_temperature::temperature_task!((
-    ubos_temperature::SensorArray<{ config::MACHINE.sensor_count() }, i2c::Device>,
+    ubos_temperature::SensorArray<{ config::MACHINE.hashboard.temp.len() }, i2c::Device>,
     McuTempSensor,
 ));
 
@@ -468,7 +468,7 @@ async fn boot(spawner: Spawner) {
         }
 
         let psu = psu::init(bus);
-        spawner.spawn(unwrap!(psu::psu_task(psu, runners.psu)));
+        spawner.spawn(unwrap!(psu::psu_task(psu, runners.psu, handles.thermal)));
 
         // Held asserted until the miner task sequences the release during
         // bring-up.
@@ -481,10 +481,11 @@ async fn boot(spawner: Spawner) {
             handles.config
         )));
 
-        let hashboard_temp =
-            ubos_temperature::SensorArray::new(config::MACHINE.sensors(), handles.thermal, || {
-                embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice::new(bus)
-            });
+        let hashboard_temp = ubos_temperature::SensorArray::new(
+            config::MACHINE.hashboard.temp,
+            handles.thermal,
+            || embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice::new(bus),
+        );
         let board_fan = ubos_esp32::fan::BoardFan::new(hw.ledc, hw.fan_pwm_pin);
         let board_tach =
             ubos_esp32::fan::BoardTach::new(hw.pcnt, hw.fan_tach_pin, TACH_PULSES_PER_REV);

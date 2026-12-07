@@ -77,15 +77,6 @@ impl Tmp102 {
         }
     }
 
-    /// The sensor at `address` that measures the power supply.
-    #[must_use]
-    pub const fn psu(address: SevenBitAddress) -> Self {
-        Self {
-            address,
-            local: TempSource::Psu,
-        }
-    }
-
     /// What the sensor's own channel measures.
     #[must_use]
     pub const fn local(&self) -> TempSource {

@@ -4636,6 +4636,7 @@ dependencies = [
  "ubos-events",
  "ubos-logging",
  "ubos-metrics",
+ "ubos-thermal",
 ]
 
 [[package]]

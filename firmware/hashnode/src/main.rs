@@ -143,7 +143,7 @@ async fn mdns_task(stack: embassy_net::Stack<'static>, hostname: &'static str) -
 ubos_thermal::thermal_task!();
 
 ubos_temperature::temperature_task!(
-    ubos_temperature::SensorArray<{ config::MACHINE.sensor_count() }, i2c::Device>
+    ubos_temperature::SensorArray<{ config::MACHINE.hashboard.temp.len() }, i2c::Device>
 );
 
 ubos_manager::manager_task!();
@@ -329,7 +329,7 @@ async fn boot(spawner: Spawner) {
 
     // SIC_EN starts low; the rail stays off until the miner task enables it.
     let psu = psu::init(bus, Output::new(hw.sic_en, Level::Low));
-    spawner.spawn(unwrap!(psu::psu_task(psu, runners.psu)));
+    spawner.spawn(unwrap!(psu::psu_task(psu, runners.psu, handles.thermal)));
 
     let reset = mining::BoardResetPin::new(Output::new(hw.hb_rst, Level::Low));
     spawner.spawn(unwrap!(mining::miner_task(
@@ -341,7 +341,7 @@ async fn boot(spawner: Spawner) {
     )));
 
     let hashboard_temp =
-        ubos_temperature::SensorArray::new(config::MACHINE.sensors(), handles.thermal, || {
+        ubos_temperature::SensorArray::new(config::MACHINE.hashboard.temp, handles.thermal, || {
             embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice::new(bus)
         });
     let board_fan = fan::BoardFan::new(

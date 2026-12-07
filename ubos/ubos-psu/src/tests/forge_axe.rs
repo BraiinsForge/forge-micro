@@ -97,6 +97,24 @@ fn first_call_runs_init_then_the_operation() {
 }
 
 #[test]
+fn temperature_is_read_while_the_regulator_is_down() {
+    let config = ForgeAxePsuDescriptor::DEFAULT;
+    // The read stands alone on the bus, with no init of the regulator
+    // before it.
+    let expectations = [Transaction::write_read(
+        config.temperature_address,
+        vec![0x00],
+        vec![0x19, 0x00],
+    )];
+    let (psu, mut bus) = make_handle(Mock::new(&expectations));
+    assert_eq!(
+        run(psu.read_temperature()).map(Result::ok),
+        Some(Some(Temperature::from_millicelsius(25_000)))
+    );
+    bus.done();
+}
+
+#[test]
 fn terminated_psu_rejects_operations() {
     let (psu, mut bus) = make_handle(Mock::new(&[]));
     run(psu.terminate());

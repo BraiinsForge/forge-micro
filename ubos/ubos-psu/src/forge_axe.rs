@@ -25,12 +25,12 @@ use core::marker::PhantomData;
 
 use embassy_time::Duration;
 use embedded_hal_async::i2c::{I2c, SevenBitAddress};
-use ubos_core::units::{Power, Voltage};
+use ubos_core::units::{Power, Temperature, Voltage};
 use ubos_logging::info;
 
 use crate::state::{Device, Shared};
 use crate::tps53647::{self, Tps53647Config};
-use crate::{Error, ModelString, PsuDriver, VoltageSource, heartbeat};
+use crate::{Error, ModelString, PsuDriver, VoltageSource, heartbeat, tmp102};
 
 #[cfg(test)]
 #[path = "tests/forge_axe.rs"]
@@ -45,6 +45,8 @@ pub struct ForgeAxePsuDescriptor {
     pub heartbeat_address: SevenBitAddress,
     /// How often the supervisor is sent its heartbeat.
     pub heartbeat_interval: Duration,
+    /// I2C address of the TMP102 on the PSU.
+    pub temperature_address: SevenBitAddress,
 }
 
 impl ForgeAxePsuDescriptor {
@@ -53,6 +55,7 @@ impl ForgeAxePsuDescriptor {
         tps: Tps53647Config::DEFAULT,
         heartbeat_address: 0x08,
         heartbeat_interval: Duration::from_secs(5),
+        temperature_address: 0x49,
     };
 }
 
@@ -131,6 +134,15 @@ impl<I: I2c + 'static> PsuDriver for ForgeAxePsuDriver<I> {
         let mut psu = self.shared.acquire().await?;
         let (i2c, config) = psu.split();
         tps53647::read_vout(i2c, &config.tps).await
+    }
+
+    /// The TMP102 is a part of its own on the bus, so it is read through
+    /// [`Shared::with_bus`] and answers while the regulator is down.
+    async fn read_temperature(&self) -> Option<Result<Temperature, Error<I::Error>>> {
+        let read = async |i2c: &mut I, config: &ForgeAxePsuDescriptor| {
+            tmp102::read(i2c, config.temperature_address).await
+        };
+        Some(self.shared.with_bus(read).await)
     }
 
     fn voltage_source(&self) -> VoltageSource {

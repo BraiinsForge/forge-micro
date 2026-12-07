@@ -882,7 +882,13 @@ fn test_psu(driver: TestPsu) -> (&'static TestPsu, &'static TestSupply) {
 /// the same time panics, as it cannot exist on a board either.
 #[allow(clippy::await_holding_refcell_ref)]
 async fn beside_psu<F: core::future::Future>(psu: &'static TestSupply, future: F) -> F::Output {
-    match select(future, psu.supply.run(&mut psu.runner.borrow_mut())).await {
+    let thermal = test_thermal();
+    match select(
+        future,
+        psu.supply.run(&mut psu.runner.borrow_mut(), thermal),
+    )
+    .await
+    {
         Either::First(output) => output,
         Either::Second(never) => never,
     }
@@ -942,23 +948,24 @@ fn test_miner<T: MachineTuner<CHAINS, PlatformReadings = ()>, const CHAINS: usiz
     }
 }
 
-/// The thermal runner of the test, kept by [`test_thermal`] for a test that
-/// publishes as the thermal task would.
-static THERMAL_RUNNER: std::sync::OnceLock<ubos_thermal::Runner> = std::sync::OnceLock::new();
+/// The thermal handle of the test with its runner, taken once, because
+/// the miner and the PSU task beside it hold the same handle.
+static THERMAL: std::sync::OnceLock<(ubos_thermal::Runner, ubos_thermal::Handle)> =
+    std::sync::OnceLock::new();
 
 /// The thermal handle a board takes in `main`. The test that calls this
 /// runs in a process of its own.
 fn test_thermal() -> ubos_thermal::Handle {
-    let (runner, handle) = ubos_thermal::Handle::take();
-    let _ = THERMAL_RUNNER.set(runner);
-    handle
+    THERMAL.get_or_init(ubos_thermal::Handle::take).1
 }
 
-/// The runner that [`test_thermal`] took.
+/// The runner that [`test_thermal`] took, for a test that publishes as
+/// the thermal task would.
 pub(crate) fn thermal_runner() -> &'static ubos_thermal::Runner {
-    THERMAL_RUNNER
+    &THERMAL
         .get()
         .expect("BUG: the test has not built a miner yet")
+        .0
 }
 
 fn test_config() -> (

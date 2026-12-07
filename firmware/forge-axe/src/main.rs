@@ -147,10 +147,10 @@ async fn mdns_task(
     .await
 }
 
-// This board's array is the sensors of the hashboard and the PSU that its
-// EEPROMs name: a TMP102 and a TMP464 on the hashboard, and the PSU
-// TMP102. The TMP464 reads each die through a remote diode, so the
-// safety gate runs on the die readings.
+// This board's array is the sensors of the hashboard that its EEPROM
+// names: a TMP102 and a TMP464. The TMP464 reads each die through a
+// remote diode, so the safety gate runs on the die readings. The PSU
+// task reads the sensor on the PSU and submits that reading to thermal.
 ubos_thermal::thermal_task!();
 
 ubos_temperature::temperature_task!(
@@ -460,7 +460,7 @@ async fn boot(spawner: Spawner) {
     };
 
     let psu = psu::init(bus, machine.psu, pwr_en, Input::new(hw.vr_rdy, Pull::None));
-    spawner.spawn(unwrap!(psu::psu_task(psu, runners.psu)));
+    spawner.spawn(unwrap!(psu::psu_task(psu, runners.psu, handles.thermal)));
 
     let reset = mining::BoardResetPin::new(hb_rst);
     spawner.spawn(unwrap!(mining::miner_task(
@@ -472,7 +472,7 @@ async fn boot(spawner: Spawner) {
     )));
 
     let hashboard_temp =
-        ubos_temperature::SensorArray::new(machine.sensors(), handles.thermal, || {
+        ubos_temperature::SensorArray::new(machine.hashboard.temp, handles.thermal, || {
             I2cDevice::new(bus)
         });
     // Both fan connectors hang off the EMC2302-1 on the same bus.

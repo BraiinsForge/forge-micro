@@ -64,12 +64,14 @@ fn the_boards_that_the_records_name_compose_the_machine() {
             .expect("the hashboard is known"),
         psu,
     );
-    assert!(machine.sensor_count() <= FORGE_AXE_MAX_SENSORS);
+    assert!(machine.hashboard.temp.len() <= FORGE_AXE_MAX_SENSORS);
     assert!(
         machine
-            .sensors()
+            .hashboard
+            .temp
+            .iter()
             .map(SensorDescriptor::address)
-            .eq([0x48, 0x4A, 0x49])
+            .eq([0x48, 0x4A])
     );
 }
 

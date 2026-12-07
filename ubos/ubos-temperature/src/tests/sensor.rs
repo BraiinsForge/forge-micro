@@ -85,11 +85,6 @@ fn a_remote_diode_measures_a_chip_of_the_chain_of_its_sensor() {
     );
 }
 
-#[test]
-fn a_supply_sensor_measures_the_power_supply() {
-    assert_eq!(Tmp102::psu(0x49).local(), TempSource::Psu);
-}
-
 /// The chain that the hashboard and chip sources of the dispatch tests
 /// name.
 const CHAIN: HashboardIndex = HashboardIndex(0);

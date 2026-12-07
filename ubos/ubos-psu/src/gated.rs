@@ -30,7 +30,7 @@ use embassy_sync::blocking_mutex::Mutex as BlockingMutex;
 use embassy_sync::blocking_mutex::raw::NoopRawMutex;
 use embassy_time::{Duration, Timer};
 use embedded_hal::digital::{InputPin, OutputPin};
-use ubos_core::units::{Power, Voltage};
+use ubos_core::units::{Power, Temperature, Voltage};
 
 use crate::{Error, ModelString, PsuDriver, StatusFlags, StatusHold, VoltageSource};
 
@@ -184,6 +184,10 @@ where
 
     async fn read_secondary_voltage(&self) -> Option<Result<Voltage, Error<D::BusError>>> {
         self.inner.read_secondary_voltage().await
+    }
+
+    async fn read_temperature(&self) -> Option<Result<Temperature, Error<D::BusError>>> {
+        self.inner.read_temperature().await
     }
 
     fn voltage_source(&self) -> VoltageSource {

@@ -58,6 +58,7 @@ pub mod sic45x;
 pub mod state;
 mod status;
 mod supply;
+mod tmp102;
 pub mod tps53647;
 pub mod tps6287x;
 
@@ -82,6 +83,8 @@ ubos_events::events! {
     psu_comms_restored() info = "The PSU answers again",
     psu_heartbeat_lost(cause: PsuFailure) warn = "The PSU heartbeat stopped: {}",
     psu_heartbeat_restored() info = "The PSU heartbeat works again",
+    psu_temperature_lost(cause: PsuFailure) warn = "The temperature sensor of the PSU gives no reading: {}",
+    psu_temperature_restored() info = "The temperature sensor of the PSU reads again",
     psu_init_failed(cause: PsuFailure) error = "PSU init failed: {}. The PSU is off until a restart",
     psu_power_good_low() warn = "The PSU reports no power-good after the enable",
 }

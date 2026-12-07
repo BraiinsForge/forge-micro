@@ -22,6 +22,7 @@ ubos-core          = { workspace = true }
 ubos-events        = { workspace = true, default-features = false }
 ubos-logging       = { workspace = true }
 ubos-metrics       = { workspace = true, default-features = false }
+ubos-thermal       = { workspace = true, default-features = false }
 
 [dev-dependencies]
 embedded-hal-mock  = { version = "0.11", default-features = false, features = ["embedded-hal-async", "eh1"] }
@@ -33,10 +34,12 @@ static_cell        = { workspace = true }
 critical-section   = { workspace = true, features = ["std"] }
 rusty-fork         = { workspace = true }
 ubos-events        = { workspace = true, default-features = false, features = ["test-util"] }
+# The tests of the poll take the reading that it submitted to thermal.
+ubos-thermal       = { workspace = true, default-features = false, features = ["test-util"] }
 
 [features]
 default = []
-defmt   = ["dep:defmt", "ubos-events/defmt", "ubos-logging/defmt", "ubos-metrics/defmt"]
+defmt   = ["dep:defmt", "ubos-events/defmt", "ubos-logging/defmt", "ubos-metrics/defmt", "ubos-thermal/defmt"]
 
 [package.metadata.cargo-shear]
 ignored = ["defmt"]

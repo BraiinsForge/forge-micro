@@ -48,33 +48,6 @@ fn every_machine_has_a_threshold_for_the_kind_its_fan_follows() {
     )));
 }
 
-/// Whether `machine` has a threshold for each kind that one of its
-/// sensors reads. The build checks the sensors of the hashboard alone,
-/// and this covers the sensors of the PSU too.
-fn reads_have_thresholds<Psu: Copy>(machine: &MachineDescriptor<Psu>) -> bool {
-    let dangerous = machine.hashboard.defaults.dangerous;
-    machine
-        .sensors()
-        .flat_map(SensorDescriptor::sources)
-        .flatten()
-        .filter_map(|source| source.kind())
-        .all(|kind| dangerous.temp(kind).is_some())
-}
-
-#[test]
-fn every_machine_has_a_threshold_for_each_kind_it_reads() {
-    assert!(reads_have_thresholds(&MINIMINER_RP2040));
-    assert!(reads_have_thresholds(&MINIMINER_RP2350));
-    assert!(reads_have_thresholds(&MINIMINER_BMM_ADAPTER));
-    assert!(reads_have_thresholds(&MINIMINER_ESP32S3));
-    assert!(reads_have_thresholds(&HASHNODE));
-    assert!(reads_have_thresholds(&MachineDescriptor::forge_axe(
-        CONTROL_BOARD_FORGE_AXE,
-        crate::FORGE_AXE_HASHBOARD,
-        FORGE_AXE_PSU,
-    )));
-}
-
 /// Whether each gain of `tuning` raises the duty of a hotter machine.
 fn gains_are_negative(tuning: PidTuning) -> bool {
     tuning.proportional < 0 && tuning.integral < 0 && tuning.derivative < 0
