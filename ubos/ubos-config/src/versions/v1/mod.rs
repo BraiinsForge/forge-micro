@@ -24,6 +24,7 @@
 //! well, because the schema hash does not cover them.
 
 mod api;
+mod config;
 mod cooling;
 mod miner;
 mod mining;
@@ -32,34 +33,10 @@ mod pool;
 mod thermal;
 
 pub use api::ApiConfig;
+pub use config::Config;
 pub use cooling::{CoolingConfig, FanMode, PidConfig, PidTarget, Statistic};
 pub use miner::{MinerConfig, Tuning};
 pub use mining::{FrequencyVoltageTarget, PowerTarget};
 pub use network::{DNS_SERVERS, HOSTNAME_MAX, NetworkConfig, NetworkMode};
 pub use pool::{MAX_POOLS, NAME_CAPACITY, PoolEntry, ProtocolKind};
 pub use thermal::{Source, TemperatureDescriptor, ThermalConfig};
-
-use super::{Versioned, schema_hash};
-
-#[derive(
-    Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, postcard_schema::Schema,
-)]
-#[cfg_attr(feature = "defmt", derive(defmt::Format))]
-pub struct Config {
-    /// Tried in order.
-    pub pool: heapless::Vec<PoolEntry, MAX_POOLS>,
-    pub thermal: ThermalConfig,
-    pub cooling: CoolingConfig,
-    pub miner: MinerConfig,
-    pub api: ApiConfig,
-    pub network: NetworkConfig,
-}
-
-impl Versioned for Config {
-    const HASH: [u8; 8] = [0x16, 0x5E, 0xA7, 0x41, 0x7A, 0x5F, 0xBA, 0x6C];
-}
-
-const _: () = assert!(
-    u64::from_ne_bytes(schema_hash::<Config>()) == u64::from_ne_bytes(<Config as Versioned>::HASH),
-    "The config schema is not the schema of version 1. Do the steps for a schema change in ubos/ubos-config/src/versions/mod.rs."
-);

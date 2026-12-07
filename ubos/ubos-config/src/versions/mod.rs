@@ -36,7 +36,7 @@
 //! to version K-1, and re-exports the rest of its domain from version
 //! K-1. `vK/mod.rs` re-exports the domains that did not change. Thus
 //! `vK` names every part of its schema, and what it defines is what K
-//! changed. Version 1 defines all of them. `vK/mod.rs` also holds the
+//! changed. Version 1 defines all of them. `vK/config.rs` holds the
 //! `Config` of version K, the [`Step`] from version K-1, and the
 //! [`Versioned`] hash with an assertion that the `Config` has it.
 //!
@@ -58,12 +58,12 @@
 //!    changed types there, with `From` conversions from and to their
 //!    `vK` forms, and every type that holds one, up to `Config`.
 //!    Re-export the rest from `vK`.
-//! 2. Implement [`Step`] for `vK::Config` in `vK+1/mod.rs`, with
+//! 2. Implement [`Step`] for `vK::Config` in `vK+1/config.rs`, with
 //!    `vK+1::Config` as its `Next`. Write complete struct literals in the
 //!    step and the conversions, so a field added later stops their
 //!    compile.
 //! 3. Add the hash of `vK+1::Config` and the hash assertion to
-//!    `vK+1/mod.rs`. Write the hash as a byte literal, so the assertion
+//!    `vK+1/config.rs`. Write the hash as a byte literal, so the assertion
 //!    compares it with the schema rather than with itself.
 //! 4. Add `Version::of::<vK+1::Config>(K+1)` to the end of
 //!    [`VERSIONS`], point [`live`] at `vK+1`, and bring the impls in the
