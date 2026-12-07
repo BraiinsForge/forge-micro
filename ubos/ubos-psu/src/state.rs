@@ -21,7 +21,7 @@
 //!
 //! This module is the support interface a PSU driver builds on, whether it
 //! lives in this crate, like [`crate::bmm`] and [`crate::bfm`], or out of tree.
-//! A driver is a handle over a `&'static Shared<D>` and it implements
+//! A driver owns a `Shared<D>` and it implements
 //! [`crate::PsuDriver`]. The recurring shape is:
 //!
 //! - Hold [`Shared`], which owns the lock, the termination flag, the I2C bus
@@ -165,7 +165,7 @@ pub trait Device {
 }
 
 /// The lock, the termination flag and the guarded state of one PSU
-/// driver. A driver holds a `&'static Shared<D>` and nothing else.
+/// driver, which owns it.
 ///
 /// Both the lock and the flag are private, so the four-step prologue every
 /// driver method needs cannot be spelled by hand or partly forgotten.

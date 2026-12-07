@@ -26,14 +26,9 @@ fn run<F: core::future::Future>(future: F) -> F::Output {
     future.block_on_mock()
 }
 
-fn leak<T: 'static>(value: T) -> &'static T {
-    Box::leak(Box::new(value))
-}
-
 fn make_handle(bus: Mock, config: BfmPsuDescriptor) -> (BfmPsuDriver<Mock>, Mock) {
     let bus_handle = bus.clone();
-    let shared: &'static _ = leak(BfmShared::new(bus, config));
-    (BfmPsuDriver::new(shared), bus_handle)
+    (BfmPsuDriver::new(bus, config), bus_handle)
 }
 
 /// `INA230` CONFIG word (averaging=Avg1, `VBus` CT=1.1ms, Shunt CT=1.1ms,

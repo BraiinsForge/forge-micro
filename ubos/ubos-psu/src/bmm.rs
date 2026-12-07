@@ -77,15 +77,13 @@ impl<I: I2c> Device for BmmDevice<I> {
     }
 }
 
-/// The lock, the termination flag and the guarded state of a [`BmmPsuDriver`].
-/// A board declares one of these and hands out `&'static` references.
+/// The lock, the termination flag and the guarded state of a
+/// [`BmmPsuDriver`], which owns it.
 pub type BmmShared<I> = Shared<BmmDevice<I>>;
 
-/// Handle to the BMM PSU. Cheap to clone-by-reference; the
-/// underlying state lives behind a `'static` [`BmmShared`] supplied by
-/// the caller.
+/// The driver of the BMM PSU, over the bus it reaches the power stage by.
 pub struct BmmPsuDriver<I: I2c + 'static> {
-    shared: &'static BmmShared<I>,
+    shared: BmmShared<I>,
     /// The fault flags a disable read off the converter before it stopped
     /// it, kept until the next status read reports them. The STATUS
     /// register clears on read, so they exist nowhere else by then.
@@ -98,9 +96,9 @@ pub struct BmmPsuDriver<I: I2c + 'static> {
 }
 
 impl<I: I2c + 'static> BmmPsuDriver<I> {
-    pub fn new(shared: &'static BmmShared<I>) -> Self {
+    pub fn new(i2c: I, config: BmmPsuDescriptor) -> Self {
         Self {
-            shared,
+            shared: BmmShared::new(i2c, config),
             latched: BlockingMutex::new(Cell::new(StatusFlags::default())),
             ramped: AtomicBool::new(false),
         }
@@ -257,8 +255,6 @@ macro_rules! bmm_psu {
         /// Concrete `BmmPsuDriver` for this board.
         pub type BoardPsu = ubos_psu::BmmPsuDriver<$device>;
 
-        static SHARED: static_cell::StaticCell<ubos_psu::BmmShared<$device>> =
-            static_cell::StaticCell::new();
         static DRIVER: static_cell::StaticCell<BoardPsu> = static_cell::StaticCell::new();
         static PSU: static_cell::StaticCell<ubos_psu::PowerSupply<BoardPsu>> =
             static_cell::StaticCell::new();
@@ -268,8 +264,8 @@ macro_rules! bmm_psu {
         #[must_use]
         pub fn init(bus: &'static $bus) -> &'static ubos_psu::PowerSupply<BoardPsu> {
             let device = embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice::new(bus);
-            let shared: &'static _ = SHARED.init(ubos_psu::BmmShared::new(device, $descriptor));
-            let driver: &'static BoardPsu = DRIVER.init(ubos_psu::BmmPsuDriver::new(shared));
+            let driver: &'static BoardPsu =
+                DRIVER.init(ubos_psu::BmmPsuDriver::new(device, $descriptor));
             PSU.init(ubos_psu::PowerSupply::new(driver))
         }
 

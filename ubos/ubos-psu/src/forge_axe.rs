@@ -77,21 +77,20 @@ impl<I: I2c> Device for ForgeAxeDevice<I> {
 }
 
 /// The lock, the termination flag and the guarded state of a
-/// [`ForgeAxePsuDriver`]. A board declares one of these and hands out
-/// `&'static` references.
+/// [`ForgeAxePsuDriver`], which owns it.
 pub type ForgeAxeShared<I> = Shared<ForgeAxeDevice<I>>;
 
-/// Handle to the Forge Axe PSU. Cheap to clone-by-reference; the underlying
-/// state lives behind a `'static` [`ForgeAxeShared`] supplied by the
-/// caller.
+/// The driver of the Forge Axe PSU, over the bus it reaches the power
+/// stage by.
 pub struct ForgeAxePsuDriver<I: I2c + 'static> {
-    shared: &'static ForgeAxeShared<I>,
+    shared: ForgeAxeShared<I>,
 }
 
 impl<I: I2c + 'static> ForgeAxePsuDriver<I> {
-    /// Construct a handle.
-    pub fn new(shared: &'static ForgeAxeShared<I>) -> Self {
-        Self { shared }
+    pub fn new(i2c: I, config: ForgeAxePsuDescriptor) -> Self {
+        Self {
+            shared: ForgeAxeShared::new(i2c, config),
+        }
     }
 }
 

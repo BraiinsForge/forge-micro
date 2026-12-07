@@ -27,10 +27,6 @@ fn run<F: core::future::Future>(future: F) -> F::Output {
     future.block_on_mock()
 }
 
-fn leak<T: 'static>(value: T) -> &'static T {
-    Box::leak(Box::new(value))
-}
-
 const INA_CONFIG: u16 = 0b0100_0001_0010_0111;
 
 // The I2C transaction sequence that the init of the device produces for
@@ -82,8 +78,7 @@ fn init_transactions(config: &crate::BmmPsuDescriptor) -> Vec<Transaction> {
 
 fn make_handle(bus: Mock, config: crate::BmmPsuDescriptor) -> (BmmPsuDriver<Mock>, Mock) {
     let bus_handle = bus.clone();
-    let shared: &'static _ = leak(BmmShared::new(bus, config));
-    (BmmPsuDriver::new(shared), bus_handle)
+    (BmmPsuDriver::new(bus, config), bus_handle)
 }
 
 #[test]

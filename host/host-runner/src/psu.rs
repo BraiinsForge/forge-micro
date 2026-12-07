@@ -31,7 +31,7 @@
 use embedded_i2c_unix::I2c as HostI2c;
 use log::{error, info};
 use static_cell::StaticCell;
-use ubos_psu::{BmmPsuDescriptor, BmmPsuDriver, BmmShared, PowerSupply};
+use ubos_psu::{BmmPsuDescriptor, BmmPsuDriver, PowerSupply};
 
 /// Env var that points at the i2c-dev character device wired to the
 /// BMM101 PSU. Unset means no hashboard is attached and the runner
@@ -40,7 +40,6 @@ pub const I2C_BUS_ENV: &str = "UBOS_I2C_BUS";
 
 pub type HostPsu = BmmPsuDriver<HostI2c>;
 
-static SHARED: StaticCell<BmmShared<HostI2c>> = StaticCell::new();
 static DRIVER: StaticCell<HostPsu> = StaticCell::new();
 static PSU: StaticCell<PowerSupply<HostPsu>> = StaticCell::new();
 
@@ -60,8 +59,7 @@ pub fn open() -> Option<&'static PowerSupply<HostPsu>> {
         }
     };
     info!("psu: opened {path}");
-    let shared: &'static _ = SHARED.init(BmmShared::new(i2c, BmmPsuDescriptor::DEFAULT));
-    let driver: &'static HostPsu = DRIVER.init(BmmPsuDriver::new(shared));
+    let driver: &'static HostPsu = DRIVER.init(BmmPsuDriver::new(i2c, BmmPsuDescriptor::DEFAULT));
     Some(PSU.init(PowerSupply::new(driver)))
 }
 

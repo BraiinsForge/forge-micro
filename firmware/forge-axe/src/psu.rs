@@ -26,9 +26,7 @@
 use embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice;
 use embassy_rp::gpio::{Input, Output};
 use static_cell::StaticCell;
-use ubos_psu::{
-    ForgeAxePsuDescriptor, ForgeAxePsuDriver, ForgeAxeShared, GatedPsu, InnerGate, PowerSupply,
-};
+use ubos_psu::{ForgeAxePsuDescriptor, ForgeAxePsuDriver, GatedPsu, InnerGate, PowerSupply};
 use ubos_rp::i2c::{Bus, Device};
 
 type InnerPsu = ForgeAxePsuDriver<Device>;
@@ -37,7 +35,6 @@ type InnerPsu = ForgeAxePsuDriver<Device>;
 /// `VR_RDY` power-good check.
 pub type BoardPsu = GatedPsu<InnerPsu, Output<'static>, Input<'static>, 1>;
 
-static SHARED: StaticCell<ForgeAxeShared<Device>> = StaticCell::new();
 static DRIVER: StaticCell<BoardPsu> = StaticCell::new();
 static PSU: StaticCell<PowerSupply<BoardPsu>> = StaticCell::new();
 
@@ -56,8 +53,7 @@ pub fn init(
     vr_rdy: Input<'static>,
 ) -> &'static PowerSupply<BoardPsu> {
     let device = I2cDevice::new(bus);
-    let shared: &'static _ = SHARED.init(ForgeAxeShared::new(device, descriptor));
-    let inner = ForgeAxePsuDriver::new(shared);
+    let inner = ForgeAxePsuDriver::new(device, descriptor);
     let driver: &'static BoardPsu = DRIVER.init(GatedPsu::new(
         inner,
         [pwr_en],

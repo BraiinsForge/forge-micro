@@ -104,21 +104,20 @@ impl<I: I2c> Device for BfmDevice<I> {
     }
 }
 
-/// The lock, the termination flag and the guarded state of a [`BfmPsuDriver`].
-/// A board declares one of these and hands out `&'static` references.
+/// The lock, the termination flag and the guarded state of a
+/// [`BfmPsuDriver`], which owns it.
 pub type BfmShared<I> = Shared<BfmDevice<I>>;
 
-/// Handle to the BFM PSU. Cheap to clone-by-reference; the
-/// underlying state lives behind a `'static` [`BfmShared`] supplied by
-/// the caller.
+/// The driver of the BFM PSU, over the bus it reaches the power stage by.
 pub struct BfmPsuDriver<I: I2c + 'static> {
-    shared: &'static BfmShared<I>,
+    shared: BfmShared<I>,
 }
 
 impl<I: I2c + 'static> BfmPsuDriver<I> {
-    /// Construct a handle.
-    pub fn new(shared: &'static BfmShared<I>) -> Self {
-        Self { shared }
+    pub fn new(i2c: I, config: BfmPsuDescriptor) -> Self {
+        Self {
+            shared: BfmShared::new(i2c, config),
+        }
     }
 }
 

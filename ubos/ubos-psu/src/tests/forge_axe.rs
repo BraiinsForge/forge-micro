@@ -26,14 +26,12 @@ fn run<F: core::future::Future>(future: F) -> F::Output {
     future.block_on_mock()
 }
 
-fn leak<T: 'static>(value: T) -> &'static T {
-    Box::leak(Box::new(value))
-}
-
 fn make_handle(bus: Mock) -> (ForgeAxePsuDriver<Mock>, Mock) {
     let bus_handle = bus.clone();
-    let shared: &'static _ = leak(ForgeAxeShared::new(bus, ForgeAxePsuDescriptor::DEFAULT));
-    (ForgeAxePsuDriver::new(shared), bus_handle)
+    (
+        ForgeAxePsuDriver::new(bus, ForgeAxePsuDescriptor::DEFAULT),
+        bus_handle,
+    )
 }
 
 /// The heartbeat pulse for `ForgeAxePsuDescriptor::DEFAULT`.
@@ -202,7 +200,8 @@ fn terminate_disables_an_initialized_rail_once() {
 
 #[test]
 fn voltage_source_is_the_supply_and_there_is_no_second_one() {
-    let (psu, _bus) = make_handle(Mock::new(&[]));
+    let (psu, mut bus) = make_handle(Mock::new(&[]));
     assert_eq!(psu.voltage_source(), crate::VoltageSource::Psu);
     assert!(run(psu.read_secondary_voltage()).is_none());
+    bus.done();
 }
