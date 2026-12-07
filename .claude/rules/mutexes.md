@@ -127,8 +127,8 @@ and a blocking mutex makes that cost real where an async one hid it.
 
 ## The objects to copy
 
-- **`ubos_psu::state::Shared<D>`** — the lock, the termination flag and the
-  init gate behind one `acquire`, which no caller can spell partly. Rules 1
+- **`ubos_psu::state::Shared<D>`** — the lock and the init gate
+  behind one `acquire`, which no caller can spell partly. Rules 1
   and 2 in one object.
 - **`ubos_mining::serial::Serial`** — one task owns the resource and the
   others send it tagged messages. Prefer this shape where the trait allows
