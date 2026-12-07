@@ -43,7 +43,7 @@ Buffer sizes:
 | Listener | RX | TX | request-parse | per-connection |
 |----------|----|----|---------------|----------------|
 | :80 `ubos_http::consts::Http` | 2 KiB | 2 KiB | 2 KiB | **6 KiB** |
-| :8081 `ubos_prometheus::Prometheus` | 512 B | 1 KiB | 512 B | **2 KiB** |
+| :8081 `ubos_prometheus::Prometheus` | 512 B | 4 KiB | 512 B | **5 KiB** |
 
 The sizes are the same on every board, and the buffers sit in main SRAM.
 

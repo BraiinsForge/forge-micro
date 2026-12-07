@@ -27,12 +27,12 @@ pub struct Prometheus;
 impl Prometheus {
     pub const PORT: u16 = 8081;
     /// Receive side of the scrape socket; a Prometheus 3.x request is
-    /// about 390 bytes. Every static here is sized against the rp2040's
-    /// SRAM, the smallest board that runs this server.
+    /// about 390 bytes.
     pub const RX_BUFFER_SIZE: usize = 512;
-    /// Send side, the large direction on this socket, so it kept its size
-    /// when the receive side was trimmed.
-    pub const TX_BUFFER_SIZE: usize = 1024;
+    /// Send side, the large direction on this socket. The plain scrape
+    /// of a board with many chips gains rate up to this size and none
+    /// above it.
+    pub const TX_BUFFER_SIZE: usize = 4096;
     /// Buffer for one scraper request, which `edge-http` must hold whole.
     /// A Prometheus 3.x scrape carries a 240-byte Accept header, about
     /// 390 bytes in all, and a request that does not fit is dropped with
