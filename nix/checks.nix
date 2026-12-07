@@ -92,6 +92,7 @@ let
   # states `fee = fee.off` gates the other state, and a board gate takes
   # the state its own cargo config states.
   fee = import ./fee.nix;
+  defmtLog = import ./defmt-log.nix;
   feeEnv = name: fee.envFor (root + "/firmware/${name}");
 
   hasCrate = name: builtins.elem name members;
@@ -333,6 +334,8 @@ let
   boardTable = {
     forge-axe = {
       target = "thumbv8m.main-none-eabihf";
+      # The filter its image ships; see nix/rp-image.nix.
+      workspaceEnv = defmtLog.envFor (root + "/firmware/forge-axe");
     };
     bmm-pico = {
       target = "thumbv8m.main-none-eabihf";
@@ -425,11 +428,19 @@ let
   # end in `suffix`. Both are the one plan, the build with its image
   # guarded.
   mkBoardChecks =
-    suffix: fee: name: board:
+    suffix: fee: name:
+    {
+      target,
+      workspaceEnv ? { },
+    }:
     let
       plan = units.boardPlan {
-        inherit name fee;
-        inherit (board) target;
+        inherit
+          name
+          fee
+          target
+          workspaceEnv
+          ;
       };
     in
     {

@@ -37,6 +37,7 @@ let
   libName = crate: builtins.replaceStrings [ "-" ] [ "_" ] crate;
 
   fee = import ./fee.nix;
+  defmtLog = import ./defmt-log.nix;
 
   # A universe has the name of its target, and the host has this one.
   hostUniverse = "host";
@@ -171,6 +172,7 @@ rec {
 
   # The rows of the open tree, from the kinds of `rowKinds`.
   openRows =
+    boardArgs:
     {
       host,
       board,
@@ -189,6 +191,7 @@ rec {
         "stratum-client"
       ];
       hostRow = crate: host crate // { privateItems = lib.elem crate privateItemCrates; };
+      boardRow = universe: crate: board universe crate // boardArgs.${crate} or { };
     in
     map hostRow [
       "ubos-ota"
@@ -227,14 +230,14 @@ rec {
       "ubos-manager"
       "host-runner"
     ]
-    ++ map (board armV8) [
+    ++ map (boardRow armV8) [
       "forge-axe"
       "bmm-pico"
       "rp2350"
       "hashnode"
       "rp2350-bootloader"
     ]
-    ++ map (board armV6) [
+    ++ map (boardRow armV6) [
       "rp2040"
       "rp2040-bootloader"
     ]
@@ -282,7 +285,7 @@ rec {
         }
       )
       (library armV8 "rp-bootloader" // { features = [ "embassy-rp/rp235xa" ]; })
-      (board xtensa "esp32s3")
+      (boardRow xtensa "esp32s3")
     ];
 
   # The check that every member has a row, so a new crate cannot stay
@@ -494,7 +497,10 @@ rec {
   openSite =
     { root, units }:
     let
-      rows = openRows (rowKinds {
+      # The forge-axe row plans as its checks do, so its doc unit reads
+      # their units; see `boardTable` in nix/checks.nix.
+      boardArgs.forge-axe.workspaceEnv = defmtLog.envFor (root + "/firmware/forge-axe");
+      rows = openRows boardArgs (rowKinds {
         boardFee = name: fee.envFor (root + "/firmware/${name}");
       });
       sections = [
