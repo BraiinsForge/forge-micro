@@ -73,8 +73,8 @@ in
   };
 
   # smoltcp 0.13.1 with its generated configuration written in a fixed
-  # order, so that two builds of it are the same crate; see the patch
-  # preamble.
+  # order, so that two builds of it are the same crate, and with the
+  # lints its feature set trips allowed; see the patch preambles.
   smoltcp = pkgs.applyPatches {
     name = "smoltcp-0.13.1-patched";
     src = pkgs.fetchzip {
@@ -85,6 +85,7 @@ in
     };
     patches = [
       ../patches/smoltcp-sorted-config.patch
+      ../patches/smoltcp-allow-feature-lints.patch
     ];
   };
 

@@ -1,0 +1,57 @@
+Allow the lints that the enabled feature set trips.
+
+A feature set without fragmentation, IPv6 or a medium other than
+Ethernet leaves imports, parameters and match arms of smoltcp unused,
+and rustc warns about each. Cargo hides the warnings of a crate from a
+registry, but a crate under [patch] is a path dependency, so every
+build of a board prints them. The allow names only the lints those
+warnings come from.
+
+A match arm or a let-else that only another medium can reach carries
+its own allow, as upstream does at the other such arms of
+src/iface/interface/mod.rs, so those hunks can go upstream as they are.
+
+Applies to smoltcp 0.13.1 from crates.io; the pin and this patch are
+consumed by nix/patched-crates.nix.
+
+--- a/src/iface/interface/mod.rs
++++ b/src/iface/interface/mod.rs
+@@ -1236,9 +1236,11 @@
+             Medium::Ethernet => {
+                 match self.lookup_hardware_addr(tx_token, &ip_repr.dst_addr(), frag)? {
+                     (HardwareAddress::Ethernet(addr), tx_token) => (addr, tx_token),
++                    #[allow(unreachable_patterns)]
+                     (_, _) => unreachable!(),
+                 }
+             }
++            #[allow(unreachable_patterns)]
+             _ => (EthernetAddress([0; 6]), tx_token),
+         };
+ 
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -1,5 +1,6 @@
+ #![cfg_attr(not(any(test, feature = "std")), no_std)]
+ #![deny(unsafe_code)]
++#![allow(dead_code, unused_imports, unused_mut, unused_variables)]
+ 
+ //! The _smoltcp_ library is built in a layered structure, with the layers corresponding
+ //! to the levels of API abstraction. Only the highest layers would be used by a typical
+--- a/src/socket/dhcpv4.rs
++++ b/src/socket/dhcpv4.rs
+@@ -329,6 +329,7 @@
+             }
+         };
+ 
++        #[allow(irrefutable_let_patterns)]
+         let HardwareAddress::Ethernet(ethernet_addr) = cx.hardware_addr() else {
+             panic!("using DHCPv4 socket with a non-ethernet hardware address.");
+         };
+@@ -566,6 +567,7 @@
+     {
+         // note: Dhcpv4Socket is only usable in ethernet mediums, so the
+         // unwrap can never fail.
++        #[allow(irrefutable_let_patterns)]
+         let HardwareAddress::Ethernet(ethernet_addr) = cx.hardware_addr() else {
+             panic!("using DHCPv4 socket with a non-ethernet hardware address.");
+         };
