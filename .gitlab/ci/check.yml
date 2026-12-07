@@ -12,9 +12,10 @@
 # Rust sources, manifests, lockfile, cargo-deny policy, cargo config,
 # linker scripts, build scripts, embedded assets, and test fixtures the
 # clippy and check builds consume, plus any Nix file, since every check
-# derivation is defined in one. A docs-only MR skips them. A Nix-only MR
-# also triggers clippy, which ignores those inputs, so that job resolves
-# to cache hits.
+# derivation is defined in one, and the firmware jobs, which the
+# `firmware-jobs` check reads. A docs-only MR skips them. A Nix-only
+# MR also triggers clippy, which ignores those inputs, so that job
+# resolves to cache hits.
 .rust-rules:
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
@@ -35,6 +36,7 @@
         - "patches/**"
         - "**/*.nix"
         - "flake.lock"
+        - ".gitlab/ci/firmware.yml"
 
 # Stage 2: per-crate clippy/check (clippy-* checks, `-D warnings`).
 # Fails before the expensive build/test stage so a lint slip on the

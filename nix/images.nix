@@ -19,8 +19,9 @@
 
 # The production images of the RP boards with their ELFs, bootloader
 # ELFs and combined BOOTSEL UF2 images, and `bundle`, which turns the
-# output rows of any board into packages and the `nix run` apps that
-# copy them into the repo's build/ directory.
+# output rows of any board into packages, the `nix run` apps that copy
+# them into the repo's build/ directory, and the check that holds the
+# CI jobs to the rows.
 #
 # Build with a version number:
 #   UBOS_FW_VERSION=42 nix build --impure .#rp2350-image
@@ -313,6 +314,37 @@ let
     );
     meta.description = "Copy every firmware file and ${sumsFile} into the repo build/ directory";
   };
+
+  # Fail when the jobs of the CI file `jobs` are not the rows of
+  # `outputs`. A row with no job is a file that no pipeline keeps, and a
+  # job with no row finds no app once it runs on the default branch.
+  mkJobsCheck =
+    outputs: jobs:
+    let
+      rows = pkgs.writeText "firmware-rows" (lib.concatLines (lib.attrNames outputs));
+    in
+    pkgs.runCommand "firmware-jobs" { } ''
+      export LC_ALL=C
+      sed -n 's/^\([^.#[:space:]][^:]*\):$/\1/p' ${jobs} | sort > jobs
+      unkept=$(sort ${rows} | comm -23 - jobs)
+      stale=$(sort ${rows} | comm -13 - jobs)
+      for asset in $unkept; do
+        echo "the firmware stage has no job for $asset" >&2
+      done
+      for job in $stale; do
+        echo "the firmware stage has the job $job, and no output row has that name" >&2
+      done
+      if [ -n "$unkept" ]; then
+        echo "add a job of each name to ${baseNameOf jobs}" >&2
+      fi
+      if [ -n "$stale" ]; then
+        echo "remove each job with no output row from ${baseNameOf jobs}" >&2
+      fi
+      if [ -n "$unkept$stale" ]; then
+        exit 1
+      fi
+      touch "$out"
+    '';
 in
 {
   # For the rows of a board that takes the plan and the ELF of an RP
@@ -322,10 +354,10 @@ in
   outputs = lib.mergeAttrsList (map armOutputs armBoards);
 
   # The packages and the copy apps of a set of output rows, with
-  # `firmware-files` over all of them. A flake merges the rows of the
-  # boards no builder here makes into `outputs` and bundles once. A tree
-  # with no row has no `firmware-files`, because the package needs a
-  # file to link.
+  # `firmware-files` over all of them, and the check of a CI file
+  # against them. A flake merges the rows of the boards no builder here
+  # makes into `outputs` and bundles once. A tree with no row has no
+  # `firmware-files`, because the package needs a file to link.
   bundle =
     outputs:
     let
@@ -344,5 +376,7 @@ in
         // lib.optionalAttrs hasRows {
           firmware-files = mkFirmwareFilesApp firmwareFiles;
         };
+
+      jobsCheck = mkJobsCheck outputs;
     };
 }

@@ -6,7 +6,9 @@
 # build.
 #
 # A job has the name of its output row in nix/images.nix, and that name
-# is the app it runs.
+# is the app it runs. The jobs are a second list of the rows. The
+# `firmware-jobs` check fails when the two lists differ, so no new file
+# goes unkept and no job outlives its row.
 #
 # The empty `needs` lets an MR start a job while lint fails, and sits on
 # the job because GitLab ignores an empty one in a rule. The `nix run`

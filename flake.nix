@@ -313,6 +313,10 @@
             "clippy-micro-sv2" = micro-sv2.checks.${system}.clippy;
             "micro-sv2-test" = micro-sv2.checks.${system}.test;
             "micro-sv2-formatting" = micro-sv2.checks.${system}.formatting;
+          }
+          # The CI jobs against the output rows; see nix/images.nix.
+          // {
+            firmware-jobs = images.jobsCheck ./.gitlab/ci/firmware.yml;
           };
 
         # Interactive development shells; see nix/shells.nix.
