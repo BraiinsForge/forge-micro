@@ -31,6 +31,54 @@ fn leak<T: 'static>(value: T) -> &'static T {
     Box::leak(Box::new(value))
 }
 
+const INA_CONFIG: u16 = 0b0100_0001_0010_0111;
+
+// The I2C transaction sequence that the init of the device produces for
+// `config`.
+fn init_transactions(config: &crate::BmmPsuDescriptor) -> Vec<Transaction> {
+    let dac = config
+        .dcdc_voltage_range
+        .voltage_to_dac(config.dcdc_initial)
+        .expect("BUG: initial mv must be in vrange");
+    let cal_in = ina230::calibration_value(
+        ina230::current_lsb_microamps(config.ina_input_max_current),
+        config.ina_input_shunt_microohm,
+    );
+    let cal_out = ina230::calibration_value(
+        ina230::current_lsb_microamps(config.ina_output_max_current),
+        config.ina_output_shunt_microohm,
+    );
+
+    let mut buffer_in_config = vec![0x00u8];
+    buffer_in_config.extend_from_slice(&INA_CONFIG.to_be_bytes());
+    let mut buffer_in_cal = vec![0x05u8];
+    buffer_in_cal.extend_from_slice(&cal_in.to_be_bytes());
+    let mut buffer_out_config = vec![0x00u8];
+    buffer_out_config.extend_from_slice(&INA_CONFIG.to_be_bytes());
+    let mut buffer_out_cal = vec![0x05u8];
+    buffer_out_cal.extend_from_slice(&cal_out.to_be_bytes());
+
+    vec![
+        Transaction::write(config.ina_input_address, buffer_in_config),
+        Transaction::write(config.ina_input_address, buffer_in_cal),
+        Transaction::write(config.ina_output_address, buffer_out_config),
+        Transaction::write(config.ina_output_address, buffer_out_cal),
+        Transaction::write(
+            config.dcdc_address,
+            tps6287x::encode_control1_reset().to_vec(),
+        ),
+        Transaction::write(
+            config.dcdc_address,
+            tps6287x::encode_control1(false, config.dcdc_ramp_speed).to_vec(),
+        ),
+        Transaction::write(
+            config.dcdc_address,
+            tps6287x::encode_control2(config.dcdc_voltage_range, config.dcdc_soft_start).to_vec(),
+        ),
+        Transaction::write(config.dcdc_address, tps6287x::encode_vset(dac).to_vec()),
+    ]
+}
+
 fn make_handle(bus: Mock, config: crate::BmmPsuDescriptor) -> (BmmPsu<Mock>, Mock) {
     let bus_handle = bus.clone();
     let shared: &'static _ = leak(BmmShared::new(bus, config));
@@ -60,7 +108,7 @@ fn dropped_set_voltage_future_does_not_corrupt_bus() {
         .voltage_to_dac(Voltage::from_mv(800))
         .expect("BUG: 800 mv");
 
-    let mut transactions = test_support::init_transactions(&config);
+    let mut transactions = init_transactions(&config);
     transactions.push(Transaction::write(
         config.dcdc_address,
         tps6287x::encode_vset(dac_700).to_vec(),
@@ -98,7 +146,7 @@ fn terminate_disables_dcdc_and_short_circuits_subsequent_calls() {
         .voltage_to_dac(Voltage::from_mv(700))
         .expect("BUG: 700 mv");
 
-    let mut transactions = test_support::init_transactions(&config);
+    let mut transactions = init_transactions(&config);
     // set_voltage(700) forces init.
     transactions.push(Transaction::write(
         config.dcdc_address,
@@ -126,7 +174,7 @@ fn terminate_disables_dcdc_and_short_circuits_subsequent_calls() {
 /// whose STATUS reports undervoltage.
 fn undervoltage_status(control1: u8) -> crate::StatusFlags {
     let config = crate::BmmPsuDescriptor::DEFAULT;
-    let mut transactions = test_support::init_transactions(&config);
+    let mut transactions = init_transactions(&config);
     transactions.push(Transaction::write_read(
         config.dcdc_address,
         vec![tps6287x::REG_CONTROL1],
@@ -166,7 +214,7 @@ fn undervoltage_latched_before_a_disable_is_reported_once() {
     let status = |value: u8| {
         Transaction::write_read(config.dcdc_address, vec![tps6287x::REG_STATUS], vec![value])
     };
-    let mut transactions = test_support::init_transactions(&config);
+    let mut transactions = init_transactions(&config);
     // The enable runs to its end and clears what the ramp latched.
     transactions.extend(test_support::pulse_transactions(config.heartbeat_address));
     transactions.push(Transaction::write(
@@ -211,7 +259,7 @@ rusty_fork_test! {
                 tps6287x::encode_control1(on, config.dcdc_ramp_speed).to_vec(),
             )
         };
-        let mut transactions = test_support::init_transactions(&config);
+        let mut transactions = init_transactions(&config);
         transactions.push(switch(false));
         transactions.extend(test_support::pulse_transactions(config.heartbeat_address));
         // The enable is dropped in its soft-start wait, before its status read.

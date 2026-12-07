@@ -18,7 +18,6 @@
 // shall be considered distinct from the grant above.
 
 use super::*;
-use crate::{BmmDevice, BmmPsuDescriptor};
 use embedded_hal_mock::eh1::i2c::{Mock, Transaction};
 use rusty_fork::rusty_fork_test;
 
@@ -27,30 +26,47 @@ fn run<F: core::future::Future>(future: F) -> F::Output {
     future.block_on_mock()
 }
 
+const ADDRESS: u8 = 0x40;
+const INIT_WRITE: [u8; 2] = [0x00, 0x01];
+
+/// A device whose init is one write, so these tests read the lock
+/// protocol and the init sequence of no driver.
+struct TestDevice<I>(core::marker::PhantomData<I>);
+
+impl<I: embedded_hal_async::i2c::I2c> Device for TestDevice<I> {
+    type Bus = I;
+    type Config = ();
+    type BusError = I::Error;
+
+    async fn init(bus: &mut I, _config: &mut ()) -> Result<Option<ModelString>, Error<I::Error>> {
+        bus.write(ADDRESS, &INIT_WRITE).await.map_err(Error::Bus)?;
+        Ok(None)
+    }
+}
+
+fn init_transactions() -> [Transaction; 1] {
+    [Transaction::write(ADDRESS, INIT_WRITE.to_vec())]
+}
+
 /// Build a `Shared` over a mock bus, and return a second handle on the
 /// same expectation queue. `Mock` clones share that queue through an
 /// `Arc`, so the clone is how a test calls `done()` without reaching
 /// past `Shared` for the bus it guards.
-fn shared_with_bus(
-    transactions: &[Transaction],
-    config: BmmPsuDescriptor,
-) -> (Shared<BmmDevice<Mock>>, Mock) {
+fn shared_with_bus(transactions: &[Transaction]) -> (Shared<TestDevice<Mock>>, Mock) {
     let bus = Mock::new(transactions);
-    (Shared::new(bus.clone(), config), bus)
+    (Shared::new(bus.clone(), ()), bus)
 }
 
 #[test]
 fn acquire_runs_the_full_init_sequence() {
-    let config = BmmPsuDescriptor::DEFAULT;
-    let (shared, mut bus) = shared_with_bus(&test_support::init_transactions(&config), config);
+    let (shared, mut bus) = shared_with_bus(&init_transactions());
     run(shared.acquire()).expect("BUG: init failed");
     bus.done();
 }
 
 #[test]
 fn acquire_runs_init_once_and_caches_the_success() {
-    let config = BmmPsuDescriptor::DEFAULT;
-    let (shared, mut bus) = shared_with_bus(&test_support::init_transactions(&config), config);
+    let (shared, mut bus) = shared_with_bus(&init_transactions());
     // The guard has to go before the second call: `acquire` takes the
     // same lock and would otherwise wait on a future nothing wakes.
     drop(run(shared.acquire()).expect("BUG: first init failed"));
@@ -62,17 +78,13 @@ fn acquire_runs_init_once_and_caches_the_success() {
 
 #[test]
 fn acquire_caches_the_failure_kind() {
-    let config = BmmPsuDescriptor::DEFAULT;
-    // First transaction errors out: NACK on the input monitor's config
-    // write.
-    let expectations = [
-        Transaction::write(config.ina_input_address, vec![0x00, 0x41, 0x27]).with_error(
-            embedded_hal_async::i2c::ErrorKind::NoAcknowledge(
-                embedded_hal_async::i2c::NoAcknowledgeSource::Address,
-            ),
+    // The init write gets a NACK.
+    let expectations = [Transaction::write(ADDRESS, INIT_WRITE.to_vec()).with_error(
+        embedded_hal_async::i2c::ErrorKind::NoAcknowledge(
+            embedded_hal_async::i2c::NoAcknowledgeSource::Address,
         ),
-    ];
-    let (shared, mut bus) = shared_with_bus(&expectations, config);
+    )];
+    let (shared, mut bus) = shared_with_bus(&expectations);
     let first = run(shared.acquire());
     assert!(matches!(first.err(), Some(Error::Bus(_))));
     // The second caller never reaches the bus and reports the kind the
@@ -91,15 +103,14 @@ rusty_fork_test! {
         use ubos_events::{Cause, const_fnv1a, test_util};
 
         test_util::install();
-        let config = BmmPsuDescriptor::DEFAULT;
-        let expectations = [
-            Transaction::write(config.ina_input_address, vec![0x00, 0x41, 0x27]).with_error(
+            let expectations = [
+            Transaction::write(ADDRESS, INIT_WRITE.to_vec()).with_error(
                 embedded_hal_async::i2c::ErrorKind::NoAcknowledge(
                     embedded_hal_async::i2c::NoAcknowledgeSource::Address,
                 ),
             ),
         ];
-        let (shared, mut bus) = shared_with_bus(&expectations, config);
+        let (shared, mut bus) = shared_with_bus(&expectations);
         assert!(run(shared.acquire()).is_err());
         // The second caller gets the stored failure, which is no new one.
         assert!(run(shared.acquire()).is_err());
@@ -161,10 +172,9 @@ impl embedded_hal_async::i2c::I2c for SlowMock {
 
 #[test]
 fn a_terminate_taken_while_a_caller_queues_refuses_that_caller() {
-    let config = BmmPsuDescriptor::DEFAULT;
-    let bus = Mock::new(&test_support::init_transactions(&config));
+    let bus = Mock::new(&init_transactions());
     let mut expectations = bus.clone();
-    let shared = Shared::<BmmDevice<SlowMock>>::new(SlowMock(bus), config);
+    let shared = Shared::<TestDevice<SlowMock>>::new(SlowMock(bus), ());
 
     // `join3` polls the three in order on every wake, which fixes the
     // interleaving the first poll produces:
@@ -203,10 +213,9 @@ fn a_terminate_taken_while_a_caller_queues_refuses_that_caller() {
 
 #[test]
 fn a_terminate_taken_while_a_heartbeat_queues_refuses_that_heartbeat() {
-    let config = BmmPsuDescriptor::DEFAULT;
-    let bus = Mock::new(&test_support::init_transactions(&config));
+    let bus = Mock::new(&init_transactions());
     let mut expectations = bus.clone();
-    let shared = Shared::<BmmDevice<SlowMock>>::new(SlowMock(bus), config);
+    let shared = Shared::<TestDevice<SlowMock>>::new(SlowMock(bus), ());
 
     // The same interleaving as above, with the heartbeat's entry point as
     // the waiter. `initialized` reads no flag before the lock, so the

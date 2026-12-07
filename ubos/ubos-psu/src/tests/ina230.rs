@@ -18,7 +18,6 @@
 // shall be considered distinct from the grant above.
 
 use super::*;
-use crate::BmmPsuDescriptor;
 use embedded_hal_mock::eh1::i2c::{Mock, Transaction};
 use ubos_core::units::{Current, Power, Voltage};
 
@@ -80,20 +79,12 @@ fn raw_bus_voltage_converts_to_voltage() {
 
 #[test]
 fn init_writes_config_then_calibration() {
-    let config = BmmPsuDescriptor::DEFAULT;
-    let expectations = init_expectations(
-        config.ina_input_address,
-        config.ina_input_max_current,
-        config.ina_input_shunt_microohm,
-    );
+    let address = 0x46;
+    let max_current = Current::from_amps(6);
+    let shunt_microohm = 6_000;
+    let expectations = init_expectations(address, max_current, shunt_microohm);
     let mut bus = Mock::new(&expectations);
-    run(init(
-        &mut bus,
-        config.ina_input_address,
-        config.ina_input_max_current,
-        config.ina_input_shunt_microohm,
-    ))
-    .expect("BUG: init failed");
+    run(init(&mut bus, address, max_current, shunt_microohm)).expect("BUG: init failed");
     bus.done();
 }
 
