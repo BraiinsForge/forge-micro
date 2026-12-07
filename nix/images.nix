@@ -120,9 +120,12 @@ let
     {
       name,
       target,
+      # The `[env]` lines of the board's own cargo config that its image
+      # keeps; see `boardPlan` in nix/units.nix.
+      workspaceEnv ? { },
     }:
     units.boardPlan {
-      inherit name target;
+      inherit name target workspaceEnv;
       fee = feeEnv name;
       env = buildIdEnv // {
         UBOS_FW_VERSION = fwVersion;
@@ -296,9 +299,10 @@ let
       target,
       bootloader,
       family,
+      workspaceEnv ? { },
     }:
     let
-      plan = mkPlan { inherit name target; };
+      plan = mkPlan { inherit name target workspaceEnv; };
       image = mkArmImage { inherit name plan; };
       uf2 = mkCombinedUf2 {
         inherit name family;
