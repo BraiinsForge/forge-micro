@@ -199,6 +199,29 @@ real HTTP status of an error instead of an opaque CORS failure. The
 wildcard is safe because the listener is unauthenticated, and it
 requires the browser to fetch without credentials.
 
+### Constants
+
+A constant of the store is in `ubos/ubos-metrics/src/consts.rs`, and
+`METRIC_LINE_BYTES` is in `ubos/ubos-metrics/src/metrics.rs`. A
+constant of the board is in the `config.rs` of the board. The code
+holds each value.
+
+| Constant | Owner | What it sets |
+|----------|-------|--------------|
+| `Metrics::MAX_LABELS` | store | The labels that one series can carry. |
+| `Metrics::TTL_INTERVALS` | store | The pushes in a row that a series can miss before it expires. |
+| `Metrics::SLOWEST_PUSH_INTERVAL` | store | The longest push interval of a publisher that states no TTL. |
+| `Metrics::DEFAULT_TTL` | store | The TTL of a measured series that states none. It is `Metrics::ttl_of` the slowest push interval. |
+| `METRIC_LINE_BYTES` | store | The bytes of the longest line of a scrape. |
+| `MAX_METRICS` | board | The series that the map holds. It must be a power of two. |
+| `METRICS_RESPONSE_BYTES` | board | The bytes of the buffer of one scrape. It is `MAX_METRICS` times `METRIC_LINE_BYTES`. |
+| `METRICS_CHANNEL_DEPTH` | board | The pushes that the channel holds until the ingest task runs. |
+
+A publisher with its own rate states two constants beside its push
+site. The first constant is its push interval. The second constant is
+its TTL, which is `Metrics::ttl_of` that interval. Each constant has a
+doc comment that names the bound it keeps.
+
 ## The `metrics` feature
 
 Code: `ubos/ubos-firmware/src/serve.rs`, `ubos/ubos-metrics/src/lib.rs`,
