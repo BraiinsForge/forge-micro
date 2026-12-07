@@ -29,6 +29,11 @@
 //! [`PowerSupply::run`] with the [`Runner`] that [`Handle::take`]
 //! returns; every other task reaches the PSU through a copy of the
 //! [`Handle`].
+//!
+//! The PSU task is the one caller of a driver, so a driver holds no lock.
+//! It keeps its bus in a [`Bounded`], which ends every transfer inside
+//! [`TRANSFER_TIMEOUT`], and it brings its device up behind an
+//! [`InitGate`] on the first call that needs it.
 
 #![cfg_attr(not(test), no_std)]
 // Embassy executors do not require `Send`; adding the bound to
@@ -45,6 +50,7 @@
 
 pub mod bfm;
 pub mod bmm;
+mod bus;
 #[cfg(test)]
 #[path = "tests/clock.rs"]
 mod clock;
@@ -66,8 +72,9 @@ mod tps6287x;
 
 pub use bfm::{BFM_PSU, BfmPsu, BfmPsuDriver};
 pub use bmm::{BMM_PSU, BmmPsu, BmmPsuDriver};
+pub use bus::{Bounded, TRANSFER_TIMEOUT, Timed};
 pub use descriptor::{PsuBuilder, PsuDescriptor};
-pub use error::{CommandError, Error, PsuFailure};
+pub use error::{BusFault, CommandError, Error, PsuFailure};
 pub use forge_axe::{FAPS0001_PSU, ForgeAxePsu, ForgeAxePsuDriver};
 pub use gated::{GatedPsu, InnerGate, NoPin};
 pub use init::InitGate;

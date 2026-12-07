@@ -40,8 +40,8 @@ use ubos_metrics::value::Flag;
 use ubos_thermal::{Reading, TempSource};
 
 use crate::{
-    CommandError, Error, FaultKind, ModelString, PsuDescriptor, PsuDriver, PsuFailure, StatusFlags,
-    StatusHold, VoltageSource,
+    BusFault, CommandError, Error, FaultKind, ModelString, PsuDescriptor, PsuDriver, PsuFailure,
+    StatusFlags, StatusHold, VoltageSource,
 };
 
 #[cfg(test)]
@@ -603,7 +603,7 @@ impl Seen {
     /// when it is measured, as every producer of a reading does, and record
     /// a sensor that stops and starts to answer. A supply with no sensor
     /// answers `None`, which records nothing.
-    fn record_temperature<E: embedded_hal_async::i2c::Error>(
+    fn record_temperature<E: BusFault>(
         &mut self,
         thermal: ubos_thermal::Handle,
         temperature: Option<Result<Temperature, Error<E>>>,
@@ -648,10 +648,7 @@ impl Seen {
     /// Record the status a poll read: push its gauges, record a fault
     /// event on each edge of a flag that tells of its fault, and record a
     /// supply that stops and starts to answer.
-    fn record_status<E: embedded_hal_async::i2c::Error>(
-        &mut self,
-        status: Result<StatusFlags, Error<E>>,
-    ) {
+    fn record_status<E: BusFault>(&mut self, status: Result<StatusFlags, Error<E>>) {
         match status {
             Ok(flags) => {
                 if self.failed_status_reads >= COMMS_LOST_POLLS {

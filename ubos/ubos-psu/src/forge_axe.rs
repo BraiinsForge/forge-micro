@@ -29,6 +29,7 @@ use embedded_hal_async::i2c::{I2c, SevenBitAddress};
 use ubos_core::units::{Power, Temperature, Voltage};
 use ubos_logging::info;
 
+use crate::bus::{Bounded, Timed};
 use crate::gated::{GatedPsu, InnerGate};
 use crate::init::InitGate;
 use crate::tps53647::{self, Phases, Tps53647Config};
@@ -116,7 +117,7 @@ struct ForgeAxePsuConfig {
 /// The driver of the Forge Axe PSU, over the bus it reaches the power
 /// stage by.
 pub struct ForgeAxePsuDriver<I: I2c + 'static> {
-    i2c: I,
+    i2c: Bounded<I>,
     config: ForgeAxePsuConfig,
     init: InitGate,
 }
@@ -124,53 +125,53 @@ pub struct ForgeAxePsuDriver<I: I2c + 'static> {
 impl<I: I2c + 'static> ForgeAxePsuDriver<I> {
     fn new(i2c: I, config: ForgeAxePsuConfig) -> Self {
         Self {
-            i2c,
+            i2c: Bounded::new(i2c),
             config,
             init: InitGate::new(),
         }
     }
 
     /// Bring the TPS53647 VRM up on the first call.
-    async fn ready(&mut self) -> Result<(), Error<I::Error>> {
+    async fn ready(&mut self) -> Result<(), Error<Timed<I::Error>>> {
         let Self { i2c, config, init } = self;
         init.ensure(tps53647::init(i2c, &config.tps)).await
     }
 }
 
 impl<I: I2c + 'static> PsuDriver for ForgeAxePsuDriver<I> {
-    type BusError = I::Error;
+    type BusError = Timed<I::Error>;
 
-    async fn enable(&mut self) -> Result<(), Error<I::Error>> {
+    async fn enable(&mut self) -> Result<(), Error<Self::BusError>> {
         self.ready().await?;
         let Self { i2c, config, .. } = self;
         tps53647::enable(i2c, &config.tps).await
     }
 
-    async fn disable(&mut self) -> Result<(), Error<I::Error>> {
+    async fn disable(&mut self) -> Result<(), Error<Self::BusError>> {
         self.ready().await?;
         let Self { i2c, config, .. } = self;
         tps53647::disable(i2c, &config.tps).await
     }
 
-    async fn set_voltage(&mut self, voltage: Voltage) -> Result<Voltage, Error<I::Error>> {
+    async fn set_voltage(&mut self, voltage: Voltage) -> Result<Voltage, Error<Self::BusError>> {
         self.ready().await?;
         let Self { i2c, config, .. } = self;
         tps53647::set_voltage(i2c, &config.tps, voltage).await
     }
 
-    async fn read_input_power(&mut self) -> Result<Power, Error<I::Error>> {
+    async fn read_input_power(&mut self) -> Result<Power, Error<Self::BusError>> {
         self.ready().await?;
         let Self { i2c, config, .. } = self;
         tps53647::read_pin(i2c, &config.tps).await
     }
 
-    async fn read_output_power(&mut self) -> Result<Power, Error<I::Error>> {
+    async fn read_output_power(&mut self) -> Result<Power, Error<Self::BusError>> {
         self.ready().await?;
         let Self { i2c, config, .. } = self;
         tps53647::read_pout(i2c, &config.tps).await
     }
 
-    async fn read_output_voltage(&mut self) -> Result<Voltage, Error<I::Error>> {
+    async fn read_output_voltage(&mut self) -> Result<Voltage, Error<Self::BusError>> {
         self.ready().await?;
         let Self { i2c, config, .. } = self;
         tps53647::read_vout(i2c, &config.tps).await
@@ -178,7 +179,7 @@ impl<I: I2c + 'static> PsuDriver for ForgeAxePsuDriver<I> {
 
     /// The TMP102 is a part of its own on the bus, so it is read with no
     /// init of the regulator and answers while the regulator is down.
-    async fn read_temperature(&mut self) -> Option<Result<Temperature, Error<I::Error>>> {
+    async fn read_temperature(&mut self) -> Option<Result<Temperature, Error<Self::BusError>>> {
         Some(tmp102::read(&mut self.i2c, self.config.temperature_address).await)
     }
 
@@ -186,7 +187,7 @@ impl<I: I2c + 'static> PsuDriver for ForgeAxePsuDriver<I> {
         VoltageSource::Psu
     }
 
-    async fn read_status(&mut self) -> Result<crate::StatusFlags, Error<I::Error>> {
+    async fn read_status(&mut self) -> Result<crate::StatusFlags, Error<Self::BusError>> {
         self.ready().await?;
         let Self { i2c, config, .. } = self;
         tps53647::read_status(i2c, &config.tps).await
@@ -196,7 +197,7 @@ impl<I: I2c + 'static> PsuDriver for ForgeAxePsuDriver<I> {
     ///
     /// A heartbeat keeps a running device alive, so it never brings the
     /// device up itself.
-    async fn heartbeat(&mut self) -> Result<(), Error<I::Error>> {
+    async fn heartbeat(&mut self) -> Result<(), Error<Self::BusError>> {
         if !self.init.is_initialized() {
             return Ok(());
         }

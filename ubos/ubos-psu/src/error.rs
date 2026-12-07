@@ -27,6 +27,21 @@ use crate::StatusFlags;
 #[path = "tests/error.rs"]
 mod tests;
 
+/// The error of the bus of a PSU driver, which says whether it is a
+/// transfer that ran out of its time. An event and a command answer name
+/// that case apart from a fault of the bus.
+pub trait BusFault: embedded_hal_async::i2c::Error {
+    /// Whether the transfer ran out of its time. A bus with no limit of
+    /// its own never does.
+    fn is_timeout(&self) -> bool {
+        false
+    }
+}
+
+impl BusFault for ErrorKind {}
+
+impl BusFault for core::convert::Infallible {}
+
 /// Errors surfaced by the [`crate::PsuDriver`] trait. `E` is the underlying I2C
 /// bus error type.
 #[derive(Debug)]
@@ -41,7 +56,9 @@ pub enum Error<E> {
     /// A bounded retry or poll loop exhausted its budget without ever
     /// observing the expected device state. Distinct from `Bus`: every
     /// individual transaction in the loop completed without a bus
-    /// error, but the loop's expected condition never became true.
+    /// error, but the loop's expected condition never became true. A
+    /// command answers with it too for a transfer that ran out of its
+    /// time.
     Timeout,
 }
 
@@ -65,9 +82,10 @@ pub type CommandError = Error<ErrorKind>;
 /// The cause an event records for an error. A device that does not
 /// acknowledge has its own word, because it tells a missing or unpowered
 /// supply from a disturbed bus.
-impl<E: embedded_hal_async::i2c::Error> From<&Error<E>> for PsuFailure {
+impl<E: BusFault> From<&Error<E>> for PsuFailure {
     fn from(error: &Error<E>) -> Self {
         match error {
+            Error::Bus(bus) if bus.is_timeout() => PsuFailure::Timeout,
             Error::Bus(bus) => match bus.kind() {
                 ErrorKind::NoAcknowledge(_) => PsuFailure::NoAcknowledge,
                 _ => PsuFailure::Bus,
@@ -80,10 +98,12 @@ impl<E: embedded_hal_async::i2c::Error> From<&Error<E>> for PsuFailure {
     }
 }
 
-impl<E: embedded_hal_async::i2c::Error> Error<E> {
-    /// Reduce a driver error to the standard bus error kind.
+impl<E: BusFault> Error<E> {
+    /// Reduce a driver error to the standard bus error kind, with a
+    /// transfer that ran out of its time as [`Error::Timeout`].
     pub(crate) fn reduce(self) -> CommandError {
         match self {
+            Error::Bus(bus) if bus.is_timeout() => Error::Timeout,
             Error::Bus(bus) => Error::Bus(bus.kind()),
             Error::InitFailed(kind) => Error::InitFailed(kind),
             Error::OutOfRange => Error::OutOfRange,

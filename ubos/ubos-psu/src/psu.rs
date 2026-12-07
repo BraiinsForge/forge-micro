@@ -72,7 +72,7 @@ pub enum StatusHold {
 /// caller of a driver and makes one call at a time. A driver holds its
 /// bus and its state as plain fields, with no lock.
 pub trait PsuDriver {
-    type BusError: embedded_hal_async::i2c::Error;
+    type BusError: crate::BusFault;
 
     /// Enable the output rail, initializing the hardware if needed.
     /// An implementation may wait for startup, but success does not guarantee

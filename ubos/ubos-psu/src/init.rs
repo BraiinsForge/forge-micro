@@ -22,8 +22,8 @@
 //! A driver holds an [`InitGate`] beside its bus and its config, and opens
 //! each method that needs the device with [`InitGate::ensure`]. The init
 //! sequence and the register protocol are the driver's own; the gate holds
-//! what every driver would otherwise repeat: one attempt, its outcome for
-//! every later call, and the event of a failure.
+//! what every driver would otherwise repeat: one attempt that the device
+//! answered, its outcome for every later call, and the event of a failure.
 
 use embedded_hal_async::i2c::ErrorKind;
 
@@ -64,15 +64,17 @@ impl InitGate {
         self.0 == InitStatus::Initialized
     }
 
-    /// Run `init` when no attempt has run yet, and answer the outcome of
+    /// Run `init` when no attempt has ended yet, and answer the outcome of
     /// the one attempt otherwise. `init` is not polled when an attempt
-    /// has already run.
+    /// has already ended. An attempt whose transfer ran out of its time
+    /// has not ended, because a bus that another part held says nothing
+    /// of this device, so the next call runs `init` again.
     ///
     /// # Errors
     ///
     /// Whatever `init` returned on the attempt that ran it, or
     /// [`Error::InitFailed`] for every call after an attempt that failed.
-    pub async fn ensure<E: embedded_hal_async::i2c::Error>(
+    pub async fn ensure<E: crate::BusFault>(
         &mut self,
         init: impl Future<Output = Result<(), Error<E>>>,
     ) -> Result<(), Error<E>> {
@@ -84,6 +86,7 @@ impl InitGate {
         let result = init.await;
         self.0 = match &result {
             Ok(()) => InitStatus::Initialized,
+            Err(Error::Bus(bus)) if bus.is_timeout() => return result,
             Err(Error::Bus(bus)) => InitStatus::Failed(bus.kind()),
             // An init answers a bus error, or a config that is out of
             // range, which has no kind of its own.

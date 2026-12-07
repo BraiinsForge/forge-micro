@@ -74,6 +74,18 @@ fn ensure_keeps_the_kind_of_a_failure() {
     bus.done();
 }
 
+#[test]
+fn ensure_runs_the_init_again_after_a_transfer_that_ran_out_of_time() {
+    use crate::Timed;
+
+    let mut gate = InitGate::new();
+    let stuck = run(gate.ensure(async { Err(Error::Bus(Timed::<ErrorKind>::Timeout)) }));
+    assert!(matches!(stuck, Err(Error::Bus(Timed::Timeout))));
+    let answered: Result<(), Error<Timed<ErrorKind>>> = run(gate.ensure(async { Ok(()) }));
+    answered.expect("BUG: the gate kept the transfer that ran out of time");
+    assert!(gate.is_initialized());
+}
+
 rusty_fork_test! {
     #[test]
     fn a_failed_init_records_one_event_with_its_cause() {

@@ -27,6 +27,7 @@ use ubos_logging::info;
 
 use ubos_core::units::{Current, Power, Voltage};
 
+use crate::bus::{Bounded, Timed};
 use crate::init::InitGate;
 use crate::tps6287x::{SoftStartRampTime, Tps6287xConfig, VoltageRampSpeed, VoltageRange};
 use crate::{
@@ -110,7 +111,7 @@ struct BmmPsuConfig {
 
 /// The driver of the BMM PSU, over the bus it reaches the power stage by.
 pub struct BmmPsuDriver<I: I2c + 'static> {
-    i2c: I,
+    i2c: Bounded<I>,
     config: BmmPsuConfig,
     init: InitGate,
     /// The fault flags a disable read off the converter before it stopped
@@ -127,7 +128,7 @@ pub struct BmmPsuDriver<I: I2c + 'static> {
 impl<I: I2c + 'static> BmmPsuDriver<I> {
     fn new(i2c: I, config: BmmPsuConfig) -> Self {
         Self {
-            i2c,
+            i2c: Bounded::new(i2c),
             config,
             init: InitGate::new(),
             latched: StatusFlags::default(),
@@ -137,7 +138,7 @@ impl<I: I2c + 'static> BmmPsuDriver<I> {
 
     /// Bring the power stage up on the first call: both INA230 monitors
     /// and the `TPS6287x` converter.
-    async fn ready(&mut self) -> Result<(), Error<I::Error>> {
+    async fn ready(&mut self) -> Result<(), Error<Timed<I::Error>>> {
         let Self {
             i2c, config, init, ..
         } = self;
@@ -165,9 +166,9 @@ impl<I: I2c + 'static> BmmPsuDriver<I> {
 }
 
 impl<I: I2c + 'static> PsuDriver for BmmPsuDriver<I> {
-    type BusError = I::Error;
+    type BusError = Timed<I::Error>;
 
-    async fn enable(&mut self) -> Result<(), Error<I::Error>> {
+    async fn enable(&mut self) -> Result<(), Error<Self::BusError>> {
         self.ready().await?;
         let Self { i2c, config, .. } = self;
         // The supervisor sees a pulse before the converter starts switching.
@@ -186,7 +187,7 @@ impl<I: I2c + 'static> PsuDriver for BmmPsuDriver<I> {
     /// that latched just before a rail cut is read here and reported by
     /// the next status read. A read that fails is dropped, so the cut goes
     /// ahead.
-    async fn disable(&mut self) -> Result<(), Error<I::Error>> {
+    async fn disable(&mut self) -> Result<(), Error<Self::BusError>> {
         self.ready().await?;
         let Self { i2c, config, .. } = self;
         if core::mem::take(&mut self.ramped)
@@ -198,13 +199,13 @@ impl<I: I2c + 'static> PsuDriver for BmmPsuDriver<I> {
         tps6287x::disable(i2c, &config.dcdc).await
     }
 
-    async fn set_voltage(&mut self, voltage: Voltage) -> Result<Voltage, Error<I::Error>> {
+    async fn set_voltage(&mut self, voltage: Voltage) -> Result<Voltage, Error<Self::BusError>> {
         self.ready().await?;
         let Self { i2c, config, .. } = self;
         tps6287x::set_voltage(i2c, &config.dcdc, voltage).await
     }
 
-    async fn read_input_power(&mut self) -> Result<Power, Error<I::Error>> {
+    async fn read_input_power(&mut self) -> Result<Power, Error<Self::BusError>> {
         self.ready().await?;
         let Self { i2c, config, .. } = self;
         ina230::read_power(i2c, config.ina_input_address, config.ina_input_max_current)
@@ -212,7 +213,7 @@ impl<I: I2c + 'static> PsuDriver for BmmPsuDriver<I> {
             .map_err(Error::Bus)
     }
 
-    async fn read_output_power(&mut self) -> Result<Power, Error<I::Error>> {
+    async fn read_output_power(&mut self) -> Result<Power, Error<Self::BusError>> {
         self.ready().await?;
         let Self { i2c, config, .. } = self;
         ina230::read_power(
@@ -224,7 +225,7 @@ impl<I: I2c + 'static> PsuDriver for BmmPsuDriver<I> {
         .map_err(Error::Bus)
     }
 
-    async fn read_output_voltage(&mut self) -> Result<Voltage, Error<I::Error>> {
+    async fn read_output_voltage(&mut self) -> Result<Voltage, Error<Self::BusError>> {
         self.ready().await?;
         let Self { i2c, config, .. } = self;
         ina230::read_bus_voltage(i2c, config.ina_output_address)
@@ -242,7 +243,7 @@ impl<I: I2c + 'static> PsuDriver for BmmPsuDriver<I> {
     ///
     /// A stopped converter holds no voltage and reports that as
     /// undervoltage, so the flag is a fault only while the rail is on.
-    async fn read_status(&mut self) -> Result<crate::StatusFlags, Error<I::Error>> {
+    async fn read_status(&mut self) -> Result<crate::StatusFlags, Error<Self::BusError>> {
         self.ready().await?;
         let Self { i2c, config, .. } = self;
         let switching = tps6287x::is_switching(i2c, &config.dcdc).await?;
@@ -261,7 +262,7 @@ impl<I: I2c + 'static> PsuDriver for BmmPsuDriver<I> {
     ///
     /// A heartbeat keeps a running device alive, so it never brings the
     /// device up itself.
-    async fn heartbeat(&mut self) -> Result<(), Error<I::Error>> {
+    async fn heartbeat(&mut self) -> Result<(), Error<Self::BusError>> {
         if !self.init.is_initialized() {
             return Ok(());
         }

@@ -28,6 +28,7 @@ use embedded_hal::digital::OutputPin;
 use embedded_hal_async::i2c::{I2c, SevenBitAddress};
 use ubos_core::units::{Current, Power, Temperature, Voltage};
 
+use crate::bus::{Bounded, Timed};
 use crate::gated::{GatedPsu, InnerGate, NoPin};
 use crate::init::InitGate;
 use crate::sic45x::{LoopScale, Sic45xConfig};
@@ -139,7 +140,7 @@ impl BfmPsuConfig {
 
 /// The driver of the BFM PSU, over the bus it reaches the power stage by.
 pub struct BfmPsuDriver<I: I2c + 'static> {
-    i2c: I,
+    i2c: Bounded<I>,
     config: BfmPsuConfig,
     init: InitGate,
     /// The model that the init identified, or `None` before a successful
@@ -150,7 +151,7 @@ pub struct BfmPsuDriver<I: I2c + 'static> {
 impl<I: I2c + 'static> BfmPsuDriver<I> {
     fn new(i2c: I, config: BfmPsuConfig) -> Self {
         Self {
-            i2c,
+            i2c: Bounded::new(i2c),
             config,
             init: InitGate::new(),
             model: None,
@@ -159,7 +160,7 @@ impl<I: I2c + 'static> BfmPsuDriver<I> {
 
     /// Bring the power stage up on the first call: the INA230 monitor,
     /// then the `SIC45x` converter.
-    async fn ready(&mut self) -> Result<(), Error<I::Error>> {
+    async fn ready(&mut self) -> Result<(), Error<Timed<I::Error>>> {
         let Self {
             i2c,
             config,
@@ -201,27 +202,27 @@ impl<I: I2c + 'static> BfmPsuDriver<I> {
 }
 
 impl<I: I2c + 'static> PsuDriver for BfmPsuDriver<I> {
-    type BusError = I::Error;
+    type BusError = Timed<I::Error>;
 
-    async fn enable(&mut self) -> Result<(), Error<I::Error>> {
+    async fn enable(&mut self) -> Result<(), Error<Self::BusError>> {
         self.ready().await?;
         let Self { i2c, config, .. } = self;
         sic45x::enable(i2c, &config.sic).await
     }
 
-    async fn disable(&mut self) -> Result<(), Error<I::Error>> {
+    async fn disable(&mut self) -> Result<(), Error<Self::BusError>> {
         self.ready().await?;
         let Self { i2c, config, .. } = self;
         sic45x::disable(i2c, &config.sic).await
     }
 
-    async fn set_voltage(&mut self, voltage: Voltage) -> Result<Voltage, Error<I::Error>> {
+    async fn set_voltage(&mut self, voltage: Voltage) -> Result<Voltage, Error<Self::BusError>> {
         self.ready().await?;
         let Self { i2c, config, .. } = self;
         sic45x::set_voltage(i2c, &config.sic, voltage).await
     }
 
-    async fn read_input_power(&mut self) -> Result<Power, Error<I::Error>> {
+    async fn read_input_power(&mut self) -> Result<Power, Error<Self::BusError>> {
         // This stage has no input-side power monitor: the only sensor,
         // INA230, sits on the output rail and is reported by
         // read_output_power. Report zero so callers leave input blank
@@ -229,7 +230,7 @@ impl<I: I2c + 'static> PsuDriver for BfmPsuDriver<I> {
         Ok(Power::from_mw(0))
     }
 
-    async fn read_output_power(&mut self) -> Result<Power, Error<I::Error>> {
+    async fn read_output_power(&mut self) -> Result<Power, Error<Self::BusError>> {
         // The INA230 measures the output (chip) rail directly and is the
         // accurate figure. The SIC's own READ_POUT is less accurate and
         // intentionally not reported.
@@ -240,7 +241,7 @@ impl<I: I2c + 'static> PsuDriver for BfmPsuDriver<I> {
             .map_err(Error::Bus)
     }
 
-    async fn read_output_voltage(&mut self) -> Result<Voltage, Error<I::Error>> {
+    async fn read_output_voltage(&mut self) -> Result<Voltage, Error<Self::BusError>> {
         // See `sic45x::read_vout` for why this reads the SIC rather
         // than the INA230.
         self.ready().await?;
@@ -248,7 +249,7 @@ impl<I: I2c + 'static> PsuDriver for BfmPsuDriver<I> {
         sic45x::read_vout(i2c, &config.sic).await
     }
 
-    async fn read_secondary_voltage(&mut self) -> Option<Result<Voltage, Error<I::Error>>> {
+    async fn read_secondary_voltage(&mut self) -> Option<Result<Voltage, Error<Self::BusError>>> {
         // Cross-checks the SIC's READ_VOUT against the INA230's bus
         // voltage on the same rail. The INA is powered from that rail, so
         // this errors until it comes up and the caller drops the series
@@ -267,7 +268,7 @@ impl<I: I2c + 'static> PsuDriver for BfmPsuDriver<I> {
         VoltageSource::Psu
     }
 
-    async fn read_status(&mut self) -> Result<crate::StatusFlags, Error<I::Error>> {
+    async fn read_status(&mut self) -> Result<crate::StatusFlags, Error<Self::BusError>> {
         self.ready().await?;
         let Self { i2c, config, .. } = self;
         sic45x::read_status(i2c, &config.sic).await
