@@ -58,6 +58,17 @@ another module. It also calculates no value and holds no state of
 another module. The module that owns a state calculates it, holds it and
 pushes it. See "State series".
 
+These rules bind every push site:
+
+- The crate that makes a value pushes it, immediately after it makes
+  the value.
+- No task and no function exists only to export a value of another
+  crate.
+- `ubos-metrics` exports only its own series, which the table of
+  "State series" lists under the store.
+- If a value changes too fast for a push on each change, its owner
+  pushes it on a ticker. A count of shares is one example.
+
 A publisher pushes a series when its value changes. This is the
 preferred way to publish a series. The publisher makes the series a
 constant with `Metric::constant`, so the store keeps the last value and
