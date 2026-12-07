@@ -18,7 +18,7 @@
 // shall be considered distinct from the grant above.
 
 use super::*;
-use crate::state::test_support;
+use crate::heartbeat::tests as test_support;
 use embedded_hal_mock::eh1::i2c::{Mock, Transaction};
 use rusty_fork::rusty_fork_test;
 
@@ -106,7 +106,7 @@ fn dropped_set_voltage_future_does_not_corrupt_bus() {
     ));
 
     let bus = Mock::new(&transactions);
-    let (psu, mut bus) = make_handle(bus, config);
+    let (mut psu, mut bus) = make_handle(bus, config);
 
     // First call runs init then writes 700 mV.
     run(psu.set_voltage(Voltage::from_mv(700))).expect("BUG: first call");
@@ -140,7 +140,7 @@ fn undervoltage_status(control1: u8) -> crate::StatusFlags {
         vec![tps6287x::REG_STATUS],
         vec![0b0000_0010],
     ));
-    let (psu, mut bus) = make_handle(Mock::new(&transactions), config);
+    let (mut psu, mut bus) = make_handle(Mock::new(&transactions), config);
     let flags = run(psu.read_status()).expect("BUG: read_status failed");
     bus.done();
     flags
@@ -190,7 +190,7 @@ fn undervoltage_latched_before_a_disable_is_reported_once() {
         transactions.push(control1(0));
         transactions.push(status(0b0000_0010));
     }
-    let (psu, mut bus) = make_handle(Mock::new(&transactions), config);
+    let (mut psu, mut bus) = make_handle(Mock::new(&transactions), config);
 
     run(psu.enable()).expect("BUG: enable failed");
     run(psu.disable()).expect("BUG: disable failed");
@@ -233,7 +233,7 @@ rusty_fork_test! {
             vec![tps6287x::REG_STATUS],
             vec![0b0000_0010],
         ));
-        let (psu, mut bus) = make_handle(Mock::new(&transactions), config);
+        let (mut psu, mut bus) = make_handle(Mock::new(&transactions), config);
 
         run(psu.disable()).expect("BUG: first disable failed");
         {

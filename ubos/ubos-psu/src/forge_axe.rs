@@ -21,7 +21,6 @@
 //! stage: one TPS53647 multiphase `PMBus` VRM. All telemetry comes
 //! from the controller itself — there is no separate output monitor.
 
-use core::marker::PhantomData;
 use core::range::RangeInclusive;
 
 use embassy_time::Duration;
@@ -31,11 +30,9 @@ use ubos_core::units::{Power, Temperature, Voltage};
 use ubos_logging::info;
 
 use crate::gated::{GatedPsu, InnerGate};
-use crate::state::{Device, Shared};
+use crate::init::InitGate;
 use crate::tps53647::{self, Phases, Tps53647Config};
-use crate::{
-    Error, ModelString, PsuBuilder, PsuDescriptor, PsuDriver, VoltageSource, heartbeat, tmp102,
-};
+use crate::{Error, PsuBuilder, PsuDescriptor, PsuDriver, VoltageSource, heartbeat, tmp102};
 
 #[cfg(test)]
 #[path = "tests/forge_axe.rs"]
@@ -116,114 +113,95 @@ struct ForgeAxePsuConfig {
     temperature_address: SevenBitAddress,
 }
 
-/// The Forge Axe power stage as a [`Device`]. A marker type: it names
-/// the bus and the config the guarded state is built from, and carries
-/// the init sequence. Nothing constructs it.
-struct ForgeAxeDevice<I>(PhantomData<I>);
-
-impl<I: I2c> Device for ForgeAxeDevice<I> {
-    type Bus = I;
-    type Config = ForgeAxePsuConfig;
-    type BusError = I::Error;
-
-    /// Initialization sequence for the TPS53647 VRM.
-    async fn init(
-        i2c: &mut I,
-        config: &mut ForgeAxePsuConfig,
-    ) -> Result<Option<ModelString>, Error<I::Error>> {
-        tps53647::init(i2c, &config.tps).await?;
-        Ok(None)
-    }
-}
-
-/// The lock and the guarded state of a
-/// [`ForgeAxePsuDriver`], which owns it.
-type ForgeAxeShared<I> = Shared<ForgeAxeDevice<I>>;
-
 /// The driver of the Forge Axe PSU, over the bus it reaches the power
 /// stage by.
 pub struct ForgeAxePsuDriver<I: I2c + 'static> {
-    shared: ForgeAxeShared<I>,
+    i2c: I,
+    config: ForgeAxePsuConfig,
+    init: InitGate,
 }
 
 impl<I: I2c + 'static> ForgeAxePsuDriver<I> {
     fn new(i2c: I, config: ForgeAxePsuConfig) -> Self {
         Self {
-            shared: ForgeAxeShared::new(i2c, config),
+            i2c,
+            config,
+            init: InitGate::new(),
         }
+    }
+
+    /// Bring the TPS53647 VRM up on the first call.
+    async fn ready(&mut self) -> Result<(), Error<I::Error>> {
+        let Self { i2c, config, init } = self;
+        init.ensure(tps53647::init(i2c, &config.tps)).await
     }
 }
 
 impl<I: I2c + 'static> PsuDriver for ForgeAxePsuDriver<I> {
     type BusError = I::Error;
 
-    async fn enable(&self) -> Result<(), Error<I::Error>> {
-        let mut psu = self.shared.acquire().await?;
-        let (i2c, config) = psu.split();
+    async fn enable(&mut self) -> Result<(), Error<I::Error>> {
+        self.ready().await?;
+        let Self { i2c, config, .. } = self;
         tps53647::enable(i2c, &config.tps).await
     }
 
-    async fn disable(&self) -> Result<(), Error<I::Error>> {
-        let mut psu = self.shared.acquire().await?;
-        let (i2c, config) = psu.split();
+    async fn disable(&mut self) -> Result<(), Error<I::Error>> {
+        self.ready().await?;
+        let Self { i2c, config, .. } = self;
         tps53647::disable(i2c, &config.tps).await
     }
 
-    async fn set_voltage(&self, voltage: Voltage) -> Result<Voltage, Error<I::Error>> {
-        let mut psu = self.shared.acquire().await?;
-        let (i2c, config) = psu.split();
+    async fn set_voltage(&mut self, voltage: Voltage) -> Result<Voltage, Error<I::Error>> {
+        self.ready().await?;
+        let Self { i2c, config, .. } = self;
         tps53647::set_voltage(i2c, &config.tps, voltage).await
     }
 
-    async fn read_input_power(&self) -> Result<Power, Error<I::Error>> {
-        let mut psu = self.shared.acquire().await?;
-        let (i2c, config) = psu.split();
+    async fn read_input_power(&mut self) -> Result<Power, Error<I::Error>> {
+        self.ready().await?;
+        let Self { i2c, config, .. } = self;
         tps53647::read_pin(i2c, &config.tps).await
     }
 
-    async fn read_output_power(&self) -> Result<Power, Error<I::Error>> {
-        let mut psu = self.shared.acquire().await?;
-        let (i2c, config) = psu.split();
+    async fn read_output_power(&mut self) -> Result<Power, Error<I::Error>> {
+        self.ready().await?;
+        let Self { i2c, config, .. } = self;
         tps53647::read_pout(i2c, &config.tps).await
     }
 
-    async fn read_output_voltage(&self) -> Result<Voltage, Error<I::Error>> {
-        let mut psu = self.shared.acquire().await?;
-        let (i2c, config) = psu.split();
+    async fn read_output_voltage(&mut self) -> Result<Voltage, Error<I::Error>> {
+        self.ready().await?;
+        let Self { i2c, config, .. } = self;
         tps53647::read_vout(i2c, &config.tps).await
     }
 
-    /// The TMP102 is a part of its own on the bus, so it is read through
-    /// [`Shared::with_bus`] and answers while the regulator is down.
-    async fn read_temperature(&self) -> Option<Result<Temperature, Error<I::Error>>> {
-        let read = async |i2c: &mut I, config: &ForgeAxePsuConfig| {
-            tmp102::read(i2c, config.temperature_address).await
-        };
-        Some(self.shared.with_bus(read).await)
+    /// The TMP102 is a part of its own on the bus, so it is read with no
+    /// init of the regulator and answers while the regulator is down.
+    async fn read_temperature(&mut self) -> Option<Result<Temperature, Error<I::Error>>> {
+        Some(tmp102::read(&mut self.i2c, self.config.temperature_address).await)
     }
 
     fn voltage_source(&self) -> VoltageSource {
         VoltageSource::Psu
     }
 
-    async fn read_status(&self) -> Result<crate::StatusFlags, Error<I::Error>> {
-        let mut psu = self.shared.acquire().await?;
-        let (i2c, config) = psu.split();
+    async fn read_status(&mut self) -> Result<crate::StatusFlags, Error<I::Error>> {
+        self.ready().await?;
+        let Self { i2c, config, .. } = self;
         tps53647::read_status(i2c, &config.tps).await
     }
 
     /// Send a heartbeat to the `SLG46826G` if init has succeeded.
     ///
-    /// A heartbeat keeps a running device alive, so it takes the lock
-    /// through [`Shared::initialized`] and never brings the device up
-    /// itself.
-    async fn heartbeat(&self) -> Result<(), Error<I::Error>> {
-        let Some(mut psu) = self.shared.initialized().await else {
+    /// A heartbeat keeps a running device alive, so it never brings the
+    /// device up itself.
+    async fn heartbeat(&mut self) -> Result<(), Error<I::Error>> {
+        if !self.init.is_initialized() {
             return Ok(());
-        };
-        let (i2c, config) = psu.split();
+        }
         info!("sending the heartbeat");
-        heartbeat::pulse(i2c, config.heartbeat_address)
+        heartbeat::pulse(&mut self.i2c, self.config.heartbeat_address)
             .await
             .map_err(Error::Bus)
     }

@@ -180,7 +180,7 @@ fn init_wire_sequence_ina_then_sic_then_enable() {
     transactions.extend_from_slice(&sic_enable_transactions());
 
     let bus = Mock::new(&transactions);
-    let (psu, mut bus) = make_handle(bus, config);
+    let (mut psu, mut bus) = make_handle(bus, config);
 
     run(psu.enable()).expect("BUG: enable failed");
 
@@ -203,7 +203,7 @@ fn set_voltage_happy_path() {
     ));
 
     let bus = Mock::new(&transactions);
-    let (psu, mut bus) = make_handle(bus, config);
+    let (mut psu, mut bus) = make_handle(bus, config);
 
     run(psu.set_voltage(voltage)).expect("BUG: set_voltage failed");
 
@@ -216,7 +216,7 @@ fn set_voltage_out_of_range_runs_init_first_then_errors() {
     // Init still runs before the range check happens inside sic45x::set_voltage.
     let transactions = init_transactions(&config);
     let bus = Mock::new(&transactions);
-    let (psu, mut bus) = make_handle(bus, config);
+    let (mut psu, mut bus) = make_handle(bus, config);
 
     // 300 mV is below the configured minimum (400 mV).
     let result = run(psu.set_voltage(Voltage::from_mv(300)));
@@ -230,7 +230,7 @@ fn read_input_power_reports_zero() {
     // See `BfmPsuDriver::read_input_power` for why this reports zero.
     let config = BfmPsuConfig::DEFAULT;
     let bus = Mock::new(&[]);
-    let (psu, mut bus) = make_handle(bus, config);
+    let (mut psu, mut bus) = make_handle(bus, config);
 
     let power = run(psu.read_input_power()).expect("BUG: read_input_power failed");
     assert_eq!(power.mw(), 0);
@@ -251,7 +251,7 @@ fn read_output_power_reads_ina230_power_register() {
     ));
 
     let bus = Mock::new(&transactions);
-    let (psu, mut bus) = make_handle(bus, config);
+    let (mut psu, mut bus) = make_handle(bus, config);
 
     let power = run(psu.read_output_power()).expect("BUG: read_output_power failed");
     // power_register=1000, current_lsb=30*1e6/32768=915 µA,

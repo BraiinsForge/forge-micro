@@ -71,9 +71,9 @@ impl FakePsu {
     }
 }
 
-impl PsuDriver for FakePsu {
+impl PsuDriver for &FakePsu {
     type BusError = Infallible;
-    async fn enable(&self) -> Result<(), Error<Infallible>> {
+    async fn enable(&mut self) -> Result<(), Error<Infallible>> {
         self.calls.borrow_mut().push("enable");
         while self.enable_hangs.get() {
             yield_now().await;
@@ -81,55 +81,55 @@ impl PsuDriver for FakePsu {
         self.calls.borrow_mut().push("enabled");
         Ok(())
     }
-    async fn disable(&self) -> Result<(), Error<Infallible>> {
+    async fn disable(&mut self) -> Result<(), Error<Infallible>> {
         self.calls.borrow_mut().push("disable");
         if self.disable_fails.get() {
             return Err(Error::Timeout);
         }
         Ok(())
     }
-    async fn set_voltage(&self, _voltage: Voltage) -> Result<Voltage, Error<Infallible>> {
+    async fn set_voltage(&mut self, _voltage: Voltage) -> Result<Voltage, Error<Infallible>> {
         self.calls.borrow_mut().push("set_voltage");
         while self.set_voltage_hangs.get() {
             yield_now().await;
         }
         Ok(LANDED)
     }
-    async fn read_input_power(&self) -> Result<Power, Error<Infallible>> {
+    async fn read_input_power(&mut self) -> Result<Power, Error<Infallible>> {
         self.polls.set(self.polls.get() + 1);
         while self.reads_hang.get() {
             yield_now().await;
         }
         self.sensor(self.input_power.get())
     }
-    async fn read_output_power(&self) -> Result<Power, Error<Infallible>> {
+    async fn read_output_power(&mut self) -> Result<Power, Error<Infallible>> {
         self.calls.borrow_mut().push("read_output_power");
         self.sensor(self.output_power.get())
     }
-    async fn read_output_voltage(&self) -> Result<Voltage, Error<Infallible>> {
+    async fn read_output_voltage(&mut self) -> Result<Voltage, Error<Infallible>> {
         self.sensor(self.output_voltage.get())
     }
-    async fn read_temperature(&self) -> Option<Result<Temperature, Error<Infallible>>> {
+    async fn read_temperature(&mut self) -> Option<Result<Temperature, Error<Infallible>>> {
         self.temperature_reads.set(self.temperature_reads.get() + 1);
         None
     }
     fn voltage_source(&self) -> VoltageSource {
         VoltageSource::Psu
     }
-    async fn read_status(&self) -> Result<StatusFlags, Error<Infallible>> {
+    async fn read_status(&mut self) -> Result<StatusFlags, Error<Infallible>> {
         self.status_reads.set(self.status_reads.get() + 1);
         if self.status_fails.get() {
             return Err(Error::Timeout);
         }
         Ok(self.status.get())
     }
-    async fn model(&self) -> Option<ModelString> {
+    fn model(&self) -> Option<ModelString> {
         self.model_asks.set(self.model_asks.get() + 1);
         self.names_model
             .get()
             .then(|| ModelString::try_from(MODEL).expect("the model fits"))
     }
-    async fn heartbeat(&self) -> Result<(), Error<Infallible>> {
+    async fn heartbeat(&mut self) -> Result<(), Error<Infallible>> {
         self.heartbeats.set(self.heartbeats.get() + 1);
         while self.heartbeat_hangs.get() {
             yield_now().await;
@@ -162,7 +162,7 @@ fn fake_descriptor(heartbeat_period: Option<embassy_time::Duration>) -> PsuDescr
 
 type FakeSupply = (
     &'static FakePsu,
-    &'static PowerSupply<FakePsu>,
+    &'static mut PowerSupply<&'static FakePsu>,
     Handle,
     Runner,
 );
@@ -192,7 +192,7 @@ fn beating_supply() -> FakeSupply {
 
 /// Run `future` to completion with the PSU task polled beside it.
 fn beside<F: Future>(
-    psu: &'static PowerSupply<FakePsu>,
+    psu: &mut PowerSupply<&'static FakePsu>,
     runner: &mut Runner,
     future: F,
 ) -> F::Output {
@@ -238,18 +238,9 @@ fn thermal() -> &'static (ubos_thermal::Runner, ubos_thermal::Handle) {
     THERMAL.get_or_init(ubos_thermal::Handle::take)
 }
 
-/// The poll state the PSU task starts from.
-fn fresh_poll() -> Poll {
-    Poll {
-        thermal: thermal().1,
-        last_known: None,
-        status: StatusFlags::default(),
-        status_hold: StatusHold::WhileReported,
-        failed_status_reads: 0,
-        failed_temperature_reads: 0,
-        heartbeat_lost: false,
-        model_settled: false,
-    }
+/// The record the PSU task starts from.
+fn fresh_poll() -> Seen {
+    Seen::new(StatusHold::WhileReported)
 }
 
 /// An event as a test compares it: its code and its first argument
@@ -396,7 +387,7 @@ rusty_fork_test! {
         let (_, handle) = Handle::take();
         let mut poll = fresh_poll();
         let warm = ubos_core::units::Temperature::from_celsius(40);
-        poll.record_temperature::<Infallible>(Some(Ok(warm)));
+        poll.record_temperature::<Infallible>(thermal().1, Some(Ok(warm)));
         assert!(handle.current().is_none());
         let reading = thermal().0.try_take_submitted().expect("the poll submitted one");
         assert_eq!(reading.source, ubos_thermal::TempSource::Psu);
@@ -412,16 +403,16 @@ rusty_fork_test! {
         );
         let mut poll = fresh_poll();
         for _ in 1..COMMS_LOST_POLLS {
-            poll.record_temperature::<Infallible>(Some(Err(Error::OutOfRange)));
+            poll.record_temperature::<Infallible>(thermal().1, Some(Err(Error::OutOfRange)));
         }
         assert_eq!(recorded_events(), []);
         for _ in 0..3 {
-            poll.record_temperature::<Infallible>(Some(Err(Error::OutOfRange)));
+            poll.record_temperature::<Infallible>(thermal().1, Some(Err(Error::OutOfRange)));
         }
         assert_eq!(recorded_events(), [lost]);
         let warm = ubos_core::units::Temperature::from_celsius(40);
-        poll.record_temperature::<Infallible>(Some(Ok(warm)));
-        poll.record_temperature::<Infallible>(Some(Ok(warm)));
+        poll.record_temperature::<Infallible>(thermal().1, Some(Ok(warm)));
+        poll.record_temperature::<Infallible>(thermal().1, Some(Ok(warm)));
         let restored = (ubos_events::const_fnv1a("psu_temperature_restored"), 0);
         assert_eq!(recorded_events(), [lost, restored]);
     }
@@ -454,7 +445,7 @@ rusty_fork_test! {
     #[test]
     fn flag_that_one_read_takes_records_no_end_of_its_fault() {
         ubos_events::test_util::install();
-        let mut poll = Poll {
+        let mut poll = Seen {
             status_hold: StatusHold::OneRead,
             ..fresh_poll()
         };

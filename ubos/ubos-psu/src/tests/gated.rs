@@ -106,43 +106,43 @@ impl Inner {
 impl PsuDriver for Inner {
     type BusError = Infallible;
 
-    async fn enable(&self) -> Result<(), Error<Infallible>> {
+    async fn enable(&mut self) -> Result<(), Error<Infallible>> {
         let result = self.call("inner enable", ());
         if self.enable_fails.get() {
             return Err(Error::Timeout);
         }
         result
     }
-    async fn disable(&self) -> Result<(), Error<Infallible>> {
+    async fn disable(&mut self) -> Result<(), Error<Infallible>> {
         self.call("inner disable", ())
     }
-    async fn set_voltage(&self, _voltage: Voltage) -> Result<Voltage, Error<Infallible>> {
+    async fn set_voltage(&mut self, _voltage: Voltage) -> Result<Voltage, Error<Infallible>> {
         self.call("set voltage", LANDED)
     }
-    async fn read_input_power(&self) -> Result<Power, Error<Infallible>> {
+    async fn read_input_power(&mut self) -> Result<Power, Error<Infallible>> {
         self.call("input power", INPUT_POWER)
     }
-    async fn read_output_power(&self) -> Result<Power, Error<Infallible>> {
+    async fn read_output_power(&mut self) -> Result<Power, Error<Infallible>> {
         self.call("output power", OUTPUT_POWER)
     }
-    async fn read_output_voltage(&self) -> Result<Voltage, Error<Infallible>> {
+    async fn read_output_voltage(&mut self) -> Result<Voltage, Error<Infallible>> {
         self.call("output voltage", OUTPUT_VOLTAGE)
     }
-    async fn read_secondary_voltage(&self) -> Option<Result<Voltage, Error<Infallible>>> {
+    async fn read_secondary_voltage(&mut self) -> Option<Result<Voltage, Error<Infallible>>> {
         Some(self.call("secondary voltage", FEEDBACK_VOLTAGE))
     }
     fn voltage_source(&self) -> VoltageSource {
         VoltageSource::Feedback
     }
-    async fn read_status(&self) -> Result<StatusFlags, Error<Infallible>> {
+    async fn read_status(&mut self) -> Result<StatusFlags, Error<Infallible>> {
         self.call("status", StatusFlags::default())
     }
-    async fn model(&self) -> Option<ModelString> {
+    fn model(&self) -> Option<ModelString> {
         let mut model = ModelString::new();
         let _ = model.push_str("fake");
         Some(model)
     }
-    async fn heartbeat(&self) -> Result<(), Error<Infallible>> {
+    async fn heartbeat(&mut self) -> Result<(), Error<Infallible>> {
         self.call("heartbeat", ())
     }
 }
@@ -188,7 +188,7 @@ fn gated(
 
 #[test]
 fn enable_raises_the_lines_in_order_before_the_inner_supply() {
-    let (psu, log) = gated(false, Some(true), InnerGate::DriveOperation);
+    let (mut psu, log) = gated(false, Some(true), InnerGate::DriveOperation);
 
     assert!(psu.enable().block_on_mock().is_ok());
 
@@ -207,7 +207,7 @@ fn enable_raises_the_lines_in_order_before_the_inner_supply() {
 
 #[test]
 fn enable_raises_no_line_when_the_status_read_fails() {
-    let (psu, log) = gated(true, Some(true), InnerGate::DriveOperation);
+    let (mut psu, log) = gated(true, Some(true), InnerGate::DriveOperation);
 
     assert!(matches!(psu.enable().block_on_mock(), Err(Error::Timeout)));
 
@@ -216,7 +216,7 @@ fn enable_raises_no_line_when_the_status_read_fails() {
 
 #[test]
 fn enable_drops_the_lines_in_reverse_when_the_inner_enable_fails() {
-    let (psu, log) = gated(false, Some(true), InnerGate::DriveOperation);
+    let (mut psu, log) = gated(false, Some(true), InnerGate::DriveOperation);
     psu.inner.enable_fails.set(true);
 
     assert!(matches!(psu.enable().block_on_mock(), Err(Error::Timeout)));
@@ -240,7 +240,7 @@ rusty_fork_test! {
     #[test]
     fn enable_succeeds_and_records_an_event_when_power_good_reads_low() {
         ubos_events::test_util::install();
-        let (psu, log) = gated(false, Some(false), InnerGate::PinsOnly);
+        let (mut psu, log) = gated(false, Some(false), InnerGate::PinsOnly);
 
         assert!(psu.enable().block_on_mock().is_ok());
 
@@ -263,7 +263,7 @@ rusty_fork_test! {
 
 #[test]
 fn disable_drops_the_lines_in_reverse_after_the_inner_supply() {
-    let (psu, log) = gated(false, None, InnerGate::DriveOperation);
+    let (mut psu, log) = gated(false, None, InnerGate::DriveOperation);
 
     assert!(psu.disable().block_on_mock().is_ok());
 
@@ -272,7 +272,7 @@ fn disable_drops_the_lines_in_reverse_after_the_inner_supply() {
 
 #[test]
 fn disable_drops_the_lines_when_the_inner_supply_fails() {
-    let (psu, log) = gated(true, None, InnerGate::DriveOperation);
+    let (mut psu, log) = gated(true, None, InnerGate::DriveOperation);
 
     assert!(matches!(psu.disable().block_on_mock(), Err(Error::Timeout)));
 
@@ -281,7 +281,7 @@ fn disable_drops_the_lines_when_the_inner_supply_fails() {
 
 #[test]
 fn pins_only_disable_leaves_the_inner_supply_alone() {
-    let (psu, log) = gated(true, None, InnerGate::PinsOnly);
+    let (mut psu, log) = gated(true, None, InnerGate::PinsOnly);
 
     assert!(psu.disable().block_on_mock().is_ok());
 
@@ -290,7 +290,7 @@ fn pins_only_disable_leaves_the_inner_supply_alone() {
 
 #[test]
 fn every_other_call_reaches_the_inner_supply_unchanged() {
-    let (psu, log) = gated(false, None, InnerGate::DriveOperation);
+    let (mut psu, log) = gated(false, None, InnerGate::DriveOperation);
 
     assert_eq!(psu.set_voltage(LANDED).block_on_mock().ok(), Some(LANDED));
     assert_eq!(
@@ -313,7 +313,7 @@ fn every_other_call_reaches_the_inner_supply_unchanged() {
     );
     assert_eq!(psu.voltage_source(), VoltageSource::Feedback);
     assert!(psu.read_status().block_on_mock().is_ok());
-    assert_eq!(psu.model().block_on_mock().as_deref(), Some("fake"));
+    assert_eq!(psu.model().as_deref(), Some("fake"));
     assert!(psu.heartbeat().block_on_mock().is_ok());
 
     assert_eq!(

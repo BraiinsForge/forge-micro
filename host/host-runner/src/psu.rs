@@ -41,7 +41,7 @@ ubos_psu::psu!(BmmPsu, HostI2c);
 
 /// Returns `None` if the env var is unset/empty or the bus cannot be
 /// opened.
-pub fn open() -> Option<&'static PowerSupply<BoardPsu>> {
+pub fn open() -> Option<&'static mut PowerSupply<BoardPsu>> {
     let env_path = std::env::var(I2C_BUS_ENV);
     let path = env_path.as_deref().unwrap_or("/dev/i2c-0");
     if path.is_empty() {

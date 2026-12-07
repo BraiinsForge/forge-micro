@@ -32,7 +32,7 @@ use embedded_hal_async::i2c::{I2c, SevenBitAddress};
 
 #[cfg(test)]
 #[path = "tests/heartbeat.rs"]
-mod tests;
+pub(crate) mod tests;
 
 pub(crate) const REG_VIRTUAL_INPUT: u8 = 0x7a;
 pub(crate) const HEARTBEAT_HIGH_DURATION: Duration = Duration::from_millis(100);

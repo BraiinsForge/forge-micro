@@ -24,10 +24,6 @@
 //! between the two wraps its `PMBus` driver in [`GatedPsu`] instead of
 //! writing that sequencing by hand.
 
-use core::cell::RefCell;
-
-use embassy_sync::blocking_mutex::Mutex as BlockingMutex;
-use embassy_sync::blocking_mutex::raw::NoopRawMutex;
 use embassy_time::{Duration, Timer};
 use embedded_hal::digital::{InputPin, OutputPin};
 use ubos_core::units::{Power, Temperature, Voltage};
@@ -37,13 +33,6 @@ use crate::{Error, ModelString, PsuDriver, StatusFlags, StatusHold, VoltageSourc
 #[cfg(test)]
 #[path = "tests/gated.rs"]
 mod tests;
-
-/// One GPIO line reached through `&self`. `PsuDriver` methods take `&self`, but
-/// the pin traits take `&mut self`, so the pin sits in a `RefCell`. The
-/// `NoopRawMutex` wrapper excludes nothing; it is what lets the cell live
-/// in a `Sync` static, and the claim it rests on, every caller on one
-/// executor, is the board's to document where it builds the driver.
-type PinCell<P> = BlockingMutex<NoopRawMutex, RefCell<P>>;
 
 /// The power-good input of a supply that has none. It has no value, so a
 /// [`GatedPsu`] of it holds no pin.
@@ -86,8 +75,8 @@ pub enum InnerGate {
 /// own [`PsuDriver::enable`] and [`PsuDriver::disable`] are part of the sequence.
 pub struct GatedPsu<D, EN, PG, const N: usize> {
     inner: D,
-    enables: [PinCell<EN>; N],
-    power_good: Option<PinCell<PG>>,
+    enables: [EN; N],
+    power_good: Option<PG>,
     settle: Option<Duration>,
     inner_gate: InnerGate,
 }
@@ -110,8 +99,8 @@ where
     ) -> Self {
         Self {
             inner,
-            enables: enables.map(|pin| BlockingMutex::new(RefCell::new(pin))),
-            power_good: power_good.map(|pin| BlockingMutex::new(RefCell::new(pin))),
+            enables,
+            power_good,
             settle,
             inner_gate,
         }
@@ -119,11 +108,9 @@ where
 
     /// Drop the enable lines in reverse of the order `enable` raises them
     /// in, so the stage that came up last goes down first.
-    fn drop_lines(&self) {
-        for line in self.enables.iter().rev() {
-            line.lock(|pin| {
-                let _ = pin.borrow_mut().set_low();
-            });
+    fn drop_lines(&mut self) {
+        for line in self.enables.iter_mut().rev() {
+            let _ = line.set_low();
         }
     }
 }
@@ -136,7 +123,7 @@ where
 {
     type BusError = D::BusError;
 
-    async fn enable(&self) -> Result<(), Error<D::BusError>> {
+    async fn enable(&mut self) -> Result<(), Error<D::BusError>> {
         // A no-mutation read that also drives the inner device's lazy
         // init, so protection limits are programmed before any enable
         // line goes high.
@@ -144,10 +131,8 @@ where
         // The supervisor of a supply with a heartbeat sees a pulse before
         // any enable line goes high.
         self.inner.heartbeat().await?;
-        for line in &self.enables {
-            line.lock(|pin| {
-                let _ = pin.borrow_mut().set_high();
-            });
+        for line in &mut self.enables {
+            let _ = line.set_high();
         }
         // A supply that refused the on command is left as `disable` leaves
         // it, because the caller takes the error as a rail that is off. The
@@ -162,19 +147,18 @@ where
         if let Some(settle) = self.settle {
             Timer::after(settle).await;
         }
-        if let Some(power_good) = &self.power_good {
+        if let Some(power_good) = &mut self.power_good {
             // A read that fails is reported as low: the event is the
             // only thing this sample feeds, and a rail whose readiness
             // cannot be read deserves it.
-            let is_low = power_good.lock(|pin| pin.borrow_mut().is_low().unwrap_or(true));
-            if is_low {
+            if power_good.is_low().unwrap_or(true) {
                 crate::events::psu_power_good_low();
             }
         }
         Ok(())
     }
 
-    async fn disable(&self) -> Result<(), Error<D::BusError>> {
+    async fn disable(&mut self) -> Result<(), Error<D::BusError>> {
         let result = if self.inner_gate == InnerGate::DriveOperation {
             self.inner.disable().await
         } else {
@@ -184,27 +168,27 @@ where
         result
     }
 
-    async fn set_voltage(&self, voltage: Voltage) -> Result<Voltage, Error<D::BusError>> {
+    async fn set_voltage(&mut self, voltage: Voltage) -> Result<Voltage, Error<D::BusError>> {
         self.inner.set_voltage(voltage).await
     }
 
-    async fn read_input_power(&self) -> Result<Power, Error<D::BusError>> {
+    async fn read_input_power(&mut self) -> Result<Power, Error<D::BusError>> {
         self.inner.read_input_power().await
     }
 
-    async fn read_output_power(&self) -> Result<Power, Error<D::BusError>> {
+    async fn read_output_power(&mut self) -> Result<Power, Error<D::BusError>> {
         self.inner.read_output_power().await
     }
 
-    async fn read_output_voltage(&self) -> Result<Voltage, Error<D::BusError>> {
+    async fn read_output_voltage(&mut self) -> Result<Voltage, Error<D::BusError>> {
         self.inner.read_output_voltage().await
     }
 
-    async fn read_secondary_voltage(&self) -> Option<Result<Voltage, Error<D::BusError>>> {
+    async fn read_secondary_voltage(&mut self) -> Option<Result<Voltage, Error<D::BusError>>> {
         self.inner.read_secondary_voltage().await
     }
 
-    async fn read_temperature(&self) -> Option<Result<Temperature, Error<D::BusError>>> {
+    async fn read_temperature(&mut self) -> Option<Result<Temperature, Error<D::BusError>>> {
         self.inner.read_temperature().await
     }
 
@@ -212,7 +196,7 @@ where
         self.inner.voltage_source()
     }
 
-    async fn read_status(&self) -> Result<StatusFlags, Error<D::BusError>> {
+    async fn read_status(&mut self) -> Result<StatusFlags, Error<D::BusError>> {
         self.inner.read_status().await
     }
 
@@ -220,11 +204,11 @@ where
         self.inner.status_hold()
     }
 
-    async fn model(&self) -> Option<ModelString> {
-        self.inner.model().await
+    fn model(&self) -> Option<ModelString> {
+        self.inner.model()
     }
 
-    async fn heartbeat(&self) -> Result<(), Error<D::BusError>> {
+    async fn heartbeat(&mut self) -> Result<(), Error<D::BusError>> {
         self.inner.heartbeat().await
     }
 }

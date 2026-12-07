@@ -54,10 +54,10 @@ pub mod forge_axe;
 pub mod gated;
 mod heartbeat;
 mod ina230;
+mod init;
 mod pmbus;
 mod psu;
 mod sic45x;
-pub mod state;
 mod status;
 mod supply;
 mod tmp102;
@@ -70,8 +70,8 @@ pub use descriptor::{PsuBuilder, PsuDescriptor};
 pub use error::{CommandError, Error, PsuFailure};
 pub use forge_axe::{FAPS0001_PSU, ForgeAxePsu, ForgeAxePsuDriver};
 pub use gated::{GatedPsu, InnerGate, NoPin};
+pub use init::InitGate;
 pub use psu::{MODEL_LEN, ModelString, PsuDriver, StatusHold, VoltageSource};
-pub use state::{Device, RawMutex, Ready, Shared, State};
 pub use status::{FaultKind, StatusFlags};
 pub use supply::{
     COMMAND_GRACE, HEARTBEAT_TIMEOUT, Handle, POWER_STATS_INTERVAL, PowerSupply, PsuReading,

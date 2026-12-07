@@ -47,7 +47,7 @@ const CONFIG: ForgeAxePsuConfig = ForgeAxePsuConfig {
 
 /// The heartbeat pulse for `CONFIG`.
 fn pulse_transactions() -> [Transaction; 3] {
-    crate::state::test_support::pulse_transactions(CONFIG.heartbeat_address)
+    crate::heartbeat::tests::pulse_transactions(CONFIG.heartbeat_address)
 }
 
 /// The init wire sequence for `CONFIG`, mirroring
@@ -99,7 +99,7 @@ fn first_call_runs_init_then_the_operation() {
         vec![READ_POUT],
         vec![raw[0], raw[1]],
     ));
-    let (psu, mut bus) = make_handle(Mock::new(&transactions));
+    let (mut psu, mut bus) = make_handle(Mock::new(&transactions));
     let power = run(psu.read_output_power()).expect("read should succeed");
     assert_eq!(power.mw(), 50_000);
     let power = run(psu.read_output_power()).expect("read should succeed");
@@ -117,7 +117,7 @@ fn temperature_is_read_while_the_regulator_is_down() {
         vec![0x00],
         vec![0x19, 0x00],
     )];
-    let (psu, mut bus) = make_handle(Mock::new(&expectations));
+    let (mut psu, mut bus) = make_handle(Mock::new(&expectations));
     assert_eq!(
         run(psu.read_temperature()).map(Result::ok),
         Some(Some(Temperature::from_millicelsius(25_000)))
@@ -136,7 +136,7 @@ fn heartbeat_pulses_only_an_initialized_supply() {
         vec![raw[0], raw[1]],
     ));
     transactions.extend(pulse_transactions());
-    let (psu, mut bus) = make_handle(Mock::new(&transactions));
+    let (mut psu, mut bus) = make_handle(Mock::new(&transactions));
     // Before init the heartbeat reaches no register.
     run(psu.heartbeat()).expect("heartbeat should succeed");
     run(psu.read_output_power()).expect("read should succeed");
@@ -167,7 +167,7 @@ rusty_fork_test! {
         ]);
         let (inner, mut bus) = make_handle(Mock::new(&transactions));
         let mut pwr_en = Pin::new(&[]);
-        let psu = GatedPsu::new(
+        let mut psu = GatedPsu::new(
             inner,
             [pwr_en.clone()],
             None::<Pin>,
@@ -187,7 +187,7 @@ rusty_fork_test! {
 
 #[test]
 fn voltage_source_is_the_supply_and_there_is_no_second_one() {
-    let (psu, mut bus) = make_handle(Mock::new(&[]));
+    let (mut psu, mut bus) = make_handle(Mock::new(&[]));
     assert_eq!(psu.voltage_source(), crate::VoltageSource::Psu);
     assert!(run(psu.read_secondary_voltage()).is_none());
     bus.done();

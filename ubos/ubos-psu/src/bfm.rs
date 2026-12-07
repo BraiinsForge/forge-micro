@@ -22,7 +22,6 @@
 //! output monitor.
 
 use core::fmt::Write as _;
-use core::marker::PhantomData;
 use core::range::RangeInclusive;
 
 use embedded_hal::digital::OutputPin;
@@ -30,8 +29,8 @@ use embedded_hal_async::i2c::{I2c, SevenBitAddress};
 use ubos_core::units::{Current, Power, Temperature, Voltage};
 
 use crate::gated::{GatedPsu, InnerGate, NoPin};
+use crate::init::InitGate;
 use crate::sic45x::{LoopScale, Sic45xConfig};
-use crate::state::{Device, Shared};
 use crate::{
     Error, ModelString, PsuBuilder, PsuDescriptor, PsuDriver, VoltageSource, ina230, sic45x,
 };
@@ -138,91 +137,91 @@ impl BfmPsuConfig {
     };
 }
 
-/// The BFM power stage as a [`Device`]. A marker type: it names the bus
-/// and the config the guarded state is built from, and carries the init
-/// sequence. Nothing constructs it.
-struct BfmDevice<I>(PhantomData<I>);
-
-impl<I: I2c> Device for BfmDevice<I> {
-    type Bus = I;
-    type Config = BfmPsuConfig;
-    type BusError = I::Error;
-
-    /// Initialization sequence for the BFM power stage: INA230 monitor,
-    /// then the `SIC45x` converter.
-    async fn init(
-        i2c: &mut I,
-        config: &mut BfmPsuConfig,
-    ) -> Result<Option<ModelString>, Error<I::Error>> {
-        // The INA230's VS pin is powered from the SIC output rail, so
-        // during init it sits below its ~2.7 V operating voltage and
-        // this probe is expected to fail. A failure here does not block
-        // init: the stage is not faulty, just not yet powered.
-        if ina230::init(
-            i2c,
-            config.ina_address,
-            config.ina_max_current,
-            config.ina_shunt_microohm,
-        )
-        .await
-        .is_err()
-        {
-            ubos_logging::warn!("BFM INA230 init failed (rail not up yet?)");
-        }
-
-        sic45x::init(i2c, &config.sic).await?;
-        // IC_DEVICE_ID's NVM default is 0x0000 and catalog parts may
-        // ship unprogrammed, so only a real value is reported; a read
-        // failure leaves the model null without affecting the init
-        // outcome.
-        let mut model = ModelString::new();
-        let identified = sic45x::read_device_id(i2c, config.sic.address)
-            .await
-            .filter(|&id| id != 0x0000 && id != 0xFFFF)
-            .is_some_and(|id| write!(model, "SIC450 id={id:#06x}").is_ok());
-        Ok(identified.then_some(model))
-    }
-}
-
-/// The lock and the guarded state of a
-/// [`BfmPsuDriver`], which owns it.
-type BfmShared<I> = Shared<BfmDevice<I>>;
-
 /// The driver of the BFM PSU, over the bus it reaches the power stage by.
 pub struct BfmPsuDriver<I: I2c + 'static> {
-    shared: BfmShared<I>,
+    i2c: I,
+    config: BfmPsuConfig,
+    init: InitGate,
+    /// The model that the init identified, or `None` before a successful
+    /// init and for a part that names none.
+    model: Option<ModelString>,
 }
 
 impl<I: I2c + 'static> BfmPsuDriver<I> {
     fn new(i2c: I, config: BfmPsuConfig) -> Self {
         Self {
-            shared: BfmShared::new(i2c, config),
+            i2c,
+            config,
+            init: InitGate::new(),
+            model: None,
         }
+    }
+
+    /// Bring the power stage up on the first call: the INA230 monitor,
+    /// then the `SIC45x` converter.
+    async fn ready(&mut self) -> Result<(), Error<I::Error>> {
+        let Self {
+            i2c,
+            config,
+            init,
+            model,
+        } = self;
+        init.ensure(async {
+            // The INA230's VS pin is powered from the SIC output rail, so
+            // during init it sits below its ~2.7 V operating voltage and
+            // this probe is expected to fail. A failure here does not block
+            // init: the stage is not faulty, just not yet powered.
+            if ina230::init(
+                i2c,
+                config.ina_address,
+                config.ina_max_current,
+                config.ina_shunt_microohm,
+            )
+            .await
+            .is_err()
+            {
+                ubos_logging::warn!("BFM INA230 init failed (rail not up yet?)");
+            }
+
+            sic45x::init(i2c, &config.sic).await?;
+            // IC_DEVICE_ID's NVM default is 0x0000 and catalog parts may
+            // ship unprogrammed, so only a real value is reported; a read
+            // failure leaves the model null without affecting the init
+            // outcome.
+            let mut name = ModelString::new();
+            let identified = sic45x::read_device_id(i2c, config.sic.address)
+                .await
+                .filter(|&id| id != 0x0000 && id != 0xFFFF)
+                .is_some_and(|id| write!(name, "SIC450 id={id:#06x}").is_ok());
+            *model = identified.then_some(name);
+            Ok(())
+        })
+        .await
     }
 }
 
 impl<I: I2c + 'static> PsuDriver for BfmPsuDriver<I> {
     type BusError = I::Error;
 
-    async fn enable(&self) -> Result<(), Error<I::Error>> {
-        let mut psu = self.shared.acquire().await?;
-        let (i2c, config) = psu.split();
+    async fn enable(&mut self) -> Result<(), Error<I::Error>> {
+        self.ready().await?;
+        let Self { i2c, config, .. } = self;
         sic45x::enable(i2c, &config.sic).await
     }
 
-    async fn disable(&self) -> Result<(), Error<I::Error>> {
-        let mut psu = self.shared.acquire().await?;
-        let (i2c, config) = psu.split();
+    async fn disable(&mut self) -> Result<(), Error<I::Error>> {
+        self.ready().await?;
+        let Self { i2c, config, .. } = self;
         sic45x::disable(i2c, &config.sic).await
     }
 
-    async fn set_voltage(&self, voltage: Voltage) -> Result<Voltage, Error<I::Error>> {
-        let mut psu = self.shared.acquire().await?;
-        let (i2c, config) = psu.split();
+    async fn set_voltage(&mut self, voltage: Voltage) -> Result<Voltage, Error<I::Error>> {
+        self.ready().await?;
+        let Self { i2c, config, .. } = self;
         sic45x::set_voltage(i2c, &config.sic, voltage).await
     }
 
-    async fn read_input_power(&self) -> Result<Power, Error<I::Error>> {
+    async fn read_input_power(&mut self) -> Result<Power, Error<I::Error>> {
         // This stage has no input-side power monitor: the only sensor,
         // INA230, sits on the output rail and is reported by
         // read_output_power. Report zero so callers leave input blank
@@ -230,37 +229,35 @@ impl<I: I2c + 'static> PsuDriver for BfmPsuDriver<I> {
         Ok(Power::from_mw(0))
     }
 
-    async fn read_output_power(&self) -> Result<Power, Error<I::Error>> {
+    async fn read_output_power(&mut self) -> Result<Power, Error<I::Error>> {
         // The INA230 measures the output (chip) rail directly and is the
         // accurate figure. The SIC's own READ_POUT is less accurate and
         // intentionally not reported.
-        let mut psu = self.shared.acquire().await?;
-        let (i2c, config) = psu.split();
+        self.ready().await?;
+        let Self { i2c, config, .. } = self;
         ina230::read_power(i2c, config.ina_address, config.ina_max_current)
             .await
             .map_err(Error::Bus)
     }
 
-    async fn read_output_voltage(&self) -> Result<Voltage, Error<I::Error>> {
+    async fn read_output_voltage(&mut self) -> Result<Voltage, Error<I::Error>> {
         // See `sic45x::read_vout` for why this reads the SIC rather
         // than the INA230.
-        let mut psu = self.shared.acquire().await?;
-        let (i2c, config) = psu.split();
+        self.ready().await?;
+        let Self { i2c, config, .. } = self;
         sic45x::read_vout(i2c, &config.sic).await
     }
 
-    async fn read_secondary_voltage(&self) -> Option<Result<Voltage, Error<I::Error>>> {
+    async fn read_secondary_voltage(&mut self) -> Option<Result<Voltage, Error<I::Error>>> {
         // Cross-checks the SIC's READ_VOUT against the INA230's bus
         // voltage on the same rail. The INA is powered from that rail, so
         // this errors until it comes up and the caller drops the series
         // for that tick.
-        let mut psu = match self.shared.acquire().await {
-            Ok(psu) => psu,
-            Err(error) => return Some(Err(error)),
-        };
-        let (i2c, config) = psu.split();
+        if let Err(error) = self.ready().await {
+            return Some(Err(error));
+        }
         Some(
-            ina230::read_bus_voltage(i2c, config.ina_address)
+            ina230::read_bus_voltage(&mut self.i2c, self.config.ina_address)
                 .await
                 .map_err(Error::Bus),
         )
@@ -270,13 +267,13 @@ impl<I: I2c + 'static> PsuDriver for BfmPsuDriver<I> {
         VoltageSource::Psu
     }
 
-    async fn read_status(&self) -> Result<crate::StatusFlags, Error<I::Error>> {
-        let mut psu = self.shared.acquire().await?;
-        let (i2c, config) = psu.split();
+    async fn read_status(&mut self) -> Result<crate::StatusFlags, Error<I::Error>> {
+        self.ready().await?;
+        let Self { i2c, config, .. } = self;
         sic45x::read_status(i2c, &config.sic).await
     }
 
-    async fn model(&self) -> Option<ModelString> {
-        self.shared.model().await
+    fn model(&self) -> Option<ModelString> {
+        self.model.clone()
     }
 }

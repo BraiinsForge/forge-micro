@@ -329,10 +329,11 @@ impl Handle {
 /// A board's PSU: the driver that the PSU task calls for the commands of
 /// the [`Handle`]. The set voltage and the model are recorded where the
 /// driver answers rather than by each caller.
-pub struct PowerSupply<P: 'static> {
-    driver: &'static P,
+pub struct PowerSupply<P> {
+    driver: P,
     /// How often the supply needs its heartbeat, from its descriptor.
     heartbeat_period: Option<embassy_time::Duration>,
+    seen: Seen,
 }
 
 /// What a poll measured when its two power reads and its voltage read
@@ -344,10 +345,10 @@ struct Sample {
     output_voltage: Voltage,
 }
 
-/// What one poll or one pulse hands the next.
-struct Poll {
-    /// Where the temperature of the supply goes when a poll reads it.
-    thermal: ubos_thermal::Handle,
+/// What the PSU task has seen of its supply, which each poll and each
+/// pulse reads and records. It names no driver, so one copy of its code
+/// serves every board.
+struct Seen {
     /// The last fully successful sample, republished with a fault flag
     /// when a later poll fails.
     last_known: Option<Sample>,
@@ -375,10 +376,12 @@ impl<P: PsuDriver> PowerSupply<P> {
     /// A supply over `driver`, which `descriptor` describes. The first
     /// call into the driver comes from [`PowerSupply::run`].
     #[must_use]
-    pub const fn new<B>(driver: &'static P, descriptor: &PsuDescriptor<B>) -> Self {
+    pub fn new<B>(driver: P, descriptor: &PsuDescriptor<B>) -> Self {
+        let seen = Seen::new(driver.status_hold());
         Self {
             driver,
             heartbeat_period: descriptor.heartbeat_period,
+            seen,
         }
     }
 
@@ -393,19 +396,9 @@ impl<P: PsuDriver> PowerSupply<P> {
     /// rail cut waits that long at most. A heartbeat has
     /// [`HEARTBEAT_TIMEOUT`] instead, because a pulse cut short is a missed
     /// one.
-    pub async fn run(&self, _runner: &mut Runner, thermal: ubos_thermal::Handle) -> ! {
+    pub async fn run(&mut self, _runner: &mut Runner, thermal: ubos_thermal::Handle) -> ! {
         let mut ticker = embassy_time::Ticker::every(POWER_STATS_INTERVAL);
         let mut heartbeat = self.heartbeat_period.map(embassy_time::Ticker::every);
-        let mut poll = Poll {
-            thermal,
-            last_known: None,
-            status: StatusFlags::default(),
-            status_hold: self.driver.status_hold(),
-            failed_status_reads: 0,
-            failed_temperature_reads: 0,
-            heartbeat_lost: false,
-            model_settled: false,
-        };
         // Set while a poll that stopped for a command has still to run.
         let mut poll_due = false;
         loop {
@@ -435,15 +428,17 @@ impl<P: PsuDriver> PowerSupply<P> {
                     // a poll held past several intervals is followed by
                     // one and not by one for each interval it missed.
                     ticker.reset();
-                    poll_due = self.poll(&mut poll).await.is_none();
+                    poll_due = self.poll(thermal).await.is_none();
                 }
                 Either3::Second(()) => {
                     let pulse = self.driver.heartbeat();
                     match embassy_time::with_timeout(HEARTBEAT_TIMEOUT, pulse).await {
-                        Ok(Ok(())) => poll.record_heartbeat(None),
-                        Ok(Err(error)) => poll.record_heartbeat(Some(PsuFailure::from(&error))),
+                        Ok(Ok(())) => self.seen.record_heartbeat(None),
+                        Ok(Err(error)) => {
+                            self.seen.record_heartbeat(Some(PsuFailure::from(&error)));
+                        }
                         Err(embassy_time::TimeoutError) => {
-                            poll.record_heartbeat(Some(PsuFailure::Timeout));
+                            self.seen.record_heartbeat(Some(PsuFailure::Timeout));
                         }
                     }
                 }
@@ -458,11 +453,11 @@ impl<P: PsuDriver> PowerSupply<P> {
     /// command queues behind a running one only once the caller of the
     /// running one was dropped, so a command dropped as stuck has nobody
     /// to answer.
-    async fn answer(&self, (seq, command): (u32, Command)) {
+    async fn answer(&mut self, (seq, command): (u32, Command)) {
         if seq != STATE.awaited.load(Ordering::SeqCst) {
             return;
         }
-        let Some(reply) = self.finish(self.execute(command)).await else {
+        let Some(reply) = finish(self.execute(command)).await else {
             // A call dropped as stuck may have reached the supply, so the
             // rail is no longer known to be where the last command set it.
             STATE.setpoint.sender().clear();
@@ -472,7 +467,7 @@ impl<P: PsuDriver> PowerSupply<P> {
     }
 
     /// Carry out one command on the driver and record what it changed.
-    async fn execute(&self, command: Command) -> Result<(), CommandError> {
+    async fn execute(&mut self, command: Command) -> Result<(), CommandError> {
         match command {
             Command::Enable => {
                 // Recorded before the call, so a rail that a failed or
@@ -497,26 +492,6 @@ impl<P: PsuDriver> PowerSupply<P> {
         }
     }
 
-    /// Run one driver call of a poll, or answer `None` and leave the call
-    /// unstarted when a command is queued.
-    async fn step<T>(&self, call: impl Future<Output = T>) -> Option<T> {
-        if !STATE.commands.is_empty() {
-            return None;
-        }
-        self.finish(call).await
-    }
-
-    /// Run a driver call to its end. Once a command queues behind it the
-    /// call has [`COMMAND_GRACE`] left, and `None` answers for a call
-    /// dropped at the end of it.
-    async fn finish<T>(&self, call: impl Future<Output = T>) -> Option<T> {
-        let mut call = pin!(call);
-        match select(call.as_mut(), STATE.commands.ready_to_receive()).await {
-            Either::First(output) => Some(output),
-            Either::Second(()) => embassy_time::with_timeout(COMMAND_GRACE, call).await.ok(),
-        }
-    }
-
     /// One poll: read the temperature, the power, the voltage and the
     /// status, push their gauges, and publish a [`PsuReading`]. Answers
     /// `None` when it stopped for a queued command. A gauge is dropped
@@ -531,23 +506,23 @@ impl<P: PsuDriver> PowerSupply<P> {
     /// again publishes once. The status read is the last call, because a
     /// supply can clear its status on read, and a poll that stopped behind
     /// it would lose the flags it read.
-    async fn poll(&self, poll: &mut Poll) -> Option<()> {
-        let temperature = self.step(self.driver.read_temperature()).await?;
-        let input = self.step(self.driver.read_input_power()).await?;
-        let output = self.step(self.driver.read_output_power()).await?;
-        let voltage = self.step(self.driver.read_output_voltage()).await?;
-        let secondary = self.step(self.driver.read_secondary_voltage()).await?;
+    async fn poll(&mut self, thermal: ubos_thermal::Handle) -> Option<()> {
+        let temperature = step(self.driver.read_temperature()).await?;
+        let input = step(self.driver.read_input_power()).await?;
+        let output = step(self.driver.read_output_power()).await?;
+        let voltage = step(self.driver.read_output_voltage()).await?;
+        let secondary = step(self.driver.read_secondary_voltage()).await?;
         // A read that succeeded ran the driver's init, which is where it
         // identifies its part, so its answer on such a poll is final.
-        if !poll.model_settled {
+        if !self.seen.model_settled {
             let initialized = input.is_ok() || output.is_ok() || voltage.is_ok();
-            let model = self.step(self.driver.model()).await?;
-            poll.model_settled = initialized || model.is_some();
+            let model = self.driver.model();
+            self.seen.model_settled = initialized || model.is_some();
             if let Some(model) = model {
                 STATE.model.sender().send(model);
             }
         }
-        let status = self.step(self.driver.read_status()).await?;
+        let status = step(self.driver.read_status()).await?;
 
         publish_power(&input, &output);
         publish_voltage(&voltage, self.driver.voltage_source(), secondary);
@@ -559,14 +534,47 @@ impl<P: PsuDriver> PowerSupply<P> {
             }),
             _ => None,
         };
-        poll.record_temperature(temperature);
-        poll.publish_reading(sample);
-        poll.record_status(status);
+        self.seen.record_temperature(thermal, temperature);
+        self.seen.publish_reading(sample);
+        self.seen.record_status(status);
         Some(())
     }
 }
 
-impl Poll {
+/// Run one driver call of a poll, or answer `None` and leave the call
+/// unstarted when a command is queued.
+async fn step<T>(call: impl Future<Output = T>) -> Option<T> {
+    if !STATE.commands.is_empty() {
+        return None;
+    }
+    finish(call).await
+}
+
+/// Run a driver call to its end. Once a command queues behind it the
+/// call has [`COMMAND_GRACE`] left, and `None` answers for a call
+/// dropped at the end of it.
+async fn finish<T>(call: impl Future<Output = T>) -> Option<T> {
+    let mut call = pin!(call);
+    match select(call.as_mut(), STATE.commands.ready_to_receive()).await {
+        Either::First(output) => Some(output),
+        Either::Second(()) => embassy_time::with_timeout(COMMAND_GRACE, call).await.ok(),
+    }
+}
+
+impl Seen {
+    /// The record of a supply that no call has reached yet.
+    fn new(status_hold: StatusHold) -> Self {
+        Self {
+            last_known: None,
+            status: StatusFlags::default(),
+            status_hold,
+            failed_status_reads: 0,
+            failed_temperature_reads: 0,
+            heartbeat_lost: false,
+            model_settled: false,
+        }
+    }
+
     /// Publish the reading of a poll from its `sample`. A poll with a
     /// failed read has no sample and republishes the last good one with
     /// the fault flag, so a consumer keeps a stable reading beside the
@@ -597,6 +605,7 @@ impl Poll {
     /// answers `None`, which records nothing.
     fn record_temperature<E: embedded_hal_async::i2c::Error>(
         &mut self,
+        thermal: ubos_thermal::Handle,
         temperature: Option<Result<Temperature, Error<E>>>,
     ) {
         let Some(temperature) = temperature else {
@@ -608,7 +617,7 @@ impl Poll {
                     crate::events::psu_temperature_restored();
                 }
                 self.failed_temperature_reads = 0;
-                self.thermal.submit(Reading {
+                thermal.submit(Reading {
                     source: TempSource::Psu,
                     value,
                 });
@@ -794,7 +803,7 @@ fn publish_measured_voltage(voltage: Voltage, source: VoltageSource) {
 }
 
 /// The whole of a firmware's `psu` module: the `'static` storage of the
-/// driver and of the [`PowerSupply`] over it, `init`, and the PSU task.
+/// [`PowerSupply`], which owns its driver, `init`, and the PSU task.
 ///
 /// Takes the type of the builder that the PSU descriptor of the machine
 /// holds, and the type of what the firmware hands that builder. A
@@ -806,7 +815,6 @@ macro_rules! psu {
         /// The driver that the builder of this machine's PSU builds.
         pub type BoardPsu = <$builder as $crate::PsuBuilder<$io>>::Driver;
 
-        static DRIVER: static_cell::StaticCell<BoardPsu> = static_cell::StaticCell::new();
         static PSU: static_cell::StaticCell<$crate::PowerSupply<BoardPsu>> =
             static_cell::StaticCell::new();
 
@@ -816,12 +824,8 @@ macro_rules! psu {
         pub fn init(
             descriptor: &$crate::PsuDescriptor<$builder>,
             io: $io,
-        ) -> &'static $crate::PowerSupply<BoardPsu> {
-            let driver: &'static BoardPsu = DRIVER.init($crate::PsuBuilder::build(
-                descriptor.builder,
-                descriptor,
-                io,
-            ));
+        ) -> &'static mut $crate::PowerSupply<BoardPsu> {
+            let driver = $crate::PsuBuilder::build(descriptor.builder, descriptor, io);
             PSU.init($crate::PowerSupply::new(driver, descriptor))
         }
 
@@ -836,7 +840,7 @@ macro_rules! psu_task {
     ($psu:ty) => {
         #[embassy_executor::task]
         pub async fn psu_task(
-            psu: &'static ubos_psu::PowerSupply<$psu>,
+            psu: &'static mut ubos_psu::PowerSupply<$psu>,
             mut runner: ubos_psu::Runner,
             thermal: ubos_thermal::Handle,
         ) -> ! {

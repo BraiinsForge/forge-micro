@@ -19,23 +19,19 @@
 
 //! `BmmPsuDriver` handle and `PsuDriver` trait impl.
 
-use core::cell::Cell;
-use core::marker::PhantomData;
 use core::range::RangeInclusive;
 
-use embassy_sync::blocking_mutex::Mutex as BlockingMutex;
 use embassy_time::Duration;
 use embedded_hal_async::i2c::{I2c, SevenBitAddress};
-use portable_atomic::{AtomicBool, Ordering};
 use ubos_logging::info;
 
 use ubos_core::units::{Current, Power, Voltage};
 
-use crate::state::{Device, RawMutex, Shared};
+use crate::init::InitGate;
 use crate::tps6287x::{SoftStartRampTime, Tps6287xConfig, VoltageRampSpeed, VoltageRange};
 use crate::{
-    Error, ModelString, PsuBuilder, PsuDescriptor, PsuDriver, StatusFlags, StatusHold,
-    VoltageSource, heartbeat, ina230, tps6287x,
+    Error, PsuBuilder, PsuDescriptor, PsuDriver, StatusFlags, StatusHold, VoltageSource, heartbeat,
+    ina230, tps6287x,
 };
 
 #[cfg(test)]
@@ -112,83 +108,74 @@ struct BmmPsuConfig {
     ina_output_shunt_microohm: u32,
 }
 
-/// The BMM power stage as a [`Device`]. A marker type: it names the bus
-/// and the config the guarded state is built from, and carries the init
-/// sequence. Nothing constructs it.
-struct BmmDevice<I>(PhantomData<I>);
-
-impl<I: I2c> Device for BmmDevice<I> {
-    type Bus = I;
-    type Config = BmmPsuConfig;
-    type BusError = I::Error;
-
-    /// Initialization sequence for the BMM power stage: both INA230
-    /// monitors and the `TPS6287x` converter.
-    async fn init(
-        i2c: &mut I,
-        config: &mut BmmPsuConfig,
-    ) -> Result<Option<ModelString>, Error<I::Error>> {
-        ina230::init(
-            i2c,
-            config.ina_input_address,
-            config.ina_input_max_current,
-            config.ina_input_shunt_microohm,
-        )
-        .await
-        .map_err(Error::Bus)?;
-        ina230::init(
-            i2c,
-            config.ina_output_address,
-            config.ina_output_max_current,
-            config.ina_output_shunt_microohm,
-        )
-        .await
-        .map_err(Error::Bus)?;
-        tps6287x::init(i2c, &config.dcdc).await?;
-        Ok(None)
-    }
-}
-
-/// The lock and the guarded state of a
-/// [`BmmPsuDriver`], which owns it.
-type BmmShared<I> = Shared<BmmDevice<I>>;
-
 /// The driver of the BMM PSU, over the bus it reaches the power stage by.
 pub struct BmmPsuDriver<I: I2c + 'static> {
-    shared: BmmShared<I>,
+    i2c: I,
+    config: BmmPsuConfig,
+    init: InitGate,
     /// The fault flags a disable read off the converter before it stopped
     /// it, kept until the next status read reports them. The STATUS
     /// register clears on read, so they exist nowhere else by then.
-    latched: BlockingMutex<RawMutex, Cell<StatusFlags>>,
+    latched: StatusFlags,
     /// Set once an enable has run to its end, where it clears the
     /// undervoltage the soft-start ramp latches, and cleared by a disable.
     /// A disable reads the flags as faults only while this is set, because
     /// an enable dropped during the ramp leaves that undervoltage behind.
-    ramped: AtomicBool,
+    ramped: bool,
 }
 
 impl<I: I2c + 'static> BmmPsuDriver<I> {
     fn new(i2c: I, config: BmmPsuConfig) -> Self {
         Self {
-            shared: BmmShared::new(i2c, config),
-            latched: BlockingMutex::new(Cell::new(StatusFlags::default())),
-            ramped: AtomicBool::new(false),
+            i2c,
+            config,
+            init: InitGate::new(),
+            latched: StatusFlags::default(),
+            ramped: false,
         }
+    }
+
+    /// Bring the power stage up on the first call: both INA230 monitors
+    /// and the `TPS6287x` converter.
+    async fn ready(&mut self) -> Result<(), Error<I::Error>> {
+        let Self {
+            i2c, config, init, ..
+        } = self;
+        init.ensure(async {
+            ina230::init(
+                i2c,
+                config.ina_input_address,
+                config.ina_input_max_current,
+                config.ina_input_shunt_microohm,
+            )
+            .await
+            .map_err(Error::Bus)?;
+            ina230::init(
+                i2c,
+                config.ina_output_address,
+                config.ina_output_max_current,
+                config.ina_output_shunt_microohm,
+            )
+            .await
+            .map_err(Error::Bus)?;
+            tps6287x::init(i2c, &config.dcdc).await
+        })
+        .await
     }
 }
 
 impl<I: I2c + 'static> PsuDriver for BmmPsuDriver<I> {
     type BusError = I::Error;
 
-    async fn enable(&self) -> Result<(), Error<I::Error>> {
-        let mut psu = self.shared.acquire().await?;
-        let (i2c, config) = psu.split();
+    async fn enable(&mut self) -> Result<(), Error<I::Error>> {
+        self.ready().await?;
+        let Self { i2c, config, .. } = self;
         // The supervisor sees a pulse before the converter starts switching.
         heartbeat::pulse(i2c, config.heartbeat_address)
             .await
             .map_err(Error::Bus)?;
         tps6287x::enable(i2c, &config.dcdc).await?;
-        self.ramped.store(true, Ordering::SeqCst);
+        self.ramped = true;
         Ok(())
     }
 
@@ -199,36 +186,35 @@ impl<I: I2c + 'static> PsuDriver for BmmPsuDriver<I> {
     /// that latched just before a rail cut is read here and reported by
     /// the next status read. A read that fails is dropped, so the cut goes
     /// ahead.
-    async fn disable(&self) -> Result<(), Error<I::Error>> {
-        let mut psu = self.shared.acquire().await?;
-        let (i2c, config) = psu.split();
-        if self.ramped.swap(false, Ordering::SeqCst)
+    async fn disable(&mut self) -> Result<(), Error<I::Error>> {
+        self.ready().await?;
+        let Self { i2c, config, .. } = self;
+        if core::mem::take(&mut self.ramped)
             && let Ok(true) = tps6287x::is_switching(i2c, &config.dcdc).await
             && let Ok(flags) = tps6287x::read_status(i2c, &config.dcdc).await
         {
-            self.latched
-                .lock(|latched| latched.set(latched.get().union(flags)));
+            self.latched = self.latched.union(flags);
         }
         tps6287x::disable(i2c, &config.dcdc).await
     }
 
-    async fn set_voltage(&self, voltage: Voltage) -> Result<Voltage, Error<I::Error>> {
-        let mut psu = self.shared.acquire().await?;
-        let (i2c, config) = psu.split();
+    async fn set_voltage(&mut self, voltage: Voltage) -> Result<Voltage, Error<I::Error>> {
+        self.ready().await?;
+        let Self { i2c, config, .. } = self;
         tps6287x::set_voltage(i2c, &config.dcdc, voltage).await
     }
 
-    async fn read_input_power(&self) -> Result<Power, Error<I::Error>> {
-        let mut psu = self.shared.acquire().await?;
-        let (i2c, config) = psu.split();
+    async fn read_input_power(&mut self) -> Result<Power, Error<I::Error>> {
+        self.ready().await?;
+        let Self { i2c, config, .. } = self;
         ina230::read_power(i2c, config.ina_input_address, config.ina_input_max_current)
             .await
             .map_err(Error::Bus)
     }
 
-    async fn read_output_power(&self) -> Result<Power, Error<I::Error>> {
-        let mut psu = self.shared.acquire().await?;
-        let (i2c, config) = psu.split();
+    async fn read_output_power(&mut self) -> Result<Power, Error<I::Error>> {
+        self.ready().await?;
+        let Self { i2c, config, .. } = self;
         ina230::read_power(
             i2c,
             config.ina_output_address,
@@ -238,9 +224,9 @@ impl<I: I2c + 'static> PsuDriver for BmmPsuDriver<I> {
         .map_err(Error::Bus)
     }
 
-    async fn read_output_voltage(&self) -> Result<Voltage, Error<I::Error>> {
-        let mut psu = self.shared.acquire().await?;
-        let (i2c, config) = psu.split();
+    async fn read_output_voltage(&mut self) -> Result<Voltage, Error<I::Error>> {
+        self.ready().await?;
+        let Self { i2c, config, .. } = self;
         ina230::read_bus_voltage(i2c, config.ina_output_address)
             .await
             .map_err(Error::Bus)
@@ -256,13 +242,13 @@ impl<I: I2c + 'static> PsuDriver for BmmPsuDriver<I> {
     ///
     /// A stopped converter holds no voltage and reports that as
     /// undervoltage, so the flag is a fault only while the rail is on.
-    async fn read_status(&self) -> Result<crate::StatusFlags, Error<I::Error>> {
-        let mut psu = self.shared.acquire().await?;
-        let (i2c, config) = psu.split();
+    async fn read_status(&mut self) -> Result<crate::StatusFlags, Error<I::Error>> {
+        self.ready().await?;
+        let Self { i2c, config, .. } = self;
         let switching = tps6287x::is_switching(i2c, &config.dcdc).await?;
         let mut flags = tps6287x::read_status(i2c, &config.dcdc).await?;
         flags.undervoltage &= switching;
-        Ok(flags.union(self.latched.lock(Cell::take)))
+        Ok(flags.union(core::mem::take(&mut self.latched)))
     }
 
     /// The STATUS register clears on read, and a converter that a fault
@@ -273,16 +259,14 @@ impl<I: I2c + 'static> PsuDriver for BmmPsuDriver<I> {
 
     /// Send a heartbeat to the `SLG46826G` if init has succeeded.
     ///
-    /// A heartbeat keeps a running device alive, so it takes the lock
-    /// through [`Shared::initialized`] and never brings the device up
-    /// itself.
-    async fn heartbeat(&self) -> Result<(), Error<I::Error>> {
-        let Some(mut psu) = self.shared.initialized().await else {
+    /// A heartbeat keeps a running device alive, so it never brings the
+    /// device up itself.
+    async fn heartbeat(&mut self) -> Result<(), Error<I::Error>> {
+        if !self.init.is_initialized() {
             return Ok(());
-        };
-        let (i2c, config) = psu.split();
+        }
         info!("sending the heartbeat");
-        heartbeat::pulse(i2c, config.heartbeat_address)
+        heartbeat::pulse(&mut self.i2c, self.config.heartbeat_address)
             .await
             .map_err(Error::Bus)
     }

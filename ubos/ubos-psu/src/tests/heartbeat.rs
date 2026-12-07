@@ -25,15 +25,19 @@ fn run<F: core::future::Future>(future: F) -> F::Output {
     future.block_on_mock()
 }
 
-#[test]
-fn pulse_goes_low_then_high_then_low() {
-    let address = 0x08;
-    let expectations = [
+/// The heartbeat pulse that `pulse` writes to `address`.
+pub(crate) fn pulse_transactions(address: SevenBitAddress) -> [Transaction; 3] {
+    [
         Transaction::write(address, vec![REG_VIRTUAL_INPUT, 0x00]),
         Transaction::write(address, vec![REG_VIRTUAL_INPUT, 0x01]),
         Transaction::write(address, vec![REG_VIRTUAL_INPUT, 0x00]),
-    ];
-    let mut bus = Mock::new(&expectations);
+    ]
+}
+
+#[test]
+fn pulse_goes_low_then_high_then_low() {
+    let address = 0x08;
+    let mut bus = Mock::new(&pulse_transactions(address));
     run(pulse(&mut bus, address)).expect("BUG: pulse failed");
     bus.done();
 }

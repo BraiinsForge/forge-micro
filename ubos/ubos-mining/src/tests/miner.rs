@@ -780,10 +780,10 @@ struct TestPsu {
     disable_fails: bool,
 }
 
-impl PsuDriver for TestPsu {
+impl PsuDriver for &TestPsu {
     type BusError = Infallible;
 
-    async fn enable(&self) -> Result<(), PsuError<Infallible>> {
+    async fn enable(&mut self) -> Result<(), PsuError<Infallible>> {
         self.log.lock(|log| {
             log.borrow_mut()
                 .push(Write::Enable)
@@ -791,7 +791,7 @@ impl PsuDriver for TestPsu {
         });
         Ok(())
     }
-    async fn disable(&self) -> Result<(), PsuError<Infallible>> {
+    async fn disable(&mut self) -> Result<(), PsuError<Infallible>> {
         self.log.lock(|log| {
             log.borrow_mut()
                 .push(Write::Disable)
@@ -803,7 +803,7 @@ impl PsuDriver for TestPsu {
             Ok(())
         }
     }
-    async fn set_voltage(&self, voltage: Voltage) -> Result<Voltage, PsuError<Infallible>> {
+    async fn set_voltage(&mut self, voltage: Voltage) -> Result<Voltage, PsuError<Infallible>> {
         self.log.lock(|log| {
             log.borrow_mut()
                 .push(Write::Voltage(voltage))
@@ -835,26 +835,26 @@ impl PsuDriver for TestPsu {
         }
         Ok(voltage)
     }
-    async fn read_input_power(&self) -> Result<Power, PsuError<Infallible>> {
+    async fn read_input_power(&mut self) -> Result<Power, PsuError<Infallible>> {
         Ok(Power::from_mw(0))
     }
-    async fn read_output_power(&self) -> Result<Power, PsuError<Infallible>> {
+    async fn read_output_power(&mut self) -> Result<Power, PsuError<Infallible>> {
         Ok(Power::from_mw(0))
     }
-    async fn read_output_voltage(&self) -> Result<Voltage, PsuError<Infallible>> {
+    async fn read_output_voltage(&mut self) -> Result<Voltage, PsuError<Infallible>> {
         Ok(Voltage::from_mv(0))
     }
     fn voltage_source(&self) -> VoltageSource {
         VoltageSource::Psu
     }
-    async fn read_status(&self) -> Result<StatusFlags, PsuError<Infallible>> {
+    async fn read_status(&mut self) -> Result<StatusFlags, PsuError<Infallible>> {
         Ok(StatusFlags::default())
     }
 }
 
 /// The supply, handle and runner a board holds for its PSU.
 struct TestSupply {
-    supply: PowerSupply<TestPsu>,
+    supply: RefCell<PowerSupply<&'static TestPsu>>,
     handle: ubos_psu::Handle,
     runner: RefCell<ubos_psu::Runner>,
 }
@@ -865,7 +865,7 @@ fn test_psu(driver: TestPsu) -> (&'static TestPsu, &'static TestSupply) {
     let driver: &'static TestPsu = std::boxed::Box::leak(std::boxed::Box::new(driver));
     let (runner, handle) = ubos_psu::Handle::take();
     let psu = std::boxed::Box::leak(std::boxed::Box::new(TestSupply {
-        supply: PowerSupply::new(
+        supply: RefCell::new(PowerSupply::new(
             driver,
             &ubos_psu::PsuDescriptor {
                 voltage: (Voltage::from_mv(0)..=Voltage::from_mv(u32::MAX)).into(),
@@ -874,7 +874,7 @@ fn test_psu(driver: TestPsu) -> (&'static TestPsu, &'static TestSupply) {
                 heartbeat_period: None,
                 builder: (),
             },
-        ),
+        )),
         handle,
         runner: RefCell::new(runner),
     }));
@@ -884,14 +884,17 @@ fn test_psu(driver: TestPsu) -> (&'static TestPsu, &'static TestSupply) {
 /// `future` with the PSU task polled beside it, the way a board runs
 /// the miner beside it.
 ///
-/// The runner stays borrowed while the PSU task runs, so a second task at
-/// the same time panics, as it cannot exist on a board either.
+/// The supply and the runner stay borrowed while the PSU task runs, so a
+/// second task at the same time panics, as it cannot exist on a board
+/// either.
 #[allow(clippy::await_holding_refcell_ref)]
 async fn beside_psu<F: core::future::Future>(psu: &'static TestSupply, future: F) -> F::Output {
     let thermal = test_thermal();
     match select(
         future,
-        psu.supply.run(&mut psu.runner.borrow_mut(), thermal),
+        psu.supply
+            .borrow_mut()
+            .run(&mut psu.runner.borrow_mut(), thermal),
     )
     .await
     {
