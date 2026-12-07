@@ -71,14 +71,8 @@ record that reason at the site.
 second core or an interrupt can reach the data. The choice is a claim about
 the board and nothing gates it, so document it at the site.
 
-`ubos-psu` exports one fixed `RawMutex`, so a board spells what the driver
-demands rather than choosing. That is deliberate: a critical section costs
-tens of cycles and the I2C transaction under it costs hundreds of
-microseconds, so a per-board choice saves under a tenth of a percent and
-buys a per-board proof that no gate holds.
-
-Where the fixed choice hides a contradiction rather than costing cycles,
-settle it by naming the executor of every consumer. A
+Where two choices contradict each other, settle it by naming the executor
+of every consumer. A
 `CriticalSectionRawMutex` nested over a `NoopRawMutex` bus is two claims
 about how many cores reach the same peripheral, and both cannot be true. If
 the outer claim is the real one, the inner lock excludes nothing and two
@@ -100,10 +94,8 @@ stable and takes a type list:
 await-holding-invalid-types = ["embassy_sync::mutex::MutexGuard"]
 ```
 
-It is not enabled. It fires on every PSU driver method, where the design
-requires the guard, so turning it on means an allow at each of those sites.
-Taking that trade, or recording why the allows cost more than the lint
-catches, is an open decision.
+It is not enabled. Turning it on, or recording why its allows would cost
+more than the lint catches, is an open decision.
 
 ## What a conversion costs
 
@@ -127,16 +119,13 @@ and a blocking mutex makes that cost real where an async one hid it.
 
 ## The objects to copy
 
-- **`ubos_psu::state::Shared<D>`** — the lock and the init gate
-  behind one `acquire`, which no caller can spell partly. Rules 1
-  and 2 in one object.
 - **`ubos_mining::serial::Serial`** — one task owns the resource and the
   others send it tagged messages. Prefer this shape where the trait allows
   it. `ubos_psu::PowerSupply` is that shape over a PSU driver: its task
   is the one caller of the driver, and every other task sends it commands
-  through the `Handle`. The `PsuDriver` trait takes `&self`, so the driver under
-  that task still reaches its bus through a lock, and the task is the
-  lock's one taker. The tag is the part to copy for any
+  through the `Handle`. The `PsuDriver` trait takes `&mut self`, so the
+  driver under that task holds its bus and its state as plain fields, with
+  no lock. The tag is the part to copy for any
   request-and-acknowledgement pair: without it, a caller dropped mid-wait
   hands its acknowledgement to the next one, which is the interleaving the
   serialising lock was there to prevent.
