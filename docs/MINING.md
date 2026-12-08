@@ -13,7 +13,7 @@ board wires the driver up.
 +----------------------+    UART1 (BM1370 serial, GPIO4/5)     +--------------+
 | firmware/hashnode    |<------------------------------------->| 4-chip       |
 |                      |    I2C1 (SIC45x PSU + sensors)        | BM1370       |
-| serial_task  (core1) |<------------------------------------->| hashboard    |
+| chain_task  (core1) |<------------------------------------->| hashboard    |
 | miner_task   (core0) |    GPIO32 (hashboard reset)           |              |
 | psu_task             |<------------------------------------->|              |
 +----------------------+    GPIO30 (SIC_EN rail gate)          +--------------+
@@ -30,7 +30,7 @@ driver is exercised without a hashboard on the bench.
 
 | Task | Owner | Role |
 |------|-------|------|
-| `serial_task` | `mining.rs` | Drives one entry of the board's static `mining::CHAINS` array through `chain::Handle::run(...)`. One actor per hashboard chain: command dispatch, parser, in-flight work registry, baud-rate switch, and that chain's own `ChainStats`. Pinned to Core 1 so embassy-net on Core 0 stays responsive. |
+| `chain_task` | `mining.rs` | Drives one entry of the board's static `mining::CHAINS` array through `chain::Handle::run(...)`. One actor per hashboard chain: command dispatch, parser, in-flight work registry, baud-rate switch, and that chain's own `ChainStats`. Pinned to Core 1 so embassy-net on Core 0 stays responsive. |
 | `miner_task` | `mining.rs` | Drives `Miner::<_, T, _, CHAINS>::new(psu_handle, cooling, MACHINE, chains, platform, mining, thermal).run(config)` against the tuner `MinerConfig::tuning` selects from the firmware's tuner set `T`. Bring-up / teardown state machine: reset assert, wait until the scheduler would dispatch work, PSU up, reset release, per-chain enumeration, per-chain safe-boot configuration, start work, apply tuner plans, PSU off. |
 | `psu_task` | `psu.rs` | Drives `ubos_psu::PowerSupply::run` with the PSU runner. Carries out the rail commands the other tasks send through the PSU handle, records the voltage each command sets, and reads the supply and publishes what it reads. The rustdoc of `PowerSupply::run` holds the order and the timing. |
 
@@ -39,7 +39,7 @@ a PMBus register, so there is no separate PSU-heartbeat task; only
 `psu_task` drives `SIC_EN`, on the commands `miner_task` sends through
 the PSU handle: high during bring-up, and low when mining stops.
 
-`serial_task` and `miner_task` never return under normal operation.
+`chain_task` and `miner_task` never return under normal operation.
 `Miner::run` responds to `Handle::shutdown` with a rail cut.
 STOP and SHUTDOWN interrupt the state machine, as the section on it says.
 After STOP, the machine waits for the end of the stop or for `Handle::shutdown`.
@@ -310,7 +310,7 @@ carved from the shared I2C1 bus and owns the `SIC_EN` (GPIO30) pin. The
 I2C1 bus mutex (`Bus`) is owned by `main`, so the temperature sensors
 take an additional `I2cDevice` handle from the same mutex. A
 `NoopRawMutex` is enough because every I2C consumer (PSU, temperature)
-runs on the Core 0 executor; `serial_task` runs on Core 1 but never
+runs on the Core 0 executor; `chain_task` runs on Core 1 but never
 touches I2C. If a future I2C consumer moves to Core 1, bump it to
 `CriticalSectionRawMutex`.
 

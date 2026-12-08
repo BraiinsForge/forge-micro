@@ -29,7 +29,7 @@ below) decides per tick which slot's job to dispatch.
 - `AsicSession` = one `Watch<WorkAssignment>` (latest-wins work cell)
   + one `Channel<Solution>`. One `pub static ASIC_SESSION` in
   `ubos-firmware`, referenced by both the stratum session loop and
-  each board's `serial_task`.
+  each board's `chain_task`.
 - `ubos_firmware::run_stratum_session` uses `snapshot.pool.first()`
   only.
 - `run.rs` already anticipates multipool: `POOL_ALIVE_BITMAP` is one
@@ -183,7 +183,7 @@ an operator slot. Per-slot loop:
 
 The `pub static ASIC_SESSION` export is removed. Each board's
 `main.rs` owns the static (as `host-runner` already does) and passes
-`&'static BoardAsicSession` explicitly to both `serial_task` and the
+`&'static BoardAsicSession` explicitly to both `chain_task` and the
 stratum task shells. The storage itself must remain `static` — no
 alloc — but no library crate exports a global.
 
@@ -192,7 +192,7 @@ alloc — but no library crate exports a global.
 Each board's one-line stratum task shell gains
 `#[embassy_executor::task(pool_size = POOL_SLOTS)]` and `slot` +
 `session` parameters; `main` spawns it once per slot in a loop.
-`serial_task` gains the session parameter. `host-runner` keeps its
+`chain_task` gains the session parameter. `host-runner` keeps its
 local static (now `AsicSession<1>` or the board alias) and uses
 `pool_handle(0)`; its CPU-mock ASIC consumes
 `work_receiver(0)` and submits with slot 0.
@@ -331,7 +331,7 @@ session state.
 
 ### Wiring
 
-Each board's `mining.rs` expands `serial_task!` and names its
+Each board's `mining.rs` expands `chain_task!` and names its
 scheduler with the macro's `scheduler = ...` argument, which the
 shell hands to `SERIAL.run`: `RatioScheduler::new()` for the
 operator split alone, or the fee scheduler (see the fee slot
@@ -620,7 +620,7 @@ and its fixed name. How to build with it and how to read it is
   same rule `FeeSlot::last_of` states, and the fee pass runs only with
   the switch on and `N` of at least `MIN_FEE_SLOTS`, so an off build
   and a one-slot board run the operator split alone.
-- `serial_task!` takes `scheduler = <expr>`, and every board names
+- `chain_task!` takes `scheduler = <expr>`, and every board names
   one: `RatioScheduler::new()` runs the operator split alone, and a
   fee board names `FeeScheduler::new(config::FEE_POOL.permille)`.
 

@@ -454,7 +454,7 @@ where
 ///
 /// [`Miner::run`] returns only when [`Handle::shutdown`] fires, which on bare
 /// metal never happens. The shell parks afterwards for the same reason
-/// `ubos_mining::serial_task` does.
+/// `ubos_mining::chain_task` does.
 ///
 /// The second argument is the machine descriptor. A board that knows its
 /// machine only after boot writes `machine: <Psu>` there instead, and its

@@ -257,7 +257,7 @@ async fn main(spawner: Spawner) {
         run = |miner_serial| {
             let executor = CORE1_EXECUTOR.init(Executor::new());
             executor.run(|core1_spawner: Spawner| {
-                core1_spawner.spawn(unwrap!(mining::serial_task(
+                core1_spawner.spawn(unwrap!(mining::chain_task(
                     &mining::CHAINS[0],
                     &PARK,
                     miner_serial,

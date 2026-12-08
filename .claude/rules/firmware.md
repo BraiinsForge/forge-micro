@@ -29,7 +29,7 @@ Conventions for the firmware crates and the shared `ubos/` libraries.
   one-shot DMA overruns between reads at 921600 baud. The esp32s3 stays
   on the interrupt and FIFO path, because its 128-byte FIFO wakes on one
   byte and absorbs the jitter.
-- Every dual-core board pins the `ubos-mining` `serial_task` to core 1,
+- Every dual-core board pins the `ubos-mining` `chain_task` to core 1,
   so embassy-net on core 0 stays responsive. `ASIC_SESSION` uses
   `CriticalSectionRawMutex`, so sharing it across cores costs nothing.
   On esp32s3, core 1 also runs `IdleAccounting::<1>` for the cpu-load

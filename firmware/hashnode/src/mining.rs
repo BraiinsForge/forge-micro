@@ -19,13 +19,13 @@
 
 //! BM1370 chip-side wiring for the ubos-mining backend.
 //!
-//! `serial_task` runs on core 1; every other task here is on core 0.
+//! `chain_task` runs on core 1; every other task here is on core 0.
 
 /// The board's single hashboard chain.
 pub static CHAINS: [ubos_mining::chain::Handle; crate::config::CHAINS] =
     ubos_mining::chain::Handle::table();
 
-ubos_mining::serial_task!(
+ubos_mining::chain_task!(
     chains = CHAINS,
     ubos_rp::uart::MinerUart,
     ubos_firmware::AsicSession<{ crate::POOL_SLOTS }>,

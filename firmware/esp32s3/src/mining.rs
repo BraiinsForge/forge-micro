@@ -19,7 +19,7 @@
 
 //! BM1362 chip-side wiring for the ubos-mining backend.
 //!
-//! `serial_task` runs on the `APP_CPU` executor while embassy-net and the
+//! `chain_task` runs on the `APP_CPU` executor while embassy-net and the
 //! mining state machine run on Core 0. `ASIC_SESSION` uses a
 //! `CriticalSectionRawMutex`, so that cross-core share needs no extra pipe.
 
@@ -32,7 +32,7 @@ pub static CHAINS: [ubos_mining::chain::Handle; crate::config::CHAINS] =
 /// so EXIO5 is pin P4.
 pub const RESET_BIT: u8 = 1 << 4;
 
-ubos_mining::serial_task!(
+ubos_mining::chain_task!(
     chains = CHAINS,
     ubos_esp32::uart::MinerUart,
     ubos_firmware::AsicSession<{ crate::POOL_SLOTS }>,

@@ -1459,7 +1459,7 @@ enum ResultEvent {
 /// [`crate::scheduler::FeeScheduler`], which the shell evaluates once
 /// per spawned chain.
 #[macro_export]
-macro_rules! serial_task {
+macro_rules! chain_task {
     (
         chains = $chains:expr,
         $uart:ty,
@@ -1469,7 +1469,7 @@ macro_rules! serial_task {
         scheduler = $scheduler:expr
     ) => {
         #[embassy_executor::task(pool_size = $chains.len())]
-        pub async fn serial_task(
+        pub async fn chain_task(
             chain: &'static ubos_mining::chain::Handle,
             park: &'static ubos_mining::Park,
             serial: $uart,

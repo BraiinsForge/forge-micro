@@ -269,7 +269,7 @@ async fn boot(spawner: Spawner) {
             let executor = APP_EXECUTOR.init(esp_rtos::embassy::Executor::new());
             executor.run_with_callbacks(
                 |app_spawner| {
-                    app_spawner.spawn(unwrap!(mining::serial_task(
+                    app_spawner.spawn(unwrap!(mining::chain_task(
                         &mining::CHAINS[0],
                         &PARK,
                         miner_serial,

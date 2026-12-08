@@ -686,8 +686,8 @@ fn main() {
                 spawner.spawn(psu::psu_task(psu, psu_runner, thermal_handle).expect("BUG: psu_task token"));
                 spawner
                     .spawn(
-                        miner_serial::miner_serial_task(&PARK)
-                            .expect("BUG: miner_serial_task token"),
+                        miner_serial::miner_chain_task(&PARK)
+                            .expect("BUG: miner_chain_task token"),
                     );
                 spawner.spawn(
                     miner::miner_task(

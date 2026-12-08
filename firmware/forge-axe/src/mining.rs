@@ -18,14 +18,14 @@
 // shall be considered distinct from the grant above.
 
 //! This board's hashboard reset pin. The tasks it feeds are documented
-//! at `ubos_mining::serial_task!` and `ubos_mining::miner_task!`.
+//! at `ubos_mining::chain_task!` and `ubos_mining::miner_task!`.
 //!
 //! Backend architecture: `../../../docs/MINING.md`.
 
 pub static CHAINS: [ubos_mining::chain::Handle; crate::config::CHAINS] =
     ubos_mining::chain::Handle::table();
 
-ubos_mining::serial_task!(
+ubos_mining::chain_task!(
     chains = CHAINS,
     ubos_rp::uart::MinerUart,
     ubos_firmware::AsicSession<{ crate::POOL_SLOTS }>,

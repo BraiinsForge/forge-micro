@@ -288,7 +288,7 @@ async fn boot(spawner: Spawner) {
         uart = (hw.uart, hw.uart_tx, hw.uart_rx),
         run = |miner_serial| {
             ubos_rp::executor::run_cortex_m_executor::<1, _>(|core1_spawner: Spawner| {
-                core1_spawner.spawn(unwrap!(mining::serial_task(
+                core1_spawner.spawn(unwrap!(mining::chain_task(
                     &mining::CHAINS[0],
                     &PARK,
                     miner_serial,
