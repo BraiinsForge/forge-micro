@@ -114,7 +114,7 @@ pub struct HwInfo {
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct SystemInfo<'response> {
-    /// Schema-version discriminator, `ubos-0.2` for this document.
+    /// Schema-version discriminator, the `info.version` of this document.
     pub api_variant: &'static str,
     /// The control board's product name, as the board descriptor
     /// spells it.

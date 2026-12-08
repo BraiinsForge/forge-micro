@@ -1646,7 +1646,7 @@
         "description": "Full system-info snapshot for `GET /api/system/info`.",
         "properties": {
           "apiVariant": {
-            "description": "Schema-version discriminator, `ubos-0.2` for this document.",
+            "description": "Schema-version discriminator, the `info.version` of this document.",
             "type": "string"
           },
           "asicCount": {
