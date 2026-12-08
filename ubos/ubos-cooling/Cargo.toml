@@ -15,7 +15,6 @@ defmt   = [
     "ubos-config/defmt",
     "ubos-logging/defmt",
     "ubos-machine/defmt",
-    "ubos-psu/defmt",
     "ubos-thermal/defmt",
 ]
 
@@ -29,7 +28,6 @@ defmt           = { workspace = true, optional = true }
 ubos-config     = { workspace = true, default-features = false }
 ubos-core       = { workspace = true }
 ubos-machine    = { workspace = true }
-ubos-psu        = { workspace = true }
 ubos-thermal    = { workspace = true, default-features = false }
 ubos-metrics    = { workspace = true, default-features = false }
 ubos-logging    = { workspace = true }
