@@ -81,27 +81,6 @@ const WATCH_CAPACITY: usize = 4;
 /// Per-task subscription returned by [`Handle::subscribe`].
 pub type PsuSubscription = Receiver<'static, CSMutex, PsuReading, WATCH_CAPACITY>;
 
-/// Whether the hashboard rail is on, as the PSU task last drove it.
-///
-/// A rail the task cannot vouch for reads [`RailState::On`], so a consumer
-/// that cools the board keeps cooling it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RailState {
-    Off,
-    On,
-}
-
-/// What the rail reads before the first command, when the task has
-/// driven nothing and so cannot vouch for a rail that is off.
-const RAIL_BEFORE_COMMANDS: RailState = RailState::On;
-
-/// Subscriber capacity for the rail watch, one slot for the cooling task.
-/// [`Handle::rail`] peeks without taking a slot.
-const RAIL_WATCH_CAPACITY: usize = 1;
-
-/// Per-task subscription returned by [`Handle::subscribe_rail`].
-pub type RailSubscription = Receiver<'static, CSMutex, RailState, RAIL_WATCH_CAPACITY>;
-
 /// A command the PSU task carries out on the driver.
 enum Command {
     Enable,
@@ -153,10 +132,6 @@ struct Link {
     reading: Watch<CSMutex, PsuReading, WATCH_CAPACITY>,
     setpoint: Watch<CSMutex, Setpoint, 1>,
     model: Watch<CSMutex, ModelString, 1>,
-    /// Holds a value from the start, so [`Handle::rail`] always has an
-    /// answer. A receiver taken before the first edge waits for it, and
-    /// one taken later is first answered the state it finds.
-    rail: Watch<CSMutex, RailState, RAIL_WATCH_CAPACITY>,
 }
 
 static STATE: Link = Link::new();
@@ -170,7 +145,7 @@ static TAKEN: TakeOnce = TakeOnce::new("psu");
 /// each task that reaches the PSU.
 ///
 /// A board with no supply takes the handle and spawns no task. A read
-/// then answers `None`, the rail reads on, and a command waits.
+/// then answers `None` and a command waits.
 #[derive(Clone, Copy)]
 pub struct Handle(());
 
@@ -190,7 +165,6 @@ impl Link {
             reading: Watch::new(),
             setpoint: Watch::new(),
             model: Watch::new(),
-            rail: Watch::new_with(RAIL_BEFORE_COMMANDS),
         }
     }
 }
@@ -234,9 +208,7 @@ impl Handle {
         }
     }
 
-    /// Enable the output rail. [`Handle::rail`] answers
-    /// [`RailState::On`] from the moment the PSU task starts the command,
-    /// whatever the driver answers.
+    /// Enable the output rail.
     ///
     /// # Errors
     ///
@@ -245,9 +217,7 @@ impl Handle {
         self.command(Command::Enable).await
     }
 
-    /// Disable the output rail. [`Handle::rail`] answers
-    /// [`RailState::Off`] once the driver has confirmed the cut, and keeps
-    /// its answer when the command fails.
+    /// Disable the output rail.
     ///
     /// # Errors
     ///
@@ -298,30 +268,6 @@ impl Handle {
             .reading
             .receiver()
             .expect("BUG: Handle receiver slots exhausted; raise WATCH_CAPACITY")
-    }
-
-    /// Whether the rail is on. It reads [`RailState::On`] before the
-    /// first command.
-    #[must_use]
-    pub fn rail(&self) -> RailState {
-        // The watch holds a value from its construction, so the
-        // fallback is never read.
-        STATE.rail.try_get().unwrap_or(RAIL_BEFORE_COMMANDS)
-    }
-
-    /// Per-task subscription to the edges of the rail state. Its first
-    /// change answers the present state when an edge came before the
-    /// call. Call once per consumer task before entering its loop.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the underlying `Watch` has no free receiver slots.
-    #[must_use]
-    pub fn subscribe_rail(&self) -> RailSubscription {
-        STATE
-            .rail
-            .receiver()
-            .expect("BUG: rail receiver slots exhausted; raise RAIL_WATCH_CAPACITY")
     }
 
     /// Detected PSU model, or `None` before the driver identified one.
@@ -465,17 +411,8 @@ impl<P: PsuDriver> PowerSupply<P> {
     /// Carry out one command on the driver and record what it changed.
     async fn execute(&mut self, command: Command) -> Result<(), CommandError> {
         match command {
-            Command::Enable => {
-                // Recorded before the call, so a rail that a failed or
-                // stuck enable may have raised never reads off.
-                record_rail(RailState::On);
-                self.driver.enable().await.map_err(Error::reduce)
-            }
-            Command::Disable => {
-                self.driver.disable().await.map_err(Error::reduce)?;
-                record_rail(RailState::Off);
-                Ok(())
-            }
+            Command::Enable => self.driver.enable().await.map_err(Error::reduce),
+            Command::Disable => self.driver.disable().await.map_err(Error::reduce),
             Command::SetVoltage(requested) => {
                 let landed = self
                     .driver
@@ -766,15 +703,6 @@ impl Seen {
             }
         }
     }
-}
-
-/// Record the rail as `rail`, and wake its subscribers when that is a
-/// change.
-fn record_rail(rail: RailState) {
-    STATE
-        .rail
-        .sender()
-        .send_if_modified(|recorded| recorded.replace(rail) != Some(rail));
 }
 
 /// Push the gauge of a power that a read measured, under its `kind`, or

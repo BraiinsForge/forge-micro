@@ -82,7 +82,7 @@ pub use psu::{MODEL_LEN, ModelString, PsuDriver, StatusHold, VoltageSource};
 pub use status::{FaultKind, StatusFlags};
 pub use supply::{
     COMMAND_GRACE, Handle, POWER_STATS_INTERVAL, PowerSupply, PsuReading, PsuSubscription,
-    READ_INTERVAL, RailState, RailSubscription, Runner,
+    READ_INTERVAL, Runner,
 };
 
 ubos_events::events! {
