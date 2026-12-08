@@ -37,7 +37,7 @@ pub async fn miner_task(
         Ok(pin) => pin,
         Err(error) => {
             error!("host-runner: failed to open reset gpio: {error}; miner disabled");
-            ubos_mining::miner::run_idle(mining_runner).await
+            mining_runner.run_idle().await
         }
     };
     info!("host-runner: miner bringup");
@@ -58,5 +58,5 @@ pub async fn miner_task(
 
 #[embassy_executor::task]
 pub async fn miner_idle_task(mining_runner: ubos_mining::Runner) -> ! {
-    ubos_mining::miner::run_idle(mining_runner).await
+    mining_runner.run_idle().await
 }

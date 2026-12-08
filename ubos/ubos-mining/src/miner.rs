@@ -51,7 +51,7 @@ use embassy_time::{Duration, Instant};
 use ubos_config::{PowerTarget, Tuning};
 use ubos_cooling::FanDemand;
 use ubos_core::units::{Frequency, Power, Temperature, Voltage};
-use ubos_logging::{Debug2Format, info, warn};
+use ubos_logging::{Debug2Format, warn};
 use ubos_machine::{HashboardDescriptor, MachineDescriptor};
 use ubos_metrics::metric;
 use ubos_metrics::value::Count;
@@ -59,7 +59,7 @@ use ubos_psu::{Error as PsuError, Handle as PsuHandle, PsuFailure};
 use ubos_tuner::{ChainReadings, Plan, Readings};
 
 use crate::chain::{self, ChainControl, ChainHandle};
-use crate::control::{CHAINS_WATCH, MiningState, Runner};
+use crate::control::{CHAINS_WATCH, Runner};
 use crate::reset::ResetPin;
 
 use crate::tuner::MachineTuner;
@@ -73,19 +73,6 @@ pub use error::{MinerError, PlanFailure};
 /// machine with nothing behind its connectors would otherwise cycle the
 /// rail for as long as it is powered.
 const BRING_UP_CYCLES: u8 = 3;
-
-/// Run the mining module of a deployment that has no chip: publish
-/// [`MiningState::Stopped`] and drain stop and start.
-///
-/// The command channel is bounded, so a deployment that never reads it
-/// blocks every later sender, which is the manager task.
-pub async fn run_idle(runner: Runner) -> ! {
-    runner.publish_state(MiningState::Stopped).await;
-    info!("mining: idle loop active (no chip)");
-    loop {
-        runner.next_message().await;
-    }
-}
 
 /// The ASIC mining state machine driving the injected chip driver. `T`
 /// is the machine's tuner set, and `P` the PSU family of its descriptor.

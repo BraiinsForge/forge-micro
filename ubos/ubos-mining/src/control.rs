@@ -29,6 +29,7 @@ use embassy_sync::signal::Signal;
 use embassy_sync::watch::{Receiver, Watch};
 use embassy_time::{Duration, Timer};
 use ubos_core::units::Power;
+use ubos_logging::info;
 use ubos_metrics::Metric;
 use ubos_metrics::metric;
 use ubos_metrics::value::Flag;
@@ -299,5 +300,18 @@ impl Runner {
     /// Take the next stop or start.
     pub(crate) async fn next_message(&self) -> Message {
         COMMAND_CHANNEL.receive().await
+    }
+
+    /// Run the mining module of a deployment that has no chip: publish
+    /// [`MiningState::Stopped`] and drain stop and start.
+    ///
+    /// The command channel is bounded, so a deployment that never reads it
+    /// blocks every later sender, which is the manager task.
+    pub async fn run_idle(self) -> ! {
+        self.publish_state(MiningState::Stopped).await;
+        info!("mining: idle loop active (no chip)");
+        loop {
+            self.next_message().await;
+        }
     }
 }
