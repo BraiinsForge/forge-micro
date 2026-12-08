@@ -243,7 +243,7 @@ impl defmt::Format for BlockHash<'_> {
 /// Outbound command from a [`Handle`] handle to the server task. Replies
 /// come back through [`Handle::reply`].
 #[derive(Debug, Clone)]
-pub enum SerialMessage {
+pub(crate) enum SerialMessage {
     /// Re-arm the line at the chip's boot baud and clear pending work and
     /// driver state.
     Reset,
@@ -261,16 +261,12 @@ pub enum SerialMessage {
     /// Begin dispatching work at `period`. The ticker's first tick, and
     /// so the first dispatch, comes one full period after the command.
     StartSendingWork(Duration),
-    /// Stop dispatching work. On a push chip, in-flight responses still
-    /// arrive through the always-armed read; a poll chip's ticker stops
-    /// with the work, so results still latched in its nonce FIFO are not
-    /// collected until work restarts.
-    StopSendingWork,
     /// Ask whether the scheduler would dispatch work from the slots that
     /// hold a job. Answered from the session's work receivers without
     /// touching the chips, so it is valid while the chain sits in reset.
     WorkAvailable,
     /// Tell the server task to exit its loop.
+    #[cfg(test)]
     Terminate,
 }
 
@@ -706,7 +702,9 @@ impl Handle {
         }
     }
 
-    pub async fn terminate(&self) -> Result<(), ErrorKind> {
+    /// End the task of this chain. Nothing in a firmware ends one.
+    #[cfg(test)]
+    pub(crate) async fn terminate(&self) -> Result<(), ErrorKind> {
         Self::unit(self.cmd_reply(SerialMessage::Terminate).await)
     }
 
@@ -717,18 +715,18 @@ impl Handle {
     /// weights watcher must not sit behind a bring-up that runs for
     /// seconds. The actor applies them on its next pass through the loop,
     /// so a stopped chain picks them up when it next runs.
-    pub fn set_pool_weights(&self, weights: [u32; crate::consts::MAX_POOL_SLOTS]) {
+    pub(crate) fn set_pool_weights(&self, weights: [u32; crate::consts::MAX_POOL_SLOTS]) {
         self.pool_weights.sender().send(weights);
     }
 
     /// Re-arm the line at the chip's boot baud and clear pending work
     /// and driver state.
-    pub async fn reset(&self) -> Result<(), ErrorKind> {
+    pub(crate) async fn reset(&self) -> Result<(), ErrorKind> {
         Self::unit(self.cmd_reply(SerialMessage::Reset).await)
     }
 
     /// Reset and enumerate the chain, returning the chip count.
-    pub async fn reset_and_enumerate(&self) -> u8 {
+    pub(crate) async fn reset_and_enumerate(&self) -> u8 {
         match self.cmd_reply(SerialMessage::ResetEnumerate).await {
             Reply::Count(count) => count,
             _ => unreachable!("BUG: serial reply variant mismatch"),
@@ -736,7 +734,7 @@ impl Handle {
     }
 
     /// Configure the enumerated chain to its safe-boot operating point.
-    pub async fn configure(&self) -> Result<(), ChipError> {
+    pub(crate) async fn configure(&self) -> Result<(), ChipError> {
         match self.cmd_reply(SerialMessage::Configure).await {
             Reply::Freq(result) => result,
             _ => unreachable!("BUG: serial reply variant mismatch"),
@@ -746,12 +744,12 @@ impl Handle {
     /// Read every chip's temperature and core voltage once. Reports
     /// `TimedOut` when no chip answered, which the miner treats as a
     /// failed bring-up step.
-    pub async fn pvt_sweep(&self) -> Result<(), ErrorKind> {
+    pub(crate) async fn pvt_sweep(&self) -> Result<(), ErrorKind> {
         Self::unit(self.cmd_reply(SerialMessage::PvtSweep).await)
     }
 
     /// Program the hash-clock frequency.
-    pub async fn set_frequency(&self, freq: Frequency) -> Result<(), ChipError> {
+    pub(crate) async fn set_frequency(&self, freq: Frequency) -> Result<(), ChipError> {
         match self.cmd_reply(SerialMessage::SetFrequency(freq)).await {
             Reply::Freq(result) => result,
             _ => unreachable!("BUG: serial reply variant mismatch"),
@@ -759,16 +757,11 @@ impl Handle {
     }
 
     /// Begin dispatching work at `period`.
-    pub async fn start_sending_work(&self, period: Duration) -> Result<(), ErrorKind> {
+    pub(crate) async fn start_sending_work(&self, period: Duration) -> Result<(), ErrorKind> {
         Self::unit(
             self.cmd_reply(SerialMessage::StartSendingWork(period))
                 .await,
         )
-    }
-
-    /// Stop dispatching work.
-    pub async fn stop_sending_work(&self) -> Result<(), ErrorKind> {
-        Self::unit(self.cmd_reply(SerialMessage::StopSendingWork).await)
     }
 
     /// True when the scheduler would dispatch work from the slots that
@@ -780,7 +773,7 @@ impl Handle {
     /// The round trip through the actor keeps the session's slot-count
     /// generic out of this non-generic `static`, which a direct read of
     /// the work receivers would push into every handle.
-    pub async fn work_available(&self) -> bool {
+    pub(crate) async fn work_available(&self) -> bool {
         match self.cmd_reply(SerialMessage::WorkAvailable).await {
             Reply::Flag(available) => available,
             _ => unreachable!("BUG: serial reply variant mismatch"),
@@ -1529,11 +1522,7 @@ impl Handle {
                 }
                 self.reply.signal((seq, Reply::Unit(Ok(()))));
             }
-            SerialMessage::StopSendingWork => {
-                *work_ticker = None;
-                *poll_cadence = None;
-                self.reply.signal((seq, Reply::Unit(Ok(()))));
-            }
+            #[cfg(test)]
             SerialMessage::Terminate => {
                 self.reply.signal((seq, Reply::Unit(Ok(()))));
                 return ControlFlow::Break(());

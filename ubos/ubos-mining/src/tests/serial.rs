@@ -879,41 +879,6 @@ fn start_sending_work_arms_the_poll_cadence_only_for_a_poll_driver() {
 }
 
 #[test]
-fn stop_sending_work_clears_the_poll_cadence_armed_by_start_sending_work() {
-    let chain = Handle::new(HashboardIndex(0), 1);
-    let chain_stats = ChainStats::new();
-    let mut state = CommandState::new();
-    let mut poll = StubDriver::new(POLL, 0);
-    let period = Duration::from_millis(100);
-
-    let reply = run_command(
-        &chain,
-        SerialMessage::StartSendingWork(period),
-        &mut poll,
-        &mut state,
-        &chain_stats,
-    );
-    assert!(matches!(reply, Reply::Unit(Ok(()))));
-    assert!(state.work_ticker.is_some());
-    assert!(state.poll_cadence.is_some());
-
-    let reply = run_command(
-        &chain,
-        SerialMessage::StopSendingWork,
-        &mut poll,
-        &mut state,
-        &chain_stats,
-    );
-
-    assert!(matches!(reply, Reply::Unit(Ok(()))));
-    assert!(state.work_ticker.is_none());
-    assert!(
-        state.poll_cadence.is_none(),
-        "stop must clear the poll ticker a poll driver armed"
-    );
-}
-
-#[test]
 fn reset_drains_the_desync_tally_before_clearing_the_driver() {
     let chain = Handle::new(HashboardIndex(0), 1);
     let chain_stats = ChainStats::new();
@@ -1130,7 +1095,7 @@ fn set_frequency_propagates_the_drivers_unsupported_frequency_error() {
 #[test]
 fn cmd_reply_discards_an_orphaned_predecessor_reply() {
     let chain = Handle::new(HashboardIndex(0), 1);
-    let caller = chain.cmd_reply(SerialMessage::StopSendingWork);
+    let caller = chain.cmd_reply(SerialMessage::Terminate);
     let server = async {
         let (seq, _msg) = chain.cmd.receive().await;
         // Answer the cancelled predecessor first: a stale tag carrying
