@@ -25,6 +25,7 @@
 //! `#[embassy_executor::task]` wrapper.
 
 use embassy_time::{Duration, Ticker};
+use ubos_core::units::Power;
 use ubos_machine::HashboardDescriptor;
 use ubos_metrics::Metric;
 use ubos_metrics::catalog::{HASHBOARD_LABEL, POOL_LABEL, TYPE_LABEL};
@@ -44,6 +45,16 @@ pub(crate) fn chips_discovered(chain: u8, found: u8) -> Metric {
     metric!("chips_discovered", Count(u64::from(found)))
         .label(HASHBOARD_LABEL, chain)
         .constant()
+}
+
+/// The input power a power tuning plans for, after the miner scaled it to
+/// the present chains. It is zero while no power tuning runs, so a panel
+/// draws the target and its absence on one series.
+pub(crate) fn power_target(target: Option<Power>) -> Metric {
+    metric!(
+        "tuner_power_target_watts",
+        target.unwrap_or(Power::from_mw(0))
+    )
 }
 
 /// Publish the counts of hashboards, chips and voltage domains the
@@ -136,6 +147,7 @@ pub async fn run_miner_metrics_publisher(mining: MiningHandle, pool_slots: usize
             }
             ubos_metrics::metrics::yield_to_ingest().await;
         }
+        power_target(mining.power_target()).try_push();
         let state = mining.state();
         // One series per state, 1 on the current one, so a panel can map
         // the sum to the phase. Every series is 0 before the first publish.

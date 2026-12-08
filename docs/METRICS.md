@@ -395,6 +395,12 @@ a query selects one type. The PSU task reads the two one after the
 other, a third of a second apart, so a query that subtracts one from the
 other joins the values of two moments.
 
+`tuner_power_target_watts` is the input power that a power tuning plans
+for, after the miner scaled it to the present chains. The code is in
+`ubos/ubos-mining/src/publishers.rs`. The series reads 0 while no power
+tuning runs: under a fixed tuning, and while the rail is cut. A panel
+compares it with `psu_power_watts{type="input"}`.
+
 `psu_status{flag="..."}` carries one series for each status flag of the
 supply: `current_limit`, `thermal_shutdown`, `overvoltage` and
 `undervoltage`. A series reads 1 while the supply raises its flag.
