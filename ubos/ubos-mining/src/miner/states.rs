@@ -34,7 +34,6 @@ use super::BRING_UP_CYCLES;
 use super::machine::Context;
 use super::pool::{POOL_POLL_PERIOD, PoolWatch};
 use super::temperature::{FIRST_READING_GRACE, danger_cleared, or_never, temperature_present};
-use crate::chain::ChainHandle;
 use crate::control::{Message, MiningState};
 use crate::reset::ResetPin;
 use crate::tuner::MachineTuner;
@@ -92,8 +91,8 @@ where
     async fn run(self, context: &mut Context<'_, R, T, P, CHAINS>) -> ResetNext {
         info!("mining: entering reset");
         crate::events::miner_reset();
-        for chain in &mut context.miner.chains {
-            chain.reset.enter_reset().await;
+        for reset in &mut context.miner.resets {
+            reset.enter_reset().await;
         }
         ResetNext::Held(WaitForPool)
     }
@@ -171,8 +170,8 @@ where
 
     async fn run(self, context: &mut Context<'_, R, T, P, CHAINS>) -> ExitResetNext {
         info!("mining: exiting reset");
-        for chain in &mut context.miner.chains {
-            chain.reset.exit_reset().await;
+        for reset in &mut context.miner.resets {
+            reset.exit_reset().await;
         }
         Timer::after(RESET_HOLD).await;
         ExitResetNext::Released(BringUp)
@@ -195,21 +194,23 @@ where
     type Next = BringUpNext;
 
     /// Only a bring-up where no chain comes up present cuts the rail; one
-    /// chain's verdict is [`ChainHandle::bring_up`]'s. Such a bring-up
+    /// chain's verdict is [`crate::chain::Handle::bring_up`]'s. Such a bring-up
     /// counts against `BRING_UP_CYCLES`, and a spent budget parks the
     /// machine in [`Stopped`], which waits for the start the manager sends
     /// for a Start that finds nothing stopped.
     async fn run(self, context: &mut Context<'_, R, T, P, CHAINS>) -> BringUpNext {
         let miner = &mut *context.miner;
         let expected = miner.board().num_chips;
-        join_array(
-            miner
-                .chains
-                .each_mut()
-                .map(|chain| chain.bring_up(expected)),
-        )
+        let chains = miner.chains;
+        // `array::map` runs in order, so pin `n` goes to chain `n`.
+        let mut next = 0;
+        join_array(miner.resets.each_mut().map(|reset| {
+            let chain = chains[next];
+            next += 1;
+            chain.bring_up(reset, expected)
+        }))
         .await;
-        if miner.chains.iter().any(ChainHandle::is_present) {
+        if miner.chains.iter().any(|chain| chain.is_present()) {
             miner.empty_cycles = 0;
             let present = miner.chains.iter().filter(|c| c.is_present()).count();
             crate::events::bring_up_completed(
@@ -308,9 +309,9 @@ where
         // Every present chain is enumerated, configured and clocked;
         // from here it only hashes. A board that addresses it
         // differently for the two moves its mode line now.
-        for chain in &mut miner.chains {
+        for (chain, reset) in miner.chains.iter().zip(&mut miner.resets) {
             if chain.is_present() {
-                chain.reset.enter_work_mode().await;
+                reset.enter_work_mode().await;
             }
         }
         StartWorkNext::Started(Step {

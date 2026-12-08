@@ -56,7 +56,6 @@ pub mod stats;
 pub mod test_util;
 pub mod tuner;
 
-pub use chain::ChainHandle;
 pub use control::{Handle, Message, MiningState, MiningSubscription, Runner};
 pub use miner::{Miner, MinerError, PlanFailure};
 pub use park::{Park, ParkRequest};

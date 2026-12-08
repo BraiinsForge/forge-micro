@@ -481,9 +481,10 @@ async fn boot(spawner: Spawner) {
         // Held asserted until the miner task sequences the release during
         // bring-up.
         let reset = ubos_esp32::expander::ExpanderResetPin::new(bus, mining::RESET_BIT).await;
-        let chains = ubos_mining::chain::Handle::wire(&mining::CHAINS, [reset]);
+        let resets = [reset];
         spawner.spawn(unwrap!(mining::miner_task(
-            chains,
+            mining::CHAINS.each_ref(),
+            resets,
             runners.mining,
             handles.thermal,
             handles.config,

@@ -70,7 +70,7 @@ fn run_mining_with_driver<M: MachineTuner<1>>(
     driver: BringUpDriver,
 ) -> Option<MinerState<M>> {
     static SESSION: AsicSession<1, 1> = AsicSession::new();
-    let chain = miner.chains[0].chain;
+    let chain = miner.chains[0];
     let exercise = async {
         let first = MinerState::Step(Step { run: run(tuner) });
         let outcome = drive(miner, first, subscription).await;
@@ -992,7 +992,7 @@ fn check_stop_after_reset(disable_fails: bool) {
             block_on_with(psu, miner.advance(state, &mut subscription)),
             Some(MinerState::Stopped(_))
         ));
-        assert_eq!(miner.chains[0].reset.log.as_slice(), &[ResetCall::Enter]);
+        assert_eq!(miner.resets[0].log.as_slice(), &[ResetCall::Enter]);
         LOG.lock(|log| assert_eq!(log.borrow().as_slice(), &[Write::Disable]));
         assert_eq!(block_on(states.changed()), MiningState::Stopped);
     });
@@ -1807,7 +1807,7 @@ rusty_fork_test! {
                 psu_driver.mining.stop().await;
                 let outcome = miner.advance(waiting(), &mut subscription).await;
                 assert!(matches!(outcome, Some(MinerState::Stopped(_))));
-                assert_eq!(miner.chains[0].reset.log.as_slice(), &[ResetCall::Enter]);
+                assert_eq!(miner.resets[0].log.as_slice(), &[ResetCall::Enter]);
                 LOG.lock(|log| assert_eq!(log.borrow().as_slice(), &[Write::Disable]));
 
                 CHAIN.terminate().await.expect("actor terminates");

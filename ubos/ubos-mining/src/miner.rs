@@ -58,7 +58,7 @@ use ubos_metrics::value::Count;
 use ubos_psu::{Error as PsuError, Handle as PsuHandle, PsuFailure};
 use ubos_tuner::{ChainReadings, Plan, Readings};
 
-use crate::chain::{self, ChainControl, ChainHandle};
+use crate::chain;
 use crate::control::{CHAINS_WATCH, Runner};
 use crate::reset::ResetPin;
 
@@ -88,7 +88,10 @@ where
     /// The machine this miner drives. Its hashboard gives the chip facts
     /// that drive the tuner.
     machine: &'static MachineDescriptor<P>,
-    chains: [ChainHandle<R>; CHAINS],
+    chains: [&'static chain::Handle; CHAINS],
+    /// The reset pin of each chain, in chain order. The miner holds them
+    /// so a rail cut never waits for the task of a chain.
+    resets: [R; CHAINS],
     /// Readings only this board's platform has. Read once per step and
     /// passed to the tuner.
     read_platform: fn() -> T::PlatformReadings,
@@ -129,11 +132,13 @@ where
     /// wrong must not mine. `CHAINS` above `crate::stats::MAX_CHAINS`,
     /// which a [`crate::stats::Chains`] snapshot has no slot for, fails
     /// to compile.
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         psu_handle: PsuHandle,
         cooling: ubos_cooling::Handle,
         machine: &'static MachineDescriptor<P>,
-        chains: [(&'static chain::Handle, R); CHAINS],
+        chains: [&'static chain::Handle; CHAINS],
+        resets: [R; CHAINS],
         read_platform: fn() -> T::PlatformReadings,
         mining: Runner,
         thermal: ubos_thermal::Handle,
@@ -148,7 +153,7 @@ where
             machine.num_chains, CHAINS,
             "BUG: the miner is built for another number of chains than the machine has"
         );
-        for (position, (chain, _)) in chains.iter().enumerate() {
+        for (position, chain) in chains.iter().enumerate() {
             assert_eq!(
                 chain.index().slot(),
                 position,
@@ -160,12 +165,12 @@ where
                 "BUG: chain {position} wired to a handle that counts another number of chains"
             );
         }
-        let chains = chains.map(|(chain, reset)| ChainHandle { chain, reset });
         let miner = Self {
             psu_handle,
             cooling,
             machine,
             chains,
+            resets,
             read_platform,
             mining,
             thermal,
@@ -181,7 +186,7 @@ where
     /// Send the accounting of every chain of the machine to the readers
     /// of [`crate::Handle::chains`], in chain order.
     fn publish_chains(&self) {
-        let chains = self.chains.iter().map(|handle| handle.chain.snapshot());
+        let chains = self.chains.iter().map(|chain| chain.snapshot());
         CHAINS_WATCH.sender().send(chains.collect());
     }
 
@@ -225,7 +230,7 @@ where
     /// chain shares one session, so chain 0 speaks for all of them, and
     /// the question touches no chip, so its own presence does not matter.
     fn pool_chain(&self) -> &'static chain::Handle {
-        self.chains[0].chain
+        self.chains[0]
     }
 
     /// Put every chain in reset, drop the rail and let the fan idle.
@@ -246,12 +251,12 @@ where
     /// next bring-up, and a chain that does not come up then is not taken
     /// for one that fell silent.
     async fn cut_rail(&mut self) {
-        for chain in &mut self.chains {
-            chain.reset.enter_reset().await;
+        for (chain, reset) in self.chains.iter().zip(&mut self.resets) {
+            reset.enter_reset().await;
             if chain.is_present() {
                 chain.stats().set_presence(ChainPresence::Unknown);
             }
-            chain.chain.refresh();
+            chain.refresh();
         }
         match self.psu_handle.disable().await {
             // Only a cut that the supply confirmed lets the fan idle, so
@@ -268,7 +273,7 @@ where
         // channel.
         self.mining.publish_no_power_target().await;
         for chain in &self.chains {
-            chain.chain.publish_presence().await;
+            chain.publish_presence().await;
         }
         self.thermal.forget_chains();
     }
@@ -307,7 +312,7 @@ where
                 chain.is_present().then(|| ChainReadings {
                     chips: chain.stats().chips(),
                     frequency: chain.stats().frequency(),
-                    hottest: self.thermal.chains().hottest(chain.chain()),
+                    hottest: self.thermal.chains().hottest(chain.index()),
                     hashrate: chain.stats().hashrate(),
                 })
             }),
@@ -451,7 +456,8 @@ macro_rules! miner_task {
     (@task $reset:ty, $machine:expr, $chains:expr, $tuner:ty, $platform:expr, $($spawned:tt)*) => {
         #[embassy_executor::task]
         pub async fn miner_task(
-            chains: [(&'static ubos_mining::chain::Handle, $reset); $chains],
+            chains: [&'static ubos_mining::chain::Handle; $chains],
+            resets: [$reset; $chains],
             mining: ubos_mining::Runner,
             thermal: ubos_thermal::Handle,
             config: ubos_config::Handle,
@@ -463,7 +469,7 @@ macro_rules! miner_task {
             const PARK_INTERVAL: embassy_time::Duration = embassy_time::Duration::from_secs(60);
 
             let mut miner = ubos_mining::Miner::<_, $tuner, _, { $chains }>::new(
-                psu_handle, cooling, $machine, chains, $platform, mining, thermal,
+                psu_handle, cooling, $machine, chains, resets, $platform, mining, thermal,
             );
             miner.run(config).await;
             defmt::info!("ubos-mining miner exited");
