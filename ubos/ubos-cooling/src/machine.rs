@@ -71,8 +71,9 @@ pub(crate) struct Step<'a> {
 }
 
 /// Auto mode with no temperature of the PID target, so the PID commands
-/// nothing and the fan keeps its duty above the floor. A boot and an idle
-/// board are in this state.
+/// nothing and the fan keeps its duty above the floor. A board is in this
+/// state from its boot or from a rail that came on to its first
+/// temperature, and whenever the reading of the target is missing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct NoMeasurement;
 

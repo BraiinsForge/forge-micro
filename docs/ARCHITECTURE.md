@@ -85,7 +85,9 @@ map and the dependency direction.
     variants, a public `State` snapshot, a `Copy` handle, a runner, and
     one `run` task. The handle is the API. The statics are not. The
     commands of the PSU are the methods of its handle over a private
-    `Command` enum. Thermal takes readings where another module takes
+    `Command` enum. The one command of cooling is the fan demand of
+    mining: a method of its handle over a private watch, because only
+    the newest demand counts. Thermal takes readings where another module takes
     commands. Every producer submits each reading through the handle of
     thermal when it measures it: a source of `ubos-temperature`, and the
     driver of a chain for the die of a chip, and the PSU task for the

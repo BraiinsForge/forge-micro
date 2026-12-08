@@ -170,9 +170,10 @@ fn publish_pid(pid: Option<PidInput>) {
 ///
 /// The loop selects between the next reading of the thermal task and
 /// its own `CONTROL_INTERVAL` tick. The tick is the cadence of a fixed
-/// duty and of the tach, and it is what answers the dangerous
-/// temperature flag. Each wake is one event for the `FanMachine`,
-/// which holds the states and their transitions.
+/// duty and of the tach, and it bounds how late the loop takes the demand
+/// of mining, the dangerous temperature flag and the end of the hold
+/// after a rail cut, which every wake takes. Each wake is one event for the
+/// `FanMachine`, which holds the states and their transitions.
 pub async fn run_cooling<F, T, const N: usize>(
     fan: F,
     tach: T,

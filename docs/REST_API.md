@@ -192,9 +192,10 @@ split that the scheduler delivers.
 
 The rustdoc of `ubos-cooling` says what the fan does with the cooling
 values: under each mode, at a switch between the modes, while a
-failsafe holds the fan at full, and while the fan keeps its duty
-because the PID temperature is missing. The crate documentation in
-`ubos/ubos-cooling/src/lib.rs` names the item that holds each rule.
+failsafe holds the fan at full, while the fan keeps its duty because
+the PID temperature is missing, and while the rail is off. The crate
+documentation in `ubos/ubos-cooling/src/lib.rs` names the item that
+holds each rule.
 
 `API_VARIANT = "ubos-0.5"` (`ubos-api/src/schema/mod.rs`) ships on
 every versioned response. Clients dispatch on this string rather than

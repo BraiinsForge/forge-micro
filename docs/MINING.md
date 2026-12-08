@@ -31,8 +31,8 @@ driver is exercised without a hashboard on the bench.
 | Task | Owner | Role |
 |------|-------|------|
 | `serial_task` | `mining.rs` | Drives one entry of the board's static `mining::CHAINS` array through `Serial::run(...)`. One actor per hashboard chain: command dispatch, parser, in-flight work registry, baud-rate switch, and that chain's own `ChainStats`. Pinned to Core 1 so embassy-net on Core 0 stays responsive. |
-| `miner_task` | `mining.rs` | Drives `Miner::<_, T, _, CHAINS>::new(psu_handle, MACHINE, chains, platform, mining, thermal).run(config)` against the tuner `MinerConfig::tuning` selects from the firmware's tuner set `T`. Bring-up / teardown state machine: reset assert, wait until the scheduler would dispatch work, PSU up, reset release, per-chain enumeration, per-chain safe-boot configuration, start work, apply tuner plans, PSU off. |
-| `psu_task` | `psu.rs` | Drives `ubos_psu::PowerSupply::run` with the PSU runner. Carries out the rail commands the other tasks send through the PSU handle, records the voltage each command sets and whether the rail is on, and reads the supply and publishes what it reads. The rustdoc of `PowerSupply::run` holds the order and the timing. |
+| `miner_task` | `mining.rs` | Drives `Miner::<_, T, _, CHAINS>::new(psu_handle, cooling, MACHINE, chains, platform, mining, thermal).run(config)` against the tuner `MinerConfig::tuning` selects from the firmware's tuner set `T`. Bring-up / teardown state machine: reset assert, wait until the scheduler would dispatch work, PSU up, reset release, per-chain enumeration, per-chain safe-boot configuration, start work, apply tuner plans, PSU off. |
+| `psu_task` | `psu.rs` | Drives `ubos_psu::PowerSupply::run` with the PSU runner. Carries out the rail commands the other tasks send through the PSU handle, records the voltage each command sets, and reads the supply and publishes what it reads. The rustdoc of `PowerSupply::run` holds the order and the timing. |
 
 The SIC45x rail is gated by the `SIC_EN` GPIO the `BoardPsu` owns, not by
 a PMBus register, so there is no separate PSU-heartbeat task; only
@@ -106,6 +106,16 @@ the module doc of `ubos/ubos-thermal/src/danger.rs`.
 `Handle::subscribe_dangerous()` returns a receiver of it. `ubos-mining`
 stops while the flag is set.
 
+The fan follows the rail during the stop, and the flag only while the
+rail is on. `ubos-mining` cuts the rail on the flag and then asks the
+fan handle for an idle fan. `ubos-cooling` then keeps the fan at full
+for `RAIL_OFF_HOLD`, and after that it runs the fan at the floor while
+the flag is still set. `ubos-mining` asks for the control again before
+it enables the rail. This is a decision: the
+flag stays set until the operator acknowledges it, and a board with no
+power makes no heat, so the hold carries the heat of the mining away
+and the floor is enough for the time the board waits for the operator.
+
 The operator acknowledges the flag with
 `POST /api/system/thermal/clear`. The API calls `Handle::acknowledge()`
 and then sends `Start` to the manager, so a stop that the operator
@@ -139,6 +149,8 @@ The rustdoc of each crate holds its part of the rules:
 | What ends the stop | `Stopped` | `ubos/ubos-mining/src/miner/states.rs` |
 | The dies that thermal drops on a rail cut | `Handle::forget_chains` | `ubos/ubos-thermal/src/handle.rs` |
 | What the fan does without a PID temperature | `NoMeasurement` | `ubos/ubos-cooling/src/machine.rs` |
+| What the fan does while the stop holds the rail off | `Hold`, `Idle` | `ubos/ubos-cooling/src/machine.rs` |
+| How mining tells the fan that the rail is off | `FanDemand` | `ubos/ubos-cooling/src/handle.rs` |
 
 A board whose chips measure the temperature has no reading while its
 rail is off, so its stop does not end by itself. The operator ends it

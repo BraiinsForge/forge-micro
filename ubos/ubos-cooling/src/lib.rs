@@ -26,12 +26,18 @@
 //! whose fans sit behind a fan controller chip takes its driver from
 //! here: [`emc2302_1`] drives the EMC2302-1.
 //!
-//! The task also holds the PSU handle, which publishes the rail state.
-//!
 //! The duty comes from the PID under `FanMode::Auto` and from the
 //! configured constant under `FanMode::Fixed`. The dangerous temperature
 //! flag is not part of that choice: it forces the fan to full in either
-//! mode. A reading with no measurement leaves the fan at the duty it has.
+//! mode while the rail is on. A reading with no measurement leaves the
+//! fan at the duty it has.
+//!
+//! The task follows the demand that mining sets on [`Handle`], and mining
+//! asks for an idle fan after it cut the rail. The fan then keeps its duty
+//! for `RAIL_OFF_HOLD` and runs at the floor in either mode, until mining
+//! asks for the control again, which it does before it enables the rail.
+//! A rail cut under the dangerous temperature flag keeps full for that
+//! hold.
 //!
 //! Each rule of the loop is on the item that keeps it: the states and
 //! their edges on `FanMachine`, the events of a step on `Event`, and the
