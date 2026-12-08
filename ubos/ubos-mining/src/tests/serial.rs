@@ -66,7 +66,7 @@ const POLL: ResultMode = ResultMode::Poll {
     period: embassy_time::Duration::from_millis(60),
 };
 use ubos_asic::{BIP320_VERSION_MASK, Bm13xxDriver, Chip, ChipDescriptor, ShareTarget};
-use ubos_core::units::{FrequencyRange, Voltage};
+use ubos_core::units::{FrequencyRange, Temperature, Voltage};
 use ubos_machine::BMM101_HASHBOARD;
 
 use crate::stats::ChainStats;
@@ -491,6 +491,13 @@ static POLL_CHIP: ChipDescriptor = ChipDescriptor {
     reads_die_temp: false,
 };
 
+/// [`POLL_CHIP`] with a die sensor, for a [`StubDriver`] whose chips the
+/// chain reads.
+static SENSOR_CHIP: ChipDescriptor = ChipDescriptor {
+    reads_die_temp: true,
+    ..POLL_CHIP
+};
+
 /// Minimal [`ChipDriver`] stub for the command-arm tests, with a
 /// selectable result mode. Wire operations are no-ops; `reset` calls
 /// are counted and `take_desync` serves a scripted tally that `reset`
@@ -510,6 +517,11 @@ struct StubDriver {
     /// The last job `send_work` was handed, for the dispatch tests that
     /// read the job a chain built rather than the frame it wrote.
     last_job: Option<WorkJob>,
+    die_sensor: bool,
+    /// What each chip answers a temperature read with.
+    die_temperature: Option<Temperature>,
+    temperature_reads: std::vec::Vec<ChipAddress>,
+    voltage_reads: std::vec::Vec<ChipAddress>,
 }
 
 impl StubDriver {
@@ -524,7 +536,19 @@ impl StubDriver {
             configured_frequency: BMM101_HASHBOARD.chip.frequency_range.min(),
             set_frequency_err: None,
             last_job: None,
+            die_sensor: false,
+            die_temperature: None,
+            temperature_reads: std::vec::Vec::new(),
+            voltage_reads: std::vec::Vec::new(),
         }
+    }
+
+    /// Chips that carry a die sensor and answer each temperature read
+    /// with `temperature`.
+    fn with_die_sensor(mut self, temperature: Option<Temperature>) -> Self {
+        self.die_sensor = true;
+        self.die_temperature = temperature;
+        self
     }
 
     /// Chip count `reset_and_enumerate` reports back.
@@ -548,7 +572,29 @@ impl StubDriver {
 
 impl ChipDriver for StubDriver {
     fn descriptor(&self) -> &'static ChipDescriptor {
-        &POLL_CHIP
+        if self.die_sensor {
+            &SENSOR_CHIP
+        } else {
+            &POLL_CHIP
+        }
+    }
+
+    async fn read_temperature(
+        &mut self,
+        _io: &mut impl Transport,
+        chip: ChipAddress,
+    ) -> Option<Temperature> {
+        self.temperature_reads.push(chip);
+        self.die_temperature
+    }
+
+    async fn read_voltage(
+        &mut self,
+        _io: &mut impl Transport,
+        chip: ChipAddress,
+    ) -> Option<Voltage> {
+        self.voltage_reads.push(chip);
+        None
     }
 
     fn boot_uart_rate(&self) -> u32 {
@@ -686,6 +732,117 @@ fn run_command_over<const N: usize>(
     let (seq, reply) = chain.reply.try_take().expect("every command is answered");
     assert_eq!(seq, 0, "the reply carries the command's tag");
     reply
+}
+
+/// The chips of a chain of `count`, in order, as the chain names them to
+/// a read of one chip.
+fn chips(count: u8) -> std::vec::Vec<ChipAddress> {
+    ChipAddress::range(usize::from(count)).collect()
+}
+
+#[test]
+fn a_sweep_reads_each_enumerated_chip_once_and_passes_when_a_chip_answers() {
+    let chain = Handle::new(HashboardIndex(0), 1);
+    let chain_stats = ChainStats::new();
+    let mut state = CommandState::new();
+    let mut driver = StubDriver::new(POLL, 0)
+        .with_enumerate_count(3)
+        .with_die_sensor(Some(Temperature::from_celsius(60)));
+
+    run_command(
+        &chain,
+        SerialMessage::ResetEnumerate,
+        &mut driver,
+        &mut state,
+        &chain_stats,
+    );
+    let reply = run_command(
+        &chain,
+        SerialMessage::PvtSweep,
+        &mut driver,
+        &mut state,
+        &chain_stats,
+    );
+
+    assert!(matches!(reply, Reply::Unit(Ok(()))));
+    assert_eq!(driver.temperature_reads, chips(3));
+    assert_eq!(driver.voltage_reads, chips(3));
+}
+
+#[test]
+fn a_sweep_that_no_chip_answers_times_out() {
+    let chain = Handle::new(HashboardIndex(0), 1);
+    let chain_stats = ChainStats::new();
+    let mut state = CommandState::new();
+    let mut driver = StubDriver::new(POLL, 0)
+        .with_enumerate_count(3)
+        .with_die_sensor(None);
+
+    run_command(
+        &chain,
+        SerialMessage::ResetEnumerate,
+        &mut driver,
+        &mut state,
+        &chain_stats,
+    );
+    let reply = run_command(
+        &chain,
+        SerialMessage::PvtSweep,
+        &mut driver,
+        &mut state,
+        &chain_stats,
+    );
+
+    assert!(matches!(reply, Reply::Unit(Err(ErrorKind::TimedOut))));
+}
+
+#[test]
+fn a_sweep_passes_and_reads_nothing_on_a_family_with_no_die_sensor() {
+    let chain = Handle::new(HashboardIndex(0), 1);
+    let chain_stats = ChainStats::new();
+    let mut state = CommandState::new();
+    let mut driver = StubDriver::new(POLL, 0).with_enumerate_count(3);
+
+    run_command(
+        &chain,
+        SerialMessage::ResetEnumerate,
+        &mut driver,
+        &mut state,
+        &chain_stats,
+    );
+    let reply = run_command(
+        &chain,
+        SerialMessage::PvtSweep,
+        &mut driver,
+        &mut state,
+        &chain_stats,
+    );
+
+    assert!(matches!(reply, Reply::Unit(Ok(()))));
+    assert_eq!(driver.temperature_reads, []);
+}
+
+#[test]
+fn the_status_turns_of_one_lap_read_the_temperature_of_each_chip() {
+    const CHIPS: u8 = 12;
+    let chain = Handle::new(HashboardIndex(0), 1);
+    let chain_stats = ChainStats::new();
+    let mut serial = MockSerial::new();
+    let mut io = SerialIo {
+        serial: &mut serial,
+        stats: &chain_stats,
+    };
+    let mut laps = SensorLaps::over(CHIPS);
+    let mut driver = StubDriver::new(POLL, 0).with_die_sensor(None);
+
+    for _ in 0..TEMPERATURE_LAP_TURNS {
+        block_on(chain.sensor_turn(&mut io, &mut driver, crate::fixture::thermal(), &mut laps));
+    }
+
+    let lap = usize::from(CHIPS);
+    assert_eq!(driver.temperature_reads[..lap], chips(CHIPS));
+    // The lap ended, so the next read is the first chip again.
+    assert_eq!(driver.temperature_reads[lap], ChipAddress::One(0));
 }
 
 #[test]
