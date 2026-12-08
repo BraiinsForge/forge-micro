@@ -23,7 +23,7 @@ use crate::bm13xx::framing::RESPONSE_LEN;
 use crate::bm13xx::framing::crc5;
 use crate::chain::MAX_SOLUTIONS_PER_BATCH;
 use crate::test_support::{MockTransport, block_on};
-use crate::{ChainDriver, ChainTopology, WorkJob};
+use crate::{ChainTopology, ChipDriver, WorkJob};
 
 use super::Bm13xxDriver;
 

@@ -23,7 +23,7 @@
 //! registry; outside callers go through [`Handle`]'s typed methods to
 //! reset the line, bring the chain up, retune the frequency, gate work
 //! dispatch, or ask whether the scheduler has work to dispatch. The actor is
-//! generic over the concrete [`ChainDriver`] the
+//! generic over the concrete [`ChipDriver`] the
 //! caller injects and implements [`Transport`] over the UART, so the
 //! vendor-specific framing and bring-up recipe live in `ubos-asic` or in
 //! a vendor's own crate against that same seam. The actor holds a work
@@ -55,7 +55,7 @@ use portable_atomic::{AtomicBool, Ordering};
 use serial_baudrate::BaudRate;
 use stratum_client::{AsicSession, Solution, WorkAssignment};
 use ubos_asic::{
-    BaudRateError, ChainDriver, ChainSolution, ChipError, JobVersion, PollProgress, ResultMode,
+    BaudRateError, ChainSolution, ChipDriver, ChipError, JobVersion, PollProgress, ResultMode,
     Transport, WorkJob, solution_hash,
 };
 use ubos_core::index::HashboardIndex;
@@ -861,7 +861,7 @@ impl Handle {
     ) -> Result<(), ErrorKind>
     where
         S: Read + Write + BaudRate,
-        C: ChainDriver,
+        C: ChipDriver,
     {
         // Every real wire-up points `board.chip` and `driver.descriptor()`
         // at the same chip static: the descriptors are `static`, never
@@ -871,7 +871,7 @@ impl Handle {
         // different chip is a wiring bug, not a runtime condition.
         assert!(
             core::ptr::eq(board.chip, driver.descriptor()),
-            "BUG: board descriptor and chain driver disagree on the chip"
+            "BUG: board descriptor and chip driver disagree on the chip"
         );
         // One receiver per pool slot; `dispatch_work` asks the scheduler
         // which cell to read at each work tick, so a pool switch needs no
@@ -1095,7 +1095,7 @@ impl Handle {
         &self,
         io: &mut SerialIo<'_, S>,
         scheduler: &Sch,
-        driver: &mut impl ChainDriver,
+        driver: &mut impl ChipDriver,
         registry: &mut WorkRegistry,
         work_receivers: &mut [DynReceiver<'_, WorkAssignment>; N],
         mask_watch: &mut VersionMaskWatch,
@@ -1298,7 +1298,7 @@ impl Handle {
         seq: u32,
         msg: SerialMessage,
         serial: &mut S,
-        driver: &mut impl ChainDriver,
+        driver: &mut impl ChipDriver,
         work_ticker: &mut Option<Ticker>,
         poll_cadence: &mut Option<PollCadence>,
         registry: &mut WorkRegistry,

@@ -17,23 +17,23 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! [`ChainDriver`] adapter for the Bitmain `BM13xx` family.
+//! [`ChipDriver`] adapter for the Bitmain `BM13xx` family.
 //!
 //! Presents the register-level [`ChipProtocol`] recipe and [`framing`]
-//! codec as the vendor-neutral [`ChainDriver`] the mining consumer
+//! codec as the vendor-neutral [`ChipDriver`] the mining consumer
 //! drives. The bring-up steps run over a [`TransportBus`] that frames the
 //! recipe's register reads and writes onto a byte-level [`Transport`];
 //! steady-state work and solutions go straight through the `HwWork`
 //! serializer and the `ResponseParser`. No I/O and no global state lives
 //! here — the driver owns only the chip model, the streaming parser, and
 //! the desync tally the consumer drains through
-//! [`ChainDriver::take_desync`].
+//! [`ChipDriver::take_desync`].
 
 use ubos_core::index::ChipAddress;
 use ubos_core::units::Frequency;
 
 use crate::chain::{
-    BIP320_VERSION_MASK, ChainDriver, ChainSolution, ChainTopology, ChipDescriptor, ChipError,
+    BIP320_VERSION_MASK, ChainSolution, ChainTopology, ChipDescriptor, ChipDriver, ChipError,
     MAX_INGEST_CHUNK, MAX_SOLUTIONS_PER_BATCH, PollBatch, PollProgress, ResultMode, ShareTarget,
     SolutionBatch, WorkJob,
 };
@@ -91,16 +91,16 @@ const _: () = assert!(MAX_INGEST_CHUNK.div_ceil(RESPONSE_LEN) <= MAX_SOLUTIONS_P
 /// shifted down by this amount, one register bit per field bit.
 const VERSION_FIELD_SHIFT: u32 = BIP320_VERSION_MASK.trailing_zeros();
 
-/// [`ChainDriver`] for one Bitmain chip model. Holds the streaming
+/// [`ChipDriver`] for one Bitmain chip model. Holds the streaming
 /// `ResponseParser` for the push solution path and a running desync
-/// count drained through [`ChainDriver::take_desync`].
+/// count drained through [`ChipDriver::take_desync`].
 pub struct Bm13xxDriver {
     chip: Chip,
     topology: ChainTopology,
     parser: ResponseParser,
     desync: u32,
     /// The frames that the parser of a bring-up read returned, drained
-    /// through [`ChainDriver::take_frames`] with those of `parser`.
+    /// through [`ChipDriver::take_frames`] with those of `parser`.
     frames: u32,
     /// The `version_rolled_bitmask` value last broadcast to the chain,
     /// or `None` before any bring-up has run. Lets `send_work` skip the
@@ -237,7 +237,7 @@ impl<T: Transport> ChipBus for TransportBus<'_, T> {
     }
 }
 
-impl ChainDriver for Bm13xxDriver {
+impl ChipDriver for Bm13xxDriver {
     fn descriptor(&self) -> &'static ChipDescriptor {
         &self.chip.descriptor().chip
     }

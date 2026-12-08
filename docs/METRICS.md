@@ -657,7 +657,7 @@ the chain pushes, as "Machine facts" says:
   chain's lifetime counts of the messages on its serial line. `tx`
   counts each frame that the driver wrote, and `rx` counts each
   response frame whose check passed. The driver reports the `rx` count
-  through `ChainDriver::take_frames`, so `rx` stays 0 for a driver that
+  through `ChipDriver::take_frames`, so `rx` stays 0 for a driver that
   does not count its frames.
 - `hashrate_hps` — the smoothed hashrate of the chain's own
   estimator.

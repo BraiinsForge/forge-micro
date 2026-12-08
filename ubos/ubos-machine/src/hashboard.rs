@@ -26,7 +26,7 @@
 //! a new config, so a board and its defaults come from one constant. The
 //! static instances (such as
 //! [`BMM101_HASHBOARD`]) name the concrete hashboards the firmware
-//! supports; the consumer picks the matching [`ubos_asic::ChainDriver`]
+//! supports; the consumer picks the matching [`ubos_asic::ChipDriver`]
 //! implementation separately.
 //!
 //! # Topology
@@ -36,7 +36,7 @@
 //! rail, and the chips of one domain are in parallel. A domain holds
 //! `num_chips / num_voltage_domains` chips, and the open-core rail
 //! voltage is `chip.max_chip_voltage * num_voltage_domains`, clamped to
-//! `max_voltage`. A chain driver reads the two counts through
+//! `max_voltage`. A chip driver reads the two counts through
 //! [`HashboardDescriptor::topology`] and nothing else of the board.
 //!
 //! # Other chip vendors
@@ -111,7 +111,7 @@ pub struct HashboardDescriptor {
 }
 
 impl HashboardDescriptor {
-    /// The shape of the chain, which is all a chain driver reads of
+    /// The shape of the chain, which is all a chip driver reads of
     /// this descriptor.
     #[must_use]
     pub const fn topology(&self) -> ChainTopology {

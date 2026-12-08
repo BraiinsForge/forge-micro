@@ -87,7 +87,7 @@ pub async fn run_idle(runner: Runner) -> ! {
     }
 }
 
-/// The ASIC mining state machine driving the injected chain driver. `T`
+/// The ASIC mining state machine driving the injected chip driver. `T`
 /// is the machine's tuner set, and `P` the PSU family of its descriptor.
 pub struct Miner<R, T, P, const CHAINS: usize>
 where

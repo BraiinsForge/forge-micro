@@ -17,9 +17,9 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! Vendor-neutral chain-driver seam.
+//! Vendor-neutral chip-driver seam.
 //!
-//! [`ChainDriver`] is the operations contract every ASIC vendor
+//! [`ChipDriver`] is the operations contract every ASIC vendor
 //! implements: bring the chain up to a safe boot point, set the hash
 //! frequency, dispatch a job, and collect solutions. It is sans-IO — each
 //! method drives a [`Transport`] the consumer owns and holds no UART — so
@@ -35,7 +35,7 @@
 //! [`ResultMode`] lets the consumer branch its steady-state loop on that
 //! difference while everything else stays neutral.
 //!
-//! `ChainDriver` has async methods and is not dyn-compatible, so a
+//! `ChipDriver` has async methods and is not dyn-compatible, so a
 //! consumer selects and holds its concrete driver type directly (by
 //! generic parameter or a per-vendor dispatch enum of its own) rather
 //! than through a trait object.
@@ -217,7 +217,7 @@ pub fn solution_hash(
     second.into()
 }
 
-/// Failure surface of a [`ChainDriver`] operation. Register reads inside
+/// Failure surface of a [`ChipDriver`] operation. Register reads inside
 /// a bring-up return an empty list rather than an error, so the fallible
 /// steps are programming a frequency outside the chip's range and moving
 /// the host line to the fast rate.
@@ -301,15 +301,15 @@ pub struct ChipDescriptor {
 }
 
 /// Upper bound on bytes a consumer feeds to a single
-/// [`ChainDriver::ingest`] call. Part of the seam contract:
+/// [`ChipDriver::ingest`] call. Part of the seam contract:
 /// [`MAX_SOLUTIONS_PER_BATCH`] is sized so a push driver decodes a full
 /// chunk of its smallest frames plus a carried-over partial without
 /// overflowing the batch, so a consumer that sizes its UART read buffer
 /// to this bound never loses a decoded solution to batch overflow.
 pub const MAX_INGEST_CHUNK: usize = 256;
 
-/// Upper bound on solutions a single [`ChainDriver::poll_results`] or
-/// [`ChainDriver::ingest`] call returns.
+/// Upper bound on solutions a single [`ChipDriver::poll_results`] or
+/// [`ChipDriver::ingest`] call returns.
 ///
 /// Poll drivers return bounded chunks and retain their sweep cursor between
 /// calls. The consumer processes each chunk before requesting another, so
@@ -323,17 +323,17 @@ pub const MAX_SOLUTIONS_PER_BATCH: usize = 128;
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum ResultMode {
     /// The chip pushes solution frames unsolicited (Bitmain). The
-    /// consumer feeds freshly-read UART bytes to [`ChainDriver::ingest`].
+    /// consumer feeds freshly-read UART bytes to [`ChipDriver::ingest`].
     Push,
     /// The host must read a nonce FIFO to collect solutions. The
-    /// consumer calls [`ChainDriver::poll_results`] on a ticker of
+    /// consumer calls [`ChipDriver::poll_results`] on a ticker of
     /// `period`, the shortest interval the family wants between two
     /// reads of one chip. A pass over a long chain may take longer, and
     /// then the wire sets the pace.
     Poll { period: embassy_time::Duration },
 }
 
-/// A vendor-neutral mining job handed to [`ChainDriver::send_work`].
+/// A vendor-neutral mining job handed to [`ChipDriver::send_work`].
 ///
 /// Header fields are in canonical Bitcoin internal byte order; the
 /// stratum adapter word-swaps on arrival.
@@ -378,7 +378,7 @@ pub struct WorkJob {
     pub prev_hash: [u8; 32],
 }
 
-/// A found nonce a [`ChainDriver`] decoded off the chain.
+/// A found nonce a [`ChipDriver`] decoded off the chain.
 ///
 /// The consumer maps `work_id` back to the originating assignment,
 /// reconstructs the header, re-verifies the share against target, and
@@ -542,8 +542,8 @@ impl core::ops::Deref for ShareTarget {
     }
 }
 
-/// The vendor-neutral operations a mining consumer drives, one impl per
-/// chip family. Sans-IO: every method that touches the wire takes a
+/// The driver of one chip family: the vendor-neutral operations a mining
+/// consumer drives on a chain of its chips. Sans-IO: every method that touches the wire takes a
 /// `&mut impl Transport`; the driver owns no UART and no global state.
 ///
 /// Lifecycle the consumer runs: [`Self::reset_and_enumerate`] then
@@ -554,7 +554,7 @@ impl core::ops::Deref for ShareTarget {
 /// [`Self::result_mode`].
 // async_fn_in_trait: see `mining_protocol::client::MiningClient`.
 #[allow(async_fn_in_trait)]
-pub trait ChainDriver {
+pub trait ChipDriver {
     /// Static capability and identity constants for this chip model.
     fn descriptor(&self) -> &'static ChipDescriptor;
 

@@ -36,7 +36,7 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BaudRateError;
 
-/// The chip-side serial link a [`crate::chain::ChainDriver`] drives.
+/// The chip-side serial link a [`crate::chain::ChipDriver`] drives.
 ///
 /// Register and command framing is the driver's concern; this trait only
 /// moves bytes, switches the line rate, and waits. Reads are cancel-safe:

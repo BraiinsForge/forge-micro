@@ -38,7 +38,7 @@ pub enum MinerError {
     /// payload is the cause without the bus error, so the caller is
     /// not generic over the bus of the board.
     Psu(PsuFailure),
-    /// The chain driver rejected a frequency outside the chip's range.
+    /// The chip driver rejected a frequency outside the chip's range.
     UnsupportedFrequency(Frequency),
 }
 

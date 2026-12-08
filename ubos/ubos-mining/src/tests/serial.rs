@@ -202,7 +202,7 @@ fn genesis_assignment() -> WorkAssignment {
 }
 
 /// Per-test dispatch harness: one `AsicSession<N>`, its receivers,
-/// the chain driver, a `Pinned` scheduler stub, and the counters
+/// the chip driver, a `Pinned` scheduler stub, and the counters
 /// `dispatch_work` mutates. The actor is the single-chain one, so the
 /// version mask is never partitioned away from a test's assignment.
 struct Harness<'a, const N: usize> {
@@ -491,7 +491,7 @@ static POLL_CHIP: ChipDescriptor = ChipDescriptor {
     reads_die_temp: false,
 };
 
-/// Minimal [`ChainDriver`] stub for the command-arm tests, with a
+/// Minimal [`ChipDriver`] stub for the command-arm tests, with a
 /// selectable result mode. Wire operations are no-ops; `reset` calls
 /// are counted and `take_desync` serves a scripted tally that `reset`
 /// zeroes, so the drain-before-reset ordering in the `Reset` arm is
@@ -546,7 +546,7 @@ impl StubDriver {
     }
 }
 
-impl ChainDriver for StubDriver {
+impl ChipDriver for StubDriver {
     fn descriptor(&self) -> &'static ChipDescriptor {
         &POLL_CHIP
     }
@@ -647,7 +647,7 @@ impl CommandState {
 fn run_command(
     chain: &Handle,
     msg: SerialMessage,
-    driver: &mut impl ChainDriver,
+    driver: &mut impl ChipDriver,
     state: &mut CommandState,
     chain_stats: &ChainStats,
 ) -> Reply {
@@ -659,7 +659,7 @@ fn run_command(
 fn run_command_over<const N: usize>(
     chain: &Handle,
     msg: SerialMessage,
-    driver: &mut impl ChainDriver,
+    driver: &mut impl ChipDriver,
     state: &mut CommandState,
     receivers: &[DynReceiver<'_, WorkAssignment>; N],
     scheduler: &impl Scheduler<N>,
@@ -1064,7 +1064,7 @@ fn work_is_not_available_while_only_the_fee_slot_holds_a_job() {
 // function these tests could call directly, so each test here joins a
 // command-issuing future against `run` itself. `ScriptedSerial` scripts
 // one read outcome and then goes quiet; `ResultDriver` is the
-// `ChainDriver` stub these tests drive it with.
+// `ChipDriver` stub these tests drive it with.
 //
 // These are the first tests in this file to call `run` itself rather
 // than `dispatch_work` or `handle_command` directly. Once a test
@@ -1220,7 +1220,7 @@ struct SendWorkTracking {
     calls: &'static AtomicU32,
 }
 
-/// Chain-driver stub for the result-arm tests. `line_errors` and
+/// Chip-driver stub for the result-arm tests. `line_errors` and
 /// `ingest_calls` are `&'static` counters rather than owned fields so a
 /// test can still read them after `run` consumes and drops the driver.
 struct ResultDriver {
@@ -1286,7 +1286,7 @@ impl ResultDriver {
     }
 }
 
-impl ChainDriver for ResultDriver {
+impl ChipDriver for ResultDriver {
     fn descriptor(&self) -> &'static ChipDescriptor {
         // `run` asserts the board and driver agree on the chip; every
         // test in this file that drives `run` passes `&BMM101_HASHBOARD`,

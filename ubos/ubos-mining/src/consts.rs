@@ -28,7 +28,7 @@ pub const WORK_REGISTRY_SLOTS: usize = 256 / 8;
 
 /// Boot baud rate the chip listens on out of reset. The firmware crates
 /// arm the UART with this before any driver exists; once the serial
-/// actor runs, every re-arm goes through `ChainDriver::boot_uart_rate`,
+/// actor runs, every re-arm goes through `ChipDriver::boot_uart_rate`,
 /// so this must agree with each supported driver's boot rate. Every
 /// vendor module states its own boot-rate fact, and both are 115 200
 /// today; a chip booting at a different rate would need this to become

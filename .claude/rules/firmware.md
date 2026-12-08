@@ -81,7 +81,7 @@ through many call sites becomes a method on it.
    hands each helper a disjoint field. A method on the handle takes the
    lock again and deadlocks.
 6. **Two peer parameters.** The operation drives two values of equal
-   standing, such as a chain driver and its transport.
+   standing, such as a chip driver and its transport.
 
 Class 1 needs no note. Classes 2, 3, 5 and 6 are invisible from the
 signature, so the reason is written down once: in the module doc when

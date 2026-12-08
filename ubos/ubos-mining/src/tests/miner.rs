@@ -55,7 +55,7 @@ use ubos_tuner::{Plan, Readings};
 use crate::stats::{ChainFailure, ChainPresence};
 use embassy_futures::block_on;
 use embassy_futures::join::{join, join3};
-use ubos_asic::{ChainDriver, ChipDescriptor, ChipError};
+use ubos_asic::{ChipDescriptor, ChipDriver, ChipError};
 use ubos_asic::{PollBatch, PollProgress, ResultMode, ShareTarget, SolutionBatch, Transport};
 use ubos_core::index::HashboardIndex;
 use ubos_core::units::Frequency;
@@ -116,7 +116,7 @@ impl Scheduler<1> for NoWork {
     }
 }
 
-/// `ChainDriver` stub that hands `reset_and_enumerate` a scripted chip
+/// `ChipDriver` stub that hands `reset_and_enumerate` a scripted chip
 /// count per call, in order, and holding the last one once the script
 /// runs out. `configure` either succeeds or always refuses, per the
 /// test.
@@ -156,7 +156,7 @@ impl BringUpDriver {
     }
 }
 
-impl ChainDriver for BringUpDriver {
+impl ChipDriver for BringUpDriver {
     fn descriptor(&self) -> &'static ChipDescriptor {
         BMM101_HASHBOARD.chip
     }

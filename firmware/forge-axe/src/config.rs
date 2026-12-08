@@ -121,7 +121,7 @@ pub struct Board {
 // chip, such as the BM1373.
 pub const BOARD: &ubos_machine::HashboardDescriptor = &ubos_machine::FORGE_AXE_HASHBOARD;
 
-/// Injected into the mining actor as the concrete chain driver.
+/// Injected into the mining actor as the concrete chip driver.
 pub const CHIP: ubos_asic::Chip = ubos_asic::Chip::Bm1370;
 
 /// The tuners this board runs. The miner builds them, and [`BOUNDS`]

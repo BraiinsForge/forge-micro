@@ -25,7 +25,7 @@
 //! and the register model the crate-private `chip::ChipProtocol` recipe
 //! drives over the register-shaped `chip::ChipBus`. The vendor-neutral
 //! seam these plug into lives in [`crate::chain`]; the `Bm13xxDriver`
-//! adapter presents this family as a [`crate::chain::ChainDriver`].
+//! adapter presents this family as a [`crate::chain::ChipDriver`].
 
 pub(crate) mod baud;
 pub(crate) mod chip;

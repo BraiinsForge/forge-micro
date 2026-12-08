@@ -133,7 +133,7 @@ typed `TaskPool` static and so rejects generic task functions.
 | `ubos-thermal`     | the loop that filters the readings, window filter, the series of every temperature reading, the `Reading` and `TempSource` types, the one input channel with its `Handle::submit`, `ThermalHandle` publisher of the filtered temperatures, the hottest die of each chain, the peak of the dies of each chain and of the sensors of each hashboard, thermal guard. It reads no sensor |
 | `ubos-cooling`     | fan control task, PID or fixed duty, `FanOutput` HAL trait, EMC2302-1 fan controller driver |
 | `ubos-mining`      | BM13xx chip-serial actor, miner state machine, `MiningHandle`, the hashrate estimator, the accounting of each chain and its snapshot on the handle |
-| `ubos-asic`        | pure chip-protocol library: the vendor-neutral `ChainDriver` seam plus the BM13xx chip family |
+| `ubos-asic`        | pure chip-protocol library: the vendor-neutral `ChipDriver` seam plus the BM13xx chip family |
 | `ubos-tuner`       | the tuner trait and the types it takes and returns. No loop and no tuner |
 | `ubos-eeprom`      | hashboard EEPROM read trait and the BOS-compatible wire format |
 | `ubos-assets`      | the brand assets of a board, read in place from a ZIP archive in a flash partition that no update writes, and the image writer of the image tool |

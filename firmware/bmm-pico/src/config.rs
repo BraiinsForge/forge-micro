@@ -91,7 +91,7 @@ pub struct Board {
 /// The board descriptor this firmware targets: the 4-chip BM1362 BMM101.
 pub const BOARD: &ubos_machine::HashboardDescriptor = &MACHINE.hashboard;
 
-/// Injected into the mining actor as the concrete chain driver.
+/// Injected into the mining actor as the concrete chip driver.
 pub const CHIP: ubos_asic::Chip = ubos_asic::Chip::Bm1362;
 
 /// The tuners this board runs. The miner builds them, and [`BOUNDS`]

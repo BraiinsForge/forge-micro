@@ -16,12 +16,12 @@ the bring-up sequence, and the per-chip differences.
 ## Crate responsibilities
 
 - **`ubos-asic`** — pure and unit-testable, owns no UART and performs no
-  direct I/O. Holds the vendor-neutral seam (`ChainDriver` /
+  direct I/O. Holds the vendor-neutral seam (`ChipDriver` /
   `Transport`), the `ChipDescriptor` data, the `ChainTopology` that a
   driver takes, and the
   `bm13xx` module (the Bitmain register layouts, wire framing, and
-  `Bm1362` / `Bm1366` / `Bm1370` recipes) implementing `ChainDriver` as
-  `Bm13xxDriver`. Other vendor drivers implement the same `ChainDriver`
+  `Bm1362` / `Bm1366` / `Bm1370` recipes) implementing `ChipDriver` as
+  `Bm13xxDriver`. Other vendor drivers implement the same `ChipDriver`
   from their own crates; the consumer injects one concrete driver.
 - **`ubos-mining`** — owns the per-chain serial actor (`chain::Handle`) that
   drives the UART halves and implements `Transport` over them, the miner that
@@ -36,7 +36,7 @@ I/O edge.
 
 ## The vendor-neutral seam
 
-`ChainDriver` is the operations contract every vendor implements, sans-IO
+`ChipDriver` is the operations contract every vendor implements, sans-IO
 over a `Transport` (`write_all` / `flush` / `read` / `set_baud` /
 `delay_ms`):
 
@@ -113,7 +113,7 @@ ntime offset via `ubos_asic::solution_hash`.
 
 ## The Bitmain family
 
-The open `bm13xx` module implements `ChainDriver` for the Bitmain family:
+The open `bm13xx` module implements `ChipDriver` for the Bitmain family:
 
 | | `bm13xx` |
 |---|---|
@@ -124,7 +124,7 @@ The open `bm13xx` module implements `ChainDriver` for the Bitmain family:
 | Fast baud | chip 3.125 M, host 3.0 M (BM1370: 520 k) |
 
 A vendor whose framing, work model, or solution delivery differs
-implements the same `ChainDriver` in its own crate — the seam's
+implements the same `ChipDriver` in its own crate — the seam's
 `result_mode`, `boot_uart_rate`, and `work_slots` carry the varying
 facts, and each driver's `configure` applies its own fast-baud switch
 internally, so the actor drives every family through the one contract.
@@ -174,7 +174,7 @@ The **work-id variant count** is explained under [Work dispatch](#work-dispatch-
 ## Architecture: sans-IO layering
 
 The vendor-neutral seam in `ubos-asic` is `Transport` (byte I/O) +
-`ChainDriver` (operations); see [The vendor-neutral
+`ChipDriver` (operations); see [The vendor-neutral
 seam](#the-vendor-neutral-seam). Inside the `bm13xx` module the Bitmain
 recipe keeps its own register-level internal seam, which the vendor
 driver bridges onto `Transport`:
@@ -193,11 +193,11 @@ driver bridges onto `Transport`:
 ```
 ubos-asic  (sans-IO: no UART, no direct I/O)
   Transport trait            ← byte I/O seam; the consumer implements it
-  ChainDriver trait          ← vendor operations (bring-up, work, results)
+  ChipDriver trait          ← vendor operations (bring-up, work, results)
   ChipDescriptor             ← neutral per-chip facts the actor/tuner read
   bm13xx/                    ← Bitmain: registers, framing, ChipProtocol
       Bm13xxDriver             (bridges ChipProtocol onto Transport)
-  (other vendor drivers implement ChainDriver from their own crates)
+  (other vendor drivers implement ChipDriver from their own crates)
 ubos-mining
   serial actors (one per chain) ← each owns one chain's UART halves +
                                    select loop; each is Transport and runs
@@ -209,9 +209,9 @@ ubos-mining
 
 ### Chip selection
 
-`ChainDriver` has async methods and is not `dyn`-compatible, so dispatch
+`ChipDriver` has async methods and is not `dyn`-compatible, so dispatch
 is **static**: the consumer picks one concrete driver type and injects it
-into the actor by value (`chain::Handle::run` is generic over `C: ChainDriver`),
+into the actor by value (`chain::Handle::run` is generic over `C: ChipDriver`),
 rather than a closed enum naming every vendor. Within `bm13xx`, the
 `Chip` enum dispatches `ChipProtocol` across `Bm1362` / `Bm1366` /
 `Bm1370` — a within-family enum, not a cross-vendor one.
@@ -230,8 +230,8 @@ from.
 A board owns a static array of `chain::Handle`, one actor per chain. Each actor
 owns its chain's UART read and write halves, implements `Transport` over
 them, and runs a `select` loop over five arms: a work tick (periodic work
-send via `ChainDriver::send_work`), a result arm (a UART read fed to
-`ChainDriver::ingest` for push chips, or a poll ticker that
+send via `ChipDriver::send_work`), a result arm (a UART read fed to
+`ChipDriver::ingest` for push chips, or a poll ticker that
 returns readiness for poll chips), a command channel (reset, reset-and-
 enumerate, configure, set-frequency, start/stop work, terminate), the
 park signal, and the deadline of the next publish of its counters. On dual-core boards every actor is pinned to Core 1 so the
@@ -351,7 +351,7 @@ Hardware version rolling is always on: `reset_chain` enables the full
 and each `HwSolution` carries a `version_idx` that maps to the BIP320
 version bits (28:13) for the local hash check.
 
-Every chain driver honors `WorkJob::version_mask`. On a
+Every chip driver honors `WorkJob::version_mask`. On a
 machine with more than one hashboard, the consumer splits the pool's
 granted mask across chains before it builds a job: `partition_version_mask`
 reserves the top bits of the grant to encode each chain's index as fixed

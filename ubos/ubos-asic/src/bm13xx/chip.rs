@@ -114,7 +114,7 @@ pub trait ChipBus {
 }
 
 /// Bitmain-specific capability constants layered over the vendor-neutral
-/// [`ChipDescriptor`]. The neutral half is what the `ChainDriver` seam
+/// [`ChipDescriptor`]. The neutral half is what the `ChipDriver` seam
 /// serves to the tuner; the fields here are register-protocol facts only
 /// the `bm13xx` recipes and driver consume.
 pub struct BmDescriptor {

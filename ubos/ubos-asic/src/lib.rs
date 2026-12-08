@@ -19,7 +19,7 @@
 
 //! Pure chip-protocol library for the supported ASIC families.
 //!
-//! Holds the vendor-neutral chain seam ([`chain::ChainDriver`] over
+//! Holds the vendor-neutral chain seam ([`chain::ChipDriver`] over
 //! [`transport::Transport`]) plus the [`bm13xx`] chip family: the
 //! Bitmain register layouts, framing, and bring-up recipes. Additional
 //! vendor drivers live in their own crates against this same seam. This
@@ -39,7 +39,7 @@ pub mod transport;
 
 pub use bm13xx::{chip::Chip, driver::Bm13xxDriver};
 pub use chain::{
-    BIP320_VERSION_MASK, ChainDriver, ChainSolution, ChainTopology, ChipDescriptor, ChipError,
+    BIP320_VERSION_MASK, ChainSolution, ChainTopology, ChipDescriptor, ChipDriver, ChipError,
     JobVersion, MAX_INGEST_CHUNK, MAX_SOLUTIONS_PER_BATCH, PollBatch, PollProgress, ResultMode,
     ShareDifficulty, ShareTarget, SolutionBatch, VersionPartition, WorkJob, block_header,
     partition_version_mask, rolled_version, solution_hash,

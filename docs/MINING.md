@@ -49,7 +49,7 @@ bare metal there is no `Handle::shutdown`, so if either task ever returns the
 task idles for 60 s between log lines, keeping the rest of the firmware
 (network, metrics, watchdog) alive so logs can be pulled.
 
-## Chain driver and scheduler
+## Chip driver and scheduler
 
 The serial actor is generic over the chip driver and the work scheduler,
 both injected at spawn:
