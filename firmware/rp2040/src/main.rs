@@ -343,7 +343,6 @@ async fn boot(spawner: Spawner) {
             board_tach,
             runners.cooling,
             handles.thermal,
-            handles.psu,
             handles.config,
             config::MACHINE.cooling_pid,
         )));

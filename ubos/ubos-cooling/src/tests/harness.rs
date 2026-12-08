@@ -56,7 +56,6 @@ use crate::{FanOutput, Handle, Runner, TachReader};
 pub(crate) struct Rig {
     pub(crate) fan: Handle,
     pub(crate) thermal: ThermalHandle,
-    pub(crate) psu: ubos_psu::Handle,
     pub(crate) config: ConfigHandle,
     dir: std::path::PathBuf,
 }
@@ -94,13 +93,9 @@ impl Rig {
         let (fan_runner, fan) = Handle::take();
         let (thermal_runner, thermal) = ThermalHandle::take();
         let (config_runner, config) = ConfigHandle::take();
-        // No PSU task runs, so the rail reads as it does before the first
-        // command.
-        let (_, psu) = ubos_psu::Handle::take();
         let rig = Self {
             fan,
             thermal,
-            psu,
             config,
             dir,
         };

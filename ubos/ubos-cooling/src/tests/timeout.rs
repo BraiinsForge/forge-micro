@@ -86,7 +86,6 @@ rusty_fork_test! {
             StickyTach(&tach_stuck),
             &mut runners.fan,
             rig.thermal,
-            rig.psu,
             rig.config,
             PidTuning::FACTORY,
         ));
@@ -127,7 +126,6 @@ rusty_fork_test! {
             StickyTach(&stuck),
             &mut runners.fan,
             rig.thermal,
-            rig.psu,
             rig.config,
             PidTuning::FACTORY,
         ));

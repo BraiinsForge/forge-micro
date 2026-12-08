@@ -178,7 +178,6 @@ pub async fn run_cooling<F, T, const N: usize>(
     tach: T,
     runner: &mut Runner,
     thermal_handle: ThermalHandle,
-    _psu_handle: ubos_psu::Handle,
     config_handle: ConfigHandle,
     tuning: PidTuning,
 ) -> !
@@ -248,7 +247,6 @@ macro_rules! cooling_task {
             tach: $tach,
             mut runner: ubos_cooling::Runner,
             thermal_handle: ubos_thermal::Handle,
-            psu_handle: ubos_psu::Handle,
             config_handle: ubos_config::Handle,
             tuning: ubos_cooling::PidTuning,
         ) -> ! {
@@ -257,7 +255,6 @@ macro_rules! cooling_task {
                 tach,
                 &mut runner,
                 thermal_handle,
-                psu_handle,
                 config_handle,
                 tuning,
             )

@@ -672,7 +672,6 @@ fn main() {
                             controller,
                             cooling_runner,
                             thermal_handle,
-                            psu_handle,
                             config_handle,
                         )
                             .expect("BUG: pid_fan_task token"),

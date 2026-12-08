@@ -500,7 +500,6 @@ async fn boot(spawner: Spawner) {
         board_tach,
         runners.cooling,
         handles.thermal,
-        handles.psu,
         handles.config,
         machine.cooling_pid,
     )));

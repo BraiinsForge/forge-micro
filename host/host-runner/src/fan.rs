@@ -173,7 +173,6 @@ pub async fn pid_fan_task(
     controller: FanHwmonController,
     mut cooling_runner: ubos_cooling::Runner,
     thermal_handle: ThermalHandle,
-    psu_handle: ubos_psu::Handle,
     config_handle: ubos_config::Handle,
 ) -> ! {
     ubos_cooling::run_cooling(
@@ -181,7 +180,6 @@ pub async fn pid_fan_task(
         NoTach,
         &mut cooling_runner,
         thermal_handle,
-        psu_handle,
         config_handle,
         ubos_cooling::PidTuning::FACTORY,
     )
