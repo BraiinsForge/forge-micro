@@ -309,6 +309,7 @@ async fn main(spawner: Spawner) {
         let reset = mining::BoardResetPin::new(Output::new(hw.hb_rst, Level::Low));
         spawner.spawn(unwrap!(mining::miner_task(
             handles.psu,
+            handles.cooling,
             ubos_mining::serial::Serial::wire(&mining::CHAINS, [reset]),
             runners.mining,
             handles.thermal,

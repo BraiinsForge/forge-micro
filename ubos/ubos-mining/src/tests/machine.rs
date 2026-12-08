@@ -31,6 +31,7 @@ use crate::miner::states::{
 use crate::scheduler::{FeeScheduler, RatioScheduler};
 use rusty_fork::rusty_fork_test;
 use ubos_config::DEVFEE;
+use ubos_cooling::FanDemand;
 use ubos_core::index::HashboardIndex;
 
 /// The run of `tuner`, as [`StartWork`] records it for the default
@@ -1735,6 +1736,59 @@ rusty_fork_test! {
             let _ = thermal.take_forget_chains();
             block_on_with(psu, miner.cut_rail());
             assert!(thermal.take_forget_chains());
+        });
+    }
+}
+
+rusty_fork_test! {
+    #[test]
+    fn the_fan_idles_after_a_cut_and_takes_the_control_before_the_enable() {
+        use core::future::Future;
+        use core::task::{Context, Waker};
+        critical_section::with(|_| {
+            static ACTOR: Serial = Serial::new(HashboardIndex(0), 1);
+            static STATS: ChainStats = ChainStats::new();
+            static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
+            let (psu_driver, psu) = test_psu(TestPsu {
+                mining: mining_handle(),
+                log: &LOG,
+                disable_fails: false,
+                behavior: Cell::new(VoltageWrite::Succeed),
+            });
+            let mut miner = test_miner::<OnePlanTuner, 1>(psu_driver, psu, [&ACTOR], [&STATS]);
+            let mut subscription = test_config().0;
+            block_on_with(psu, miner.cut_rail());
+            assert_eq!(test_cooling().demand(), FanDemand::Idle);
+
+            let mut enable = core::pin::pin!(beside_psu(
+                psu,
+                miner.advance(MinerState::Enable(Enable), &mut subscription)
+            ));
+            let mut context = Context::from_waker(Waker::noop());
+            assert!(enable.as_mut().poll(&mut context).is_pending());
+            // The state still holds reset, so no enable has reached the
+            // supply.
+            LOG.lock(|log| assert_eq!(log.borrow().as_slice(), &[Write::Disable]));
+            assert_eq!(test_cooling().demand(), FanDemand::Normal);
+        });
+    }
+
+    #[test]
+    fn a_cut_that_the_supply_refuses_leaves_the_fan_on_the_control() {
+        ubos_events::test_util::install();
+        critical_section::with(|_| {
+            static ACTOR: Serial = Serial::new(HashboardIndex(0), 1);
+            static STATS: ChainStats = ChainStats::new();
+            static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
+            let (psu_driver, psu) = test_psu(TestPsu {
+                mining: mining_handle(),
+                log: &LOG,
+                disable_fails: true,
+                behavior: Cell::new(VoltageWrite::Succeed),
+            });
+            let mut miner = test_miner::<OnePlanTuner, 1>(psu_driver, psu, [&ACTOR], [&STATS]);
+            block_on_with(psu, miner.cut_rail());
+            assert_eq!(test_cooling().demand(), FanDemand::Normal);
         });
     }
 }

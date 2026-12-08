@@ -49,6 +49,7 @@ use core::cmp::Ordering;
 use crate::stats::ChainPresence;
 use embassy_time::{Duration, Instant};
 use ubos_config::{PowerTarget, Tuning};
+use ubos_cooling::FanDemand;
 use ubos_core::units::{Frequency, Power, Temperature, Voltage};
 use ubos_logging::{Debug2Format, info, warn};
 use ubos_machine::{HashboardDescriptor, MachineDescriptor};
@@ -93,6 +94,8 @@ where
     P: Copy + 'static,
 {
     psu_handle: PsuHandle,
+    /// Where the miner tells the fan whether the rail is on.
+    cooling: ubos_cooling::Handle,
     /// The machine this miner drives. Its hashboard gives the chip facts
     /// that drive the tuner.
     machine: &'static MachineDescriptor<P>,
@@ -121,8 +124,8 @@ where
     T: MachineTuner<CHAINS>,
     P: Copy + 'static,
 {
-    /// Construct a `Miner` from the PSU handle, the descriptor of the
-    /// machine, one serial actor with its reset pin per chain of the
+    /// Construct a `Miner` from the PSU handle, the fan handle, the
+    /// descriptor of the machine, one serial actor with its reset pin per chain of the
     /// machine, in chain order, and the function that reads what the
     /// platform reports beyond the common readings.
     ///
@@ -139,6 +142,7 @@ where
     /// compile.
     pub fn new(
         psu_handle: PsuHandle,
+        cooling: ubos_cooling::Handle,
         machine: &'static MachineDescriptor<P>,
         chains: [(&'static Serial, R); CHAINS],
         read_platform: fn() -> T::PlatformReadings,
@@ -183,6 +187,7 @@ where
         crate::control::publish_chains();
         Self {
             psu_handle,
+            cooling,
             machine,
             chains,
             read_platform,
@@ -214,7 +219,7 @@ where
         self.chains[0].serial
     }
 
-    /// Put every chain in reset and drop the rail.
+    /// Put every chain in reset, drop the rail and let the fan idle.
     ///
     /// The order matters. Reset is asserted before the rail goes, so the
     /// chips are held rather than losing power mid-transaction. A failure to
@@ -240,15 +245,16 @@ where
         }
         crate::control::publish_chains();
         self.mining.publish_power_target(None);
-        if let Err(error) = self.psu_handle.disable().await {
-            match error {
-                // A failed init has its own event, so each cut after it
-                // is logged alone.
-                PsuError::InitFailed(_) => {
-                    warn!("psu disable failed: {:?}", Debug2Format(&error));
-                }
-                error => crate::events::psu_disable_failed(PsuFailure::from(&error)),
+        match self.psu_handle.disable().await {
+            // Only a cut that the supply confirmed lets the fan idle, so
+            // a rail that may still be on keeps its cooling.
+            Ok(()) => self.cooling.set_demand(FanDemand::Idle),
+            // A failed init has its own event, so each cut after it is
+            // logged alone.
+            Err(error @ PsuError::InitFailed(_)) => {
+                warn!("psu disable failed: {:?}", Debug2Format(&error));
             }
+            Err(error) => crate::events::psu_disable_failed(PsuFailure::from(&error)),
         }
         self.thermal.forget_chains();
     }
@@ -432,6 +438,7 @@ macro_rules! miner_task {
         #[embassy_executor::task]
         pub async fn miner_task(
             psu_handle: ubos_psu::Handle,
+            cooling: ubos_cooling::Handle,
             chains: [(&'static ubos_mining::serial::Serial, $reset); $chains],
             mining: ubos_mining::Runner,
             thermal: ubos_thermal::Handle,
@@ -442,7 +449,7 @@ macro_rules! miner_task {
             const PARK_INTERVAL: embassy_time::Duration = embassy_time::Duration::from_secs(60);
 
             let mut miner = ubos_mining::Miner::<_, $tuner, _, { $chains }>::new(
-                psu_handle, $machine, chains, $platform, mining, thermal,
+                psu_handle, cooling, $machine, chains, $platform, mining, thermal,
             );
             miner.run(config).await;
             defmt::info!("ubos-mining miner exited");
