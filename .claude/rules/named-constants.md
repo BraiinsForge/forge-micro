@@ -38,8 +38,8 @@ asserts on it. What another crate needs reaches it one of two ways:
 
 - **Runtime facts** go through the owning crate's `Handle`, as the
   state the value produces rather than the value. The cooling loop
-  reads whether the rail is off from `ubos_psu::Handle::subscribe_rail`,
-  not how long the miner holds it off.
+  takes whether the fan idles from the demand that the miner sets on
+  `ubos_cooling::Handle`, not from how long the miner holds the rail off.
 - **Static board facts** go in the board's descriptor, which every
   consumer reads from the same place.
 
