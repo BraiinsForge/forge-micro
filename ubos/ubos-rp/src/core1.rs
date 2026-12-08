@@ -40,13 +40,15 @@
 ///     uart = (hw.uart, hw.uart_tx, hw.uart_rx),
 ///     run = |miner_serial| {
 ///         ubos_rp::executor::run_cortex_m_executor::<1, _>(|spawner: Spawner| {
-///             spawner.spawn(unwrap!(mining::chain_task(
+///             let chain = mining::Chain::new(
 ///                 &mining::CHAINS[0],
-///                 &PARK,
+///                 config::BOARD,
 ///                 miner_serial,
-///                 &ASIC_SESSION,
 ///                 driver,
-///             )));
+///                 scheduler,
+///                 handles.thermal,
+///             );
+///             spawner.spawn(unwrap!(mining::chain_task(chain, &PARK, &ASIC_SESSION)));
 ///         });
 ///     },
 /// );

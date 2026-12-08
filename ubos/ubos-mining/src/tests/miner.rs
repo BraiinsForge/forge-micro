@@ -21,8 +21,8 @@
 //! decisions they drive the enumeration loop to, the reset pulse
 //! between retries, and the whole-machine `StartWork` / `Recover` split.
 //!
-//! Each test runs a real [`chain::Handle`] actor concurrently with the
-//! bring-up call, the same way `tests/serial.rs` drives `chain::Handle::run`:
+//! Each test runs a real [`Chain`] concurrently with the
+//! bring-up call, the same way `tests/serial.rs` drives `Chain::run`:
 //! one future is the actor's server loop, the other is the bring-up
 //! call itself, joined so both make progress. `BringUpDriver` scripts
 //! the chip-count and configure outcomes `reset_and_enumerate` and
@@ -64,6 +64,7 @@ use ubos_machine::{BMM101_HASHBOARD, HashboardDescriptor, MINIMINER_RP2350, Mach
 /// The miner the tests build: a miniminer of `CHAINS` chains.
 type TestMiner<T, const CHAINS: usize> = Miner<LoggingResetPin, T, ubos_psu::BmmPsu, CHAINS>;
 
+use crate::Chain;
 use crate::chain;
 use crate::chain::ChainHandle;
 use crate::reset::ResetPin;
@@ -104,7 +105,7 @@ impl ResetPin for LoggingResetPin {
     }
 }
 
-/// No-op scheduler for driving `chain::Handle::run` through bring-up, which
+/// No-op scheduler for driving `Chain::run` through bring-up, which
 /// never dispatches work.
 struct NoWork;
 
@@ -168,7 +169,7 @@ impl BringUpDriver {
         self
     }
 
-    /// The hashboard this driver must run against, because `chain::Handle::run`
+    /// The hashboard this driver must run against, because `Chain::run`
     /// takes the chip of the board and of the driver as one object.
     fn board(&self) -> &'static HashboardDescriptor {
         if self.silent_sweep {
@@ -305,7 +306,7 @@ struct ChainFixture {
 /// the test to inspect.
 ///
 /// Runs inside `critical_section::with`, the same serialisation
-/// `tests/serial.rs` uses around every test that drives `chain::Handle::run`:
+/// `tests/serial.rs` uses around every test that drives `Chain::run`:
 /// under the `defmt` feature `run` writes through one global logger, so
 /// two runs live at once would interleave its frames.
 fn run_bring_up_chain(
@@ -323,15 +324,15 @@ fn run_bring_up_chain(
             let terminate_result = fixture.chain.terminate().await;
             assert!(matches!(terminate_result, Ok(())));
         };
-        let run = fixture.chain.run(
-            crate::fixture::park(),
-            QuietSerial,
-            fixture.session,
+        let run = Chain::new(
+            fixture.chain,
             driver.board(),
+            QuietSerial,
             driver,
             NoWork,
             crate::fixture::thermal(),
-        );
+        )
+        .run(crate::fixture::park(), fixture.session);
         let ((), run_result) = block_on(join(bring_up, run));
         assert!(matches!(run_result, Ok(())));
         chain
@@ -533,7 +534,7 @@ rusty_fork_test! {
     #[test]
     fn a_bring_up_with_no_chain_present_recovers() {
         // See the doc comment on `run_bring_up_chain`: the two actors
-        // driven here must not overlap another test's `chain::Handle::run`.
+        // driven here must not overlap another test's `Chain::run`.
         critical_section::with(|_| {
             static CHAIN_A: chain::Handle = chain::Handle::new(HashboardIndex(0), 2);
             static CHAIN_B: chain::Handle = chain::Handle::new(HashboardIndex(1), 2);
@@ -562,24 +563,8 @@ rusty_fork_test! {
                 assert!(matches!(terminate_b, Ok(())));
                 bring_up_outcome
             };
-            let run_a = CHAIN_A.run(
-                crate::fixture::park(),
-                QuietSerial,
-                &SESSION,
-                &BMM101_HASHBOARD,
-                BringUpDriver::new(&[0]),
-                NoWork,
-                crate::fixture::thermal(),
-            );
-            let run_b = CHAIN_B.run(
-                crate::fixture::park(),
-                QuietSerial,
-                &SESSION,
-                &BMM101_HASHBOARD,
-                BringUpDriver::new(&[0]),
-                NoWork,
-                crate::fixture::thermal(),
-            );
+            let run_a = Chain::new(&CHAIN_A, &BMM101_HASHBOARD, QuietSerial, BringUpDriver::new(&[0]), NoWork, crate::fixture::thermal()).run(crate::fixture::park(), &SESSION);
+            let run_b = Chain::new(&CHAIN_B, &BMM101_HASHBOARD, QuietSerial, BringUpDriver::new(&[0]), NoWork, crate::fixture::thermal()).run(crate::fixture::park(), &SESSION);
 
             let (bring_up_outcome, primary_run, secondary_run) =
                 block_on_with(psu, join3(bring_up, run_a, run_b));
@@ -666,24 +651,8 @@ rusty_fork_test! {
                 bring_up_outcome
             };
             // chain::Handle A comes up present; chain B stays absent.
-            let run_a = CHAIN_A.run(
-                crate::fixture::park(),
-                QuietSerial,
-                &SESSION,
-                &BMM101_HASHBOARD,
-                BringUpDriver::new(&[EXPECTED]),
-                NoWork,
-                crate::fixture::thermal(),
-            );
-            let run_b = CHAIN_B.run(
-                crate::fixture::park(),
-                QuietSerial,
-                &SESSION,
-                &BMM101_HASHBOARD,
-                BringUpDriver::new(&[0]),
-                NoWork,
-                crate::fixture::thermal(),
-            );
+            let run_a = Chain::new(&CHAIN_A, &BMM101_HASHBOARD, QuietSerial, BringUpDriver::new(&[EXPECTED]), NoWork, crate::fixture::thermal()).run(crate::fixture::park(), &SESSION);
+            let run_b = Chain::new(&CHAIN_B, &BMM101_HASHBOARD, QuietSerial, BringUpDriver::new(&[0]), NoWork, crate::fixture::thermal()).run(crate::fixture::park(), &SESSION);
 
             let (bring_up_outcome, primary_run, secondary_run) =
                 block_on_with(psu, join3(bring_up, run_a, run_b));
@@ -1050,24 +1019,8 @@ rusty_fork_test! {
                 A.terminate().await.expect("actor terminates");
                 B.terminate().await.expect("actor terminates");
             };
-            let run_a = A.run(
-                crate::fixture::park(),
-                QuietSerial,
-                &SESSION,
-                &BMM101_HASHBOARD,
-                driver(0),
-                NoWork,
-                crate::fixture::thermal(),
-            );
-            let run_b = B.run(
-                crate::fixture::park(),
-                QuietSerial,
-                &SESSION,
-                &BMM101_HASHBOARD,
-                driver(2),
-                NoWork,
-                crate::fixture::thermal(),
-            );
+            let run_a = Chain::new(&A, &BMM101_HASHBOARD, QuietSerial, driver(0), NoWork, crate::fixture::thermal()).run(crate::fixture::park(), &SESSION);
+            let run_b = Chain::new(&B, &BMM101_HASHBOARD, QuietSerial, driver(2), NoWork, crate::fixture::thermal()).run(crate::fixture::park(), &SESSION);
             let outcome = block_on_with(
                 psu,
                 select(

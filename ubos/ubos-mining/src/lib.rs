@@ -60,6 +60,7 @@ pub use chain::ChainHandle;
 pub use control::{Handle, Message, MiningState, MiningSubscription, Runner};
 pub use miner::{Miner, MinerError, PlanFailure};
 pub use park::{Park, ParkRequest};
+pub use serial::Chain;
 
 pub use tuner::power_ramp::RetreatCause;
 use ubos_core::units::{Frequency, Power, Voltage};

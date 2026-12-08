@@ -39,13 +39,15 @@
 ///         let executor = APP_EXECUTOR.init(esp_rtos::embassy::Executor::new());
 ///         executor.run_with_callbacks(
 ///             |app_spawner| {
-///                 app_spawner.spawn(unwrap!(mining::chain_task(
+///                 let chain = mining::Chain::new(
 ///                     &mining::CHAINS[0],
-///                     &PARK,
+///                     config::BOARD,
 ///                     miner_serial,
-///                     &ASIC_SESSION,
 ///                     driver,
-///                 )));
+///                     scheduler,
+///                     handles.thermal,
+///                 );
+///                 app_spawner.spawn(unwrap!(mining::chain_task(chain, &PARK, &ASIC_SESSION)));
 ///             },
 ///             ubos_esp32::IdleAccounting::<1>::new(),
 ///         );

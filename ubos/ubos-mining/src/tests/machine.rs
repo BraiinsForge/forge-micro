@@ -77,15 +77,15 @@ fn run_mining_with_driver<M: MachineTuner<1>>(
         chain.terminate().await.expect("actor terminates");
         outcome
     };
-    let run = chain.run(
-        crate::fixture::park(),
-        QuietSerial,
-        &SESSION,
+    let run = Chain::new(
+        chain,
         &BMM101_HASHBOARD,
+        QuietSerial,
         driver,
         NoWork,
         crate::fixture::thermal(),
-    );
+    )
+    .run(crate::fixture::park(), &SESSION);
     match block_on_with(
         psu,
         select(
@@ -1253,15 +1253,7 @@ rusty_fork_test! {
                 plan_log: Some((0, &LOG)),
                 ..BringUpDriver::new(&[4])
             };
-            let run = CHAIN.run(
-                crate::fixture::park(),
-                QuietSerial,
-                &SESSION,
-                board,
-                driver,
-                NoWork,
-                crate::fixture::thermal(),
-            );
+            let run = Chain::new(&CHAIN, board, QuietSerial, driver, NoWork, crate::fixture::thermal()).run(crate::fixture::park(), &SESSION);
             match block_on_with(
                 psu,
                 select(
@@ -1820,15 +1812,7 @@ rusty_fork_test! {
 
                 CHAIN.terminate().await.expect("actor terminates");
             };
-            let run = CHAIN.run(
-                crate::fixture::park(),
-                QuietSerial,
-                &SESSION,
-                &BMM101_HASHBOARD,
-                BringUpDriver::new(&[4]),
-                RatioScheduler::<1>::new(),
-                crate::fixture::thermal(),
-            );
+            let run = Chain::new(&CHAIN, &BMM101_HASHBOARD, QuietSerial, BringUpDriver::new(&[4]), RatioScheduler::<1>::new(), crate::fixture::thermal()).run(crate::fixture::park(), &SESSION);
             let outcome = block_on_with(
                 psu,
                 select(join(exercise, run), Timer::after(Duration::from_secs(10))),
@@ -1885,15 +1869,7 @@ rusty_fork_test! {
 
                 CHAIN.terminate().await.expect("actor terminates");
             };
-            let run = CHAIN.run(
-                crate::fixture::park(),
-                QuietSerial,
-                &SESSION,
-                &BMM101_HASHBOARD,
-                BringUpDriver::new(&[4]),
-                FeeScheduler::<2>::new(20),
-                crate::fixture::thermal(),
-            );
+            let run = Chain::new(&CHAIN, &BMM101_HASHBOARD, QuietSerial, BringUpDriver::new(&[4]), FeeScheduler::<2>::new(20), crate::fixture::thermal()).run(crate::fixture::park(), &SESSION);
             let outcome = block_on_with(
                 psu,
                 select(join(exercise, run), Timer::after(Duration::from_secs(10))),

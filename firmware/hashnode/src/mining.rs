@@ -29,9 +29,8 @@ ubos_mining::chain_task!(
     chains = CHAINS,
     ubos_rp::uart::MinerUart,
     ubos_firmware::AsicSession<{ crate::POOL_SLOTS }>,
-    crate::config::BOARD,
     ubos_asic::Bm13xxDriver,
-    scheduler = ubos_mining::scheduler::FeeScheduler::new(crate::config::FEE_POOL.permille)
+    ubos_mining::scheduler::FeeScheduler<{ crate::POOL_SLOTS }>
 );
 
 /// The reset line is one push-pull output with no timings, so the shared

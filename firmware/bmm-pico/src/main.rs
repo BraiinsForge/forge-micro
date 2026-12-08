@@ -257,14 +257,15 @@ async fn main(spawner: Spawner) {
         run = |miner_serial| {
             let executor = CORE1_EXECUTOR.init(Executor::new());
             executor.run(|core1_spawner: Spawner| {
-                core1_spawner.spawn(unwrap!(mining::chain_task(
+                let chain = mining::Chain::new(
                     &mining::CHAINS[0],
-                    &PARK,
+                    config::BOARD,
                     miner_serial,
-                    &ASIC_SESSION,
                     ubos_asic::Bm13xxDriver::new(config::CHIP, config::BOARD.topology()),
-                    handles.thermal
-                )));
+                    ubos_mining::scheduler::FeeScheduler::new(config::FEE_POOL.permille),
+                    handles.thermal,
+                );
+                core1_spawner.spawn(unwrap!(mining::chain_task(chain, &PARK, &ASIC_SESSION)));
             })
         },
     );

@@ -389,14 +389,15 @@ async fn boot(spawner: Spawner) {
         uart = (hw.uart, hw.uart_tx, hw.uart_rx),
         run = |miner_serial| {
             ubos_rp::executor::run_cortex_m_executor::<1, _>(|core1_spawner: Spawner| {
-                core1_spawner.spawn(unwrap!(mining::chain_task(
+                let chain = mining::Chain::new(
                     &mining::CHAINS[0],
-                    &PARK,
+                    config::BOARD,
                     miner_serial,
-                    &ASIC_SESSION,
                     ubos_asic::Bm13xxDriver::new(config::CHIP, config::BOARD.topology()),
-                    handles.thermal
-                )));
+                    ubos_mining::scheduler::FeeScheduler::new(config::FEE_POOL.permille),
+                    handles.thermal,
+                );
+                core1_spawner.spawn(unwrap!(mining::chain_task(chain, &PARK, &ASIC_SESSION)));
             });
         },
     );

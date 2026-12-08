@@ -259,7 +259,10 @@ async fn boot(spawner: Spawner) {
     esp_rtos::start(timg0.timer0, hw.scheduler_interrupt0);
 
     static APP_EXECUTOR: StaticCell<esp_rtos::embassy::Executor> = StaticCell::new();
-    static APP_CORE_STACK: StaticCell<Stack<8192>> = StaticCell::new();
+    // The executor of this core keeps the chain it spawns in its own
+    // frame, and each poll of `chain_task` runs above that frame, so the
+    // two together need about 14 KB before any callee.
+    static APP_CORE_STACK: StaticCell<Stack<32768>> = StaticCell::new();
     ubos_esp32::spawn_miner_core1!(
         cpu_ctrl = hw.cpu_ctrl,
         sw_interrupt = hw.scheduler_interrupt1,
@@ -269,14 +272,15 @@ async fn boot(spawner: Spawner) {
             let executor = APP_EXECUTOR.init(esp_rtos::embassy::Executor::new());
             executor.run_with_callbacks(
                 |app_spawner| {
-                    app_spawner.spawn(unwrap!(mining::chain_task(
+                    let chain = mining::Chain::new(
                         &mining::CHAINS[0],
-                        &PARK,
+                        config::BOARD,
                         miner_serial,
-                        &ASIC_SESSION,
                         ubos_asic::Bm13xxDriver::new(config::CHIP, config::BOARD.topology()),
-                        handles.thermal
-                    )));
+                        ubos_mining::scheduler::FeeScheduler::new(config::FEE_POOL.permille),
+                        handles.thermal,
+                    );
+                    app_spawner.spawn(unwrap!(mining::chain_task(chain, &PARK, &ASIC_SESSION)));
                 },
                 ubos_esp32::IdleAccounting::<1>::new(),
             );

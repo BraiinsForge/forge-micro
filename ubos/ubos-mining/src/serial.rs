@@ -47,15 +47,14 @@ use embassy_time::{Duration, Instant, Ticker, Timer, with_timeout};
 use embedded_io::ErrorKind;
 use embedded_io_async::{Error as _, Read, Write};
 use mining_protocol::hashing::hash_meets_target;
-use portable_atomic::Ordering;
 use serial_baudrate::BaudRate;
 use stratum_client::{AsicSession, Solution, WorkAssignment};
 use ubos_asic::{
-    BaudRateError, ChainSolution, ChipDriver, JobVersion, PollProgress, ResultMode, Transport,
-    WorkJob, solution_hash,
+    BaudRateError, ChainSolution, ChipDriver, ChipError, JobVersion, PollProgress, ResultMode,
+    Transport, WorkJob, solution_hash,
 };
 use ubos_core::index::ChipAddress;
-use ubos_core::units::Hashrate;
+use ubos_core::units::{Frequency, Hashrate};
 use ubos_logging::{Debug2Format, error, info, trace, warn};
 use ubos_machine::HashboardDescriptor;
 use ubos_metrics::catalog::{CHIP_ADDR_LABEL, HASHBOARD_LABEL, POOL_LABEL, TYPE_LABEL};
@@ -274,22 +273,22 @@ impl VersionMaskWatch {
     }
 }
 
-/// [`Transport`] over the actor's UART. Frames written by the driver go
+/// [`Transport`] over the UART of a chain, which it owns. Frames written by the driver go
 /// straight to the line; reads are bounded by the driver-supplied
 /// timeout; the baud switch programs the driver-supplied rate verbatim —
 /// each driver's host-rate hook already names a rate the host controller
 /// can achieve, so no vendor rate mapping lives here.
-struct SerialIo<'a, S> {
-    serial: &'a mut S,
+struct SerialIo<U> {
+    serial: U,
     /// Counts each read, write and flush error for the event of the
     /// chain, beside the log line of the error, and each frame that
     /// the driver wrote.
-    stats: &'a ChainStats,
+    stats: &'static ChainStats,
 }
 
-impl<S> Transport for SerialIo<'_, S>
+impl<U> Transport for SerialIo<U>
 where
-    S: Read + Write + BaudRate,
+    U: Read + Write + BaudRate,
 {
     async fn write_all(&mut self, bytes: &[u8]) {
         trace!("TX ({} bytes): {}", bytes.len(), HexBytes(bytes));
@@ -360,15 +359,85 @@ where
     }
 }
 
-impl Handle {
+/// The hardware of one chain: its UART, its chip driver, its scheduler
+/// and the work in flight. The task of the chain owns it, so the line
+/// has one writer and needs no lock.
+pub struct Chain<U, D, S> {
+    handle: &'static Handle,
+    /// The hashboard the miner tunes this chain as.
+    board: &'static HashboardDescriptor,
+    io: SerialIo<U>,
+    driver: D,
+    scheduler: S,
+    thermal: ubos_thermal::Handle,
+    registry: WorkRegistry,
+    /// The tick of the work dispatch, and `None` while no work goes out.
+    work_ticker: Option<Ticker>,
+    poll_cadence: Option<PollCadence>,
+    sensor_laps: SensorLaps,
+    /// The grant the previous dispatch saw, so a grant this chain cannot
+    /// split is reported once per grant rather than once per work tick.
+    mask_watch: VersionMaskWatch,
+    /// When the counters go out next. A deadline and not a `Ticker`,
+    /// because a ticker fires once for every interval that a park held
+    /// the loop, and the chain would publish that many times in a row
+    /// when the park ends.
+    publish_at: Instant,
+    /// Publishes since the last event of the dropped shares.
+    publishes: u32,
+}
+
+impl<U, D, S> Chain<U, D, S>
+where
+    U: Read + Write + BaudRate,
+    D: ChipDriver,
+{
+    /// The chain that `handle` commands, over `uart` and `driver`.
+    ///
+    /// `board` is the hashboard of the machine, and `scheduler` is the
+    /// dispatch policy of the board: [`crate::scheduler::RatioScheduler`]
+    /// or [`crate::scheduler::FeeScheduler`].
+    pub fn new(
+        handle: &'static Handle,
+        board: &'static HashboardDescriptor,
+        uart: U,
+        driver: D,
+        scheduler: S,
+        thermal: ubos_thermal::Handle,
+    ) -> Self {
+        let registry = WorkRegistry::new(driver.work_slots());
+        // Each chain has its own phase in the interval, so the chains of
+        // a machine never fill the metrics channel in one burst.
+        let chains = u32::try_from(handle.chains()).unwrap_or(u32::MAX);
+        let phase = PUBLISH_INTERVAL * u32::from(handle.index().0) / chains;
+        Self {
+            handle,
+            board,
+            io: SerialIo {
+                serial: uart,
+                stats: handle.stats(),
+            },
+            driver,
+            scheduler,
+            thermal,
+            registry,
+            work_ticker: None,
+            poll_cadence: None,
+            sensor_laps: SensorLaps::default(),
+            mask_watch: VersionMaskWatch::default(),
+            publish_at: Instant::now() + PUBLISH_INTERVAL + phase,
+            publishes: 0,
+        }
+    }
+
     /// Send the frequency of this chain the way [`Self::publish_presence`]
     /// sends its presence. The actor calls it where it confirms a
     /// frequency. It drops the series when the channel is full, because an
     /// actor that waits for the ingest task cannot park, and
     /// [`Self::publish`] sends the series again.
     fn publish_frequency(&self) {
-        self.refresh();
-        self.frequency().try_push();
+        self.handle.refresh();
+        self.handle.frequency().try_push();
     }
 
     /// Send a hashrate of zero for this chain alone, from an actor that
@@ -377,8 +446,8 @@ impl Handle {
     /// overflow the metrics channel. The estimate of the chain stays,
     /// because a park can end after one flash write.
     fn publish_parked(&self) {
-        self.refresh_with(Hashrate::default());
-        self.hashrate(Hashrate::default()).try_push();
+        self.handle.refresh_with(Hashrate::default());
+        self.handle.hashrate(Hashrate::default()).try_push();
     }
 
     /// Send the counters of this chain to the readers of
@@ -389,26 +458,26 @@ impl Handle {
     /// label. The presence and the frequency go with the counters, so the
     /// next publish repairs one that a full channel dropped.
     fn publish(&self, pool_slots: usize) {
-        self.refresh();
-        let stats = self.snapshot();
-        let index = self.index().slot();
-        self.presence().try_push();
-        self.frequency().try_push();
+        self.handle.refresh();
+        let stats = self.handle.snapshot();
+        let index = self.handle.index().slot();
+        self.handle.presence().try_push();
+        self.handle.frequency().try_push();
         metric!("uart_desync_bytes", Count(u64::from(stats.desync_bytes)))
             .label(HASHBOARD_LABEL, index)
             .try_push();
         metric!("uart_errors", Count(u64::from(stats.uart_errors)))
             .label(HASHBOARD_LABEL, index)
             .try_push();
-        metric!("uart_messages", Count(self.stats().tx_messages()))
+        metric!("uart_messages", Count(self.handle.stats().tx_messages()))
             .label(HASHBOARD_LABEL, index)
             .label(TYPE_LABEL, "tx")
             .try_push();
-        metric!("uart_messages", Count(self.stats().rx_messages()))
+        metric!("uart_messages", Count(self.handle.stats().rx_messages()))
             .label(HASHBOARD_LABEL, index)
             .label(TYPE_LABEL, "rx")
             .try_push();
-        self.hashrate(stats.hashrate).try_push();
+        self.handle.hashrate(stats.hashrate).try_push();
         // The chain counts only the shares it found, so `valid` is the
         // one type of this series.
         metric!("hashboard_shares", stats.shares)
@@ -424,28 +493,10 @@ impl Handle {
         }
     }
 
-    /// Retires the worker: masks the chip-UART RX interrupt for good, then
-    /// leaves the park with [`Park::leave`], which drops its live count.
-    ///
-    /// Once `run` returns nothing drains the UART, but the RX interrupt
-    /// stays armed on the NVIC and a chip byte would still pend it —
-    /// enough to wake the core out of the flash-pause `wfe` and fault it
-    /// on suspended XIP. Masking removes that hazard for the rest of the
-    /// image's life, which is what lets a flash write skip the park once
-    /// [`Park::has_workers`] no longer counts this actor. The mask is
-    /// published before the count so an observer cannot race an armed
-    /// interrupt. If this actor was parked when it died, `leave` drops its
-    /// parked count too and the `self.parked` flag is cleared, so
-    /// a park request cannot wait forever on an actor that died mid-park.
-    fn stand_down(&self, park: &Park, serial: &mut impl BaudRate) {
-        serial.set_rx_irq_enabled(false);
-        park.leave(self.parked.swap(false, Ordering::Release));
-    }
-
     /// Publish this chain for the last time, from an actor that stops.
     /// The hashrate goes first, because no later publish decays it.
     fn publish_last(&self, pool_slots: usize) {
-        self.stats().stop_hashrate();
+        self.handle.stats().stop_hashrate();
         self.report_dropped_shares();
         self.publish(pool_slots);
     }
@@ -453,16 +504,61 @@ impl Handle {
     /// Record the shares this chain dropped since the last call as one
     /// event.
     fn report_dropped_shares(&self) {
-        let dropped = self.stats().take_dropped_shares();
+        let dropped = self.handle.stats().take_dropped_shares();
         if dropped != 0 {
-            crate::events::chain_shares_dropped(self.index().0, dropped);
+            crate::events::chain_shares_dropped(self.handle.index().0, dropped);
         }
+    }
+
+    /// Publish this chain when its interval ended, and report the
+    /// dropped shares on each [`COUNT_EVENT_TICKS`]th publish.
+    fn publish_if_due(&mut self, pool_slots: usize) {
+        let now = Instant::now();
+        if now < self.publish_at {
+            return;
+        }
+        // Whole intervals, so the chain keeps its phase and a park costs
+        // one publish.
+        let late = now.saturating_duration_since(self.publish_at);
+        let missed = late.as_ticks() / PUBLISH_INTERVAL.as_ticks();
+        self.publish_at += PUBLISH_INTERVAL * u32::try_from(missed + 1).unwrap_or(u32::MAX);
+        self.publishes += 1;
+        if self.publishes == COUNT_EVENT_TICKS {
+            self.publishes = 0;
+            self.report_dropped_shares();
+        }
+        self.publish(pool_slots);
+    }
+
+    /// Move what the driver counted on the line since the last call to
+    /// the counters of the chain.
+    fn count_line(&mut self) {
+        let stats = self.handle.stats();
+        stats.add_desync_bytes(self.driver.take_desync());
+        stats.add_rx_messages(self.driver.take_frames());
+    }
+
+    /// Retires the chain: masks the chip-UART RX interrupt for good, then
+    /// leaves the park with [`Park::leave`], which drops its live count.
+    ///
+    /// Once `run` returns nothing drains the UART, but the RX interrupt
+    /// stays armed on the NVIC and a chip byte would still pend it —
+    /// enough to wake the core out of the flash-pause `wfe` and fault it
+    /// on suspended XIP. Masking removes that hazard for the rest of the
+    /// image's life, which is what lets a flash write skip the park once
+    /// [`Park::has_workers`] no longer counts this chain. The mask is
+    /// published before the count so an observer cannot race an armed
+    /// interrupt. A chain stands down from its loop and never from inside
+    /// a park, so it leaves no parked count behind.
+    fn stand_down(&mut self, park: &Park) {
+        self.io.serial.set_rx_irq_enabled(false);
+        park.leave(false);
     }
 
     /// If a park was requested, park this actor until it is released and
     /// return `true`.
     ///
-    /// Called at the top of the actor loop, before the select: `select4`
+    /// Called at the top of the actor loop, before the select: the select
     /// is biased by arm order, so a continuously-ready UART read would
     /// starve the park arm forever if it were just another arm. Checking
     /// here first bounds the wait to at most one read. The poll path
@@ -471,7 +567,7 @@ impl Handle {
     /// whose timeout is shorter than a chunk fails closed.
     ///
     /// A bring-up command (`ResetEnumerate`, `Configure`) runs in
-    /// `handle_command` to completion before a concurrent park is
+    /// [`Self::on_command`] to completion before a concurrent park is
     /// honoured, which can take seconds; `ubos-ota`'s
     /// `PARK_POLL_MAX_ATTEMPTS` budget is kept short for this reason,
     /// since sizing it to a multi-second bring-up would stall
@@ -479,7 +575,7 @@ impl Handle {
     /// `embassy_futures::yield_now`, so sibling chains on the same core
     /// reach their own park point and a test can drive it by polling the
     /// future manually.
-    async fn park_if_requested(&self, park: &Park, serial: &mut impl BaudRate) -> bool {
+    async fn park_if_requested(&mut self, park: &Park) -> bool {
         if !park.is_requested() {
             return false;
         }
@@ -491,44 +587,37 @@ impl Handle {
         // interrupt would otherwise wake this core out of the flash driver's
         // `wfe` pause and fault it fetching the pause loop from suspended
         // flash. Restored on release.
-        serial.set_rx_irq_enabled(false);
-        self.parked.store(true, Ordering::Release);
+        self.io.serial.set_rx_irq_enabled(false);
         park.enter();
         while park.is_requested() {
             embassy_futures::yield_now().await;
         }
         park.exit();
-        self.parked.store(false, Ordering::Release);
-        serial.set_rx_irq_enabled(true);
+        self.io.serial.set_rx_irq_enabled(true);
         true
     }
 
-    /// Server entry point; see the module doc for the dispatch and
-    /// accounting policy.
+    /// Serve the chain until its line is lost; see the module doc for the
+    /// dispatch and accounting policy.
     ///
-    /// Returns `Ok(())` when a [`SerialMessage::Terminate`] command was
-    /// honoured, and `Err(BrokenPipe)` only on serial EOF; other read
-    /// errors are absorbed inside the `SerialIo` transport and the read
-    /// arm, so a transient FIFO overrun does not kill mining for the rest
-    /// of the run.
+    /// Returns `Err(BrokenPipe)` on serial EOF. Other read errors are
+    /// absorbed inside the `SerialIo` transport and the read arm, so a
+    /// transient FIFO overrun does not kill mining for the rest of the
+    /// run. A test ends the run with a command, and it then returns
+    /// `Ok(())`.
     ///
-    /// `board` and `driver` must describe the same chip: a caller wiring
-    /// a board descriptor against the wrong driver panics on the assert
-    /// below instead of tuning the wrong chip's frequency envelope.
-    #[allow(clippy::too_many_lines, clippy::too_many_arguments)]
-    pub async fn run<S, C, const N: usize, const CHAINS: usize, Sch: Scheduler<N>>(
-        &self,
+    /// # Panics
+    ///
+    /// Panics when the board and the driver of [`Self::new`] describe two
+    /// chips, so a board wired to the wrong driver does not tune the
+    /// frequency envelope of another chip.
+    pub async fn run<const N: usize, const CHAINS: usize>(
+        mut self,
         park: &'static Park,
-        mut serial: S,
         session: &'static AsicSession<N, CHAINS>,
-        board: &'static HashboardDescriptor,
-        mut driver: C,
-        mut scheduler: Sch,
-        thermal: ubos_thermal::Handle,
     ) -> Result<(), ErrorKind>
     where
-        S: Read + Write + BaudRate,
-        C: ChipDriver,
+        S: Scheduler<N>,
     {
         // Every real wire-up points `board.chip` and `driver.descriptor()`
         // at the same chip static: the descriptors are `static`, never
@@ -537,9 +626,10 @@ impl Handle {
         // copy it. A caller pairing a board against a driver for a
         // different chip is a wiring bug, not a runtime condition.
         assert!(
-            core::ptr::eq(board.chip, driver.descriptor()),
+            core::ptr::eq(self.board.chip, self.driver.descriptor()),
             "BUG: board descriptor and chip driver disagree on the chip"
         );
+        let handle = self.handle;
         // One receiver per pool slot; `dispatch_work` asks the scheduler
         // which cell to read at each work tick, so a pool switch needs no
         // participation from the stratum sessions.
@@ -549,316 +639,224 @@ impl Handle {
                     .work_receiver(slot)
                     .expect("BUG: AsicSession Watch must have a free receiver slot")
             });
-        let mut registry = WorkRegistry::new(driver.work_slots());
-        let mut work_ticker: Option<Ticker> = None;
-        let mut poll_cadence: Option<PollCadence> = None;
-        let mut sensor_laps = SensorLaps::default();
         let mut read_buf = [0u8; READ_CHUNK];
-        // The version mask the last dispatched assignment granted, so a
-        // grant this chain cannot split is reported once per grant
-        // rather than once per work tick.
-        let mut mask_watch = VersionMaskWatch::default();
-        let mut pool_weights = self
+        let mut pool_weights = handle
             .pool_weights
             .receiver()
-            .expect("BUG: a Handle's pool weights watch serves one actor");
+            .expect("BUG: the pool weights watch of a handle serves one chain");
         let mut park_wake = park.join();
-        let stats = self.stats();
-        // A deadline and not a `Ticker`: a ticker fires once for every
-        // interval that a park held this loop, and the chain would
-        // publish that many times in a row when the park ends. Each
-        // chain has its own phase in the interval, so the chains of a
-        // machine never fill the metrics channel in one burst.
-        let chains = u32::try_from(self.chains()).unwrap_or(u32::MAX);
-        let phase = PUBLISH_INTERVAL * u32::from(self.index().0) / chains;
-        let mut publish_at = Instant::now() + PUBLISH_INTERVAL + phase;
-        let mut publishes = 0u32;
         // The first values, so every series exists before the first
         // interval ends.
         self.publish(N);
 
         loop {
             // Honor a park request before the select; see park_if_requested.
-            if self.park_if_requested(park, &mut serial).await {
+            if self.park_if_requested(park).await {
                 continue;
             }
 
             // Weights the pool watcher published since the last pass.
             // Read here rather than in a command, so the watcher never
-            // waits on this actor; see `Handle::set_pool_weights`.
+            // waits on this chain; see `Handle::set_pool_weights`.
             if let Some(weights) = pool_weights.try_changed() {
-                scheduler.set_weights(&weights);
+                self.scheduler.set_weights(&weights);
             }
 
             // Checked here and not only as an arm, for the reason of
             // `park_if_requested`: a read that is always ready wins the
             // select on every pass.
-            let now = Instant::now();
-            if now >= publish_at {
-                // Whole intervals, so the chain keeps its phase and a
-                // park costs one publish.
-                let late = now.saturating_duration_since(publish_at);
-                let missed = late.as_ticks() / PUBLISH_INTERVAL.as_ticks();
-                publish_at += PUBLISH_INTERVAL * u32::try_from(missed + 1).unwrap_or(u32::MAX);
-                publishes += 1;
-                if publishes == COUNT_EVENT_TICKS {
-                    publishes = 0;
-                    self.report_dropped_shares();
-                }
-                self.publish(N);
-            }
+            self.publish_if_due(N);
 
-            let result_mode = driver.result_mode();
-
-            // Build the work-tick arm fresh each iteration. When work is
-            // not enabled, this is a `Pending` future so the select only
-            // waits on the other arms.
-            let tick_arm = async {
-                if let Some(t) = work_ticker.as_mut() {
-                    t.next().await;
-                } else {
-                    core::future::pending::<()>().await;
-                }
+            let event = {
+                let result_mode = self.driver.result_mode();
+                let work_ticker = &mut self.work_ticker;
+                let poll_cadence = &mut self.poll_cadence;
+                let serial = &mut self.io.serial;
+                let driver = &self.driver;
+                // When work is not enabled, this arm is a `Pending`
+                // future, so the select only waits on the other arms.
+                let tick_arm = async {
+                    if let Some(ticker) = work_ticker.as_mut() {
+                        ticker.next().await;
+                    } else {
+                        core::future::pending::<()>().await;
+                    }
+                };
+                // Only readiness waits are cancellable. Once selected, a poll
+                // chunk finishes and its results are processed before another
+                // work tick, command or park can touch the driver.
+                let result_arm = async {
+                    match result_mode {
+                        ResultMode::Push => {
+                            let outcome = serial.read(&mut read_buf).await.map_err(|e| e.kind());
+                            ResultEvent::Read(outcome)
+                        }
+                        ResultMode::Poll { .. } => {
+                            let Some(cadence) = poll_cadence.as_mut() else {
+                                return core::future::pending::<ResultEvent>().await;
+                            };
+                            Timer::after(driver.poll_delay()).await;
+                            ResultEvent::PollDue(cadence.next().await)
+                        }
+                    }
+                };
+                let command_arm = handle.cmd.receive();
+                let park_arm = park_wake.changed();
+                let publish_arm = Timer::at(self.publish_at);
+                select5(command_arm, park_arm, tick_arm, result_arm, publish_arm).await
             };
-            // Only readiness waits are cancellable. Once selected, a poll
-            // chunk finishes and its results are processed before another
-            // work tick, command or park can touch the driver.
-            let result_arm = async {
-                match result_mode {
-                    ResultMode::Push => {
-                        let outcome = serial.read(&mut read_buf).await.map_err(|e| e.kind());
-                        ResultEvent::Read(outcome)
-                    }
-                    ResultMode::Poll { .. } => {
-                        let Some(cadence) = poll_cadence.as_mut() else {
-                            return core::future::pending::<ResultEvent>().await;
-                        };
-                        Timer::after(driver.poll_delay()).await;
-                        ResultEvent::PollDue(cadence.next().await)
-                    }
-                }
-            };
-            let cmd_arm = self.cmd.receive();
-            let park_arm = park_wake.changed();
-            let publish_arm = Timer::at(publish_at);
 
-            match select5(cmd_arm, park_arm, tick_arm, result_arm, publish_arm).await {
-                // The deadline only wakes the loop. The check at its
-                // top publishes.
-                Either5::Fifth(()) => {}
-                Either5::Third(()) => {
-                    let mut io = SerialIo {
-                        serial: &mut serial,
-                        stats,
-                    };
-                    let dispatched = self
-                        .dispatch_work(
-                            &mut io,
-                            &scheduler,
-                            &mut driver,
-                            &mut registry,
-                            &mut work_receivers,
-                            &mut mask_watch,
-                        )
-                        .await;
-                    stats.set_active_pool(dispatched);
-                }
-                Either5::Fourth(ResultEvent::Read(Ok(0))) => {
-                    error!("Serial port EOF");
-                    crate::events::chain_serial_lost(self.index().0);
-                    stats.set_failure(ChainFailure::LineLost);
-                    stats.add_desync_bytes(driver.take_desync());
-                    stats.add_rx_messages(driver.take_frames());
-                    self.publish_last(N);
-                    self.stand_down(park, &mut serial);
-                    return Err(ErrorKind::BrokenPipe);
-                }
-                Either5::Fourth(ResultEvent::Read(Ok(n))) => {
-                    let batch = driver.ingest(&read_buf[..n]);
-                    Self::process_solutions(
-                        &batch,
-                        &registry,
-                        session,
-                        &mut scheduler,
-                        &driver.difficulty_target(),
-                        stats,
-                    );
-                    stats.add_desync_bytes(driver.take_desync());
-                    stats.add_rx_messages(driver.take_frames());
-                }
-                Either5::Fourth(ResultEvent::Read(Err(kind))) => {
-                    warn!("Serial read error: {:?} (recovering)", Debug2Format(&kind));
-                    // A frame truncated by the fault must not splice with
-                    // the bytes that follow it into a checksum-passing
-                    // ghost; drop the driver's buffered partial frame.
-                    driver.line_error();
-                    stats.add_desync_bytes(driver.take_desync());
-                    stats.add_rx_messages(driver.take_frames());
-                    stats.add_uart_error();
-                }
-                Either5::Fourth(ResultEvent::PollDue(status_turn)) => {
-                    let mut io = SerialIo {
-                        serial: &mut serial,
-                        stats,
-                    };
-                    if status_turn {
-                        self.sensor_turn(&mut io, &mut driver, thermal, &mut sensor_laps)
-                            .await;
-                        driver.status_turn(&mut io).await;
-                    }
-                    let batch = driver.poll_results(&mut io).await;
-                    Self::process_solutions(
-                        &batch.solutions,
-                        &registry,
-                        session,
-                        &mut scheduler,
-                        &batch.difficulty,
-                        stats,
-                    );
-                    if let Some(cadence) = poll_cadence.as_mut() {
-                        cadence.progress = batch.progress;
-                    }
-                    stats.add_desync_bytes(driver.take_desync());
-                    stats.add_rx_messages(driver.take_frames());
-                }
-                Either5::First((seq, msg)) => {
-                    if let ControlFlow::Break(()) = self
-                        .handle_command(
-                            seq,
-                            msg,
-                            &mut serial,
-                            &mut driver,
-                            &mut work_ticker,
-                            &mut poll_cadence,
-                            &mut sensor_laps,
-                            &mut registry,
-                            &work_receivers,
-                            &scheduler,
-                            stats,
-                            thermal,
-                        )
+            match event {
+                Either5::First((seq, command)) => {
+                    if self
+                        .on_command(seq, command, &work_receivers)
                         .await
+                        .is_break()
                     {
                         self.publish_last(N);
-                        self.stand_down(park, &mut serial);
+                        self.stand_down(park);
                         return Ok(());
                     }
                 }
-                Either5::Second(_requested) => {
-                    // A park was requested while the worker was idle-blocked in
-                    // the select. Just loop: the top-of-loop check performs the
-                    // actual park, keeping the spin logic in one place.
-                    // `serial.read` is cancel-safe, so dropping it here loses
-                    // no data: the UART driver buffers incoming bytes in its
-                    // ring buffer.
+                // A park was requested while the chain was idle-blocked in
+                // the select. Just loop: the top-of-loop check performs the
+                // actual park, keeping the spin logic in one place.
+                // `serial.read` is cancel-safe, so dropping it here loses
+                // no data: the UART driver buffers incoming bytes in its
+                // ring buffer.
+                Either5::Second(_requested) => {}
+                Either5::Third(()) => {
+                    let dispatched = self.dispatch_work(&mut work_receivers).await;
+                    handle.stats().set_active_pool(dispatched);
                 }
+                Either5::Fourth(ResultEvent::Read(Ok(0))) => {
+                    self.on_line_lost(N);
+                    self.stand_down(park);
+                    return Err(ErrorKind::BrokenPipe);
+                }
+                Either5::Fourth(ResultEvent::Read(Ok(n))) => {
+                    self.on_bytes(&read_buf[..n], session);
+                }
+                Either5::Fourth(ResultEvent::Read(Err(kind))) => self.on_read_error(kind),
+                Either5::Fourth(ResultEvent::PollDue(status_turn)) => {
+                    self.on_poll(status_turn, session).await;
+                }
+                // The deadline only wakes the loop. The check at its
+                // top publishes.
+                Either5::Fifth(()) => {}
             }
         }
     }
 
+    /// Record the end of the line and publish this chain for the last
+    /// time.
+    fn on_line_lost(&mut self, pool_slots: usize) {
+        error!("Serial port EOF");
+        crate::events::chain_serial_lost(self.handle.index().0);
+        self.handle.stats().set_failure(ChainFailure::LineLost);
+        self.count_line();
+        self.publish_last(pool_slots);
+    }
+
+    /// Decode the bytes a push chip sent and credit the solutions in
+    /// them.
+    fn on_bytes<const N: usize, const CHAINS: usize>(
+        &mut self,
+        bytes: &[u8],
+        session: &AsicSession<N, CHAINS>,
+    ) where
+        S: Scheduler<N>,
+    {
+        let batch = self.driver.ingest(bytes);
+        let difficulty = self.driver.difficulty_target();
+        self.process_solutions(&batch, session, &difficulty);
+        self.count_line();
+    }
+
+    /// Recover the parser of the driver after a read error on the line.
+    fn on_read_error(&mut self, kind: ErrorKind) {
+        warn!("Serial read error: {:?} (recovering)", Debug2Format(&kind));
+        // A frame truncated by the fault must not splice with the bytes
+        // that follow it into a checksum-passing ghost; drop the driver's
+        // buffered partial frame.
+        self.driver.line_error();
+        self.count_line();
+        self.handle.stats().add_uart_error();
+    }
+
+    /// Collect one chunk of results from a poll chip, after the status
+    /// reads when the poll is one that takes a status turn.
+    async fn on_poll<const N: usize, const CHAINS: usize>(
+        &mut self,
+        status_turn: bool,
+        session: &AsicSession<N, CHAINS>,
+    ) where
+        S: Scheduler<N>,
+    {
+        if status_turn {
+            self.sensor_turn().await;
+            self.driver.status_turn(&mut self.io).await;
+        }
+        let batch = self.driver.poll_results(&mut self.io).await;
+        self.process_solutions(&batch.solutions, session, &batch.difficulty);
+        if let Some(cadence) = self.poll_cadence.as_mut() {
+            cadence.progress = batch.progress;
+        }
+        self.count_line();
+    }
+
     /// Read the die temperature of `chip` and hand it to thermal, and
     /// answer whether the chip gave one.
-    async fn sample_temperature(
-        &self,
-        io: &mut impl Transport,
-        driver: &mut impl ChipDriver,
-        thermal: ubos_thermal::Handle,
-        chip: ChipAddress,
-    ) -> bool {
-        let Some(value) = driver.read_temperature(io, chip).await else {
+    async fn sample_temperature(&mut self, chip: ChipAddress) -> bool {
+        let Some(value) = self.driver.read_temperature(&mut self.io, chip).await else {
             return false;
         };
-        thermal.submit(ubos_thermal::Reading {
-            source: ubos_thermal::TempSource::chip(self.index(), chip),
+        self.thermal.submit(ubos_thermal::Reading {
+            source: ubos_thermal::TempSource::chip(self.handle.index(), chip),
             value,
         });
         true
     }
 
     /// Read the core voltage of `chip` and push it as its series.
-    async fn sample_voltage(
-        &self,
-        io: &mut impl Transport,
-        driver: &mut impl ChipDriver,
-        chip: ChipAddress,
-    ) {
-        let Some(value) = driver.read_voltage(io, chip).await else {
+    async fn sample_voltage(&mut self, chip: ChipAddress) {
+        let Some(value) = self.driver.read_voltage(&mut self.io, chip).await else {
             return;
         };
         metric!("chip_voltage_volts", value)
-            .label(HASHBOARD_LABEL, self.index())
+            .label(HASHBOARD_LABEL, self.handle.index())
             .label(CHIP_ADDR_LABEL, chip.slot())
             .try_push();
     }
 
     /// The share of one status turn in the two laps over the die sensors.
-    async fn sensor_turn(
-        &self,
-        io: &mut impl Transport,
-        driver: &mut impl ChipDriver,
-        thermal: ubos_thermal::Handle,
-        laps: &mut SensorLaps,
-    ) {
-        if !driver.descriptor().reads_die_temp || laps.chips == 0 {
+    async fn sensor_turn(&mut self) {
+        let chips = self.sensor_laps.chips;
+        if !self.driver.descriptor().reads_die_temp || chips == 0 {
             return;
         }
-        for _ in 0..laps.chips.div_ceil(TEMPERATURE_LAP_TURNS) {
-            let chip = laps.next_temperature % laps.chips;
-            self.sample_temperature(io, driver, thermal, ChipAddress::One(chip))
-                .await;
-            laps.next_temperature = (chip + 1) % laps.chips;
+        for _ in 0..chips.div_ceil(TEMPERATURE_LAP_TURNS) {
+            let chip = self.sensor_laps.next_temperature % chips;
+            self.sample_temperature(ChipAddress::One(chip)).await;
+            self.sensor_laps.next_temperature = (chip + 1) % chips;
         }
-        for _ in 0..laps.chips.div_ceil(VOLTAGE_LAP_TURNS) {
-            let chip = laps.next_voltage % laps.chips;
-            self.sample_voltage(io, driver, ChipAddress::One(chip))
-                .await;
-            laps.next_voltage = (chip + 1) % laps.chips;
+        for _ in 0..chips.div_ceil(VOLTAGE_LAP_TURNS) {
+            let chip = self.sensor_laps.next_voltage % chips;
+            self.sample_voltage(ChipAddress::One(chip)).await;
+            self.sensor_laps.next_voltage = (chip + 1) % chips;
         }
-    }
-
-    /// Read the die temperature and the core voltage of each of `chips`
-    /// once, and answer whether a chip gave a temperature. A family with
-    /// no die sensor has nothing to read, so the sweep passes.
-    ///
-    /// Thermal holds the reading of this sweep through the ramp that
-    /// follows, so a chain that gave none must not ramp.
-    async fn sensor_sweep(
-        &self,
-        io: &mut impl Transport,
-        driver: &mut impl ChipDriver,
-        thermal: ubos_thermal::Handle,
-        chips: u8,
-    ) -> bool {
-        if !driver.descriptor().reads_die_temp {
-            return true;
-        }
-        let mut answered = false;
-        for chip in ChipAddress::range(usize::from(chips)) {
-            answered |= self.sample_temperature(io, driver, thermal, chip).await;
-            self.sample_voltage(io, driver, chip).await;
-        }
-        answered
     }
 
     /// Dispatch one work tick, returning the pool slot whose job went
     /// to the chain, or `None` when the tick dispatched nothing.
-    ///
-    /// `mask_watch` carries the grant the previous dispatch saw, so a
-    /// grant this chain cannot split is reported once per grant rather
-    /// than once per tick. `run` owns it, since it lives for one
-    /// run of the actor rather than for the life of the handle.
-    async fn dispatch_work<S, const N: usize, Sch: Scheduler<N>>(
-        &self,
-        io: &mut SerialIo<'_, S>,
-        scheduler: &Sch,
-        driver: &mut impl ChipDriver,
-        registry: &mut WorkRegistry,
+    async fn dispatch_work<const N: usize>(
+        &mut self,
         work_receivers: &mut [DynReceiver<'_, WorkAssignment>; N],
-        mask_watch: &mut VersionMaskWatch,
     ) -> Option<usize>
     where
-        S: Read + Write + BaudRate,
+        S: Scheduler<N>,
     {
+        let handle = self.handle;
         // Ask the scheduler which slot to dispatch from this tick:
         // `evaluate` picks among the slots the availability mask marks as
         // holding work. `try_get` returns the slot's latest assignment
@@ -867,7 +865,7 @@ impl Handle {
         // target / merkle-root changes.
         let mut available: [bool; N] = core::array::from_fn(|i| work_receivers[i].contains_value());
         let (session_slot, assignment) = loop {
-            let Some(slot) = scheduler.evaluate(&available) else {
+            let Some(slot) = self.scheduler.evaluate(&available) else {
                 // Nothing dispatchable: every populated slot is either
                 // excluded by the scheduler or empty. Skip the tick; the
                 // select loop keeps servicing UART reads and commands.
@@ -888,8 +886,8 @@ impl Handle {
         let job_version = JobVersion::partitioned(
             assignment.version,
             assignment.version_mask,
-            self.index(),
-            self.chains(),
+            handle.index(),
+            handle.chains(),
         );
         // A grant with fewer bits than the chain count needs leaves
         // every chain but the first with nothing to roll. Such a chain
@@ -912,26 +910,28 @@ impl Handle {
         // the chain count. Reported at error level because the machine
         // loses the hashrate of every chain but the first, and once per
         // grant rather than once per work tick.
-        let unsplittable = self.index().0 != 0 && self.chains() > 1 && job_version.rolled_mask == 0;
-        if mask_watch.is_new(assignment.version_mask) {
-            match mask_watch.edge(unsplittable) {
-                Some(MaskEdge::Idle) => crate::events::chain_version_mask_unusable(self.index().0),
-                Some(MaskEdge::Usable) => crate::events::chain_version_mask_usable(self.index().0),
+        let unsplittable =
+            handle.index().0 != 0 && handle.chains() > 1 && job_version.rolled_mask == 0;
+        if self.mask_watch.is_new(assignment.version_mask) {
+            let index = handle.index().0;
+            match self.mask_watch.edge(unsplittable) {
+                Some(MaskEdge::Idle) => crate::events::chain_version_mask_unusable(index),
+                Some(MaskEdge::Usable) => crate::events::chain_version_mask_usable(index),
                 None => {}
             }
             if unsplittable {
                 error!(
                     "chain {}: the pool granted the version mask 0x{:08X}. It has too few bits for {} chains. This chain rolls no version bits, so it is left idle rather than hashing the same headers as chain 0 and submitting duplicate shares.",
-                    self.index(),
+                    handle.index(),
                     assignment.version_mask,
-                    self.chains()
+                    handle.chains()
                 );
             }
         }
         if unsplittable {
             return None;
         }
-        let work_id = registry.place(assignment, session_slot, job_version);
+        let work_id = self.registry.place(assignment, session_slot, job_version);
         let job = WorkJob {
             work_id,
             nonce_start: 0,
@@ -945,7 +945,9 @@ impl Handle {
         // No current driver returns an error from send_work — a raw write
         // failure surfaces one layer down in SerialIo — but the trait
         // allows a future family to refuse a job, so log and keep mining.
-        if let Err(e) = driver.send_work(io, &job).await {
+        let sent = self.driver.send_work(&mut self.io, &job).await;
+        self.count_line();
+        if let Err(e) = sent {
             error!("Failed to send work: {:?}", Debug2Format(&e));
             return None;
         }
@@ -958,28 +960,28 @@ impl Handle {
     /// driver-reported nonce, rolled version, and ntime offset, and the
     /// difficulty comes from the driver, since a chip family may filter
     /// harder than difficulty one to keep a slow link clear.
-    fn process_solutions<const N: usize, const CHAINS: usize, Sch: Scheduler<N>>(
+    fn process_solutions<const N: usize, const CHAINS: usize>(
+        &mut self,
         batch: &[ChainSolution],
-        registry: &WorkRegistry,
         session: &AsicSession<N, CHAINS>,
-        scheduler: &mut Sch,
         difficulty: &[u8; 32],
-        stats: &ChainStats,
-    ) {
+    ) where
+        S: Scheduler<N>,
+    {
         for solution in batch {
-            Self::process_solution(solution, registry, session, scheduler, difficulty, stats);
+            self.process_solution(solution, session, difficulty);
         }
     }
 
-    fn process_solution<const N: usize, const CHAINS: usize, Sch: Scheduler<N>>(
+    fn process_solution<const N: usize, const CHAINS: usize>(
+        &mut self,
         solution: &ChainSolution,
-        registry: &WorkRegistry,
         session: &AsicSession<N, CHAINS>,
-        scheduler: &mut Sch,
         difficulty: &[u8; 32],
-        stats: &ChainStats,
-    ) {
-        let Some(slot) = registry.get(solution.work_id) else {
+    ) where
+        S: Scheduler<N>,
+    {
+        let Some(slot) = self.registry.get(solution.work_id) else {
             warn!("No WorkAssignment for work_id={}", solution.work_id);
             return;
         };
@@ -1014,8 +1016,10 @@ impl Handle {
         // chain's hashrate and share counters reflect the actual chip work
         // rather than only pool-passing shares. Both weight by target, so
         // a harder difficulty makes each collected solution count for more.
-        stats.record_share(difficulty, slot.session_slot);
-        scheduler.accumulate_share(slot.session_slot);
+        self.handle
+            .stats()
+            .record_share(difficulty, slot.session_slot);
+        self.scheduler.accumulate_share(slot.session_slot);
 
         if !hash_meets_target(&hash, &assignment.target) {
             trace!(
@@ -1046,140 +1050,148 @@ impl Handle {
         };
         if !session.submit_solution(slot.session_slot, submitted) {
             warn!("AsicSession solutions full, dropping submission");
-            stats.add_dropped_share();
+            self.handle.stats().add_dropped_share();
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    async fn handle_command<S, const N: usize, Sch: Scheduler<N>>(
-        &self,
+    /// Run one command of the miner and answer it. A command changes
+    /// what readers see before its answer goes out, so the miner never
+    /// reads the state from before its own command.
+    async fn on_command<const N: usize>(
+        &mut self,
         seq: u32,
-        msg: SerialMessage,
-        serial: &mut S,
-        driver: &mut impl ChipDriver,
-        work_ticker: &mut Option<Ticker>,
-        poll_cadence: &mut Option<PollCadence>,
-        sensor_laps: &mut SensorLaps,
-        registry: &mut WorkRegistry,
+        command: SerialMessage,
         work_receivers: &[DynReceiver<'_, WorkAssignment>; N],
-        scheduler: &Sch,
-        stats: &ChainStats,
-        thermal: ubos_thermal::Handle,
     ) -> ControlFlow<()>
     where
-        S: Read + Write + BaudRate,
+        S: Scheduler<N>,
     {
-        match msg {
-            SerialMessage::Reset => {
-                *work_ticker = None;
-                *poll_cadence = None;
-                *sensor_laps = SensorLaps::default();
-                registry.reset();
-                // Drain the desync tally before the reset below zeroes
-                // it with the rest of the driver state, then reset the
-                // driver to clear its parser and mask cache and re-arm
-                // the line at the chip's boot baud.
-                stats.add_desync_bytes(driver.take_desync());
-                stats.add_rx_messages(driver.take_frames());
-                driver.reset();
-                stats.clear();
-                let rate = driver.boot_uart_rate();
-                let result = serial.set_baudrate(rate);
-                match &result {
-                    Ok(()) => info!("Serial reset to {} baud", rate),
-                    Err(e) => error!("Serial reset baud switch failed: {:?}", Debug2Format(e)),
-                }
-                self.reply.signal((seq, Reply::Unit(result)));
-                // The reset cleared the presence, the frequency and
-                // the counters.
-                self.publish(N);
-            }
-            SerialMessage::ResetEnumerate => {
-                // This and Configure run the whole vendor bring-up inside
-                // the command arm, so the core-1 park is unserviceable
-                // until they return; see park_if_requested.
-                let count = {
-                    let mut io = SerialIo { serial, stats };
-                    driver.reset_and_enumerate(&mut io).await
-                };
-                stats.add_desync_bytes(driver.take_desync());
-                stats.add_rx_messages(driver.take_frames());
-                // The count goes back to the miner, which stores it
-                // with the presence it decides from it. Storing it here
-                // as well would let the two disagree while the miner
-                // retries a short chain.
-                self.reply.signal((seq, Reply::Count(count)));
-                *sensor_laps = SensorLaps::over(count);
-            }
-            SerialMessage::Configure => {
-                let result = {
-                    let mut io = SerialIo { serial, stats };
-                    driver.configure(&mut io).await
-                };
-                if let Ok(frequency) = &result {
-                    stats.set_frequency(*frequency);
-                }
-                let result = result.map(|_frequency| ());
-                stats.add_desync_bytes(driver.take_desync());
-                stats.add_rx_messages(driver.take_frames());
-                self.reply.signal((seq, Reply::Freq(result)));
-                if result.is_ok() {
-                    self.publish_frequency();
-                }
-            }
-            SerialMessage::PvtSweep => {
-                let answered = {
-                    let mut io = SerialIo { serial, stats };
-                    self.sensor_sweep(&mut io, driver, thermal, sensor_laps.chips)
-                        .await
-                };
-                stats.add_desync_bytes(driver.take_desync());
-                stats.add_rx_messages(driver.take_frames());
-                // A sweep that read nothing is reported as a timeout
-                // rather than as success. The miner spends a bring-up
-                // attempt on it, so a chain only reaches `Present` once
-                // a chip has actually answered.
-                let result = if answered {
-                    Ok(())
-                } else {
-                    Err(ErrorKind::TimedOut)
-                };
-                self.reply.signal((seq, Reply::Unit(result)));
-            }
-            SerialMessage::SetFrequency(freq) => {
-                let result = {
-                    let mut io = SerialIo { serial, stats };
-                    driver.set_frequency(&mut io, freq).await
-                };
-                stats.add_desync_bytes(driver.take_desync());
-                stats.add_rx_messages(driver.take_frames());
-                if result.is_ok() {
-                    stats.set_frequency(freq);
-                }
-                self.reply.signal((seq, Reply::Freq(result)));
-                if result.is_ok() {
-                    self.publish_frequency();
-                }
+        let reply = match command {
+            SerialMessage::Reset => Reply::Unit(self.reset(N)),
+            SerialMessage::ResetEnumerate => Reply::Count(self.enumerate().await),
+            SerialMessage::Configure => Reply::Freq(self.configure().await),
+            SerialMessage::PvtSweep => Reply::Unit(self.sensor_sweep().await),
+            SerialMessage::SetFrequency(frequency) => {
+                Reply::Freq(self.set_frequency(frequency).await)
             }
             SerialMessage::StartSendingWork(period) => {
-                *work_ticker = Some(Ticker::every(period));
-                if let ResultMode::Poll { period } = driver.result_mode() {
-                    *poll_cadence = Some(PollCadence::every(period));
-                }
-                self.reply.signal((seq, Reply::Unit(Ok(()))));
+                self.start_work(period);
+                Reply::Unit(Ok(()))
             }
+            SerialMessage::WorkAvailable => Reply::Flag(self.work_available(work_receivers)),
             #[cfg(test)]
             SerialMessage::Terminate => {
-                self.reply.signal((seq, Reply::Unit(Ok(()))));
+                self.handle.reply.signal((seq, Reply::Unit(Ok(()))));
                 return ControlFlow::Break(());
             }
-            SerialMessage::WorkAvailable => {
-                let held: [bool; N] = core::array::from_fn(|i| work_receivers[i].contains_value());
-                self.reply
-                    .signal((seq, Reply::Flag(scheduler.evaluate(&held).is_some())));
-            }
-        }
+        };
+        self.handle.reply.signal((seq, reply));
         ControlFlow::Continue(())
+    }
+
+    /// Stop the work, clear the driver and the counters, and re-arm the
+    /// line at the boot baud of the chip.
+    fn reset(&mut self, pool_slots: usize) -> Result<(), ErrorKind> {
+        self.work_ticker = None;
+        self.poll_cadence = None;
+        self.sensor_laps = SensorLaps::default();
+        self.registry.reset();
+        // Before the reset of the driver, which zeroes its counts with
+        // the rest of its state.
+        self.count_line();
+        self.driver.reset();
+        self.handle.stats().clear();
+        let rate = self.driver.boot_uart_rate();
+        let result = self.io.serial.set_baudrate(rate);
+        match &result {
+            Ok(()) => info!("Serial reset to {} baud", rate),
+            Err(e) => error!("Serial reset baud switch failed: {:?}", Debug2Format(e)),
+        }
+        // The reset cleared the presence, the frequency and the
+        // counters.
+        self.publish(pool_slots);
+        result
+    }
+
+    /// Reset and enumerate the chips, and answer how many there are.
+    ///
+    /// This and [`Self::configure`] run the whole vendor bring-up, so
+    /// the park of the core is unserviceable until they return; see
+    /// [`Self::park_if_requested`]. The miner stores the count with the
+    /// presence it decides from it, so the chain stores neither and the
+    /// two cannot disagree while the miner retries a short chain.
+    async fn enumerate(&mut self) -> u8 {
+        let count = self.driver.reset_and_enumerate(&mut self.io).await;
+        self.count_line();
+        self.sensor_laps = SensorLaps::over(count);
+        count
+    }
+
+    /// Configure the enumerated chips to their safe-boot operating
+    /// point, and publish the frequency that leaves them at.
+    async fn configure(&mut self) -> Result<(), ChipError> {
+        let result = self.driver.configure(&mut self.io).await;
+        self.count_line();
+        let frequency = result?;
+        self.handle.stats().set_frequency(frequency);
+        self.publish_frequency();
+        Ok(())
+    }
+
+    /// Read the die temperature and the core voltage of each enumerated
+    /// chip once. A family with no die sensor has nothing to read, so
+    /// its sweep passes.
+    ///
+    /// Thermal holds the reading of this sweep through the ramp that
+    /// follows, so a sweep that no chip answered is a timeout and the
+    /// miner spends a bring-up attempt on it.
+    async fn sensor_sweep(&mut self) -> Result<(), ErrorKind> {
+        if !self.driver.descriptor().reads_die_temp {
+            return Ok(());
+        }
+        let mut answered = false;
+        for chip in ChipAddress::range(usize::from(self.sensor_laps.chips)) {
+            answered |= self.sample_temperature(chip).await;
+            self.sample_voltage(chip).await;
+        }
+        self.count_line();
+        if answered {
+            Ok(())
+        } else {
+            Err(ErrorKind::TimedOut)
+        }
+    }
+
+    /// Program the hash-clock frequency and publish it.
+    async fn set_frequency(&mut self, frequency: Frequency) -> Result<(), ChipError> {
+        let result = self.driver.set_frequency(&mut self.io, frequency).await;
+        self.count_line();
+        result?;
+        self.handle.stats().set_frequency(frequency);
+        self.publish_frequency();
+        Ok(())
+    }
+
+    /// Begin dispatching work at `period`, and polling a poll chip for
+    /// its results.
+    fn start_work(&mut self, period: Duration) {
+        self.work_ticker = Some(Ticker::every(period));
+        if let ResultMode::Poll { period } = self.driver.result_mode() {
+            self.poll_cadence = Some(PollCadence::every(period));
+        }
+    }
+
+    /// Whether the scheduler would dispatch from the slots that hold a
+    /// job.
+    fn work_available<const N: usize>(
+        &self,
+        work_receivers: &[DynReceiver<'_, WorkAssignment>; N],
+    ) -> bool
+    where
+        S: Scheduler<N>,
+    {
+        let held: [bool; N] = core::array::from_fn(|slot| work_receivers[slot].contains_value());
+        self.scheduler.evaluate(&held).is_some()
     }
 }
 
@@ -1189,65 +1201,51 @@ enum ResultEvent {
     PollDue(bool),
 }
 
-/// Task shell that owns the UART and drives `chain` for the lifetime of
-/// the firmware.
+/// Task shell that drives one chain of the board for the lifetime of
+/// the firmware, and the type `Chain` of the chains it takes.
 ///
 /// It never returns under normal operation: there is no SIGINT on bare
-/// metal, so the actor only leaves its loop on a fatal serial error.
+/// metal, so the chain only leaves its loop on a fatal serial error.
 /// Rather than panic and reset the whole firmware, the shell then parks
 /// so the rest of the system keeps running and a human can pull logs.
 ///
-/// Each board owns a `static` array of `Handle`, one per hashboard
+/// Each board owns a `static` array of [`Handle`], one per hashboard
 /// chain, built by [`Handle::table`], and passes it as `chains`. The
 /// task pool takes its size from that array's length, so the two
-/// cannot disagree, and [`crate::Miner::new`] checks each actor's own
-/// index and chain count against the array before the machine mines.
+/// cannot disagree.
 ///
-/// `chain` is which entry of `chains` this instance of the task
-/// drives. The session and
-/// driver types are parameters rather than names in this crate, because
-/// the board composes both: the session's capacity is a per-board
-/// const, and which chip family a board drives is its own business.
-/// The board builds the driver where it spawns the task and hands it
-/// in, so whatever the driver needs at construction, a chip constant
-/// or a reference to a board-owned store, is wired at the spawn site
-/// and the shell's signature is the same on every board.
-///
-/// `scheduler` is the dispatch policy the actor consults: a board
-/// states its own expression, [`crate::scheduler::RatioScheduler`] or
-/// [`crate::scheduler::FeeScheduler`], which the shell evaluates once
-/// per spawned chain.
+/// The UART, the session, the driver and the scheduler are types of the
+/// board, because a task cannot be generic: the capacity of the session
+/// is a per-board const, and which chip family a board drives is its own
+/// business. The board builds each chain with [`Chain::new`] where it
+/// spawns the task, so whatever the driver needs at construction is
+/// wired at the spawn site.
 #[macro_export]
 macro_rules! chain_task {
     (
         chains = $chains:expr,
         $uart:ty,
         $session:ty,
-        $board:expr,
         $driver:ty,
-        scheduler = $scheduler:expr
+        $scheduler:ty
     ) => {
+        /// One chain of this board.
+        pub type Chain = ubos_mining::Chain<$uart, $driver, $scheduler>;
+
         #[embassy_executor::task(pool_size = $chains.len())]
         pub async fn chain_task(
-            chain: &'static ubos_mining::chain::Handle,
+            chain: Chain,
             park: &'static ubos_mining::Park,
-            serial: $uart,
             session: &'static $session,
-            driver: $driver,
-            thermal: ubos_thermal::Handle,
         ) -> ! {
-            /// Park interval after the actor's loop returns.
+            /// Park interval after the loop of the chain returns.
             const PARK_INTERVAL: embassy_time::Duration = embassy_time::Duration::from_secs(60);
 
-            match chain
-                .run(park, serial, session, $board, driver, $scheduler, thermal)
-                .await
-            {
-                Ok(()) => defmt::info!("ubos-mining serial actor terminated cleanly"),
-                Err(kind) => defmt::error!(
-                    "ubos-mining serial actor exited: {:?}",
-                    defmt::Debug2Format(&kind)
-                ),
+            match chain.run(park, session).await {
+                Ok(()) => defmt::info!("ubos-mining chain terminated cleanly"),
+                Err(kind) => {
+                    defmt::error!("ubos-mining chain exited: {:?}", defmt::Debug2Format(&kind))
+                }
             }
             loop {
                 embassy_time::Timer::after(PARK_INTERVAL).await;

@@ -56,20 +56,17 @@ pub async fn miner_chain_task(
     // One slot, so the scheduler always serves slot 0 when it has work
     // and `new`'s fallback default needs no reweight.
     let scheduler = ubos_mining::scheduler::RatioScheduler::new();
-    match CHAINS[0]
-        .run(
-            park,
-            serial,
-            &ASIC_SESSION,
-            crate::BOARD,
-            ubos_asic::Bm13xxDriver::new(CHIP, crate::BOARD.topology()),
-            scheduler,
-            thermal,
-        )
-        .await
-    {
-        Ok(()) => info!("host-runner: miner serial actor terminated cleanly"),
-        Err(kind) => error!("host-runner: miner serial actor exited: {kind:?}"),
+    let chain = ubos_mining::Chain::new(
+        &CHAINS[0],
+        crate::BOARD,
+        serial,
+        ubos_asic::Bm13xxDriver::new(CHIP, crate::BOARD.topology()),
+        scheduler,
+        thermal,
+    );
+    match chain.run(park, &ASIC_SESSION).await {
+        Ok(()) => info!("host-runner: miner chain terminated cleanly"),
+        Err(kind) => error!("host-runner: miner chain exited: {kind:?}"),
     }
     // Re-opening would need fresh peripheral state that the host has no
     // clean trigger for, so the task idles here and the rest of the

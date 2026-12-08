@@ -31,11 +31,11 @@
 //! directly here.
 //!
 //! The command-arm and reply-protocol tests at the bottom drive
-//! `handle_command` and `cmd_reply` directly with stub drivers: the
+//! `on_command` and `cmd_reply` directly with stub drivers: the
 //! ticker wiring per result mode, the `Reset` desync drain, and the
 //! orphaned-reply discard.
 //!
-//! The result-arm tests at the very end drive `Handle::run` itself,
+//! The result-arm tests at the very end drive `Chain::run` itself,
 //! since its `ResultEvent` match is inline in the loop body rather than
 //! a function these tests could call directly. A scripted serial mock
 //! and a driver stub built for that arm cover the push arm's
@@ -47,7 +47,7 @@
 use super::*;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::signal::Signal;
-use portable_atomic::AtomicU32;
+use portable_atomic::{AtomicU32, Ordering};
 use ubos_asic::ChipError;
 use ubos_asic::{PollBatch, SolutionBatch, rolled_version};
 use ubos_core::index::HashboardIndex;
@@ -56,7 +56,6 @@ use ubos_core::units::Frequency;
 use crate::control::CHAINS_WATCH;
 
 use crate::consts::WORK_REGISTRY_SLOTS;
-use crate::registry::WorkRegistry;
 
 use embassy_futures::block_on;
 use embassy_futures::join::join;
@@ -75,11 +74,13 @@ use ubos_asic::{BIP320_VERSION_MASK, Bm13xxDriver, Chip, ChipDescriptor, ShareTa
 use ubos_core::units::{FrequencyRange, Temperature, Voltage};
 use ubos_machine::BMM101_HASHBOARD;
 
-use crate::stats::ChainStats;
-
-/// Shared `ChainStats` for the tests that drive `Handle::run` and don't
-/// care about its contents beyond having somewhere to report to.
-static TEST_STATS: ChainStats = ChainStats::new();
+/// A handle that lives as long as the chain that serves it needs.
+fn handle(index: u8, chains: usize) -> &'static Handle {
+    std::boxed::Box::leak(std::boxed::Box::new(Handle::new(
+        HashboardIndex(index),
+        chains,
+    )))
+}
 
 /// Fixed-slot scheduler stub: `evaluate` returns the pinned slot when
 /// it is available, otherwise the lowest available slot, so both the
@@ -212,68 +213,45 @@ fn genesis_assignment() -> WorkAssignment {
 /// `dispatch_work` mutates. The actor is the single-chain one, so the
 /// version mask is never partitioned away from a test's assignment.
 struct Harness<'a, const N: usize> {
-    chain: Handle,
+    chain: Chain<MockSerial, Bm13xxDriver, Pinned>,
     session: &'a AsicSession<N>,
     receivers: [DynReceiver<'a, WorkAssignment>; N],
-    serial: MockSerial,
-    driver: Bm13xxDriver,
-    scheduler: Pinned,
-    registry: WorkRegistry,
-    mask_watch: VersionMaskWatch,
-    stats: ChainStats,
 }
 
 impl<'a, const N: usize> Harness<'a, N> {
     fn new(session: &'a AsicSession<N>, pinned_slot: usize) -> Self {
-        let driver = Bm13xxDriver::new(Chip::Bm1362, BMM101_HASHBOARD.topology());
-        let registry = WorkRegistry::new(driver.work_slots());
         Self {
-            chain: Handle::new(HashboardIndex(0), 1),
+            chain: Chain::new(
+                handle(0, 1),
+                &BMM101_HASHBOARD,
+                MockSerial::new(),
+                Bm13xxDriver::new(Chip::Bm1362, BMM101_HASHBOARD.topology()),
+                Pinned::new(pinned_slot),
+                crate::fixture::thermal(),
+            ),
             session,
             receivers: core::array::from_fn(|slot| {
                 session
                     .work_receiver(slot)
                     .expect("test session has a free receiver per slot")
             }),
-            serial: MockSerial::new(),
-            driver,
-            scheduler: Pinned::new(pinned_slot),
-            registry,
-            mask_watch: VersionMaskWatch::default(),
-            stats: ChainStats::new(),
         }
     }
 
     fn dispatch(&mut self) -> Option<usize> {
-        let mut io = SerialIo {
-            serial: &mut self.serial,
-            stats: &self.stats,
-        };
-        block_on(self.chain.dispatch_work(
-            &mut io,
-            &self.scheduler,
-            &mut self.driver,
-            &mut self.registry,
-            &mut self.receivers,
-            &mut self.mask_watch,
-        ))
+        block_on(self.chain.dispatch_work(&mut self.receivers))
     }
 
     fn process_solution(&mut self, solution: &ChainSolution, difficulty: &[u8; 32]) {
-        Handle::process_solution(
-            solution,
-            &self.registry,
-            self.session,
-            &mut self.scheduler,
-            difficulty,
-            &TEST_STATS,
-        );
+        self.chain
+            .process_solution(solution, self.session, difficulty);
     }
 
     /// Independently rehash a solution against the registry and verify
     /// it meets the given difficulty target.
     fn assert_solution_meets_floor(&self, solution: &ChainSolution, difficulty: &[u8; 32]) {
         let slot = self
+            .chain
             .registry
             .get(solution.work_id)
             .expect("solution's work_id must map to a populated registry slot");
@@ -307,10 +285,13 @@ fn dispatch_reads_the_pinned_slot() {
     let mut harness = Harness::new(&session, 1);
     assert_eq!(harness.dispatch(), Some(1));
 
-    let slot = harness.registry.get(0).expect("work dispatched");
+    let slot = harness.chain.registry.get(0).expect("work dispatched");
     assert_eq!(slot.assignment.assignment_id, 20);
     assert_eq!(slot.session_slot, 1);
-    assert!(!harness.serial.written.is_empty(), "frame reached the chip");
+    assert!(
+        !harness.chain.io.serial.written.is_empty(),
+        "frame reached the chip"
+    );
 }
 
 #[test]
@@ -321,13 +302,13 @@ fn dispatch_skips_the_tick_when_no_slot_has_work() {
     let mut harness = Harness::new(&session, 1);
     assert_eq!(harness.dispatch(), None);
 
-    assert!(harness.registry.get(0).is_none());
-    assert!(harness.serial.written.is_empty());
+    assert!(harness.chain.registry.get(0).is_none());
+    assert!(harness.chain.io.serial.written.is_empty());
 
     // The skipped tick consumed no work ID: the next dispatch takes the first.
     session.pool_handle(1).publish_work(assignment(20));
     harness.dispatch();
-    assert!(harness.registry.get(0).is_some());
+    assert!(harness.chain.registry.get(0).is_some());
 }
 
 #[test]
@@ -339,10 +320,13 @@ fn dispatch_falls_back_to_an_available_slot_when_the_pinned_slot_is_empty() {
     let mut harness = Harness::new(&session, 1);
     assert_eq!(harness.dispatch(), Some(0));
 
-    let slot = harness.registry.get(0).expect("fallback dispatch");
+    let slot = harness.chain.registry.get(0).expect("fallback dispatch");
     assert_eq!(slot.assignment.assignment_id, 10);
     assert_eq!(slot.session_slot, 0);
-    assert!(!harness.serial.written.is_empty(), "frame reached the chip");
+    assert!(
+        !harness.chain.io.serial.written.is_empty(),
+        "frame reached the chip"
+    );
 }
 
 #[test]
@@ -354,8 +338,8 @@ fn dispatch_skips_a_tick_when_the_pinned_slot_was_cleared() {
     let mut harness = Harness::new(&session, 0);
     harness.dispatch();
 
-    assert!(harness.registry.get(0).is_none());
-    assert!(harness.serial.written.is_empty());
+    assert!(harness.chain.registry.get(0).is_none());
+    assert!(harness.chain.io.serial.written.is_empty());
 }
 
 #[test]
@@ -368,11 +352,11 @@ fn registry_pins_the_dispatch_time_slot_across_a_pin_change() {
     // First dispatch while slot 0 is pinned, then change the pin
     // mid-flight and dispatch again.
     harness.dispatch();
-    harness.scheduler.slot = 1;
+    harness.chain.scheduler.slot = 1;
     harness.dispatch();
 
-    let first = harness.registry.get(0).expect("first dispatch");
-    let second = harness.registry.get(1).expect("second dispatch");
+    let first = harness.chain.registry.get(0).expect("first dispatch");
+    let second = harness.chain.registry.get(1).expect("second dispatch");
     // The first entry still routes to slot 0: a solution arriving for
     // it after the pin change goes back to the session that owns the
     // work, not to the newly pinned one.
@@ -390,17 +374,9 @@ fn process_solution_credits_the_scheduler_on_a_diff_1_share() {
     let mut harness = Harness::new(&session, 0);
     harness.dispatch();
 
-    let chain_stats = ChainStats::new();
-    Handle::process_solution(
-        &GENESIS_SOLUTION,
-        &harness.registry,
-        harness.session,
-        &mut harness.scheduler,
-        &ShareTarget::DIFF_1,
-        &chain_stats,
-    );
+    harness.process_solution(&GENESIS_SOLUTION, &ShareTarget::DIFF_1);
 
-    assert_eq!(harness.scheduler.accumulated.as_slice(), &[0]);
+    assert_eq!(harness.chain.scheduler.accumulated.as_slice(), &[0]);
 }
 
 #[test]
@@ -411,23 +387,15 @@ fn process_solution_bumps_the_originating_slots_pool_work_share_counter() {
     let mut harness = Harness::new(&session, 1);
     harness.dispatch();
 
-    let chain_stats = ChainStats::new();
-    Handle::process_solution(
-        &GENESIS_SOLUTION,
-        &harness.registry,
-        harness.session,
-        &mut harness.scheduler,
-        &ShareTarget::DIFF_1,
-        &chain_stats,
-    );
+    harness.process_solution(&GENESIS_SOLUTION, &ShareTarget::DIFF_1);
 
     assert_eq!(
-        chain_stats.pool_shares(1).get(),
+        harness.chain.handle.stats().pool_shares(1).get(),
         1,
         "the originating slot's counter records the diff-1 share"
     );
     assert_eq!(
-        chain_stats.pool_shares(2).get(),
+        harness.chain.handle.stats().pool_shares(2).get(),
         0,
         "an unrelated slot's counter is untouched"
     );
@@ -460,7 +428,7 @@ fn process_solution_rejects_a_solution_between_the_pool_target_and_a_harder_floo
     harness.process_solution(&GENESIS_SOLUTION, &HARDER_THAN_DIFF_1_FLOOR);
 
     assert!(
-        harness.scheduler.accumulated.is_empty(),
+        harness.chain.scheduler.accumulated.is_empty(),
         "a solution below the driver's own difficulty must not be credited"
     );
     assert!(
@@ -473,7 +441,7 @@ fn process_solution_rejects_a_solution_between_the_pool_target_and_a_harder_floo
     harness.process_solution(&GENESIS_SOLUTION, &ShareTarget::DIFF_1);
 
     assert_eq!(
-        harness.scheduler.accumulated.as_slice(),
+        harness.chain.scheduler.accumulated.as_slice(),
         &[0],
         "the same solution against the loosened difficulty is credited"
     );
@@ -676,66 +644,48 @@ impl ChipDriver for StubDriver {
     }
 }
 
-/// The `Handle::run` locals the command arm mutates, bundled per test.
-struct CommandState {
-    work_ticker: Option<Ticker>,
-    poll_cadence: Option<PollCadence>,
-    sensor_laps: SensorLaps,
-    registry: WorkRegistry,
-}
+/// The chain that the command tests run one command at a time on.
+type CommandChain<S> = Chain<MockSerial, StubDriver, S>;
 
-impl CommandState {
-    fn new() -> Self {
-        Self {
-            work_ticker: None,
-            poll_cadence: None,
-            sensor_laps: SensorLaps::default(),
-            registry: WorkRegistry::new(WORK_REGISTRY_SLOTS),
-        }
-    }
-}
-
-/// Run one command through `handle_command` and return the reply the
-/// server signalled for it. The commands run here never ask whether
-/// work is held, so the actor has no pool slots.
-fn run_command(
-    chain: &Handle,
-    msg: SerialMessage,
-    driver: &mut impl ChipDriver,
-    state: &mut CommandState,
-    chain_stats: &ChainStats,
-) -> Reply {
-    run_command_over(chain, msg, driver, state, &[], &Pinned::new(0), chain_stats)
-}
-
-/// Run one command through `handle_command` over `receivers` and
-/// `scheduler`, and return the reply the server signalled for it.
-fn run_command_over<const N: usize>(
-    chain: &Handle,
-    msg: SerialMessage,
-    driver: &mut impl ChipDriver,
-    state: &mut CommandState,
-    receivers: &[DynReceiver<'_, WorkAssignment>; N],
-    scheduler: &impl Scheduler<N>,
-    chain_stats: &ChainStats,
-) -> Reply {
-    let mut serial = MockSerial::new();
-    let flow = block_on(chain.handle_command(
-        0,
-        msg,
-        &mut serial,
+/// The chain of `handle` over a silent line, which `driver` drives and
+/// `scheduler` dispatches for.
+fn chain_of<S>(handle: &'static Handle, driver: StubDriver, scheduler: S) -> CommandChain<S> {
+    Chain::new(
+        handle,
+        &BMM101_HASHBOARD,
+        MockSerial::new(),
         driver,
-        &mut state.work_ticker,
-        &mut state.poll_cadence,
-        &mut state.sensor_laps,
-        &mut state.registry,
-        receivers,
         scheduler,
-        chain_stats,
         crate::fixture::thermal(),
-    ));
+    )
+}
+
+/// A chain for the commands that never ask whether work is held.
+fn command_chain(driver: StubDriver) -> CommandChain<Pinned> {
+    chain_of(handle(0, 1), driver, Pinned::new(0))
+}
+
+/// Run one command through `on_command` and return the reply the chain
+/// signalled for it. The commands run here never ask whether work is
+/// held, so the chain has no pool slots.
+fn run_command(chain: &mut CommandChain<Pinned>, msg: SerialMessage) -> Reply {
+    run_command_over(chain, msg, &[])
+}
+
+/// Run one command through `on_command` over `receivers`, and return
+/// the reply the chain signalled for it.
+fn run_command_over<const N: usize, S: Scheduler<N>>(
+    chain: &mut CommandChain<S>,
+    msg: SerialMessage,
+    receivers: &[DynReceiver<'_, WorkAssignment>; N],
+) -> Reply {
+    let flow = block_on(chain.on_command(0, msg, receivers));
     assert!(flow.is_continue(), "only Terminate breaks the loop");
-    let (seq, reply) = chain.reply.try_take().expect("every command is answered");
+    let (seq, reply) = chain
+        .handle
+        .reply
+        .try_take()
+        .expect("every command is answered");
     assert_eq!(seq, 0, "the reply carries the command's tag");
     reply
 }
@@ -748,172 +698,98 @@ fn chips(count: u8) -> std::vec::Vec<ChipAddress> {
 
 #[test]
 fn a_sweep_reads_each_enumerated_chip_once_and_passes_when_a_chip_answers() {
-    let chain = Handle::new(HashboardIndex(0), 1);
-    let chain_stats = ChainStats::new();
-    let mut state = CommandState::new();
-    let mut driver = StubDriver::new(POLL, 0)
-        .with_enumerate_count(3)
-        .with_die_sensor(Some(Temperature::from_celsius(60)));
+    let mut chain = command_chain(
+        StubDriver::new(POLL, 0)
+            .with_enumerate_count(3)
+            .with_die_sensor(Some(Temperature::from_celsius(60))),
+    );
 
-    run_command(
-        &chain,
-        SerialMessage::ResetEnumerate,
-        &mut driver,
-        &mut state,
-        &chain_stats,
-    );
-    let reply = run_command(
-        &chain,
-        SerialMessage::PvtSweep,
-        &mut driver,
-        &mut state,
-        &chain_stats,
-    );
+    run_command(&mut chain, SerialMessage::ResetEnumerate);
+    let reply = run_command(&mut chain, SerialMessage::PvtSweep);
 
     assert!(matches!(reply, Reply::Unit(Ok(()))));
-    assert_eq!(driver.temperature_reads, chips(3));
-    assert_eq!(driver.voltage_reads, chips(3));
+    assert_eq!(chain.driver.temperature_reads, chips(3));
+    assert_eq!(chain.driver.voltage_reads, chips(3));
 }
 
 #[test]
 fn a_sweep_that_no_chip_answers_times_out() {
-    let chain = Handle::new(HashboardIndex(0), 1);
-    let chain_stats = ChainStats::new();
-    let mut state = CommandState::new();
-    let mut driver = StubDriver::new(POLL, 0)
-        .with_enumerate_count(3)
-        .with_die_sensor(None);
+    let mut chain = command_chain(
+        StubDriver::new(POLL, 0)
+            .with_enumerate_count(3)
+            .with_die_sensor(None),
+    );
 
-    run_command(
-        &chain,
-        SerialMessage::ResetEnumerate,
-        &mut driver,
-        &mut state,
-        &chain_stats,
-    );
-    let reply = run_command(
-        &chain,
-        SerialMessage::PvtSweep,
-        &mut driver,
-        &mut state,
-        &chain_stats,
-    );
+    run_command(&mut chain, SerialMessage::ResetEnumerate);
+    let reply = run_command(&mut chain, SerialMessage::PvtSweep);
 
     assert!(matches!(reply, Reply::Unit(Err(ErrorKind::TimedOut))));
 }
 
 #[test]
 fn a_sweep_passes_and_reads_nothing_on_a_family_with_no_die_sensor() {
-    let chain = Handle::new(HashboardIndex(0), 1);
-    let chain_stats = ChainStats::new();
-    let mut state = CommandState::new();
-    let mut driver = StubDriver::new(POLL, 0).with_enumerate_count(3);
+    let mut chain = command_chain(StubDriver::new(POLL, 0).with_enumerate_count(3));
 
-    run_command(
-        &chain,
-        SerialMessage::ResetEnumerate,
-        &mut driver,
-        &mut state,
-        &chain_stats,
-    );
-    let reply = run_command(
-        &chain,
-        SerialMessage::PvtSweep,
-        &mut driver,
-        &mut state,
-        &chain_stats,
-    );
+    run_command(&mut chain, SerialMessage::ResetEnumerate);
+    let reply = run_command(&mut chain, SerialMessage::PvtSweep);
 
     assert!(matches!(reply, Reply::Unit(Ok(()))));
-    assert_eq!(driver.temperature_reads, []);
+    assert_eq!(chain.driver.temperature_reads, []);
 }
 
 #[test]
 fn the_status_turns_of_one_lap_read_the_temperature_of_each_chip() {
     const CHIPS: u8 = 12;
-    let chain = Handle::new(HashboardIndex(0), 1);
-    let chain_stats = ChainStats::new();
-    let mut serial = MockSerial::new();
-    let mut io = SerialIo {
-        serial: &mut serial,
-        stats: &chain_stats,
-    };
-    let mut laps = SensorLaps::over(CHIPS);
-    let mut driver = StubDriver::new(POLL, 0).with_die_sensor(None);
+    let mut chain = command_chain(StubDriver::new(POLL, 0).with_die_sensor(None));
+    chain.sensor_laps = SensorLaps::over(CHIPS);
 
     for _ in 0..TEMPERATURE_LAP_TURNS {
-        block_on(chain.sensor_turn(&mut io, &mut driver, crate::fixture::thermal(), &mut laps));
+        block_on(chain.sensor_turn());
     }
 
     let lap = usize::from(CHIPS);
-    assert_eq!(driver.temperature_reads[..lap], chips(CHIPS));
+    assert_eq!(chain.driver.temperature_reads[..lap], chips(CHIPS));
     // The lap ended, so the next read is the first chip again.
-    assert_eq!(driver.temperature_reads[lap], ChipAddress::One(0));
+    assert_eq!(chain.driver.temperature_reads[lap], ChipAddress::One(0));
 }
 
 #[test]
 fn start_sending_work_arms_the_poll_cadence_only_for_a_poll_driver() {
-    let chain = Handle::new(HashboardIndex(0), 1);
-    let chain_stats = ChainStats::new();
-
-    let mut state = CommandState::new();
-    let mut poll = StubDriver::new(POLL, 0);
+    let mut chain = command_chain(StubDriver::new(POLL, 0));
     let period = Duration::from_millis(100);
-    let reply = run_command(
-        &chain,
-        SerialMessage::StartSendingWork(period),
-        &mut poll,
-        &mut state,
-        &chain_stats,
-    );
+    let reply = run_command(&mut chain, SerialMessage::StartSendingWork(period));
     assert!(matches!(reply, Reply::Unit(Ok(()))));
-    assert!(state.work_ticker.is_some());
-    assert!(state.poll_cadence.is_some());
+    assert!(chain.work_ticker.is_some());
+    assert!(chain.poll_cadence.is_some());
 
-    let mut state = CommandState::new();
-    let mut push = StubDriver::new(ResultMode::Push, 0);
-    let reply = run_command(
-        &chain,
-        SerialMessage::StartSendingWork(period),
-        &mut push,
-        &mut state,
-        &chain_stats,
-    );
+    let mut chain = command_chain(StubDriver::new(ResultMode::Push, 0));
+    let reply = run_command(&mut chain, SerialMessage::StartSendingWork(period));
     assert!(matches!(reply, Reply::Unit(Ok(()))));
-    assert!(state.work_ticker.is_some());
-    assert!(state.poll_cadence.is_none(), "push drivers poll nothing");
+    assert!(chain.work_ticker.is_some());
+    assert!(chain.poll_cadence.is_none(), "push drivers poll nothing");
 }
 
 #[test]
 fn reset_drains_the_desync_tally_before_clearing_the_driver() {
-    let chain = Handle::new(HashboardIndex(0), 1);
-    let chain_stats = ChainStats::new();
-    let mut state = CommandState::new();
-    state.work_ticker = Some(Ticker::every(Duration::from_millis(50)));
-    state.poll_cadence = Some(PollCadence::every(Duration::from_millis(50)));
-    state
+    let mut chain = command_chain(StubDriver::new(POLL, 37));
+    chain.work_ticker = Some(Ticker::every(Duration::from_millis(50)));
+    chain.poll_cadence = Some(PollCadence::every(Duration::from_millis(50)));
+    chain
         .registry
         .place(assignment(1), 0, JobVersion::pinned(0));
-    let mut driver = StubDriver::new(POLL, 37);
 
-    let reply = run_command(
-        &chain,
-        SerialMessage::Reset,
-        &mut driver,
-        &mut state,
-        &chain_stats,
-    );
+    let reply = run_command(&mut chain, SerialMessage::Reset);
 
     assert!(matches!(reply, Reply::Unit(Ok(()))));
-    assert_eq!(driver.resets, 1);
+    assert_eq!(chain.driver.resets, 1);
     // The tally accumulated before the reset reaches the chain's stats
     // instead of dying with the driver state.
-    assert_eq!(chain_stats.desync_bytes(), 37);
-    assert!(state.work_ticker.is_none());
-    assert!(state.poll_cadence.is_none());
-    assert!(state.registry.get(0).is_none());
+    assert_eq!(chain.handle.stats().desync_bytes(), 37);
+    assert!(chain.work_ticker.is_none());
+    assert!(chain.poll_cadence.is_none());
+    assert!(chain.registry.get(0).is_none());
     assert_eq!(
-        state
+        chain
             .registry
             .place(assignment(2), 0, JobVersion::pinned(0)),
         0,
@@ -923,58 +799,35 @@ fn reset_drains_the_desync_tally_before_clearing_the_driver() {
 
 #[test]
 fn reset_drains_the_frame_count_of_the_driver() {
-    let chain = Handle::new(HashboardIndex(0), 1);
-    let chain_stats = ChainStats::new();
-    let mut state = CommandState::new();
-    let mut driver = StubDriver::new(POLL, 0);
-    driver.frames = 7;
+    let mut chain = command_chain(StubDriver::new(POLL, 0));
+    chain.driver.frames = 7;
 
-    let reply = run_command(
-        &chain,
-        SerialMessage::Reset,
-        &mut driver,
-        &mut state,
-        &chain_stats,
-    );
+    let reply = run_command(&mut chain, SerialMessage::Reset);
 
     assert!(matches!(reply, Reply::Unit(Ok(()))));
-    assert_eq!(chain_stats.rx_messages(), 7);
+    assert_eq!(chain.handle.stats().rx_messages(), 7);
 }
 
 #[test]
 fn a_frame_written_to_the_line_counts_as_one_tx_message() {
-    let stats = ChainStats::new();
-    let mut serial = MockSerial::new();
-    let mut io = SerialIo {
-        serial: &mut serial,
-        stats: &stats,
-    };
+    let mut chain = command_chain(StubDriver::new(POLL, 0));
 
-    block_on(io.write_all(&[0x55, 0xAA, 0x51]));
-    block_on(io.write_all(&[0x55]));
+    block_on(chain.io.write_all(&[0x55, 0xAA, 0x51]));
+    block_on(chain.io.write_all(&[0x55]));
 
-    assert_eq!(stats.tx_messages(), 2);
+    assert_eq!(chain.handle.stats().tx_messages(), 2);
 }
 
 #[test]
 fn reset_enumerate_replies_with_the_drivers_chip_count_and_drains_desync() {
-    let chain = Handle::new(HashboardIndex(0), 1);
-    let chain_stats = ChainStats::new();
-    let mut state = CommandState::new();
-    let mut driver = StubDriver::new(POLL, 5).with_enumerate_count(3);
+    let mut chain = command_chain(StubDriver::new(POLL, 5).with_enumerate_count(3));
 
-    let reply = run_command(
-        &chain,
-        SerialMessage::ResetEnumerate,
-        &mut driver,
-        &mut state,
-        &chain_stats,
-    );
+    let reply = run_command(&mut chain, SerialMessage::ResetEnumerate);
 
     assert!(matches!(reply, Reply::Count(3)));
-    assert_eq!(chain_stats.desync_bytes(), 5);
+    assert_eq!(chain.handle.stats().desync_bytes(), 5);
     assert_eq!(
-        chain_stats.chips(),
+        chain.handle.stats().chips(),
         0,
         "the count goes back to the miner, which is the only writer of it"
     );
@@ -982,43 +835,27 @@ fn reset_enumerate_replies_with_the_drivers_chip_count_and_drains_desync() {
 
 #[test]
 fn configure_records_the_frequency_returned_by_the_driver() {
-    let chain = Handle::new(HashboardIndex(0), 1);
-    let chain_stats = ChainStats::new();
-    chain_stats.set_frequency(Frequency::from_mhz(550));
-    let mut state = CommandState::new();
-    let mut driver = StubDriver::new(POLL, 0);
+    let mut chain = command_chain(StubDriver::new(POLL, 0));
+    chain.handle.stats().set_frequency(Frequency::from_mhz(550));
     let configured = Frequency::from_mhz(250);
-    driver.configured_frequency = configured;
+    chain.driver.configured_frequency = configured;
     assert_ne!(configured, BMM101_HASHBOARD.chip.frequency_range.min());
 
-    let reply = run_command(
-        &chain,
-        SerialMessage::Configure,
-        &mut driver,
-        &mut state,
-        &chain_stats,
-    );
+    let reply = run_command(&mut chain, SerialMessage::Configure);
 
     assert!(matches!(reply, Reply::Freq(Ok(()))));
-    assert_eq!(chain_stats.frequency(), configured);
+    assert_eq!(chain.handle.stats().frequency(), configured);
 }
 
 #[test]
 fn configure_propagates_the_drivers_baud_switch_error_and_still_drains_desync() {
-    let chain = Handle::new(HashboardIndex(0), 1);
-    let chain_stats = ChainStats::new();
     let previous = Frequency::from_mhz(550);
-    chain_stats.set_frequency(previous);
-    let mut state = CommandState::new();
-    let mut driver = StubDriver::new(POLL, 7).with_configure_err(ChipError::BaudSwitch(3_000_000));
-
-    let reply = run_command(
-        &chain,
-        SerialMessage::Configure,
-        &mut driver,
-        &mut state,
-        &chain_stats,
+    let mut chain = command_chain(
+        StubDriver::new(POLL, 7).with_configure_err(ChipError::BaudSwitch(3_000_000)),
     );
+    chain.handle.stats().set_frequency(previous);
+
+    let reply = run_command(&mut chain, SerialMessage::Configure);
 
     assert!(matches!(
         reply,
@@ -1026,23 +863,17 @@ fn configure_propagates_the_drivers_baud_switch_error_and_still_drains_desync() 
     ));
     // The tally still reaches the chain's stats on a failed bring-up: the
     // chip has already moved baud and needs a reset either way.
-    assert_eq!(chain_stats.desync_bytes(), 7);
-    assert_eq!(chain_stats.frequency(), previous);
+    assert_eq!(chain.handle.stats().desync_bytes(), 7);
+    assert_eq!(chain.handle.stats().frequency(), previous);
 }
 
 #[test]
 fn set_frequency_replies_with_a_unit_result_on_success() {
-    let chain = Handle::new(HashboardIndex(0), 1);
-    let chain_stats = ChainStats::new();
-    let mut state = CommandState::new();
-    let mut driver = StubDriver::new(POLL, 0);
+    let mut chain = command_chain(StubDriver::new(POLL, 0));
 
     let reply = run_command(
-        &chain,
+        &mut chain,
         SerialMessage::SetFrequency(Frequency::from_mhz(400)),
-        &mut driver,
-        &mut state,
-        &chain_stats,
     );
 
     assert!(matches!(reply, Reply::Freq(Ok(()))));
@@ -1056,15 +887,11 @@ rusty_fork_test! {
         static TABLE: [Handle; 1] = Handle::table();
         let (_runner, mining) = crate::Handle::take();
         CHAINS_WATCH.sender().send([TABLE[0].snapshot()].into_iter().collect());
-        let mut state = CommandState::new();
-        let mut driver = StubDriver::new(POLL, 0);
+        let mut chain = chain_of(&TABLE[0], StubDriver::new(POLL, 0), Pinned::new(0));
 
         let reply = run_command(
-            &TABLE[0],
+            &mut chain,
             SerialMessage::SetFrequency(Frequency::from_mhz(400)),
-            &mut driver,
-            &mut state,
-            TABLE[0].stats(),
         );
 
         assert!(matches!(reply, Reply::Freq(Ok(()))));
@@ -1077,20 +904,12 @@ rusty_fork_test! {
 
 #[test]
 fn set_frequency_propagates_the_drivers_unsupported_frequency_error() {
-    let chain = Handle::new(HashboardIndex(0), 1);
-    let chain_stats = ChainStats::new();
-    let mut state = CommandState::new();
     let freq = Frequency::from_mhz(900);
-    let mut driver =
-        StubDriver::new(POLL, 0).with_set_frequency_err(ChipError::UnsupportedFrequency(freq));
-
-    let reply = run_command(
-        &chain,
-        SerialMessage::SetFrequency(freq),
-        &mut driver,
-        &mut state,
-        &chain_stats,
+    let mut chain = command_chain(
+        StubDriver::new(POLL, 0).with_set_frequency_err(ChipError::UnsupportedFrequency(freq)),
     );
+
+    let reply = run_command(&mut chain, SerialMessage::SetFrequency(freq));
 
     assert!(matches!(
         reply,
@@ -1100,7 +919,7 @@ fn set_frequency_propagates_the_drivers_unsupported_frequency_error() {
 
 #[test]
 fn cmd_reply_discards_an_orphaned_predecessor_reply() {
-    let chain = Handle::new(HashboardIndex(0), 1);
+    let chain = handle(0, 1);
     let caller = chain.cmd_reply(SerialMessage::Terminate);
     let server = async {
         let (seq, _msg) = chain.cmd.receive().await;
@@ -1118,21 +937,22 @@ fn cmd_reply_discards_an_orphaned_predecessor_reply() {
     assert!(matches!(reply, Reply::Unit(Ok(()))));
 }
 
-/// Ask the actor whether `scheduler` would dispatch from the slots of
-/// `receivers` that hold a job.
-fn work_is_available<const N: usize>(
-    receivers: &[DynReceiver<'_, WorkAssignment>; N],
-    scheduler: &impl Scheduler<N>,
-) -> bool {
-    let reply = run_command_over(
-        &Handle::new(HashboardIndex(0), 1),
-        SerialMessage::WorkAvailable,
-        &mut StubDriver::new(ResultMode::Push, 0),
-        &mut CommandState::new(),
-        receivers,
+/// A chain that only answers whether `scheduler` has work to dispatch.
+fn query_chain<S>(scheduler: S) -> CommandChain<S> {
+    chain_of(
+        handle(0, 1),
+        StubDriver::new(ResultMode::Push, 0),
         scheduler,
-        &ChainStats::new(),
-    );
+    )
+}
+
+/// Ask `chain` whether its scheduler would dispatch from the slots of
+/// `receivers` that hold a job.
+fn work_is_available<const N: usize, S: Scheduler<N>>(
+    chain: &mut CommandChain<S>,
+    receivers: &[DynReceiver<'_, WorkAssignment>; N],
+) -> bool {
+    let reply = run_command_over(chain, SerialMessage::WorkAvailable, receivers);
     let Reply::Flag(available) = reply else {
         panic!("a work query is answered with a flag")
     };
@@ -1148,18 +968,18 @@ fn work_is_available_when_a_slot_the_scheduler_serves_holds_a_job() {
             .expect("test session has a free receiver per slot")
     });
     // Slot 0 has weight 1 and slot 1 is a backup, so both are served.
-    let scheduler = RatioScheduler::<2>::new();
-    assert!(!work_is_available(&receivers, &scheduler));
+    let mut chain = query_chain(RatioScheduler::<2>::new());
+    assert!(!work_is_available(&mut chain, &receivers));
 
     session.pool_handle(1).publish_work(assignment(1));
-    assert!(work_is_available(&receivers, &scheduler));
+    assert!(work_is_available(&mut chain, &receivers));
 
     session.pool_handle(1).clear_work();
     session.pool_handle(0).publish_work(assignment(2));
-    assert!(work_is_available(&receivers, &scheduler));
+    assert!(work_is_available(&mut chain, &receivers));
 
     session.pool_handle(0).clear_work();
-    assert!(!work_is_available(&receivers, &scheduler));
+    assert!(!work_is_available(&mut chain, &receivers));
 }
 
 #[test]
@@ -1174,23 +994,23 @@ fn work_is_not_available_while_only_the_fee_slot_holds_a_job() {
             .expect("test session has a free receiver per slot")
     });
     // The fee takes the last slot of a two-slot board.
-    let scheduler = FeeScheduler::<2>::new(20);
+    let mut chain = query_chain(FeeScheduler::<2>::new(20));
 
     session.pool_handle(1).publish_work(assignment(1));
-    assert!(!work_is_available(&receivers, &scheduler));
+    assert!(!work_is_available(&mut chain, &receivers));
 
     session.pool_handle(0).publish_work(assignment(2));
-    assert!(work_is_available(&receivers, &scheduler));
+    assert!(work_is_available(&mut chain, &receivers));
 
     session.pool_handle(0).clear_work();
     assert!(
-        !work_is_available(&receivers, &scheduler),
+        !work_is_available(&mut chain, &receivers),
         "the fee job that remains is not a pool to mine for"
     );
 }
 
 // ---------------------------------------------------------------------------
-// Result-arm tests: drive `Handle::run` itself
+// Result-arm tests: drive `Chain::run` itself
 //
 // `run`'s match on `ResultEvent` is inline in the loop body, not a
 // function these tests could call directly, so each test here joins a
@@ -1199,7 +1019,7 @@ fn work_is_not_available_while_only_the_fee_slot_holds_a_job() {
 // `ChipDriver` stub these tests drive it with.
 //
 // These are the first tests in this file to call `run` itself rather
-// than `dispatch_work` or `handle_command` directly. Once a test
+// than `dispatch_work` or `on_command` directly. Once a test
 // references `run`, its `info!`/`warn!`/`error!` call sites are linked
 // into the host test binary and need a `defmt` global logger to resolve.
 // No board's global logger is reachable from this crate's host build,
@@ -1224,7 +1044,7 @@ mod test_logger {
     /// State guarded by the critical section held between `acquire()`
     /// and `release()`. `cargo test`'s default runner spreads tests
     /// across OS threads, so that section is what keeps two tests'
-    /// concurrent `Handle::run` calls from logging over one another.
+    /// concurrent `Chain::run` calls from logging over one another.
     struct LoggerState {
         taken: AtomicBool,
         restore: UnsafeCell<critical_section::RestoreState>,
@@ -1287,7 +1107,7 @@ enum ReadStep {
 }
 
 /// Serial mock that yields one scripted read outcome and then goes
-/// quiet, for driving `Handle::run`'s result arm end to end. Writes
+/// quiet, for driving `Chain::run`'s result arm end to end. Writes
 /// always succeed and the baud switch is a no-op, matching `MockSerial`.
 struct ScriptedSerial {
     step: Option<ReadStep>,
@@ -1504,7 +1324,7 @@ impl ChipDriver for ResultDriver {
 
 #[test]
 fn read_of_zero_bytes_ends_the_run_and_the_same_actor_serves_a_later_command() {
-    // Serializes against every other test that drives `Handle::run`,
+    // Serializes against every other test that drives `Chain::run`,
     // since `run` writes through the one global logger under the `defmt`
     // feature, and two runs live at once would interleave its frames.
     critical_section::with(|_| {
@@ -1512,20 +1332,22 @@ fn read_of_zero_bytes_ends_the_run_and_the_same_actor_serves_a_later_command() {
         static LINE_ERRORS: AtomicU32 = AtomicU32::new(0);
         static INGEST_CALLS: AtomicU32 = AtomicU32::new(0);
 
-        let chain = Handle::new(HashboardIndex(0), 1);
+        let chain = handle(0, 1);
         let driver = ResultDriver::new(ResultMode::Push, &LINE_ERRORS, &INGEST_CALLS);
         let scheduler = Pinned::new(0);
         let serial = ScriptedSerial::new(ReadStep::Eof);
 
-        let result = block_on(chain.run(
-            crate::fixture::park(),
-            serial,
-            &SESSION,
-            &BMM101_HASHBOARD,
-            driver,
-            scheduler,
-            crate::fixture::thermal(),
-        ));
+        let result = block_on(
+            Chain::new(
+                chain,
+                &BMM101_HASHBOARD,
+                serial,
+                driver,
+                scheduler,
+                crate::fixture::thermal(),
+            )
+            .run(crate::fixture::park(), &SESSION),
+        );
 
         assert!(
             matches!(result, Err(ErrorKind::BrokenPipe)),
@@ -1550,15 +1372,15 @@ fn read_of_zero_bytes_ends_the_run_and_the_same_actor_serves_a_later_command() {
 
         let (terminate_result, run_result) = block_on(join(
             chain.terminate(),
-            chain.run(
-                crate::fixture::park(),
-                serial,
-                &SESSION,
+            Chain::new(
+                chain,
                 &BMM101_HASHBOARD,
+                serial,
                 driver,
                 scheduler,
                 crate::fixture::thermal(),
-            ),
+            )
+            .run(crate::fixture::park(), &SESSION),
         ));
 
         assert!(matches!(terminate_result, Ok(())));
@@ -1579,7 +1401,7 @@ fn a_park_wake_without_a_request_leaves_the_idle_worker_serving() {
         static LINE_ERRORS: AtomicU32 = AtomicU32::new(0);
         static INGEST_CALLS: AtomicU32 = AtomicU32::new(0);
 
-        let chain = Handle::new(HashboardIndex(0), 1);
+        let chain = handle(0, 1);
         let driver = ResultDriver::new(ResultMode::Push, &LINE_ERRORS, &INGEST_CALLS);
         let scheduler = Pinned::new(0);
         let serial = ScriptedSerial::quiet();
@@ -1595,15 +1417,15 @@ fn a_park_wake_without_a_request_leaves_the_idle_worker_serving() {
                 assert!(!park.is_parked());
                 chain.terminate().await
             },
-            chain.run(
-                park,
-                serial,
-                &SESSION,
+            Chain::new(
+                chain,
                 &BMM101_HASHBOARD,
+                serial,
                 driver,
                 scheduler,
                 crate::fixture::thermal(),
-            ),
+            )
+            .run(park, &SESSION),
         ));
 
         assert!(matches!(terminate_result, Ok(())));
@@ -1620,7 +1442,7 @@ fn read_line_error_recovers_the_parser_and_the_actor_keeps_serving_commands() {
         static LINE_ERRORS: AtomicU32 = AtomicU32::new(0);
         static INGEST_CALLS: AtomicU32 = AtomicU32::new(0);
 
-        let chain = Handle::new(HashboardIndex(0), 1);
+        let chain = handle(0, 1);
         let driver = ResultDriver::new(ResultMode::Push, &LINE_ERRORS, &INGEST_CALLS);
         let scheduler = Pinned::new(0);
         let serial = ScriptedSerial::new(ReadStep::Error(ErrorKind::Other));
@@ -1633,15 +1455,15 @@ fn read_line_error_recovers_the_parser_and_the_actor_keeps_serving_commands() {
         };
         let (terminate_result, run_result) = block_on(join(
             caller,
-            chain.run(
-                crate::fixture::park(),
-                serial,
-                &SESSION,
+            Chain::new(
+                chain,
                 &BMM101_HASHBOARD,
+                serial,
                 driver,
                 scheduler,
                 crate::fixture::thermal(),
-            ),
+            )
+            .run(crate::fixture::park(), &SESSION),
         ));
 
         assert!(matches!(terminate_result, Ok(())));
@@ -1682,7 +1504,7 @@ fn a_poll_collects_a_solution_through_process_solutions_without_calling_ingest()
         };
         SESSION.pool_handle(0).publish_work(assignment);
 
-        let chain = Handle::new(HashboardIndex(0), 1);
+        let chain = handle(0, 1);
         let mut driver = ResultDriver::new(POLL, &LINE_ERRORS, &INGEST_CALLS)
             .with_poll_solution(GENESIS_SOLUTION);
         // The chip has moved to a harder filter while its snapshot still
@@ -1705,15 +1527,15 @@ fn a_poll_collects_a_solution_through_process_solutions_without_calling_ingest()
 
         let (solution, run_result) = block_on(join(
             caller,
-            chain.run(
-                crate::fixture::park(),
-                serial,
-                &SESSION,
+            Chain::new(
+                chain,
                 &BMM101_HASHBOARD,
+                serial,
                 driver,
                 scheduler,
                 crate::fixture::thermal(),
-            ),
+            )
+            .run(crate::fixture::park(), &SESSION),
         ));
 
         assert!(matches!(run_result, Ok(())));
@@ -1749,7 +1571,7 @@ fn run_clamps_a_driver_reporting_more_work_slots_than_the_registry_holds() {
         let last = registry_slots + 2;
         SESSION.pool_handle(0).publish_work(numbered(1));
 
-        let chain = Handle::new(HashboardIndex(0), 1);
+        let chain = handle(0, 1);
         let driver = ResultDriver::new(ResultMode::Push, &LINE_ERRORS, &INGEST_CALLS)
             .with_work_slots(WORK_REGISTRY_SLOTS + 8)
             .with_send_work_tracking(SendWorkTracking {
@@ -1783,15 +1605,15 @@ fn run_clamps_a_driver_reporting_more_work_slots_than_the_registry_holds() {
 
         let ((), run_result) = block_on(join(
             caller,
-            chain.run(
-                crate::fixture::park(),
-                serial,
-                &SESSION,
+            Chain::new(
+                chain,
                 &BMM101_HASHBOARD,
+                serial,
                 driver,
                 scheduler,
                 crate::fixture::thermal(),
-            ),
+            )
+            .run(crate::fixture::park(), &SESSION),
         ));
 
         assert!(matches!(run_result, Ok(())));
@@ -1843,7 +1665,7 @@ fn published_pool_weights_reach_the_scheduler() {
         static INGEST_CALLS: AtomicU32 = AtomicU32::new(0);
         static RECORDED: [AtomicU32; 8] = [const { AtomicU32::new(0) }; 8];
 
-        let chain = Handle::new(HashboardIndex(0), 1);
+        let chain = handle(0, 1);
         let driver = ResultDriver::new(ResultMode::Push, &LINE_ERRORS, &INGEST_CALLS);
         let scheduler = WeightsRecorder::new(&RECORDED);
         let serial = ScriptedSerial::quiet();
@@ -1861,15 +1683,15 @@ fn published_pool_weights_reach_the_scheduler() {
 
         let ((), run_result) = block_on(join(
             caller,
-            chain.run(
-                crate::fixture::park(),
-                serial,
-                &SESSION,
+            Chain::new(
+                chain,
                 &BMM101_HASHBOARD,
+                serial,
                 driver,
                 scheduler,
                 crate::fixture::thermal(),
-            ),
+            )
+            .run(crate::fixture::park(), &SESSION),
         ));
 
         assert!(matches!(run_result, Ok(())));
@@ -1904,7 +1726,7 @@ fn a_command_waits_for_an_in_flight_poll_and_the_solution_survives() {
         };
         SESSION.pool_handle(0).publish_work(assignment);
 
-        let chain = Handle::new(HashboardIndex(0), 1);
+        let chain = handle(0, 1);
         let driver = ResultDriver::new(POLL, &LINE_ERRORS, &INGEST_CALLS)
             .with_poll_solution(GENESIS_SOLUTION)
             .with_poll_rendezvous(&POLL_ENTERED, &POLL_GATE);
@@ -1938,15 +1760,15 @@ fn a_command_waits_for_an_in_flight_poll_and_the_solution_survives() {
 
         let (solution, run_result) = block_on(join(
             caller,
-            chain.run(
-                crate::fixture::park(),
-                serial,
-                &SESSION,
+            Chain::new(
+                chain,
                 &BMM101_HASHBOARD,
+                serial,
                 driver,
                 scheduler,
                 crate::fixture::thermal(),
-            ),
+            )
+            .run(crate::fixture::park(), &SESSION),
         ));
 
         assert!(matches!(run_result, Ok(())));
@@ -1996,11 +1818,9 @@ impl BaudRate for FlakySerial {
 
 #[test]
 fn transport_read_consumes_a_line_error_and_returns_the_bytes_behind_it() {
-    let mut serial = FlakySerial { reads: 0 };
-    let stats = ChainStats::new();
     let mut io = SerialIo {
-        serial: &mut serial,
-        stats: &stats,
+        serial: FlakySerial { reads: 0 },
+        stats: handle(0, 1).stats(),
     };
     let mut buf = [0u8; 8];
 
@@ -2009,10 +1829,10 @@ fn transport_read_consumes_a_line_error_and_returns_the_bytes_behind_it() {
     assert_eq!(n, 3, "the read must survive the popped line error");
     assert_eq!(buf[..3], [0xAA, 0xBB, 0xCC]);
     assert_eq!(
-        serial.reads, 2,
+        io.serial.reads, 2,
         "the error consumed one attempt, the bytes came on the next"
     );
-    assert_eq!(stats.uart_errors(), 1, "the line error was counted");
+    assert_eq!(io.stats.uart_errors(), 1, "the line error was counted");
 }
 
 #[test]
@@ -2023,8 +1843,7 @@ fn park_if_requested_parks_and_unparks_across_release() {
     // section is for the global logger; see
     // `read_of_zero_bytes_ends_the_run_and_the_same_actor_serves_a_later_command`.
     critical_section::with(|_| {
-        let chain = Handle::new(HashboardIndex(0), 1);
-        let mut serial = MockSerial::new();
+        let mut chain = command_chain(StubDriver::new(ResultMode::Push, 0));
         let waker = core::task::Waker::noop();
         let mut cx = core::task::Context::from_waker(waker);
 
@@ -2033,7 +1852,7 @@ fn park_if_requested_parks_and_unparks_across_release() {
         // Nothing requested yet: the future resolves immediately to
         // `false` on its very first poll.
         {
-            let mut fut = core::pin::pin!(chain.park_if_requested(park, &mut serial));
+            let mut fut = core::pin::pin!(chain.park_if_requested(park));
             match fut.as_mut().poll(&mut cx) {
                 core::task::Poll::Ready(parked) => assert!(!parked, "no park was requested"),
                 core::task::Poll::Pending => {
@@ -2045,7 +1864,7 @@ fn park_if_requested_parks_and_unparks_across_release() {
         park.request();
         let _wake = park.join();
 
-        let mut fut = core::pin::pin!(chain.park_if_requested(park, &mut serial));
+        let mut fut = core::pin::pin!(chain.park_if_requested(park));
         for _ in 0..3 {
             assert_eq!(
                 fut.as_mut().poll(&mut cx),
@@ -2072,16 +1891,23 @@ fn park_if_requested_parks_and_unparks_across_release() {
     });
 }
 
+/// Chain `index` of a machine with `chains` chains, over a push chip.
+fn sibling_chain(index: HashboardIndex, chains: usize) -> CommandChain<Pinned> {
+    chain_of(
+        handle(index.0, chains),
+        StubDriver::new(ResultMode::Push, 0),
+        Pinned::new(0),
+    )
+}
+
 #[test]
 fn one_park_request_wakes_every_running_actor() {
     use core::future::Future;
 
     // See the comment on `park_if_requested_parks_and_unparks_across_release`.
     critical_section::with(|_| {
-        let first = Handle::new(HashboardIndex(0), 2);
-        let second = Handle::new(HashboardIndex(1), 2);
-        let mut first_serial = MockSerial::new();
-        let mut second_serial = MockSerial::new();
+        let mut first = sibling_chain(HashboardIndex(0), 2);
+        let mut second = sibling_chain(HashboardIndex(1), 2);
         let waker = core::task::Waker::noop();
         let mut cx = core::task::Context::from_waker(waker);
 
@@ -2104,8 +1930,8 @@ fn one_park_request_wakes_every_running_actor() {
             "the second actor must be woken by the same request"
         );
 
-        let mut first_park = core::pin::pin!(first.park_if_requested(park, &mut first_serial));
-        let mut second_park = core::pin::pin!(second.park_if_requested(park, &mut second_serial));
+        let mut first_park = core::pin::pin!(first.park_if_requested(park));
+        let mut second_park = core::pin::pin!(second.park_if_requested(park));
         assert_eq!(first_park.as_mut().poll(&mut cx), core::task::Poll::Pending);
         assert_eq!(
             second_park.as_mut().poll(&mut cx),
@@ -2156,46 +1982,25 @@ fn dispatch_and_submit(
     chains: usize,
     version_bits: u32,
 ) -> (WorkJob, Solution) {
-    let chain = Handle::new(chain, chains);
-    let mut serial = MockSerial::new();
-    let mut driver = StubDriver::new(ResultMode::Push, 0);
-    let mut scheduler = Pinned::new(0);
-    let mut registry = WorkRegistry::new(driver.work_slots());
+    let mut chain = sibling_chain(chain, chains);
     let mut receivers: [DynReceiver<'_, WorkAssignment>; 1] = core::array::from_fn(|slot| {
         session
             .work_receiver(slot)
             .expect("test session has a free receiver per slot")
     });
-    let mut mask_watch = VersionMaskWatch::default();
 
-    let stats = ChainStats::new();
-    let mut io = SerialIo {
-        serial: &mut serial,
-        stats: &stats,
-    };
-    block_on(chain.dispatch_work(
-        &mut io,
-        &scheduler,
-        &mut driver,
-        &mut registry,
-        &mut receivers,
-        &mut mask_watch,
-    ));
-    let job = driver.last_job.take().expect("the tick dispatched a job");
+    block_on(chain.dispatch_work(&mut receivers));
+    let job = chain
+        .driver
+        .last_job
+        .take()
+        .expect("the tick dispatched a job");
 
     let solution = ChainSolution {
         version_bits,
         ..GENESIS_SOLUTION
     };
-    let stats = ChainStats::new();
-    Handle::process_solution(
-        &solution,
-        &registry,
-        session,
-        &mut scheduler,
-        &[0xFF; 32],
-        &stats,
-    );
+    chain.process_solution(&solution, session, &[0xFF; 32]);
     let submitted = session
         .pool_handle(0)
         .try_take_solution()
@@ -2274,32 +2079,15 @@ fn a_chain_with_nothing_to_roll_dispatches_no_work() {
 /// Dispatch one work tick for `chain` of `chains` and report the job it
 /// built, or `None` when the tick sent nothing.
 fn dispatch_job(session: &AsicSession<1>, chain: HashboardIndex, chains: usize) -> Option<WorkJob> {
-    let chain = Handle::new(chain, chains);
-    let mut serial = MockSerial::new();
-    let mut driver = StubDriver::new(ResultMode::Push, 0);
-    let scheduler = Pinned::new(0);
-    let mut registry = WorkRegistry::new(driver.work_slots());
+    let mut chain = sibling_chain(chain, chains);
     let mut receivers: [DynReceiver<'_, WorkAssignment>; 1] = core::array::from_fn(|slot| {
         session
             .work_receiver(slot)
             .expect("test session has a free receiver per slot")
     });
-    let mut mask_watch = VersionMaskWatch::default();
 
-    let stats = ChainStats::new();
-    let mut io = SerialIo {
-        serial: &mut serial,
-        stats: &stats,
-    };
-    block_on(chain.dispatch_work(
-        &mut io,
-        &scheduler,
-        &mut driver,
-        &mut registry,
-        &mut receivers,
-        &mut mask_watch,
-    ));
-    driver.last_job.take()
+    block_on(chain.dispatch_work(&mut receivers));
+    chain.driver.last_job.take()
 }
 
 #[test]

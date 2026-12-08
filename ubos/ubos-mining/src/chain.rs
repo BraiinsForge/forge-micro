@@ -20,12 +20,11 @@
 //! One chain of the machine: its control surface, its presence, and
 //! its accounting.
 //!
-//! [`ChainHandle`] is the miner's own view of a chain: the [`Handle`]
-//! and the reset pin, walked together through bring-up and teardown. The miner
-//! applies tuner plans through [`ChainControl`], which the submodule
-//! [`control`] defines. [`presence`] is the pure decision
-//! table the enumeration loop drives. The per-chain accounting the API,
-//! the display and the metrics store receive is `crate::stats`.
+//! [`Handle`] holds the command queue and the counters of a chain. The
+//! miner sends each command, and the [`crate::Chain`] of the chain
+//! receives it. [`presence`] is the pure decision table the enumeration
+//! loop drives. The per-chain accounting the API, the display and the
+//! metrics store receive is `crate::stats`.
 
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::channel::Channel;
@@ -34,7 +33,6 @@ use embassy_sync::signal::Signal;
 use embassy_sync::watch::Watch;
 use embassy_time::{Duration, Timer};
 use embedded_io::ErrorKind;
-use portable_atomic::AtomicBool;
 use ubos_asic::ChipError;
 use ubos_core::index::HashboardIndex;
 use ubos_core::units::{Frequency, Hashrate};
@@ -130,11 +128,10 @@ pub(crate) enum Reply {
 /// `Handle`.
 const CMD_QUEUE_DEPTH: usize = 16;
 
-/// The chip-side serial actor.
+/// The command queue and the counters of one chain. The miner commands
+/// the chain through it, and the [`crate::Chain`] of the chain serves it.
 ///
 /// Construct as a `static`: every primitive inside is `const`-initialisable.
-/// Callers send commands through the typed methods; the server task is
-/// driven by [`Self::run`] on the same instance.
 pub struct Handle {
     pub(crate) cmd: Channel<CriticalSectionRawMutex, (u32, SerialMessage), CMD_QUEUE_DEPTH>,
     /// Reply slot for the most recently answered command, tagged with the
@@ -164,16 +161,11 @@ pub struct Handle {
     /// a critical section and no await, so the watcher never blocks; the
     /// whole array moves under that one lock, so the actor cannot read a
     /// half-written set. One receiver, which the actor takes in
-    /// [`Handle::run`].
+    /// [`crate::Chain::run`].
     pub(crate) pool_weights:
         Watch<CriticalSectionRawMutex, [u32; crate::consts::MAX_POOL_SLOTS], 1>,
     /// The counters of this chain. The actor and the miner write them.
     stats: ChainStats,
-    /// `true` while this actor is parked. Set and cleared by
-    /// [`Handle::park_if_requested`]; read back by [`Handle::stand_down`]
-    /// so an actor that dies mid-park still releases its
-    /// parked count.
-    pub(crate) parked: AtomicBool,
 }
 
 impl Handle {
@@ -191,7 +183,6 @@ impl Handle {
             chains,
             pool_weights: Watch::new(),
             stats: ChainStats::new(),
-            parked: AtomicBool::new(false),
         }
     }
 

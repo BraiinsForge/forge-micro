@@ -26,7 +26,7 @@ extern crate std;
 use crate::park::Park;
 
 /// A park of its own for the calling test, leaked so that it is `'static`
-/// as `chain::Handle::run` asks. One test's request or worker count then reaches
+/// as `Chain::run` asks. One test's request or worker count then reaches
 /// no other test.
 pub(crate) fn park() -> &'static Park {
     std::boxed::Box::leak(std::boxed::Box::new(Park::new()))

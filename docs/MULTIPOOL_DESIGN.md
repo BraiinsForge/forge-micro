@@ -234,15 +234,15 @@ pub trait Scheduler<const N: usize> {
 }
 ```
 
-All call sites live inside the single `chain::Handle::run` task —
+All call sites live inside the single `Chain::run` task —
 `evaluate` at the top of `dispatch_work` on each work tick, and again to
 answer the miner's pool gate, which asks whether it picks any slot;
 `accumulate_share` in `process_solution` right after the diff-1
 `record_share`, before the pool-target check, so all real chip work
 counts. The scheduler is therefore a plain `&mut` value owned by the
 serial worker: no atomics, no locking, no shared accumulator type.
-`chain::Handle::run` gains a `Sch: Scheduler<N>` generic and takes the
-scheduler by value.
+`Chain` gains a `Sch: Scheduler<N>` generic, and `Chain::new` takes
+the scheduler by value.
 
 ### `RatioScheduler<N>`: clamped deficit counters
 
@@ -331,9 +331,9 @@ session state.
 
 ### Wiring
 
-Each board's `mining.rs` expands `chain_task!` and names its
-scheduler with the macro's `scheduler = ...` argument, which the
-shell hands to `SERIAL.run`: `RatioScheduler::new()` for the
+Each board's `mining.rs` expands `chain_task!` with the type of its
+scheduler, and hands the scheduler to `Chain::new` where it spawns
+the task: `RatioScheduler::new()` for the
 operator split alone, or the fee scheduler (see the fee slot
 section). The scheduler starts from the
 fallback default and
@@ -532,7 +532,7 @@ state over the operator's third entry.
 
 ### Rejected alternatives
 
-- **Pull-based polling inside `chain::Handle::run`** (the actor holds its
+- **Pull-based polling inside `Chain::run`** (the actor holds its
   own generation subscription and re-reads the config at the top of
   its loop): smallest diff — no new task, message, or board spawn
   lines — but the chip-driving actor gains a hidden reach into the
@@ -620,9 +620,10 @@ and its fixed name. How to build with it and how to read it is
   same rule `FeeSlot::last_of` states, and the fee pass runs only with
   the switch on and `N` of at least `MIN_FEE_SLOTS`, so an off build
   and a one-slot board run the operator split alone.
-- `chain_task!` takes `scheduler = <expr>`, and every board names
-  one: `RatioScheduler::new()` runs the operator split alone, and a
-  fee board names `FeeScheduler::new(config::FEE_POOL.permille)`.
+- `chain_task!` takes the type of the scheduler, and every board
+  hands one to `Chain::new`: `RatioScheduler::new()` runs the operator
+  split alone, and a fee board hands
+  `FeeScheduler::new(config::FEE_POOL.permille)`.
 
 `run` records the slot before its first publish, and every reader of
 the slot waits for that publish: the network comes up on the first

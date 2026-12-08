@@ -36,9 +36,8 @@ ubos_mining::chain_task!(
     chains = CHAINS,
     ubos_esp32::uart::MinerUart,
     ubos_firmware::AsicSession<{ crate::POOL_SLOTS }>,
-    crate::config::BOARD,
     ubos_asic::Bm13xxDriver,
-    scheduler = ubos_mining::scheduler::FeeScheduler::new(crate::config::FEE_POOL.permille)
+    ubos_mining::scheduler::FeeScheduler<{ crate::POOL_SLOTS }>
 );
 
 ubos_mining::miner_task!(
