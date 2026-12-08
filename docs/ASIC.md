@@ -23,8 +23,9 @@ the bring-up sequence, and the per-chip differences.
   `Bm1362` / `Bm1366` / `Bm1370` recipes) implementing `ChipDriver` as
   `Bm13xxDriver`. Other vendor drivers implement the same `ChipDriver`
   from their own crates; the consumer injects one concrete driver.
-- **`ubos-mining`** — owns the per-chain serial actor (`chain::Handle`) that
-  drives the UART halves and implements `Transport` over them, the miner that
+- **`ubos-mining`** — owns `Chain`, which holds the UART of one chain
+  and implements `Transport` over it, `chain::Handle`, which the miner
+  commands a chain through, the miner that
   applies bring-up and synchronous tuner plans, and the work dispatch / share
   verification path.
 
@@ -205,11 +206,14 @@ ubos-asic  (sans-IO: no UART, no direct I/O)
       Bm13xxDriver             (bridges ChipProtocol onto Transport)
   (other vendor drivers implement ChipDriver from their own crates)
 ubos-mining
-  serial actors (one per chain) ← each owns one chain's UART halves +
-                                   select loop; each is Transport and runs
-                                   the concrete driver the consumer injects
-  Miner                      ← owns one ChainHandle per chain; enumerates
-                               every chain and retries a bad chip count
+  Chain (one per chain)      ← owns the UART of one chain and the select
+                               loop; it is the Transport and runs the
+                               concrete driver the consumer injects
+  chain::Handle              ← the command queue and the counters of one
+                               chain; the miner sends, the Chain receives
+  Miner                      ← holds one chain::Handle and one reset pin
+                               per chain; enumerates every chain and
+                               retries a bad chip count
   tuner (policy)             ← returns plans without hardware access
 ```
 
@@ -217,7 +221,7 @@ ubos-mining
 
 `ChipDriver` has async methods and is not `dyn`-compatible, so dispatch
 is **static**: the consumer picks one concrete driver type and injects it
-into the actor by value (`chain::Handle::run` is generic over `C: ChipDriver`),
+into the chain by value (`Chain` is generic over `D: ChipDriver`),
 rather than a closed enum naming every vendor. Within `bm13xx`, the
 `Chip` enum dispatches `ChipProtocol` across `Bm1362` / `Bm1366` /
 `Bm1370` — a within-family enum, not a cross-vendor one.
@@ -231,16 +235,21 @@ model. Each firmware's
 `config::BOARD` / `config::CHIP` is the single point selection flows
 from.
 
-### The serial actor
+### The chain and its handle
 
-A board owns a static array of `chain::Handle`, one actor per chain. Each actor
-owns its chain's UART read and write halves, implements `Transport` over
-them, and runs a `select` loop over five arms: a work tick (periodic work
+A board owns a static array of `chain::Handle`, one for each chain. A
+handle holds the command queue and the counters of its chain. The board
+builds one `Chain` for each handle, and the task `chain_task` owns it.
+A `Chain` owns the UART of its chain and implements `Transport` over it.
+Its `select` loop has five arms: a work tick (periodic work
 send via `ChipDriver::send_work`), a result arm (a UART read fed to
 `ChipDriver::ingest` for push chips, or a poll ticker that
-returns readiness for poll chips), a command channel (reset, reset-and-
-enumerate, configure, set-frequency, start/stop work, terminate), the
-park signal, and the deadline of the next publish of its counters. On dual-core boards every actor is pinned to Core 1 so the
+returns readiness for poll chips), the command queue of the handle (reset,
+reset-and-enumerate, configure, sensor sweep, set-frequency, start work,
+work-available query), the
+park signal, and the deadline of the next publish of its counters. The
+miner is the only commander of a chain, so each command method of the
+handle is private to `ubos-mining`. On dual-core boards every actor is pinned to Core 1 so the
 network stack on Core 0 stays responsive; the shared session uses a
 `CriticalSectionRawMutex`.
 

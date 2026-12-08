@@ -30,8 +30,8 @@ driver is exercised without a hashboard on the bench.
 
 | Task | Owner | Role |
 |------|-------|------|
-| `chain_task` | `mining.rs` | Drives one entry of the board's static `mining::CHAINS` array through `chain::Handle::run(...)`. One actor per hashboard chain: command dispatch, parser, in-flight work registry, baud-rate switch, and that chain's own `ChainStats`. Pinned to Core 1 so embassy-net on Core 0 stays responsive. |
-| `miner_task` | `mining.rs` | Drives `Miner::<_, T, _, CHAINS>::new(psu_handle, cooling, MACHINE, chains, platform, mining, thermal).run(config)` against the tuner `MinerConfig::tuning` selects from the firmware's tuner set `T`. Bring-up / teardown state machine: reset assert, wait until the scheduler would dispatch work, PSU up, reset release, per-chain enumeration, per-chain safe-boot configuration, start work, apply tuner plans, PSU off. |
+| `chain_task` | `mining.rs` | Runs one `Chain`, which the board builds over one entry of its static `mining::CHAINS` array of `chain::Handle`. One task per hashboard chain: command dispatch, parser, in-flight work registry, and baud-rate switch. Pinned to Core 1 so embassy-net on Core 0 stays responsive. |
+| `miner_task` | `mining.rs` | Drives `Miner::<_, T, _, CHAINS>::new(psu_handle, cooling, MACHINE, chains, resets, platform, mining, thermal).run(config)` against the tuner `MinerConfig::tuning` selects from the firmware's tuner set `T`. Bring-up / teardown state machine: reset assert, wait until the scheduler would dispatch work, PSU up, reset release, per-chain enumeration, per-chain safe-boot configuration, start work, apply tuner plans, PSU off. |
 | `psu_task` | `psu.rs` | Drives `ubos_psu::PowerSupply::run` with the PSU runner. Carries out the rail commands the other tasks send through the PSU handle, records the voltage each command sets, and reads the supply and publishes what it reads. The rustdoc of `PowerSupply::run` holds the order and the timing. |
 
 The SIC45x rail is gated by the `SIC_EN` GPIO the `BoardPsu` owns, not by
@@ -249,7 +249,7 @@ The rustdoc of `ubos-mining` holds the rules, in `ubos/ubos-mining/src/`:
 |------|------|------|
 | What each presence means | `ChainPresence` | `stats/presence.rs` |
 | The retry budget and what the miner does with each answer | `transition` and `ENUMERATE_ATTEMPTS` | `chain/presence.rs` |
-| What one bring-up attempt does | `ChainHandle::bring_up` | `chain.rs` |
+| What one bring-up attempt does | `chain::Handle::bring_up` | `chain.rs` |
 | The wait between two attempts | `RETRY_SETTLE` | `chain.rs` |
 
 Only a bring-up where no chain becomes present cuts the rail and starts
@@ -317,8 +317,7 @@ touches I2C. If a future I2C consumer moves to Core 1, bump it to
 ## UART baud-rate switching
 
 The BM1370 boots at one baud rate and the host bumps it after init. Each
-chain's actor owns one full-duplex instance, so `chain::Handle::run` takes a
-single UART by `&mut self`, and the board wraps its `BufferedUart` as one
+`Chain` owns one full-duplex instance, and the board wraps its `BufferedUart` as one
 `MinerUart` implementing `serial_baudrate::BaudRate`. The wrapper
 delegates to embassy-rp's `BufferedUart::set_baudrate` rather than
 poking divisor registers directly; that path runs the full PL011
@@ -328,17 +327,26 @@ the setter divides by the rate and would otherwise panic.
 
 ## Multiple chains and the core-1 park
 
-A board owns a static array of `chain::Handle`, one per hashboard chain it
-wires up. Each `chain::Handle` holds the `ChainStats` of its chain. The actor
-of each chain tracks and publishes the hashrate, the share count and the
-desync bytes of its chain. A consumer outside the miner reads the chains
-that the miner wired as a snapshot, through `Handle::chains`. `GET /api/info` carries a
-`chains` array with one entry per wired chain, so a single-chain board
-reports one entry and never a phantom chain. The dashboard's Hashboards
-card renders this array. `chain::Handle::new(chain,
-chains)` takes the index of this chain and the board's total chain count, so
-sibling chains never hash identical headers. The actor receives the `Park` of
-the board in `run`, and it joins that park while it runs.
+A board owns a static array of `chain::Handle`, one for each hashboard
+chain. `chain::Handle::table()` builds the array, and it gives each handle
+the index of its chain and the chain count of the board. Sibling chains
+split the version mask by these two values, so they never hash identical
+headers. Each handle holds the `ChainStats` of its chain.
+
+The board builds one `Chain` for each handle with `Chain::new`, and
+`chain_task` owns it. The `Chain` holds the UART, the chip driver, the
+scheduler and the work in flight. It tracks and publishes the hashrate,
+the share count and the desync bytes of its chain. It receives the `Park`
+of the board in `run`, and it joins that park while it runs.
+
+The miner holds the handles and the reset pin of each chain. The rail cut
+is the safety path, so the miner can put a chain in reset when the task
+of that chain no longer runs.
+
+A consumer outside the miner reads the chains as a snapshot, through
+`Handle::chains`. `GET /api/info` carries a `chains` array with one entry
+for each chain, so a single-chain board reports one entry and never a
+phantom chain. The Hashboards card of the dashboard renders this array.
 
 A flash write that needs exclusive access to the chip UARTs calls
 `request` on the board's `Park` and waits for `is_parked`, which is
