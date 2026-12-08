@@ -45,9 +45,15 @@
 //! genuinely in flight when it arrives.
 
 use super::*;
+use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
+use embassy_sync::signal::Signal;
 use portable_atomic::AtomicU32;
+use ubos_asic::ChipError;
 use ubos_asic::{PollBatch, SolutionBatch, rolled_version};
 use ubos_core::index::HashboardIndex;
+use ubos_core::units::Frequency;
+
+use crate::control::CHAINS_WATCH;
 
 use crate::consts::WORK_REGISTRY_SLOTS;
 use crate::registry::WorkRegistry;
