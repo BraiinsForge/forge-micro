@@ -42,8 +42,8 @@
 
 use heapless::Vec;
 use sha2::{Digest, Sha256};
-use ubos_core::index::HashboardIndex;
-use ubos_core::units::{Difficulty, Frequency, FrequencyRange, Shares, Voltage};
+use ubos_core::index::{ChipAddress, HashboardIndex};
+use ubos_core::units::{Difficulty, Frequency, FrequencyRange, Shares, Temperature, Voltage};
 
 use crate::transport::Transport;
 
@@ -294,9 +294,11 @@ pub struct ChipDescriptor {
     /// solutions. A chip that searches the nonce alone needs the host
     /// to roll ntime for it.
     pub rolls_ntime: bool,
-    /// Whether the chain driver reads the die temperature of each chip
-    /// over the chain. A hashboard that carries such a chip has a chip
-    /// reading with no chip diode among its sensors.
+    /// Whether each chip measures its own die temperature and core
+    /// voltage, which the chip driver reads over the chain. The consumer
+    /// reads such a family through [`ChipDriver::read_temperature`] and
+    /// [`ChipDriver::read_voltage`], and a hashboard that carries it has
+    /// a chip reading with no chip diode among its sensors.
     pub reads_die_temp: bool,
 }
 
@@ -652,6 +654,28 @@ pub trait ChipDriver {
     /// reports success.
     async fn pvt_sweep(&mut self, _io: &mut impl Transport) -> bool {
         true
+    }
+
+    /// The die temperature of `chip`, read over `io`, or `None` when the
+    /// chip gave none. `chip` names one chip, so [`ChipAddress::All`] is
+    /// an invalid argument and reads nothing, also on a chain of one
+    /// chip. `None` for a family whose chips carry no sensor.
+    async fn read_temperature(
+        &mut self,
+        _io: &mut impl Transport,
+        _chip: ChipAddress,
+    ) -> Option<Temperature> {
+        None
+    }
+
+    /// The core voltage of `chip`, read over `io`, under the contract of
+    /// [`Self::read_temperature`].
+    async fn read_voltage(
+        &mut self,
+        _io: &mut impl Transport,
+        _chip: ChipAddress,
+    ) -> Option<Voltage> {
+        None
     }
 
     /// Reset the driver to its freshly-constructed state: clear the

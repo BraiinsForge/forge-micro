@@ -24,6 +24,7 @@ use crate::bm13xx::framing::crc5;
 use crate::chain::MAX_SOLUTIONS_PER_BATCH;
 use crate::test_support::{MockTransport, block_on};
 use crate::{ChainTopology, ChipDriver, WorkJob};
+use ubos_core::index::ChipAddress;
 
 use super::Bm13xxDriver;
 
@@ -52,6 +53,18 @@ fn reset_and_enumerate_counts_matching_responders() {
     // The chain was addressed and read: the reset broadcasts, the
     // per-slot address assignment, and the chip-id read all went out.
     assert!(!io.writes.is_empty());
+}
+
+#[test]
+fn a_family_with_no_die_sensor_gives_no_reading_and_sends_nothing() {
+    let mut driver = Bm13xxDriver::new(Chip::Bm1362, FOUR_CHIPS);
+    let mut io = MockTransport::new();
+    let chip = ChipAddress::One(0);
+
+    assert!(!driver.descriptor().reads_die_temp);
+    assert_eq!(block_on(driver.read_temperature(&mut io, chip)), None);
+    assert_eq!(block_on(driver.read_voltage(&mut io, chip)), None);
+    assert_eq!(io.writes, []);
 }
 
 #[test]

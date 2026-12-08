@@ -66,8 +66,8 @@ impl fmt::Display for HashboardIndex {
 
 /// Which chips of a chain a command reaches: every chip, or the one at
 /// the given index. A chip driver turns it into the address its protocol
-/// puts on the wire. A chain of one chip is addressed to every chip, so
-/// `All` stands for that lone chip wherever a single chip is wanted.
+/// puts on the wire. A read of one chip takes `One`, also on a chain of
+/// one chip: `All` names no chip there and is an invalid argument.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum ChipAddress {
@@ -90,9 +90,9 @@ impl ChipAddress {
         matches!(self, Self::All)
     }
 
-    /// The position of the chip in a table that holds one entry per
-    /// chip. `All` is the lone chip of a chain of one, so it is position
-    /// zero.
+    /// The position of the address in a table that holds one entry per
+    /// chip. `All` takes position zero, so a command to every chip of a
+    /// chain of one finds the entry of its lone chip.
     #[must_use]
     pub const fn slot(self) -> usize {
         match self {
