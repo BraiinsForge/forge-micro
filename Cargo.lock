@@ -4555,6 +4555,7 @@ dependencies = [
  "transitions",
  "ubos-asic",
  "ubos-config",
+ "ubos-cooling",
  "ubos-core",
  "ubos-events",
  "ubos-logging",

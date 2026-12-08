@@ -11,6 +11,7 @@ defmt   = [
     "dep:defmt",
     "stratum-client/defmt",
     "ubos-config/defmt",
+    "ubos-cooling/defmt",
     "ubos-core/defmt",
     "ubos-events/defmt",
     "ubos-logging/defmt",
@@ -39,6 +40,7 @@ libm              = { workspace = true }
 portable-atomic   = { workspace = true }
 serial-baudrate   = { workspace = true }
 ubos-config       = { workspace = true, default-features = false }
+ubos-cooling      = { workspace = true }
 ubos-core         = { workspace = true }
 ubos-events       = { workspace = true, default-features = false }
 # Pulled in for the hashrate metric only; the `default-features =
