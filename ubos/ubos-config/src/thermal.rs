@@ -146,19 +146,22 @@ pub struct ThermalInfo {
     pub bounds: ThermalBounds,
 }
 
-/// The thermal info of a machine that reads `kinds`. A dangerous range
-/// is `None` for a kind that the machine does not read.
+/// The thermal info of a machine that reads a hashboard temperature, a
+/// chip temperature, or both. A dangerous range is `None` for a kind
+/// that the machine does not read.
 #[must_use]
-pub const fn thermal_info(kinds: &TemperatureDescriptor) -> ThermalInfo {
+pub const fn thermal_info(hashboard_temp_present: bool, chip_temp_present: bool) -> ThermalInfo {
     ThermalInfo {
         bounds: ThermalBounds {
-            dangerous_hashboard_temp: match kinds.hashboard {
-                Some(_) => Some(DANGEROUS_HASHBOARD_TEMP),
-                None => None,
+            dangerous_hashboard_temp: if hashboard_temp_present {
+                Some(DANGEROUS_HASHBOARD_TEMP)
+            } else {
+                None
             },
-            dangerous_chip_temp: match kinds.chip {
-                Some(_) => Some(DANGEROUS_CHIP_TEMP),
-                None => None,
+            dangerous_chip_temp: if chip_temp_present {
+                Some(DANGEROUS_CHIP_TEMP)
+            } else {
+                None
             },
             cooldown_temp: COOLDOWN_TEMP,
         },

@@ -294,6 +294,10 @@ pub struct ChipDescriptor {
     /// solutions. A chip that searches the nonce alone needs the host
     /// to roll ntime for it.
     pub rolls_ntime: bool,
+    /// Whether the chain driver reads the die temperature of each chip
+    /// over the chain. A hashboard that carries such a chip has a chip
+    /// reading with no chip diode among its sensors.
+    pub reads_die_temp: bool,
 }
 
 /// Upper bound on bytes a consumer feeds to a single

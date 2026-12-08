@@ -149,12 +149,36 @@ fn thermal_info_serves_the_kinds_that_each_hashboard_reads() {
 }
 
 #[test]
-#[should_panic(expected = "a hashboard sensor is in the table exactly when")]
-fn a_hashboard_sensor_with_no_hashboard_limit_panics() {
+fn each_hashboard_reads_the_kinds_that_its_sensors_give() {
+    let kinds =
+        |board: &HashboardDescriptor| (board.hashboard_temp_present(), board.chip_temp_present());
+    assert_eq!(kinds(&BMM101_HASHBOARD), (true, false));
+    assert_eq!(kinds(&BFMX4_HASHBOARD), (true, true));
+    assert_eq!(kinds(&FORGE_AXE_HASHBOARD), (true, true));
+}
+
+#[test]
+fn a_chip_that_reads_its_die_gives_a_chip_temperature_without_a_sensor() {
+    static CHIP: ChipDescriptor = ChipDescriptor {
+        reads_die_temp: true,
+        ..*Chip::Bm1362.chip_descriptor()
+    };
+    let board = HashboardDescriptor {
+        chip: &CHIP,
+        temp: &[],
+        ..BMM101_HASHBOARD
+    };
+    assert!(board.chip_temp_present());
+    assert!(!board.hashboard_temp_present());
+}
+
+#[test]
+#[should_panic(expected = "a default dangerous hashboard temperature exactly when")]
+fn a_hashboard_reading_with_no_default_hashboard_limit_panics() {
     let board = HashboardDescriptor {
         defaults: HashboardDefaults {
             dangerous: TemperatureDescriptor {
-                chip: Some(Temperature::from_celsius(105)),
+                chip: None,
                 hashboard: None,
             },
             ..BMM101_HASHBOARD.defaults
@@ -165,8 +189,8 @@ fn a_hashboard_sensor_with_no_hashboard_limit_panics() {
 }
 
 #[test]
-#[should_panic(expected = "a hashboard sensor is in the table exactly when")]
-fn a_hashboard_limit_with_no_hashboard_sensor_panics() {
+#[should_panic(expected = "a default dangerous hashboard temperature exactly when")]
+fn a_default_hashboard_limit_with_no_hashboard_reading_panics() {
     let board = HashboardDescriptor {
         temp: &[],
         ..BMM101_HASHBOARD
@@ -175,8 +199,8 @@ fn a_hashboard_limit_with_no_hashboard_sensor_panics() {
 }
 
 #[test]
-#[should_panic(expected = "a chip diode is in the table")]
-fn a_chip_diode_with_no_chip_limit_panics() {
+#[should_panic(expected = "a default dangerous chip temperature exactly when")]
+fn a_chip_reading_with_no_default_chip_limit_panics() {
     let board = HashboardDescriptor {
         defaults: HashboardDefaults {
             dangerous: TemperatureDescriptor {
@@ -186,6 +210,22 @@ fn a_chip_diode_with_no_chip_limit_panics() {
             ..BFMX4_HASHBOARD.defaults
         },
         ..BFMX4_HASHBOARD
+    };
+    let _ = board.thermal_info();
+}
+
+#[test]
+#[should_panic(expected = "a default dangerous chip temperature exactly when")]
+fn a_default_chip_limit_with_no_chip_reading_panics() {
+    let board = HashboardDescriptor {
+        defaults: HashboardDefaults {
+            dangerous: TemperatureDescriptor {
+                chip: Some(Temperature::from_celsius(105)),
+                ..BMM101_HASHBOARD.defaults.dangerous
+            },
+            ..BMM101_HASHBOARD.defaults
+        },
+        ..BMM101_HASHBOARD
     };
     let _ = board.thermal_info();
 }

@@ -23,13 +23,6 @@ extern crate std;
 
 use super::*;
 
-const HASHBOARD: Option<Temperature> = Some(Temperature::from_celsius(83));
-const CHIP: Option<Temperature> = Some(Temperature::from_celsius(105));
-
-fn info(hashboard: Option<Temperature>, chip: Option<Temperature>) -> ThermalInfo {
-    thermal_info(&TemperatureDescriptor { chip, hashboard })
-}
-
 fn info_of(
     hashboard: Option<RangeInclusive<Temperature>>,
     chip: Option<RangeInclusive<Temperature>>,
@@ -45,20 +38,23 @@ fn info_of(
 
 #[test]
 fn the_info_serves_a_dangerous_range_only_for_a_kind_that_the_machine_reads() {
-    assert_eq!(info(None, CHIP), info_of(None, Some(DANGEROUS_CHIP_TEMP)));
     assert_eq!(
-        info(HASHBOARD, None),
+        thermal_info(false, true),
+        info_of(None, Some(DANGEROUS_CHIP_TEMP))
+    );
+    assert_eq!(
+        thermal_info(true, false),
         info_of(Some(DANGEROUS_HASHBOARD_TEMP), None)
     );
     assert_eq!(
-        info(HASHBOARD, CHIP),
+        thermal_info(true, true),
         info_of(Some(DANGEROUS_HASHBOARD_TEMP), Some(DANGEROUS_CHIP_TEMP))
     );
 }
 
 #[test]
 fn a_kind_that_the_machine_does_not_read_is_null_in_the_json() {
-    let json = serde_json::to_string(&info(None, CHIP)).expect("the info serializes");
+    let json = serde_json::to_string(&thermal_info(false, true)).expect("the info serializes");
     assert_eq!(
         json,
         r#"{"bounds":{"dangerousHashboardTemp":null,"dangerousChipTemp":{"start":50000,"end":115000},"cooldownTemp":{"start":20000,"end":90000}}}"#

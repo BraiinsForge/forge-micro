@@ -487,6 +487,7 @@ static POLL_CHIP: ChipDescriptor = ChipDescriptor {
     frequency_step: Frequency::from_mhz(5),
     frequency_range: FrequencyRange::new(Frequency::from_mhz(100), Frequency::from_mhz(400)),
     rolls_ntime: false,
+    reads_die_temp: false,
 };
 
 /// Minimal [`ChainDriver`] stub for the command-arm tests, with a
