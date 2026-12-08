@@ -21,7 +21,14 @@ map and the dependency direction.
    broadcast, `Channel<T>` for queued events with one consumer, and
    `Signal<T>` for edge-triggered single-shot. Atomics are an
    implementation detail of `Watch` for `Copy` scalars. Do not expose
-   an atomic across a crate boundary.
+   an atomic across a crate boundary. Only the consumer of a `Channel`
+   takes an entry from it, so a sender cannot drop the oldest entry of
+   a full one, and no task can remove an entry by number. A queue that
+   needs either is a plain type under a mutex, which is a blocking
+   one while each operation on the queue is short. Such a queue is no
+   fourth primitive: it is a private field of the state of one
+   subsystem, and a task reaches it only through the handle or the
+   runner of that subsystem.
 4. **Handles, not statics.** Tasks must not talk to each other through
    ad hoc global statics. A handle is the one way that a task talks to a
    task of another crate, and it isolates the API of that crate.
