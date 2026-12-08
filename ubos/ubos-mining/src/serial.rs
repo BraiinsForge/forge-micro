@@ -58,12 +58,12 @@ use ubos_asic::{
     BaudRateError, ChainSolution, ChipDriver, ChipError, JobVersion, PollProgress, ResultMode,
     Transport, WorkJob, solution_hash,
 };
-use ubos_core::index::HashboardIndex;
+use ubos_core::index::{ChipAddress, HashboardIndex};
 use ubos_core::units::{Frequency, Hashrate};
 use ubos_logging::{Debug2Format, error, info, trace, warn};
 use ubos_machine::HashboardDescriptor;
 use ubos_metrics::Metric;
-use ubos_metrics::catalog::{HASHBOARD_LABEL, POOL_LABEL, TYPE_LABEL};
+use ubos_metrics::catalog::{CHIP_ADDR_LABEL, HASHBOARD_LABEL, POOL_LABEL, TYPE_LABEL};
 use ubos_metrics::metric;
 use ubos_metrics::value::{Count, Flag};
 
@@ -87,6 +87,35 @@ const PUBLISH_INTERVAL: Duration = Duration::from_secs(2);
 /// carries the count of this many publishes. That is 60 seconds for a
 /// chain that no park and no long command held.
 const COUNT_EVENT_TICKS: u32 = 30;
+
+/// Status turns in which the chain reads the die temperature of each
+/// chip once. A turn covers as many chips as that needs, so thermal has
+/// a reading of each die again before a die can cross a limit unseen.
+const TEMPERATURE_LAP_TURNS: u8 = 5;
+
+/// Status turns in which the chain reads the core voltage of each chip
+/// once. Longer than the temperature lap, because the voltage follows
+/// the rail and no control loop reads it.
+const VOLTAGE_LAP_TURNS: u8 = 16;
+
+/// Where a chain is in its two laps over the die sensors of its chips.
+#[derive(Default)]
+struct SensorLaps {
+    /// The chips the chain enumerated, which are the chips a lap covers.
+    chips: u8,
+    next_temperature: u8,
+    next_voltage: u8,
+}
+
+impl SensorLaps {
+    /// Both laps at their start, over a chain of `chips`.
+    fn over(chips: u8) -> Self {
+        Self {
+            chips,
+            ..Self::default()
+        }
+    }
+}
 
 /// Polling time between status turns on a poll chip.
 ///
@@ -849,7 +878,7 @@ impl Handle {
     /// `board` and `driver` must describe the same chip: a caller wiring
     /// a board descriptor against the wrong driver panics on the assert
     /// below instead of tuning the wrong chip's frequency envelope.
-    #[allow(clippy::too_many_lines)]
+    #[allow(clippy::too_many_lines, clippy::too_many_arguments)]
     pub async fn run<S, C, const N: usize, const CHAINS: usize, Sch: Scheduler<N>>(
         &self,
         park: &'static Park,
@@ -858,6 +887,7 @@ impl Handle {
         board: &'static HashboardDescriptor,
         mut driver: C,
         mut scheduler: Sch,
+        thermal: ubos_thermal::Handle,
     ) -> Result<(), ErrorKind>
     where
         S: Read + Write + BaudRate,
@@ -885,6 +915,7 @@ impl Handle {
         let mut registry = WorkRegistry::new(driver.work_slots());
         let mut work_ticker: Option<Ticker> = None;
         let mut poll_cadence: Option<PollCadence> = None;
+        let mut sensor_laps = SensorLaps::default();
         let mut read_buf = [0u8; READ_CHUNK];
         // The version mask the last dispatched assignment granted, so a
         // grant this chain cannot split is reported once per grant
@@ -1034,6 +1065,8 @@ impl Handle {
                         stats,
                     };
                     if status_turn {
+                        self.sensor_turn(&mut io, &mut driver, thermal, &mut sensor_laps)
+                            .await;
                         driver.status_turn(&mut io).await;
                     }
                     let batch = driver.poll_results(&mut io).await;
@@ -1060,10 +1093,12 @@ impl Handle {
                             &mut driver,
                             &mut work_ticker,
                             &mut poll_cadence,
+                            &mut sensor_laps,
                             &mut registry,
                             &work_receivers,
                             &scheduler,
                             stats,
+                            thermal,
                         )
                         .await
                     {
@@ -1082,6 +1117,90 @@ impl Handle {
                 }
             }
         }
+    }
+
+    /// Read the die temperature of `chip` and hand it to thermal, and
+    /// answer whether the chip gave one.
+    async fn sample_temperature(
+        &self,
+        io: &mut impl Transport,
+        driver: &mut impl ChipDriver,
+        thermal: ubos_thermal::Handle,
+        chip: ChipAddress,
+    ) -> bool {
+        let Some(value) = driver.read_temperature(io, chip).await else {
+            return false;
+        };
+        thermal.submit(ubos_thermal::Reading {
+            source: ubos_thermal::TempSource::chip(self.index, chip),
+            value,
+        });
+        true
+    }
+
+    /// Read the core voltage of `chip` and push it as its series.
+    async fn sample_voltage(
+        &self,
+        io: &mut impl Transport,
+        driver: &mut impl ChipDriver,
+        chip: ChipAddress,
+    ) {
+        let Some(value) = driver.read_voltage(io, chip).await else {
+            return;
+        };
+        metric!("chip_voltage_volts", value)
+            .label(HASHBOARD_LABEL, self.index)
+            .label(CHIP_ADDR_LABEL, chip.slot())
+            .try_push();
+    }
+
+    /// The share of one status turn in the two laps over the die sensors.
+    async fn sensor_turn(
+        &self,
+        io: &mut impl Transport,
+        driver: &mut impl ChipDriver,
+        thermal: ubos_thermal::Handle,
+        laps: &mut SensorLaps,
+    ) {
+        if !driver.descriptor().reads_die_temp || laps.chips == 0 {
+            return;
+        }
+        for _ in 0..laps.chips.div_ceil(TEMPERATURE_LAP_TURNS) {
+            let chip = laps.next_temperature % laps.chips;
+            self.sample_temperature(io, driver, thermal, ChipAddress::One(chip))
+                .await;
+            laps.next_temperature = (chip + 1) % laps.chips;
+        }
+        for _ in 0..laps.chips.div_ceil(VOLTAGE_LAP_TURNS) {
+            let chip = laps.next_voltage % laps.chips;
+            self.sample_voltage(io, driver, ChipAddress::One(chip))
+                .await;
+            laps.next_voltage = (chip + 1) % laps.chips;
+        }
+    }
+
+    /// Read the die temperature and the core voltage of each of `chips`
+    /// once, and answer whether a chip gave a temperature. A family with
+    /// no die sensor has nothing to read, so the sweep passes.
+    ///
+    /// Thermal holds the reading of this sweep through the ramp that
+    /// follows, so a chain that gave none must not ramp.
+    async fn sensor_sweep(
+        &self,
+        io: &mut impl Transport,
+        driver: &mut impl ChipDriver,
+        thermal: ubos_thermal::Handle,
+        chips: u8,
+    ) -> bool {
+        if !driver.descriptor().reads_die_temp {
+            return true;
+        }
+        let mut answered = false;
+        for chip in ChipAddress::range(usize::from(chips)) {
+            answered |= self.sample_temperature(io, driver, thermal, chip).await;
+            self.sample_voltage(io, driver, chip).await;
+        }
+        answered
     }
 
     /// Dispatch one work tick, returning the pool slot whose job went
@@ -1301,10 +1420,12 @@ impl Handle {
         driver: &mut impl ChipDriver,
         work_ticker: &mut Option<Ticker>,
         poll_cadence: &mut Option<PollCadence>,
+        sensor_laps: &mut SensorLaps,
         registry: &mut WorkRegistry,
         work_receivers: &[DynReceiver<'_, WorkAssignment>; N],
         scheduler: &Sch,
         stats: &ChainStats,
+        thermal: ubos_thermal::Handle,
     ) -> ControlFlow<()>
     where
         S: Read + Write + BaudRate,
@@ -1313,6 +1434,7 @@ impl Handle {
             SerialMessage::Reset => {
                 *work_ticker = None;
                 *poll_cadence = None;
+                *sensor_laps = SensorLaps::default();
                 registry.reset();
                 // Drain the desync tally before the reset below zeroes
                 // it with the rest of the driver state, then reset the
@@ -1348,6 +1470,7 @@ impl Handle {
                 // as well would let the two disagree while the miner
                 // retries a short chain.
                 self.reply.signal((seq, Reply::Count(count)));
+                *sensor_laps = SensorLaps::over(count);
             }
             SerialMessage::Configure => {
                 let result = {
@@ -1368,7 +1491,8 @@ impl Handle {
             SerialMessage::PvtSweep => {
                 let answered = {
                     let mut io = SerialIo { serial, stats };
-                    driver.pvt_sweep(&mut io).await
+                    self.sensor_sweep(&mut io, driver, thermal, sensor_laps.chips)
+                        .await
                 };
                 stats.add_desync_bytes(driver.take_desync());
                 stats.add_rx_messages(driver.take_frames());
@@ -1475,12 +1599,13 @@ macro_rules! chain_task {
             serial: $uart,
             session: &'static $session,
             driver: $driver,
+            thermal: ubos_thermal::Handle,
         ) -> ! {
             /// Park interval after the actor's loop returns.
             const PARK_INTERVAL: embassy_time::Duration = embassy_time::Duration::from_secs(60);
 
             match chain
-                .run(park, serial, session, $board, driver, $scheduler)
+                .run(park, serial, session, $board, driver, $scheduler, thermal)
                 .await
             {
                 Ok(()) => defmt::info!("ubos-mining serial actor terminated cleanly"),

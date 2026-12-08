@@ -90,7 +90,7 @@ map and the dependency direction.
     the newest demand counts. Thermal takes readings where another module takes
     commands. Every producer submits each reading through the handle of
     thermal when it measures it: a source of `ubos-temperature`, and the
-    driver of a chain for the die of a chip, and the PSU task for the
+    actor of a chain for the die of a chip, and the PSU task for the
     sensor of a supply. All of them go to one
     private input channel, and no producer waits on it. Thermal takes a
     reading when it arrives and publishes on a timer of its own.

@@ -628,6 +628,7 @@ impl ChipDriver for StubDriver {
 struct CommandState {
     work_ticker: Option<Ticker>,
     poll_cadence: Option<PollCadence>,
+    sensor_laps: SensorLaps,
     registry: WorkRegistry,
 }
 
@@ -636,6 +637,7 @@ impl CommandState {
         Self {
             work_ticker: None,
             poll_cadence: None,
+            sensor_laps: SensorLaps::default(),
             registry: WorkRegistry::new(WORK_REGISTRY_SLOTS),
         }
     }
@@ -673,10 +675,12 @@ fn run_command_over<const N: usize>(
         driver,
         &mut state.work_ticker,
         &mut state.poll_cadence,
+        &mut state.sensor_laps,
         &mut state.registry,
         receivers,
         scheduler,
         chain_stats,
+        crate::fixture::thermal(),
     ));
     assert!(flow.is_continue(), "only Terminate breaks the loop");
     let (seq, reply) = chain.reply.try_take().expect("every command is answered");
@@ -1392,6 +1396,7 @@ fn read_of_zero_bytes_ends_the_run_and_the_same_actor_serves_a_later_command() {
             &BMM101_HASHBOARD,
             driver,
             scheduler,
+            crate::fixture::thermal(),
         ));
 
         assert!(
@@ -1424,6 +1429,7 @@ fn read_of_zero_bytes_ends_the_run_and_the_same_actor_serves_a_later_command() {
                 &BMM101_HASHBOARD,
                 driver,
                 scheduler,
+                crate::fixture::thermal(),
             ),
         ));
 
@@ -1461,7 +1467,15 @@ fn a_park_wake_without_a_request_leaves_the_idle_worker_serving() {
                 assert!(!park.is_parked());
                 chain.terminate().await
             },
-            chain.run(park, serial, &SESSION, &BMM101_HASHBOARD, driver, scheduler),
+            chain.run(
+                park,
+                serial,
+                &SESSION,
+                &BMM101_HASHBOARD,
+                driver,
+                scheduler,
+                crate::fixture::thermal(),
+            ),
         ));
 
         assert!(matches!(terminate_result, Ok(())));
@@ -1498,6 +1512,7 @@ fn read_line_error_recovers_the_parser_and_the_actor_keeps_serving_commands() {
                 &BMM101_HASHBOARD,
                 driver,
                 scheduler,
+                crate::fixture::thermal(),
             ),
         ));
 
@@ -1569,6 +1584,7 @@ fn a_poll_collects_a_solution_through_process_solutions_without_calling_ingest()
                 &BMM101_HASHBOARD,
                 driver,
                 scheduler,
+                crate::fixture::thermal(),
             ),
         ));
 
@@ -1646,6 +1662,7 @@ fn run_clamps_a_driver_reporting_more_work_slots_than_the_registry_holds() {
                 &BMM101_HASHBOARD,
                 driver,
                 scheduler,
+                crate::fixture::thermal(),
             ),
         ));
 
@@ -1723,6 +1740,7 @@ fn published_pool_weights_reach_the_scheduler() {
                 &BMM101_HASHBOARD,
                 driver,
                 scheduler,
+                crate::fixture::thermal(),
             ),
         ));
 
@@ -1799,6 +1817,7 @@ fn a_command_waits_for_an_in_flight_poll_and_the_solution_survives() {
                 &BMM101_HASHBOARD,
                 driver,
                 scheduler,
+                crate::fixture::thermal(),
             ),
         ));
 

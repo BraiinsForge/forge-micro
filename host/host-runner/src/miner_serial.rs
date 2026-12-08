@@ -37,7 +37,10 @@ use crate::config::{CHIP, MINER_SERIAL_PATH};
 pub static CHAINS: [ubos_mining::chain::Handle; 1] = ubos_mining::chain::Handle::table();
 
 #[embassy_executor::task]
-pub async fn miner_chain_task(park: &'static ubos_mining::Park) -> ! {
+pub async fn miner_chain_task(
+    park: &'static ubos_mining::Park,
+    thermal: ubos_thermal::Handle,
+) -> ! {
     let serial = match Serial::open(MINER_SERIAL_PATH, INITIAL_BAUDRATE) {
         Ok(serial) => serial,
         Err(error) => {
@@ -61,6 +64,7 @@ pub async fn miner_chain_task(park: &'static ubos_mining::Park) -> ! {
             crate::BOARD,
             ubos_asic::Bm13xxDriver::new(CHIP, crate::BOARD.topology()),
             scheduler,
+            thermal,
         )
         .await
     {

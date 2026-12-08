@@ -116,6 +116,18 @@ impl Scheduler<1> for NoWork {
     }
 }
 
+/// The chip of [`BMM101_HASHBOARD`] with a die sensor, for a driver whose
+/// chips must give a temperature before the chain ramps.
+static DIE_SENSOR_CHIP: ChipDescriptor = ChipDescriptor {
+    reads_die_temp: true,
+    ..*BMM101_HASHBOARD.chip
+};
+
+static DIE_SENSOR_BOARD: HashboardDescriptor = HashboardDescriptor {
+    chip: &DIE_SENSOR_CHIP,
+    ..BMM101_HASHBOARD
+};
+
 /// `ChipDriver` stub that hands `reset_and_enumerate` a scripted chip
 /// count per call, in order, and holding the last one once the script
 /// runs out. `configure` either succeeds or always refuses, per the
@@ -148,17 +160,28 @@ impl BringUpDriver {
         self
     }
 
-    /// A driver whose chips enumerate and configure but answer no PVT
-    /// read, which is what a chain with a dead sensor path looks like.
+    /// A driver whose chips carry a die sensor, enumerate and configure,
+    /// but give no temperature, which is what a chain with a dead sensor
+    /// path looks like.
     fn with_silent_sweep(mut self) -> Self {
         self.silent_sweep = true;
         self
+    }
+
+    /// The hashboard this driver must run against, because `chain::Handle::run`
+    /// takes the chip of the board and of the driver as one object.
+    fn board(&self) -> &'static HashboardDescriptor {
+        if self.silent_sweep {
+            &DIE_SENSOR_BOARD
+        } else {
+            &BMM101_HASHBOARD
+        }
     }
 }
 
 impl ChipDriver for BringUpDriver {
     fn descriptor(&self) -> &'static ChipDescriptor {
-        BMM101_HASHBOARD.chip
+        self.board().chip
     }
 
     fn boot_uart_rate(&self) -> u32 {
@@ -181,10 +204,6 @@ impl ChipDriver for BringUpDriver {
         } else {
             Ok(self.descriptor().frequency_range.min())
         }
-    }
-
-    async fn pvt_sweep(&mut self, _io: &mut impl Transport) -> bool {
-        !self.silent_sweep
     }
 
     async fn set_frequency(
@@ -308,9 +327,10 @@ fn run_bring_up_chain(
             crate::fixture::park(),
             QuietSerial,
             fixture.session,
-            &BMM101_HASHBOARD,
+            driver.board(),
             driver,
             NoWork,
+            crate::fixture::thermal(),
         );
         let ((), run_result) = block_on(join(bring_up, run));
         assert!(matches!(run_result, Ok(())));
@@ -549,6 +569,7 @@ rusty_fork_test! {
                 &BMM101_HASHBOARD,
                 BringUpDriver::new(&[0]),
                 NoWork,
+                crate::fixture::thermal(),
             );
             let run_b = CHAIN_B.run(
                 crate::fixture::park(),
@@ -557,6 +578,7 @@ rusty_fork_test! {
                 &BMM101_HASHBOARD,
                 BringUpDriver::new(&[0]),
                 NoWork,
+                crate::fixture::thermal(),
             );
 
             let (bring_up_outcome, primary_run, secondary_run) =
@@ -651,6 +673,7 @@ rusty_fork_test! {
                 &BMM101_HASHBOARD,
                 BringUpDriver::new(&[EXPECTED]),
                 NoWork,
+                crate::fixture::thermal(),
             );
             let run_b = CHAIN_B.run(
                 crate::fixture::park(),
@@ -659,6 +682,7 @@ rusty_fork_test! {
                 &BMM101_HASHBOARD,
                 BringUpDriver::new(&[0]),
                 NoWork,
+                crate::fixture::thermal(),
             );
 
             let (bring_up_outcome, primary_run, secondary_run) =
@@ -856,7 +880,7 @@ fn test_psu(driver: TestPsu) -> (&'static TestPsu, &'static TestSupply) {
 /// either.
 #[allow(clippy::await_holding_refcell_ref)]
 async fn beside_psu<F: core::future::Future>(psu: &'static TestSupply, future: F) -> F::Output {
-    let thermal = test_thermal();
+    let thermal = crate::fixture::thermal();
     match select(
         future,
         psu.supply
@@ -921,7 +945,7 @@ fn test_miner<T: MachineTuner<CHAINS, PlatformReadings = ()>, const CHAINS: usiz
         }),
         read_platform: || (),
         mining: psu_driver.mining.runner(),
-        thermal: test_thermal(),
+        thermal: crate::fixture::thermal(),
         cooling: test_cooling(),
         empty_cycles: 0,
         scaled_to_chains: CHAINS,
@@ -938,21 +962,10 @@ pub(super) fn test_cooling() -> ubos_cooling::Handle {
     COOLING.get_or_init(ubos_cooling::Handle::take).1
 }
 
-/// The thermal handle of the test with its runner, taken once, because
-/// the miner and the PSU task beside it hold the same handle.
-static THERMAL: std::sync::OnceLock<(ubos_thermal::Runner, ubos_thermal::Handle)> =
-    std::sync::OnceLock::new();
-
-/// The thermal handle a board takes in `main`. The test that calls this
-/// runs in a process of its own.
-fn test_thermal() -> ubos_thermal::Handle {
-    THERMAL.get_or_init(ubos_thermal::Handle::take).1
-}
-
-/// The runner that [`test_thermal`] took, for a test that publishes as
+/// The runner that [`crate::fixture::thermal`] took, for a test that publishes as
 /// the thermal task would.
 pub(crate) fn thermal_runner() -> &'static ubos_thermal::Runner {
-    &THERMAL
+    &crate::fixture::THERMAL
         .get()
         .expect("BUG: the test has not built a miner yet")
         .0
@@ -1044,6 +1057,7 @@ rusty_fork_test! {
                 &BMM101_HASHBOARD,
                 driver(0),
                 NoWork,
+                crate::fixture::thermal(),
             );
             let run_b = B.run(
                 crate::fixture::park(),
@@ -1052,6 +1066,7 @@ rusty_fork_test! {
                 &BMM101_HASHBOARD,
                 driver(2),
                 NoWork,
+                crate::fixture::thermal(),
             );
             let outcome = block_on_with(
                 psu,

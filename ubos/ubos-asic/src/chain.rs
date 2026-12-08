@@ -633,28 +633,14 @@ pub trait ChipDriver {
     /// reads, snapshot writes and result delivery form one transaction.
     /// Return `More` to continue the sweep without waiting another poll period.
     async fn poll_results(&mut self, io: &mut impl Transport) -> PollBatch;
-    /// One status reading over `io`: the driver picks the chip and the
-    /// quantity, rotating so that a run of turns covers every chip, and
-    /// hands the reading to thermal.
+    /// One turn of the status reads that only this family has, over
+    /// `io`: the driver picks the chip and the quantity, rotating so that
+    /// a run of turns covers every chip.
     /// The consumer sets the cadence, calling this between polls, because
     /// the readings share the wire with work and how much of it they may
-    /// take is the consumer's to decide. A no-op for a family whose
-    /// chips carry no sensors.
+    /// take is the consumer's to decide. A no-op for a family that has
+    /// none.
     async fn status_turn(&mut self, _io: &mut impl Transport) {}
-    /// Every chip's readings once, over `io`, for a consumer that has
-    /// just enumerated and needs a first reading now rather than after a
-    /// full run of turns.
-    ///
-    /// Returns whether any chip answered. The consumer treats a sweep
-    /// that read nothing as a failed bring-up step, because the reading
-    /// this call is for is the one the thermal loop holds through the
-    /// ramp that follows, and a chain that enumerates but reads no
-    /// temperature would ramp with a stale one. A family whose chips
-    /// carry no sensors reads nothing and expects to, so the default
-    /// reports success.
-    async fn pvt_sweep(&mut self, _io: &mut impl Transport) -> bool {
-        true
-    }
 
     /// The die temperature of `chip`, read over `io`, or `None` when the
     /// chip gave none. `chip` names one chip, so [`ChipAddress::All`] is

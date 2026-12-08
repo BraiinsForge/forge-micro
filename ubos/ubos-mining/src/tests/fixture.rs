@@ -40,3 +40,13 @@ pub(crate) fn default_config() -> ubos_config::Config {
         ubos_config::DefaultTuning::Fixed,
     )
 }
+
+/// The thermal handle of the test process with its runner, taken once,
+/// because each chain, the miner and the PSU task hold the same handle.
+pub(crate) static THERMAL: std::sync::OnceLock<(ubos_thermal::Runner, ubos_thermal::Handle)> =
+    std::sync::OnceLock::new();
+
+/// The thermal handle a board takes in `main`.
+pub(crate) fn thermal() -> ubos_thermal::Handle {
+    THERMAL.get_or_init(ubos_thermal::Handle::take).1
+}

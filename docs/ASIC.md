@@ -65,18 +65,24 @@ over a `Transport` (`write_all` / `flush` / `read` / `set_baud` /
   the response frames it parsed since the last call. The actor drains
   both after each driver call and adds them to the counters of the
   chain. Both default to zero for a family that does not count them.
-- `status_turn` / `pvt_sweep` — one status reading, or one pass over
-  every chip. The
-  driver picks the chip and the quantity; the actor sets the cadence,
-  one turn per 480 ms of polling, and the miner asks for the sweep right after
-  `configure` so the thermal loop has a reading before the ramp. Both
-  default to no-ops for a family whose chips carry no sensors.
-  A driver that reads a die temperature hands it to
-  `ubos_thermal::Handle::submit` as a reading of that chip when the chip
-  answers. Thermal folds it into the peak of that chain, and writes
-  the series of that chip from it. A driver that leaves the call
-  out writes no temperature series. A driver pushes the core voltage of a
-  chip itself, as `chip_voltage_volts`, with `ubos_metrics::metric!`.
+- `read_temperature` / `read_voltage` — the die temperature and the
+  core voltage of one chip. The chip descriptor says in `reads_die_temp` if
+  the chips of the family carry the sensor. The argument names one
+  chip. `ChipAddress::All` is an invalid argument and the read returns
+  `None`, also on a chain of one chip. The actor decides which chip it
+  reads and when. On each status turn it reads the temperature of some
+  chips and the voltage of fewer chips, so it reads each temperature
+  again after 5 turns and each voltage after 16. The miner asks for a
+  read of every chip right after `configure`, so the thermal loop has a
+  reading before the ramp. The actor gives each temperature to
+  `ubos_thermal::Handle::submit` as a reading of that chip. Thermal
+  folds it into the peak of that chain, and writes the series of that
+  chip from it. The actor pushes each core voltage as
+  `chip_voltage_volts`. A driver touches neither thermal nor the
+  metrics for these two readings.
+- `status_turn` — one turn of the status reads that only one family
+  has. The driver picks the chip and the quantity. The actor sets the
+  cadence, one turn per 480 ms of polling. It defaults to a no-op.
   The thermal task takes the hottest and the mean die temperature of
   the chains from those dies on each of its ticks, for the chip
   filter. A sensor that reads the die of a chip submits a reading of

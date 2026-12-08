@@ -262,7 +262,8 @@ async fn main(spawner: Spawner) {
                     &PARK,
                     miner_serial,
                     &ASIC_SESSION,
-                    ubos_asic::Bm13xxDriver::new(config::CHIP, config::BOARD.topology())
+                    ubos_asic::Bm13xxDriver::new(config::CHIP, config::BOARD.topology()),
+                    handles.thermal
                 )));
             })
         },

@@ -31,7 +31,7 @@
 //!
 //! A producer hands each reading over through [`Handle::submit`] when it
 //! measures it and judges none of them: a source of `ubos-temperature`
-//! for a sensor, and the driver of a chain for the die of a chip. All of
+//! for a sensor, and the actor of a chain for the die of a chip. All of
 //! them go through the one input channel. The task writes the series of
 //! each reading in `metrics`, filters the readings by kind, and publishes
 //! the filtered temperatures on each tick of a timer of its own. The API

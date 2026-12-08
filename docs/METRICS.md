@@ -370,7 +370,7 @@ slot, from 0. A counter has no `_total` suffix.
 ## Voltage
 
 Code: `ubos/ubos-psu/src/supply.rs`,
-`ubos/ubos-mining/src/publishers.rs`,
+`ubos/ubos-mining/src/serial.rs`,
 `ubos/ubos-thermal/src/chain.rs`.
 
 `psu_set_voltage_volts` is the voltage the supply landed the last
@@ -381,8 +381,8 @@ is `psu` for the supply's own readback and `feedback` for a
 separate monitor on the rail, and a board that has both exports one series
 for each. A zero value on a board without a voltage sensor means
 unavailable.
-`chip_voltage_volts` is the on-die core voltage of one chip. The chip
-driver pushes it when the chip answers.
+`chip_voltage_volts` is the on-die core voltage of one chip. The chain
+reads it through the chip driver and pushes it when the chip answers.
 There is no unlabelled miner voltage series: the confirmed setpoint is
 `psu_set_voltage_volts` and it has no duplicate.
 
@@ -448,8 +448,8 @@ hottest and the mean die of each chain as
 
 - `ubos_temperature::SensorArray` submits the readings of its
   sensors on every sample.
-- The driver of a chain submits the reading of a chip at the moment
-  the chip answers, through the same `submit`. No producer waits for
+- The actor of a chain submits the reading of a chip at the moment
+  its driver returns it, through the same `submit`. No producer waits for
   thermal. If the input channel of thermal is
   full, that reading is dropped, and the chip submits again on its next
   turn.
@@ -672,8 +672,8 @@ pool credit.
 
 ## Per-chip PVT series
 
-The reading of each die is under `chip_temperature_celsius`. A
-driver that reads the core voltage of a chip pushes it as
+The reading of each die is under `chip_temperature_celsius`. The chain
+reads the core voltage of a chip through the chip driver and pushes it as
 `chip_voltage_volts` when the chip answers. Both series carry the labels
 `hashboard` and `chip_addr`, and both keep the default TTL. A chip that
 stops is absent after that time. The thermal task exports the hottest

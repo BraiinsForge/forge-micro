@@ -84,6 +84,7 @@ fn run_mining_with_driver<M: MachineTuner<1>>(
         &BMM101_HASHBOARD,
         driver,
         NoWork,
+        crate::fixture::thermal(),
     );
     match block_on_with(
         psu,
@@ -1259,6 +1260,7 @@ rusty_fork_test! {
                 board,
                 driver,
                 NoWork,
+                crate::fixture::thermal(),
             );
             match block_on_with(
                 psu,
@@ -1825,6 +1827,7 @@ rusty_fork_test! {
                 &BMM101_HASHBOARD,
                 BringUpDriver::new(&[4]),
                 RatioScheduler::<1>::new(),
+                crate::fixture::thermal(),
             );
             let outcome = block_on_with(
                 psu,
@@ -1889,6 +1892,7 @@ rusty_fork_test! {
                 &BMM101_HASHBOARD,
                 BringUpDriver::new(&[4]),
                 FeeScheduler::<2>::new(20),
+                crate::fixture::thermal(),
             );
             let outcome = block_on_with(
                 psu,
