@@ -119,9 +119,9 @@ and a blocking mutex makes that cost real where an async one hid it.
 
 ## The objects to copy
 
-- **`ubos_mining::serial::Serial`** — one task owns the resource and the
-  others send it tagged messages. Prefer this shape where the trait allows
-  it. `ubos_psu::PowerSupply` is that shape over a PSU driver: its task
+- **`ubos_mining::Chain`** — one task owns the resource and the
+  others send it tagged messages through `ubos_mining::chain::Handle`.
+  Prefer this shape where the trait allows it. `ubos_psu::PowerSupply` is that shape over a PSU driver: its task
   is the one caller of the driver, and every other task sends it commands
   through the `Handle`. The `PsuDriver` trait takes `&mut self`, so the
   driver under that task holds its bus and its state as plain fields, with
