@@ -152,12 +152,15 @@ fn tick<F: Future>(thermal: &mut Pin<&mut F>) {
     settle(thermal);
 }
 
-fn chip_reading(celsius: i32) -> Reading {
-    let chain = HashboardIndex(0);
+fn die_reading(chain: HashboardIndex, chip: u8, celsius: i32) -> Reading {
     Reading {
-        source: TempSource::chip(chain, ChipAddress::One(0)),
+        source: TempSource::chip(chain, ChipAddress::One(chip)),
         value: Temperature::from_celsius(celsius),
     }
+}
+
+fn chip_reading(celsius: i32) -> Reading {
+    die_reading(HashboardIndex(0), 0, celsius)
 }
 
 fn ambient_reading(celsius: i32) -> Reading {
@@ -485,6 +488,37 @@ rusty_fork_test! {
         assert!(
             !thermal_handle.is_dangerous(),
             "a held peak is no reading at its limit"
+        );
+    }
+
+    #[test]
+    fn the_dies_of_a_chain_reach_its_hottest_through_the_handle() {
+        let _clock = clock();
+        MockDriver::get().reset();
+        let (mut thermal_runner, thermal_handle) = crate::Handle::take();
+        let (mut config_runner, config) = ubos_config::Handle::take();
+        let store = StoreDir::new();
+        let mut config_task = pin!(run_config(&store, &mut config_runner));
+        settle(&mut config_task);
+        let mut thermal = pin!(run(&mut thermal_runner, config));
+        prime(&mut thermal);
+        thermal_handle.submit(die_reading(HashboardIndex(0), 0, 68));
+        thermal_handle.submit(die_reading(HashboardIndex(0), 1, 61));
+        thermal_handle.submit(die_reading(HashboardIndex(1), 0, 75));
+        tick(&mut thermal);
+        assert_eq!(
+            thermal_handle.chains().hottest(HashboardIndex(0)),
+            Some(Temperature::from_celsius(68))
+        );
+        assert_eq!(
+            thermal_handle.chains().hottest(HashboardIndex(1)),
+            Some(Temperature::from_celsius(75))
+        );
+        let chip = thermal_handle.filtered().and_then(|sample| sample.chip);
+        assert_eq!(
+            chip.map(|chip| chip.max),
+            Some(Temperature::from_celsius(75)),
+            "the filter takes the hottest die of every chain"
         );
     }
 
