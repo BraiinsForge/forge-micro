@@ -36,7 +36,7 @@ use edge_mdns::{HostAnswer, HostAnswers, HostAnswersMdnsHandler, MdnsError};
 use edge_nal::UdpSplit;
 use edge_nal_embassy::{Udp, UdpBuffers, UdpError};
 use embassy_net::Stack;
-use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
+use embassy_sync::blocking_mutex::raw::NoopRawMutex;
 use embassy_sync::signal::Signal;
 use embassy_time::{Duration, Instant, Timer};
 use heapless::Vec;
@@ -67,14 +67,13 @@ const MAX_SERVICES: usize = 8;
 /// included, so a [`ServiceEntry`] may declare at most this minus two.
 const MAX_TXT_PAIRS: usize = 6;
 
-/// Nothing signals this: an address change is picked up by the
-/// socket-error restart loop in [`run_mdns`] instead. The static exists
-/// because `edge_mdns::io::Mdns::new` borrows a `&Signal` for the
-/// responder's lifetime.
-static MDNS_SIGNAL: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+/// A receive or send buffer of the responder.
+type MdnsBuffer = VecBufAccess<NoopRawMutex, { BUFFER_SIZE }>;
 
-static RECV_BUFFER: VecBufAccess<CriticalSectionRawMutex, { BUFFER_SIZE }> = VecBufAccess::new();
-static SEND_BUFFER: VecBufAccess<CriticalSectionRawMutex, { BUFFER_SIZE }> = VecBufAccess::new();
+// Each buffer is taken once by `run_mdns`, so its lock is a noop mutex as
+// the responder's own locks are, for the reason `bind_and_run` gives.
+static RECV_BUFFER: ConstStaticCell<MdnsBuffer> = ConstStaticCell::new(VecBufAccess::new());
+static SEND_BUFFER: ConstStaticCell<MdnsBuffer> = ConstStaticCell::new(VecBufAccess::new());
 
 static UDP_BUFFERS: ConstStaticCell<
     UdpBuffers<{ SOCKET_POOL_SIZE }, { BUFFER_SIZE }, { BUFFER_SIZE }, { METADATA_SLOTS }>,
@@ -251,6 +250,8 @@ pub async fn run_mdns(
 ) -> ! {
     let udp_buffers = UDP_BUFFERS.take();
     let udp = Udp::new(stack, udp_buffers);
+    let recv_buffer: &MdnsBuffer = RECV_BUFFER.take();
+    let send_buffer: &MdnsBuffer = SEND_BUFFER.take();
 
     loop {
         let Some(config) = stack.config_v4() else {
@@ -281,7 +282,16 @@ pub async fn run_mdns(
                 .expect("BUG: built sized for MAX_SERVICES entries; services slice must not exceed MAX_SERVICES");
         }
 
-        if let Err(error) = bind_and_run(&udp, host_ipv4, hostname, built.as_slice()).await {
+        if let Err(error) = bind_and_run(
+            &udp,
+            recv_buffer,
+            send_buffer,
+            host_ipv4,
+            hostname,
+            built.as_slice(),
+        )
+        .await
+        {
             warn!("mdns: {:?}", Debug2Format(&error));
         }
 
@@ -291,6 +301,8 @@ pub async fn run_mdns(
 
 async fn bind_and_run(
     udp: &Udp<'_>,
+    recv_buffer: &MdnsBuffer,
+    send_buffer: &MdnsBuffer,
     host_ipv4: Ipv4Addr,
     hostname: &str,
     services: &[Service<'_>],
@@ -312,15 +324,21 @@ async fn bind_and_run(
         services,
     });
 
-    let mdns = io::Mdns::<_, _, _, _, _, CriticalSectionRawMutex>::new(
+    // Nothing signals this: an address change is picked up by the
+    // socket-error restart loop in `run_mdns` instead.
+    let broadcast = Signal::new();
+    // Only this task reaches the responder's locks, so they take no
+    // critical section: one would be held over every reply the handler
+    // builds and stall every critical section of the other core.
+    let mdns = io::Mdns::<_, _, _, _, _, NoopRawMutex>::new(
         Some(Ipv4Addr::UNSPECIFIED),
         None,
         recv,
         send,
-        &RECV_BUFFER,
-        &SEND_BUFFER,
+        recv_buffer,
+        send_buffer,
         CounterRng::new(hostname),
-        &MDNS_SIGNAL,
+        &broadcast,
     );
 
     mdns.run(handler).await
