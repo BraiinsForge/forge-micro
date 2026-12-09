@@ -29,7 +29,7 @@ use ubos_core::units::Temperature;
 
 use crate::network::HOSTNAME_MAX;
 use crate::storage::LOAD_BUFFER_SIZE;
-use crate::tests_fixture::default_config;
+use crate::tests_fixture::{BOTH_THERMAL_BOUNDS, default_config};
 use crate::versions::{
     MIN_SCHEMA_PREFIX_LEN, SchemaPrefix, Step, VERSIONS, Version, Versioned, downgrade_version,
     older_version,
@@ -506,7 +506,7 @@ fn a_cooldown_above_the_lowered_limits_goes_down_below_them() {
     config.thermal.dangerous.hashboard = Some(Temperature::from_celsius(100));
     config.thermal.cooldown_temp = Temperature::from_celsius(80);
     config.cooling.target.temp = Temperature::from_celsius(50);
-    assert_eq!(config.thermal.validate(), Ok(()));
+    assert_eq!(config.thermal.validate(&BOTH_THERMAL_BOUNDS), Ok(()));
     let mut buffer = [0u8; LOAD_BUFFER_SIZE];
     let length = (VERSIONS[1].downgrade)(&config, &mut buffer).expect("BUG: the record fits");
     let mut expected = config.clone();

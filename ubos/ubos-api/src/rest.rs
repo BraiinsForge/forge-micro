@@ -377,7 +377,7 @@ impl RestApiService {
             api.password = current.api.password.clone();
         }
 
-        if let Err(reason) = update.validate(&current, self.bounds) {
+        if let Err(reason) = update.validate(&current, self.bounds, &self.thermal_info.bounds) {
             warn!("config: rejected POST /api/config: {}", reason);
             crate::events::config_update_rejected(ConfigRejection::Value);
             return write_message(connection, Status::BAD_REQUEST.with_message(reason)).await;

@@ -37,7 +37,8 @@ use core::task::{Context, Waker};
 use embassy_time::MockDriver;
 use rusty_fork::rusty_fork_test;
 use ubos_config::{
-    DefaultTuning, FileStorage, MiningBounds, MiningInfo, Runner as ConfigRunner, TunerInfo,
+    DefaultTuning, FileStorage, MiningBounds, MiningInfo, Runner as ConfigRunner, ThermalInfo,
+    TunerInfo,
 };
 use ubos_core::units::{Frequency, Temperature, Voltage};
 
@@ -87,6 +88,9 @@ static INFO: MiningInfo = ubos_config::mining_info(
     DefaultTuning::Fixed,
 );
 
+/// The thermal info of a machine that reads both kinds of temperature.
+static THERMAL_INFO: ThermalInfo = ubos_config::thermal_info(true, true);
+
 /// The real config task over an empty store, which publishes the defaults
 /// on its first poll. `run` waits for that publish before it reads
 /// its config.
@@ -95,7 +99,18 @@ fn run_config<'a>(
     runner: &'a mut ConfigRunner,
 ) -> impl Future<Output = core::convert::Infallible> + use<'a> {
     let dir = store.0.clone();
-    async move { ubos_config::run(runner, FileStorage::new(dir), &DEFAULTS, &INFO, None, None).await }
+    async move {
+        ubos_config::run(
+            runner,
+            FileStorage::new(dir),
+            &DEFAULTS,
+            &INFO,
+            &THERMAL_INFO,
+            None,
+            None,
+        )
+        .await
+    }
 }
 
 /// Polls per phase. One tick's chain of awaits is a handful of polls, so

@@ -19,7 +19,9 @@
 
 //! Tests for [`crate::ConfigUpdate::validate`].
 
-use crate::tests_fixture::{BOUNDS, default_config};
+use crate::tests_fixture::{
+    BOTH_THERMAL_BOUNDS, BOUNDS, CHIP_THERMAL_BOUNDS, THERMAL_BOUNDS, default_config,
+};
 use crate::{PidTarget, Source, Statistic, TemperatureDescriptor};
 use ubos_core::units::{Efficiency, Frequency, Power, Temperature, Voltage};
 
@@ -119,7 +121,11 @@ fn pool_valid_entry_passes() {
     pool.push(valid_pool_entry())
         .expect("BUG: pool has capacity");
     update.pool = Some(pool);
-    assert!(update.validate(&default_config(), &BOUNDS).is_ok());
+    assert!(
+        update
+            .validate(&default_config(), &BOUNDS, &THERMAL_BOUNDS)
+            .is_ok()
+    );
 }
 
 #[test]
@@ -131,7 +137,7 @@ fn pool_empty_host_rejected() {
     pool.push(entry).expect("BUG: pool has capacity");
     update.pool = Some(pool);
     assert_eq!(
-        update.validate(&default_config(), &BOUNDS),
+        update.validate(&default_config(), &BOUNDS, &THERMAL_BOUNDS),
         Err("pool 1: host must not be empty")
     );
 }
@@ -145,7 +151,7 @@ fn pool_zero_port_rejected() {
     pool.push(entry).expect("BUG: pool has capacity");
     update.pool = Some(pool);
     assert_eq!(
-        update.validate(&default_config(), &BOUNDS),
+        update.validate(&default_config(), &BOUNDS, &THERMAL_BOUNDS),
         Err("pool 1: port must be greater than 0")
     );
 }
@@ -161,7 +167,7 @@ fn pool_empty_host_slot_2_reports_index() {
     pool.push(bad).expect("BUG: pool has capacity");
     update.pool = Some(pool);
     assert_eq!(
-        update.validate(&default_config(), &BOUNDS),
+        update.validate(&default_config(), &BOUNDS, &THERMAL_BOUNDS),
         Err("pool 2: host must not be empty")
     );
 }
@@ -182,7 +188,11 @@ fn pool_weight_at_max_passes_over_max_rejected() {
     let mut pool = heapless::Vec::new();
     pool.push(entry).expect("BUG: pool has capacity");
     update.pool = Some(pool);
-    assert!(update.validate(&default_config(), &BOUNDS).is_ok());
+    assert!(
+        update
+            .validate(&default_config(), &BOUNDS, &THERMAL_BOUNDS)
+            .is_ok()
+    );
 
     let mut update = empty_update();
     let good = valid_pool_entry();
@@ -193,7 +203,7 @@ fn pool_weight_at_max_passes_over_max_rejected() {
     pool.push(bad).expect("BUG: pool has capacity");
     update.pool = Some(pool);
     assert_eq!(
-        update.validate(&default_config(), &BOUNDS),
+        update.validate(&default_config(), &BOUNDS, &THERMAL_BOUNDS),
         Err("pool 2: weight must be at most 100000")
     );
 }
@@ -241,7 +251,7 @@ fn a_posted_fee_entry_is_ignored() {
     assert!(update.fee_permille.is_none());
     let mut config = default_config();
     let before = config.pool.clone();
-    assert_eq!(update.validate(&config, &BOUNDS), Ok(()));
+    assert_eq!(update.validate(&config, &BOUNDS, &THERMAL_BOUNDS), Ok(()));
     update.apply(&mut config);
     assert_eq!(config.pool, before);
 }
@@ -252,7 +262,11 @@ fn a_posted_fee_entry_is_ignored() {
 fn thermal_valid_passes() {
     let mut update = empty_update();
     update.thermal = Some(valid_thermal());
-    assert!(update.validate(&default_config(), &BOUNDS).is_ok());
+    assert!(
+        update
+            .validate(&default_config(), &BOUNDS, &THERMAL_BOUNDS)
+            .is_ok()
+    );
 }
 
 #[test]
@@ -266,7 +280,7 @@ fn thermal_dangerous_temp_too_low() {
     thermal.cooldown_temp = Temperature::from_celsius(20);
     update.thermal = Some(thermal);
     assert_eq!(
-        update.validate(&default_config(), &BOUNDS),
+        update.validate(&default_config(), &BOUNDS, &THERMAL_BOUNDS),
         Err("thermal.dangerous_hashboard_temp must be between 50000 and 110000")
     );
 }
@@ -281,7 +295,7 @@ fn thermal_dangerous_temp_too_high() {
     };
     update.thermal = Some(thermal);
     assert_eq!(
-        update.validate(&default_config(), &BOUNDS),
+        update.validate(&default_config(), &BOUNDS, &THERMAL_BOUNDS),
         Err("thermal.dangerous_hashboard_temp must be between 50000 and 110000")
     );
 }
@@ -293,7 +307,7 @@ fn thermal_cooldown_temp_too_low() {
     thermal.cooldown_temp = Temperature::from_millicelsius(19_900);
     update.thermal = Some(thermal);
     assert_eq!(
-        update.validate(&default_config(), &BOUNDS),
+        update.validate(&default_config(), &BOUNDS, &THERMAL_BOUNDS),
         Err("thermal.cooldown_temp must be between 20000 and 90000")
     );
 }
@@ -305,7 +319,7 @@ fn thermal_cooldown_temp_too_high() {
     thermal.cooldown_temp = Temperature::from_millicelsius(90_100);
     update.thermal = Some(thermal);
     assert_eq!(
-        update.validate(&default_config(), &BOUNDS),
+        update.validate(&default_config(), &BOUNDS, &THERMAL_BOUNDS),
         Err("thermal.cooldown_temp must be between 20000 and 90000")
     );
 }
@@ -320,7 +334,7 @@ fn thermal_cooldown_not_less_than_dangerous_rejected() {
         .expect("BUG: the valid thermal config has a threshold");
     update.thermal = Some(thermal);
     assert_eq!(
-        update.validate(&default_config(), &BOUNDS),
+        update.validate(&default_config(), &BOUNDS, &THERMAL_BOUNDS),
         Err("thermal.cooldown_temp must be less than the highest dangerous temperature")
     );
 }
@@ -333,18 +347,20 @@ fn both_kinds() -> TemperatureDescriptor {
     }
 }
 
-// A thermal update that names other reading kinds than the machine is
-// rejected, because the kinds belong to the machine.
 #[test]
-fn thermal_with_other_reading_kinds_rejected() {
+fn thermal_limit_of_a_kind_that_the_machine_does_not_read_rejected() {
     let mut update = empty_update();
     let mut thermal = valid_thermal();
     thermal.dangerous = both_kinds();
-    update.thermal = Some(thermal);
+    update.thermal = Some(thermal.clone());
     assert_eq!(
-        update.validate(&default_config(), &BOUNDS),
+        update.validate(&default_config(), &BOUNDS, &THERMAL_BOUNDS),
+        Err("thermal.dangerous_chip_temp must be null on a machine that reads no chip temperature")
+    );
+    assert_eq!(
+        update.validate(&default_config(), &BOUNDS, &CHIP_THERMAL_BOUNDS),
         Err(
-            "thermal must set a dangerous temperature for each reading kind of the machine, and for no other kind"
+            "thermal.dangerous_hashboard_temp must be null on a machine that reads no hashboard temperature"
         )
     );
 }
@@ -361,7 +377,10 @@ fn thermal_hashboard_above_chip_passes() {
         hashboard: Some(Temperature::from_celsius(95)),
     };
     update.thermal = Some(thermal);
-    assert_eq!(update.validate(&current, &BOUNDS), Ok(()));
+    assert_eq!(
+        update.validate(&current, &BOUNDS, &BOTH_THERMAL_BOUNDS),
+        Ok(())
+    );
 }
 
 #[test]
@@ -379,7 +398,7 @@ fn thermal_dangerous_chip_temp_too_high() {
     };
     update.thermal = Some(thermal);
     assert_eq!(
-        update.validate(&current, &BOUNDS),
+        update.validate(&current, &BOUNDS, &CHIP_THERMAL_BOUNDS),
         Err("thermal.dangerous_chip_temp must be between 50000 and 115000")
     );
 }
@@ -433,7 +452,11 @@ fn cooling_target_below_dangerous_passes() {
         fixed_fan_pwm: None,
         min_fan_pwm: None,
     });
-    assert!(update.validate(&default_config(), &BOUNDS).is_ok());
+    assert!(
+        update
+            .validate(&default_config(), &BOUNDS, &THERMAL_BOUNDS)
+            .is_ok()
+    );
 }
 
 // On a machine that reads only its dies, a chip target is held below the
@@ -457,7 +480,11 @@ fn cooling_target_on_a_chip_only_machine_uses_the_chip_threshold() {
         fixed_fan_pwm: None,
         min_fan_pwm: None,
     });
-    assert!(update.validate(&current, &BOUNDS).is_ok());
+    assert!(
+        update
+            .validate(&current, &BOUNDS, &CHIP_THERMAL_BOUNDS)
+            .is_ok()
+    );
 }
 
 #[test]
@@ -495,7 +522,7 @@ fn cooling_target_equal_to_dangerous_rejected() {
         min_fan_pwm: None,
     });
     assert_eq!(
-        update.validate(&current, &BOUNDS),
+        update.validate(&current, &BOUNDS, &THERMAL_BOUNDS),
         Err("cooling.target.temp must be less than the dangerous temperature of its kind")
     );
 }
@@ -515,7 +542,11 @@ fn cooling_target_cross_field_uses_incoming_dangerous() {
         fixed_fan_pwm: None,
         min_fan_pwm: None,
     });
-    assert!(update.validate(&default_config(), &BOUNDS).is_ok());
+    assert!(
+        update
+            .validate(&default_config(), &BOUNDS, &THERMAL_BOUNDS)
+            .is_ok()
+    );
 }
 
 #[test]
@@ -528,7 +559,7 @@ fn cooling_target_too_low() {
         min_fan_pwm: None,
     });
     assert_eq!(
-        update.validate(&default_config(), &BOUNDS),
+        update.validate(&default_config(), &BOUNDS, &THERMAL_BOUNDS),
         Err("cooling.target.temp must be between 30000 and 85000")
     );
 }
@@ -543,7 +574,7 @@ fn cooling_target_too_high() {
         min_fan_pwm: None,
     });
     assert_eq!(
-        update.validate(&default_config(), &BOUNDS),
+        update.validate(&default_config(), &BOUNDS, &THERMAL_BOUNDS),
         Err("cooling.target.temp must be between 30000 and 85000")
     );
 }
@@ -554,7 +585,11 @@ fn cooling_target_too_high() {
 fn miner_default_passes() {
     let mut update = empty_update();
     update.miner = Some(default_config().miner.clone());
-    assert!(update.validate(&default_config(), &BOUNDS).is_ok());
+    assert!(
+        update
+            .validate(&default_config(), &BOUNDS, &THERMAL_BOUNDS)
+            .is_ok()
+    );
 }
 
 #[test]
@@ -589,7 +624,11 @@ fn miner_power_json_shape_deserializes() {
             }),
         })
     );
-    assert!(update.validate(&default_config(), &BOUNDS).is_ok());
+    assert!(
+        update
+            .validate(&default_config(), &BOUNDS, &THERMAL_BOUNDS)
+            .is_ok()
+    );
 }
 
 // The power target serializes as the two bare integers it held before
@@ -642,7 +681,11 @@ fn miner_apply_updates_field() {
 fn tuning_valid_passes() {
     let mut update = empty_update();
     update.miner = Some(valid_miner());
-    assert!(update.validate(&default_config(), &BOUNDS).is_ok());
+    assert!(
+        update
+            .validate(&default_config(), &BOUNDS, &THERMAL_BOUNDS)
+            .is_ok()
+    );
 }
 
 #[test]
@@ -658,7 +701,7 @@ fn tuning_not_offered_is_rejected() {
         }),
     });
     assert_eq!(
-        update.validate(&default_config(), &FIXED_ONLY),
+        update.validate(&default_config(), &FIXED_ONLY, &THERMAL_BOUNDS),
         Err("miner.tuning selects a tuner this machine does not offer")
     );
 }
@@ -723,7 +766,7 @@ fn tuning_frequency_out_of_range() {
     target.frequency = Frequency::from_khz(1_000_001);
     update.miner = Some(miner);
     assert_eq!(
-        update.validate(&default_config(), &BOUNDS),
+        update.validate(&default_config(), &BOUNDS, &THERMAL_BOUNDS),
         Err("miner.tuning.Fixed.frequency_khz outside the accepted range")
     );
 }
@@ -736,7 +779,7 @@ fn tuning_voltage_out_of_range() {
     target.voltage = Voltage::from_mv(BOUNDS.voltage.end().mv() + 1);
     update.miner = Some(miner);
     assert_eq!(
-        update.validate(&default_config(), &BOUNDS),
+        update.validate(&default_config(), &BOUNDS, &THERMAL_BOUNDS),
         Err("miner.tuning.Fixed.voltage_mv outside the accepted range")
     );
 }
@@ -753,7 +796,7 @@ fn thermal_only_update_rejected_when_current_target_above_new_dangerous() {
     };
     update.thermal = Some(thermal);
     assert_eq!(
-        update.validate(&current, &BOUNDS),
+        update.validate(&current, &BOUNDS, &THERMAL_BOUNDS),
         Err(
             "current cooling.target.temp must remain less than the dangerous temperature of its kind"
         )
@@ -767,7 +810,11 @@ fn tuning_frequency_in_range_non_discrete_passes() {
     let target = fixed_target(&mut miner.tuning);
     target.frequency = Frequency::from_khz(487_500);
     update.miner = Some(miner);
-    assert!(update.validate(&default_config(), &BOUNDS).is_ok());
+    assert!(
+        update
+            .validate(&default_config(), &BOUNDS, &THERMAL_BOUNDS)
+            .is_ok()
+    );
 }
 
 #[test]
@@ -777,7 +824,11 @@ fn tuning_voltage_in_range_non_discrete_passes() {
     let target = fixed_target(&mut miner.tuning);
     target.voltage = Voltage::from_mv(BOUNDS.voltage.start().mv() + 11);
     update.miner = Some(miner);
-    assert!(update.validate(&default_config(), &BOUNDS).is_ok());
+    assert!(
+        update
+            .validate(&default_config(), &BOUNDS, &THERMAL_BOUNDS)
+            .is_ok()
+    );
 }
 
 // --- Cooling fan PWM floor ---
@@ -791,7 +842,11 @@ fn cooling_min_fan_pwm_100_passes() {
         fixed_fan_pwm: None,
         min_fan_pwm: Some(100),
     });
-    assert!(update.validate(&default_config(), &BOUNDS).is_ok());
+    assert!(
+        update
+            .validate(&default_config(), &BOUNDS, &THERMAL_BOUNDS)
+            .is_ok()
+    );
 }
 
 #[test]
@@ -804,7 +859,7 @@ fn cooling_min_fan_pwm_101_rejected() {
         min_fan_pwm: Some(101),
     });
     assert_eq!(
-        update.validate(&default_config(), &BOUNDS),
+        update.validate(&default_config(), &BOUNDS, &THERMAL_BOUNDS),
         Err("cooling.min_fan_pwm must be between 0 and 100")
     );
 }
@@ -822,7 +877,9 @@ fn cooling_fixed_fan_pwm_range_ends_pass() {
             min_fan_pwm: None,
         });
         assert!(
-            update.validate(&default_config(), &BOUNDS).is_ok(),
+            update
+                .validate(&default_config(), &BOUNDS, &THERMAL_BOUNDS)
+                .is_ok(),
             "duty {duty} must be accepted"
         );
     }
@@ -838,7 +895,7 @@ fn cooling_fixed_fan_pwm_101_rejected() {
         min_fan_pwm: None,
     });
     assert_eq!(
-        update.validate(&default_config(), &BOUNDS),
+        update.validate(&default_config(), &BOUNDS, &THERMAL_BOUNDS),
         Err("cooling.fixed_fan_pwm must be between 0 and 100")
     );
 }
@@ -853,7 +910,7 @@ fn cooling_fixed_fan_pwm_below_floor_passes() {
         fixed_fan_pwm: Some(current.cooling.min_fan_pwm - 1),
         min_fan_pwm: None,
     });
-    assert!(update.validate(&current, &BOUNDS).is_ok());
+    assert!(update.validate(&current, &BOUNDS, &THERMAL_BOUNDS).is_ok());
 }
 
 #[test]
@@ -949,7 +1006,11 @@ fn cooling_chip_target_above_the_hashboard_threshold_passes() {
     current.thermal.dangerous = both_kinds();
     let mut update = empty_update();
     update.cooling = Some(chip_target(Temperature::from_celsius(80)));
-    assert!(update.validate(&current, &BOUNDS).is_ok());
+    assert!(
+        update
+            .validate(&current, &BOUNDS, &BOTH_THERMAL_BOUNDS)
+            .is_ok()
+    );
 }
 
 #[test]
@@ -962,7 +1023,7 @@ fn cooling_chip_target_at_the_chip_threshold_rejected() {
     let mut update = empty_update();
     update.cooling = Some(chip_target(Temperature::from_celsius(80)));
     assert_eq!(
-        update.validate(&current, &BOUNDS),
+        update.validate(&current, &BOUNDS, &BOTH_THERMAL_BOUNDS),
         Err("cooling.target.temp must be less than the dangerous temperature of its kind")
     );
 }
@@ -977,7 +1038,7 @@ fn cooling_target_of_a_kind_the_machine_does_not_read_rejected() {
     let mut update = empty_update();
     update.cooling = Some(chip_target(Temperature::from_celsius(70)));
     assert_eq!(
-        update.validate(&current, &BOUNDS),
+        update.validate(&current, &BOUNDS, &THERMAL_BOUNDS),
         Err("cooling.target.source must be a kind of reading that the machine measures")
     );
 }
@@ -988,7 +1049,11 @@ fn cooling_target_of_a_kind_the_machine_does_not_read_rejected() {
 fn api_valid_passes() {
     let mut update = empty_update();
     update.api = Some(valid_api());
-    assert!(update.validate(&default_config(), &BOUNDS).is_ok());
+    assert!(
+        update
+            .validate(&default_config(), &BOUNDS, &THERMAL_BOUNDS)
+            .is_ok()
+    );
 }
 
 #[test]
@@ -998,7 +1063,7 @@ fn api_empty_username_rejected() {
     api.username = heapless::String::new();
     update.api = Some(api);
     assert_eq!(
-        update.validate(&default_config(), &BOUNDS),
+        update.validate(&default_config(), &BOUNDS, &THERMAL_BOUNDS),
         Err("api.username must not be empty")
     );
 }
@@ -1011,7 +1076,7 @@ fn api_non_ascii_username_rejected() {
     api.username.push_str("admé").expect("BUG: username fits");
     update.api = Some(api);
     assert_eq!(
-        update.validate(&default_config(), &BOUNDS),
+        update.validate(&default_config(), &BOUNDS, &THERMAL_BOUNDS),
         Err("api.username must contain only printable ASCII characters")
     );
 }
@@ -1026,7 +1091,7 @@ fn api_non_ascii_password_rejected() {
         .expect("BUG: password fits");
     update.api = Some(api);
     assert_eq!(
-        update.validate(&default_config(), &BOUNDS),
+        update.validate(&default_config(), &BOUNDS, &THERMAL_BOUNDS),
         Err("api.password must contain only printable ASCII characters")
     );
 }
@@ -1037,7 +1102,11 @@ fn api_empty_password_passes() {
     let mut api = valid_api();
     api.password = heapless::String::new();
     update.api = Some(api);
-    assert!(update.validate(&default_config(), &BOUNDS).is_ok());
+    assert!(
+        update
+            .validate(&default_config(), &BOUNDS, &THERMAL_BOUNDS)
+            .is_ok()
+    );
 }
 
 fn valid_network_static() -> NetworkConfig {
@@ -1202,7 +1271,7 @@ fn network_hostname_valid_passes() {
 
 #[test]
 fn config_default_validates() {
-    assert!(default_config().validate(&BOUNDS).is_ok());
+    assert!(default_config().validate(&BOUNDS, &THERMAL_BOUNDS).is_ok());
 }
 
 #[test]
@@ -1214,7 +1283,7 @@ fn config_cooling_target_above_dangerous_rejected() {
     };
     config.cooling.target.temp = Temperature::from_celsius(80);
     assert_eq!(
-        config.validate(&BOUNDS),
+        config.validate(&BOUNDS, &THERMAL_BOUNDS),
         Err("cooling.target.temp must be less than the dangerous temperature of its kind")
     );
 }
@@ -1224,7 +1293,7 @@ fn config_cooling_min_fan_pwm_101_rejected() {
     let mut config = default_config();
     config.cooling.min_fan_pwm = 101;
     assert_eq!(
-        config.validate(&BOUNDS),
+        config.validate(&BOUNDS, &THERMAL_BOUNDS),
         Err("cooling.min_fan_pwm must be between 0 and 100")
     );
 }
@@ -1234,7 +1303,7 @@ fn config_cooling_fixed_fan_pwm_101_rejected() {
     let mut config = default_config();
     config.cooling.fixed_fan_pwm = 101;
     assert_eq!(
-        config.validate(&BOUNDS),
+        config.validate(&BOUNDS, &THERMAL_BOUNDS),
         Err("cooling.fixed_fan_pwm must be between 0 and 100")
     );
 }

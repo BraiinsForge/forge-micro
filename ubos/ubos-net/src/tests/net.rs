@@ -367,6 +367,8 @@ static MINING_BOUNDS: ubos_config::MiningBounds =
 static MINING_INFO: ubos_config::MiningInfo =
     ubos_machine::BMM101_HASHBOARD.mining_info(&MINING_BOUNDS, ubos_config::DefaultTuning::Fixed);
 
+static THERMAL_INFO: ubos_config::ThermalInfo = ubos_machine::BMM101_HASHBOARD.thermal_info();
+
 /// A config store in memory, which the config task of a test loads from
 /// and stores to.
 struct MemoryStorage(BTreeMap<u8, Vec<u8>>);
@@ -462,6 +464,7 @@ impl Board {
                         MemoryStorage(BTreeMap::new()),
                         &ubos_machine::BMM101_HASHBOARD.defaults,
                         &MINING_INFO,
+                        &THERMAL_INFO,
                         None,
                         None,
                     )

@@ -42,7 +42,9 @@ use ubos_core::units::{Efficiency, Frequency, Power, Temperature, Voltage};
 
 use rusty_fork::rusty_fork_test;
 
-use crate::tests_fixture::{BOUNDS, DEFAULTS, FIXED_ONLY_BOUNDS, INFO, default_config};
+use crate::tests_fixture::{
+    BOUNDS, DEFAULTS, FIXED_ONLY_BOUNDS, INFO, THERMAL_BOUNDS, default_config,
+};
 
 use super::factory_reset;
 use crate::load::load_initial;
@@ -187,7 +189,13 @@ fn boot_with_stored(name: &str, tuning: Tuning, info: &'static MiningInfo) -> (C
     let len = crate::encode_blob(&stored, &mut buffer).expect("BUG: encode_blob failed in test");
     block_on(storage.store(crate::storage::CONFIG_KEY, &buffer[..len]))
         .expect("BUG: FileStorage::store failed in test");
-    let loaded = block_on(load_initial(&mut storage, &DEFAULTS, info, None));
+    let loaded = block_on(load_initial(
+        &mut storage,
+        &DEFAULTS,
+        info,
+        &THERMAL_BOUNDS,
+        None,
+    ));
     let _ = fs::remove_dir_all(&dir);
     (stored, loaded)
 }

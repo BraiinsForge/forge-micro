@@ -30,7 +30,7 @@ use ubos_core::units::{Efficiency, FanPwm, Frequency, Power, Temperature, Voltag
 
 use crate::{
     Config, DefaultTuning, HashboardDefaults, MiningBounds, MiningInfo, PidTarget, Source,
-    Statistic, TemperatureDescriptor, TunerInfo,
+    Statistic, TemperatureDescriptor, ThermalBounds, TunerInfo,
 };
 
 /// The seed of a hashboard that reads a hashboard sensor and no die.
@@ -51,6 +51,17 @@ pub(crate) const DEFAULTS: HashboardDefaults = HashboardDefaults {
     },
     min_fan_pwm: FanPwm::from_percent(20),
 };
+
+/// The thermal bounds of the machine of [`DEFAULTS`], which reads a
+/// hashboard temperature and no die.
+pub(crate) static THERMAL_BOUNDS: ThermalBounds = crate::thermal_info(true, false).bounds;
+
+/// The thermal bounds of a machine that reads a die and no hashboard
+/// temperature.
+pub(crate) static CHIP_THERMAL_BOUNDS: ThermalBounds = crate::thermal_info(false, true).bounds;
+
+/// The thermal bounds of a machine that reads both kinds of temperature.
+pub(crate) static BOTH_THERMAL_BOUNDS: ThermalBounds = crate::thermal_info(true, true).bounds;
 
 /// The frequency range of the chip that the bounds describe.
 const FREQUENCY: RangeInclusive<Frequency> = Frequency::from_mhz(50)..=Frequency::from_mhz(1000);

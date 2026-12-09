@@ -334,6 +334,7 @@ async fn config_task(mut config_runner: ubos_config::Runner, storage: FileStorag
         storage,
         &BOARD.defaults,
         &MINING_INFO,
+        &THERMAL_INFO,
         None,
         None,
     )

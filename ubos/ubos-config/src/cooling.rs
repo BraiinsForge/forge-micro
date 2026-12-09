@@ -21,7 +21,7 @@
 
 use core::ops::RangeInclusive;
 
-use crate::thermal::TemperatureDescriptor;
+use crate::thermal::{ThermalBounds, ThermalConfig};
 use ubos_core::units::Temperature;
 
 pub use crate::versions::live::{CoolingConfig, FanMode, PidTarget, Statistic};
@@ -49,8 +49,9 @@ impl FanMode {
 }
 
 impl CoolingConfig {
-    /// `dangerous` holds the stop thresholds the caller resolved: the
-    /// incoming ones or the live ones.
+    /// `thermal` is the thermal section the caller resolved: the incoming
+    /// one or the live one. `thermal_bounds` name the kinds of temperature
+    /// that the machine reads.
     ///
     /// # Errors
     ///
@@ -59,17 +60,20 @@ impl CoolingConfig {
     /// threshold.
     pub fn validate_target(
         target: PidTarget,
-        dangerous: TemperatureDescriptor,
+        thermal: &ThermalConfig,
+        thermal_bounds: &ThermalBounds,
     ) -> Result<(), &'static str> {
         if !BOUNDS.target_temp.contains(&target.temp) {
             return Err("cooling.target.temp must be between 30000 and 85000");
         }
-        let Some(threshold) = dangerous.temp(target.source) else {
+        if !thermal_bounds.reads(target.source) {
             return Err(
                 "cooling.target.source must be a kind of reading that the machine measures",
             );
-        };
-        if target.temp >= threshold {
+        }
+        if let Some(limit) = thermal.dangerous.temp(target.source)
+            && target.temp >= limit
+        {
             return Err(
                 "cooling.target.temp must be less than the dangerous temperature of its kind",
             );

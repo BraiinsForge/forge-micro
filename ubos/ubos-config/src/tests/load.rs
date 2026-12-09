@@ -37,7 +37,9 @@ use ubos_events::{const_fnv1a, test_util};
 use super::load_initial;
 use crate::storage::LOAD_BUFFER_SIZE;
 use crate::storage::{SEED_KEY, encode_record};
-use crate::tests_fixture::{BOUNDS, DEFAULTS, FIXED_ONLY_BOUNDS, INFO, default_config, info};
+use crate::tests_fixture::{
+    BOUNDS, DEFAULTS, FIXED_ONLY_BOUNDS, INFO, THERMAL_BOUNDS, default_config, info,
+};
 use crate::tests_memory::{Fault, Memory};
 use crate::{
     ApiConfig, CONFIG_KEY, Config, DefaultTuning, FrequencyVoltageTarget, MiningInfo, NetworkMode,
@@ -150,7 +152,13 @@ fn stored(storage: &Memory) -> Option<Config> {
 /// Boot on `storage` against `info` with `seed`, and return the config
 /// the boot publishes.
 fn boot(storage: &mut Memory, info: &'static MiningInfo, seed: Option<&Seed>) -> Config {
-    block_on(load_initial(storage, &DEFAULTS, info, seed))
+    block_on(load_initial(
+        storage,
+        &DEFAULTS,
+        info,
+        &THERMAL_BOUNDS,
+        seed,
+    ))
 }
 
 // The config an operator saved boots as saved, with its pool, network,
@@ -235,7 +243,7 @@ fn record_of_an_unknown_schema_boots_on_the_defaults() {
 fn stored_config_that_fails_validation_boots_on_the_defaults() {
     let mut invalid = operator();
     invalid.api = login("");
-    assert!(invalid.validate(INFO.bounds).is_err());
+    assert!(invalid.validate(INFO.bounds, &THERMAL_BOUNDS).is_err());
     let mut storage = store_with(&invalid);
 
     assert_eq!(boot(&mut storage, &INFO, None), defaults());

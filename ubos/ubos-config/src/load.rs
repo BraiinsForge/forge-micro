@@ -27,7 +27,7 @@ use crate::seed::Taken;
 use crate::storage::{LOAD_BUFFER_SIZE, SEED_KEY, TAKEN_BUFFER_SIZE};
 use crate::{
     CONFIG_KEY, Config, HashboardDefaults, LoadError, MiningBounds, MiningInfo, Seed, SeedFailure,
-    Storage, decode_blob, versions,
+    Storage, ThermalBounds, decode_blob, versions,
 };
 
 #[cfg(test)]
@@ -47,6 +47,7 @@ pub(crate) async fn load_initial<S: Storage>(
     storage: &mut S,
     defaults: &HashboardDefaults,
     info: &'static MiningInfo,
+    thermal_bounds: &ThermalBounds,
     seed: Option<&Seed>,
 ) -> Config {
     // The loaded record is scoped to the load and its upgrade, so the task
@@ -58,7 +59,7 @@ pub(crate) async fn load_initial<S: Storage>(
         let loaded = {
             let mut buffer = [0u8; LOAD_BUFFER_SIZE];
             match storage.load(CONFIG_KEY, &mut buffer).await {
-                Ok(Some(blob)) => decode_stored::<S::Error>(blob, defaults, info),
+                Ok(Some(blob)) => decode_stored::<S::Error>(blob, defaults, info, thermal_bounds),
                 Ok(None) => {
                     info!("config: no stored config, using defaults");
                     Some(Loaded::Live(Config::for_board(
@@ -95,7 +96,7 @@ pub(crate) async fn load_initial<S: Storage>(
             return base;
         };
         let from = if lost { Taken::default() } else { taken };
-        let Some((config, taken)) = seeded(&base, from, seed, info.bounds) else {
+        let Some((config, taken)) = seeded(&base, from, seed, info.bounds, thermal_bounds) else {
             return base;
         };
         // A lost record is replaced even by a seed that matches the
@@ -144,6 +145,7 @@ fn decode_stored<E>(
     blob: &[u8],
     defaults: &HashboardDefaults,
     info: &'static MiningInfo,
+    thermal_bounds: &ThermalBounds,
 ) -> Option<Loaded> {
     let mut loaded = decode_record::<E>(blob)?;
     let (Loaded::Live(config) | Loaded::Upgraded(config)) = &mut loaded;
@@ -177,19 +179,14 @@ fn decode_stored<E>(
     }
     // The target follows one kind, so a target of a kind the machine does
     // not read is replaced with the board's, as the thresholds are.
-    if config
-        .thermal
-        .dangerous
-        .temp(config.cooling.target.source)
-        .is_none()
-    {
+    if !thermal_bounds.reads(config.cooling.target.source) {
         warn!(
             "config: stored cooling target follows a reading kind the machine does not measure, using the default target"
         );
         crate::events::config_cooling_adjusted();
         config.cooling.target = defaults.cooling_target;
     }
-    if config.validate(info.bounds).is_err() {
+    if config.validate(info.bounds, thermal_bounds).is_err() {
         warn!("config: stored config failed validation, using defaults");
         crate::events::config_unusable();
         return None;
@@ -246,6 +243,7 @@ fn seeded(
     taken: Taken,
     seed: &Seed,
     bounds: &MiningBounds,
+    thermal_bounds: &ThermalBounds,
 ) -> Option<(Config, Taken)> {
     let mut config = base.clone();
     let mut now_taken = taken;
@@ -253,7 +251,7 @@ fn seeded(
     if now_taken == taken {
         return None;
     }
-    if config.validate(bounds).is_err() {
+    if config.validate(bounds, thermal_bounds).is_err() {
         warn!("config: the config with the seed is not valid, seed not used");
         crate::events::config_seed_failed(SeedFailure::Invalid);
         return None;

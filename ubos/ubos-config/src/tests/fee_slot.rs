@@ -20,7 +20,7 @@
 use super::*;
 use crate::Handle;
 use crate::fee::{FeePool, FeeSlot, FeeWorker, Fixed};
-use crate::tests_fixture::{BOUNDS, default_config};
+use crate::tests_fixture::{BOUNDS, THERMAL_BOUNDS, default_config};
 use core::fmt::Write as _;
 use embassy_futures::block_on;
 use rusty_fork::rusty_fork_test;
@@ -86,7 +86,7 @@ rusty_fork_test! {
         assert_eq!(view.pool.as_ref(), Some(&config.pool));
         assert_eq!(view.fee, Some(FEE.entry(&[])));
         assert_eq!(view.fee_permille, Some(FEE.permille));
-        assert_eq!(view.validate(&config, &BOUNDS), Ok(()));
+        assert_eq!(view.validate(&config, &BOUNDS, &THERMAL_BOUNDS), Ok(()));
     }
 }
 

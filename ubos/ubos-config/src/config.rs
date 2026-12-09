@@ -23,7 +23,7 @@
 use crate::{
     ApiConfig, Config, CoolingConfig, DEFAULT_POOL_HOST, DEFAULT_POOL_PORT, DEFAULT_POOL_USER,
     DefaultTuning, FanMode, HashboardDefaults, MinerConfig, MiningBounds, NetworkConfig, PoolEntry,
-    ThermalConfig, cooling, pool, thermal, versions,
+    ThermalBounds, ThermalConfig, cooling, pool, thermal, versions,
 };
 
 impl Config {
@@ -92,8 +92,8 @@ impl Config {
     ///
     /// Runs the pool, thermal, miner, api, and network
     /// sub-validators, bounds both cooling duties, and enforces the
-    /// cross-field rule that `cooling.target` names a kind of reading in
-    /// `thermal` and stays below its dangerous temperature.
+    /// cross-field rule that `cooling.target` names a kind of reading that
+    /// the machine measures and stays below its dangerous temperature.
     /// Stored blobs pass through serde and can carry out-of-range or
     /// non-finite floats in those fields; [`crate::load::load_initial`]
     /// calls this after [`crate::decode_blob`] so a corrupted blob falls
@@ -103,15 +103,19 @@ impl Config {
     /// # Errors
     ///
     /// The first failing rule, as an operator-readable string.
-    pub fn validate(&self, bounds: &MiningBounds) -> Result<(), &'static str> {
+    pub fn validate(
+        &self,
+        bounds: &MiningBounds,
+        thermal_bounds: &ThermalBounds,
+    ) -> Result<(), &'static str> {
         for (slot, entry) in self.pool.iter().enumerate() {
             entry.validate(slot)?;
         }
-        self.thermal.validate()?;
+        self.thermal.validate(thermal_bounds)?;
         self.miner.validate(bounds)?;
         self.api.validate()?;
         self.network.validate()?;
-        CoolingConfig::validate_target(self.cooling.target, self.thermal.dangerous)?;
+        CoolingConfig::validate_target(self.cooling.target, &self.thermal, thermal_bounds)?;
         CoolingConfig::validate_fixed_fan_pwm(self.cooling.fixed_fan_pwm)?;
         CoolingConfig::validate_min_fan_pwm(self.cooling.min_fan_pwm)?;
         Ok(())

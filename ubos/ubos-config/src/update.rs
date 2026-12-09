@@ -21,7 +21,7 @@
 
 use crate::{
     ApiConfig, Config, CoolingConfig, FanMode, MinerConfig, MiningBounds, NetworkConfig, PidTarget,
-    PoolEntry, ThermalConfig, pool,
+    PoolEntry, ThermalBounds, ThermalConfig, pool,
 };
 
 #[cfg(test)]
@@ -165,24 +165,30 @@ impl ConfigUpdate {
         }
     }
 
-    /// Validate the present fields against `bounds` and against `current`,
-    /// the config they merge into. An incoming `thermal` must name the
-    /// reading kinds of `current`, because they belong to the machine. The
-    /// cooling target must name a kind the machine reads and stay below its
-    /// dangerous temperature, checked whichever side the update carries,
-    /// against the incoming value where present.
+    /// Validate the present fields against `bounds`, against
+    /// `thermal_bounds` and against `current`, the config they merge into.
+    /// An incoming `thermal` must name the reading kinds of `current`,
+    /// because they belong to the machine. The cooling target must name a
+    /// kind the machine reads and stay below its dangerous temperature,
+    /// checked whichever side the update carries, against the incoming
+    /// value where present.
     ///
     /// # Errors
     ///
     /// The first failing rule, as an operator-readable string.
-    pub fn validate(&self, current: &Config, bounds: &MiningBounds) -> Result<(), &'static str> {
+    pub fn validate(
+        &self,
+        current: &Config,
+        bounds: &MiningBounds,
+        thermal_bounds: &ThermalBounds,
+    ) -> Result<(), &'static str> {
         if let Some(pool) = &self.pool {
             for (slot, entry) in pool.iter().enumerate() {
                 entry.validate(slot)?;
             }
         }
         if let Some(thermal) = &self.thermal {
-            thermal.validate()?;
+            thermal.validate(thermal_bounds)?;
             if !thermal.dangerous.same_kinds(&current.thermal.dangerous) {
                 return Err(
                     "thermal must set a dangerous temperature for each reading kind of the machine, and for no other kind",
@@ -215,14 +221,17 @@ impl ConfigUpdate {
         }
 
         if self.thermal.is_some() || cooling_target.is_some() {
-            let dangerous = self
-                .thermal
-                .as_ref()
-                .map_or(current.thermal.dangerous, |thermal| thermal.dangerous);
+            let thermal = self.thermal.as_ref().unwrap_or(&current.thermal);
 
             if let Some(target) = cooling_target {
-                CoolingConfig::validate_target(target, dangerous)?;
-            } else if CoolingConfig::validate_target(current.cooling.target, dangerous).is_err() {
+                CoolingConfig::validate_target(target, thermal, thermal_bounds)?;
+            } else if CoolingConfig::validate_target(
+                current.cooling.target,
+                thermal,
+                thermal_bounds,
+            )
+            .is_err()
+            {
                 return Err(
                     "current cooling.target.temp must remain less than the dangerous temperature of its kind",
                 );

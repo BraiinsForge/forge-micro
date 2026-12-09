@@ -178,6 +178,7 @@ fn board() -> Board {
                     storage,
                     &BOARD_DESCRIPTOR.defaults,
                     &MINING_INFO,
+                    &THERMAL_INFO,
                     None,
                     None,
                 )

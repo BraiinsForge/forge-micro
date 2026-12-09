@@ -148,6 +148,7 @@ ubos_config::config_task!(
     BoardConfigStorage,
     &config::BOARD.defaults,
     &config::MINING_INFO,
+    &config::THERMAL_INFO,
     FEE_SLOT
 );
 

@@ -70,11 +70,25 @@ impl TemperatureDescriptor {
 pub(crate) const DEFAULT_COOLDOWN_TEMP: Temperature = Temperature::from_celsius(45);
 
 impl ThermalConfig {
+    /// Checks the section against `bounds`, which name the kinds of
+    /// temperature that the machine reads.
+    ///
     /// # Errors
     ///
-    /// A field outside its accepted range, or a cooldown not below the
-    /// highest dangerous temperature.
-    pub fn validate(&self) -> Result<(), &'static str> {
+    /// A limit of a kind that the machine does not read, a field outside
+    /// its accepted range, or a cooldown not below the highest dangerous
+    /// temperature.
+    pub fn validate(&self, bounds: &ThermalBounds) -> Result<(), &'static str> {
+        if self.dangerous.hashboard.is_some() && !bounds.reads(Source::Hashboard) {
+            return Err(
+                "thermal.dangerous_hashboard_temp must be null on a machine that reads no hashboard temperature",
+            );
+        }
+        if self.dangerous.chip.is_some() && !bounds.reads(Source::Chip) {
+            return Err(
+                "thermal.dangerous_chip_temp must be null on a machine that reads no chip temperature",
+            );
+        }
         if let Some(hashboard) = self.dangerous.hashboard
             && !DANGEROUS_HASHBOARD_TEMP.contains(&hashboard)
         {
@@ -124,6 +138,17 @@ pub struct ThermalBounds {
     pub dangerous_chip_temp: Option<RangeInclusive<Temperature>>,
     /// Accepted range for `cooldown_temp`.
     pub cooldown_temp: RangeInclusive<Temperature>,
+}
+
+impl ThermalBounds {
+    /// Whether the machine reads a temperature of the kind `source`.
+    #[must_use]
+    pub const fn reads(&self, source: Source) -> bool {
+        match source {
+            Source::Hashboard => self.dangerous_hashboard_temp.is_some(),
+            Source::Chip => self.dangerous_chip_temp.is_some(),
+        }
+    }
 }
 
 /// Static bounds metadata for the thermal config section.

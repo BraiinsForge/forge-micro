@@ -41,7 +41,7 @@ use std::format;
 use embassy_time::MockDriver;
 use ubos_config::{
     Config, DefaultTuning, FileStorage, Handle as ConfigHandle, Message, MiningBounds, MiningInfo,
-    Runner as ConfigRunner, TunerInfo,
+    Runner as ConfigRunner, ThermalInfo, TunerInfo,
 };
 use ubos_core::index::HashboardIndex;
 use ubos_core::units::{FanPwm, FanRpm, Temperature};
@@ -126,6 +126,8 @@ static BOUNDS: MiningBounds =
 /// The mining metadata the config task runs on.
 static INFO: MiningInfo = BOARD.mining_info(&BOUNDS, DefaultTuning::Fixed);
 
+static THERMAL_INFO: ThermalInfo = BOARD.thermal_info();
+
 /// The config that the config task publishes over an empty store.
 pub(crate) fn default_config() -> Config {
     Config::for_board(&BOARD.defaults, DefaultTuning::Fixed)
@@ -143,6 +145,7 @@ pub(crate) fn run_config<'a>(
             FileStorage::new(dir),
             &BOARD.defaults,
             &INFO,
+            &THERMAL_INFO,
             None,
             None,
         )
