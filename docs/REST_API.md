@@ -145,7 +145,8 @@ bounds they carry) and are served at `/api/system/asic`,
 `/api/system/thermal`, and `/api/system/cooling`.
 Each board builds its `ThermalInfo` from its hashboard descriptor. A
 dangerous range in it is `null` for a kind of reading that the board
-does not measure.
+does not measure. The temperature sensors of the hashboard and the chip
+descriptor tell which kinds the board measures.
 `ConfigUpdate` (the `/api/config` GET response and POST body) uses
 serde's default snake_case naming so the wire shape matches the
 ubos-config field names; consumers of `/api/config` decode keys like
@@ -186,10 +187,36 @@ is `{"Power":{"input_power_mw":44000,"efficiency_mj_per_th":40000}}`.
 
 Each temperature is an integer in millicelsius, so `67000` is 67 °C.
 
+A dangerous limit of `thermal` that is `null` is off, and it does not
+stop mining. The operator turns a limit off with a `POST` of `null`,
+and turns it on again with a `POST` of a temperature. The firmware does
+not keep the temperature of a limit that is off. The firmware refuses a
+`thermal` in which both limits are `null`, so one limit stays on. It
+also refuses a temperature for a kind of reading that the board does
+not measure. `GET /api/system/thermal` tells which kinds the board
+measures: the dangerous range of each other kind is `null`.
+
+A firmware that reads an older config has no limit that is off. After
+an OTA downgrade that keeps the config, each limit is on. A limit that
+was off takes the factory value of the board. The downgrade lowers a
+hashboard limit above the chip limit to the chip limit. It then lowers
+a cooldown or a cooling target that is not below its limit. The older
+firmware refuses a config without these changes. A machine that ran
+above a limit that was off then stops, until the operator raises that
+limit. This is intended: such a firmware stops at every limit of a
+kind that the board measures.
+`docs/OTA.md` tells which downgrade keeps the config.
+
+`cooling.target.source` must name a kind of reading that the board
+measures. `cooling.target.temp` must be less than the dangerous limit
+of that kind, while that limit is on. The limit of the other kind does
+not bound it, and the two limits have no order between them.
+
 Nothing reads `thermal.cooldown_temp` yet: an overheat stop clears on
 an acknowledge alone, however far the board cools. The config keeps the
 value because the work that follows the limit switches needs it. The
-firmware holds it in its range and below the highest dangerous limit.
+firmware holds it in its range and below the highest dangerous limit
+that is on.
 
 A change of a pool `weight` takes effect when the config watch restarts
 the pool sessions. The metric `pool_work_shares{pool=...}` shows the
