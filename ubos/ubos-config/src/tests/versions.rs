@@ -29,12 +29,15 @@ use ubos_core::units::Temperature;
 
 use crate::network::HOSTNAME_MAX;
 use crate::storage::LOAD_BUFFER_SIZE;
-use crate::tests_fixture::{BOTH_THERMAL_BOUNDS, default_config};
+use crate::tests_fixture::{BOTH_THERMAL_BOUNDS, DEFAULTS, default_config};
 use crate::versions::{
     MIN_SCHEMA_PREFIX_LEN, SchemaPrefix, Step, VERSIONS, Version, Versioned, downgrade_version,
     older_version,
 };
-use crate::{ApiConfig, Config, NetworkConfig, StagedConfig, decode_blob};
+use crate::{
+    ApiConfig, Config, HashboardDefaults, NetworkConfig, Source, StagedConfig,
+    TemperatureDescriptor, decode_blob,
+};
 
 /// Version 1 of the synthetic chain: the API login alone.
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
@@ -60,14 +63,14 @@ impl Versioned for V2 {
 impl Step for V1 {
     type Next = V2;
 
-    fn up(self) -> V2 {
+    fn up(self, _defaults: &HashboardDefaults) -> V2 {
         V2 {
             api: self.api,
             hostname: heapless::String::new(),
         }
     }
 
-    fn down(next: &V2) -> Self {
+    fn down(next: &V2, _defaults: &HashboardDefaults) -> Self {
         Self {
             api: next.api.clone(),
         }
@@ -77,7 +80,7 @@ impl Step for V1 {
 impl Step for V2 {
     type Next = Config;
 
-    fn up(self) -> Config {
+    fn up(self, _defaults: &HashboardDefaults) -> Config {
         Config {
             api: self.api,
             network: NetworkConfig {
@@ -88,7 +91,7 @@ impl Step for V2 {
         }
     }
 
-    fn down(next: &Config) -> Self {
+    fn down(next: &Config, _defaults: &HashboardDefaults) -> Self {
         Self {
             api: next.api.clone(),
             hostname: next.network.hostname.clone(),
@@ -225,12 +228,12 @@ fn oldest_record_upgrades_to_the_live_config() {
         api: login,
         ..default_config()
     };
-    assert_eq!((CHAIN[0].upgrade)(payload), Some(expected));
+    assert_eq!((CHAIN[0].upgrade)(payload, &DEFAULTS), Some(expected));
 }
 
 #[test]
 fn damaged_payload_does_not_upgrade() {
-    assert_eq!((CHAIN[1].upgrade)(&[0xFF]), None);
+    assert_eq!((CHAIN[1].upgrade)(&[0xFF], &DEFAULTS), None);
 }
 
 // The live config goes down both steps to a record of version 1, framed
@@ -239,7 +242,8 @@ fn damaged_payload_does_not_upgrade() {
 fn live_config_downgrades_to_the_oldest_record() {
     let config = edited();
     let mut buffer = [0u8; LOAD_BUFFER_SIZE];
-    let length = (CHAIN[0].downgrade)(&config, &mut buffer).expect("BUG: the record fits");
+    let length =
+        (CHAIN[0].downgrade)(&config, &DEFAULTS, &mut buffer).expect("BUG: the record fits");
     let (hash, payload) = buffer[..length]
         .split_first_chunk::<8>()
         .expect("BUG: the record has a hash");
@@ -255,20 +259,28 @@ fn down_then_up_keeps_what_the_version_holds() {
     let config = edited();
     let mut buffer = [0u8; LOAD_BUFFER_SIZE];
 
-    let length = (CHAIN[1].downgrade)(&config, &mut buffer).expect("BUG: the record fits");
+    let length =
+        (CHAIN[1].downgrade)(&config, &DEFAULTS, &mut buffer).expect("BUG: the record fits");
     let expected = Config {
         api: config.api.clone(),
         network: config.network.clone(),
         ..default_config()
     };
-    assert_eq!((CHAIN[1].upgrade)(&buffer[8..length]), Some(expected));
+    assert_eq!(
+        (CHAIN[1].upgrade)(&buffer[8..length], &DEFAULTS),
+        Some(expected)
+    );
 
-    let length = (CHAIN[0].downgrade)(&config, &mut buffer).expect("BUG: the record fits");
+    let length =
+        (CHAIN[0].downgrade)(&config, &DEFAULTS, &mut buffer).expect("BUG: the record fits");
     let expected = Config {
         api: config.api,
         ..default_config()
     };
-    assert_eq!((CHAIN[0].upgrade)(&buffer[8..length]), Some(expected));
+    assert_eq!(
+        (CHAIN[0].upgrade)(&buffer[8..length], &DEFAULTS),
+        Some(expected)
+    );
 }
 
 /// A record of version 1: the BMM101 factory defaults.
@@ -428,7 +440,7 @@ fn fixture_config() -> Config {
 fn version_1_record_upgrades_to_the_live_config() {
     assert_eq!(VERSIONS[0].hash, VERSION_1_RECORD[..8]);
     assert_eq!(
-        (VERSIONS[0].upgrade)(&VERSION_1_RECORD[8..]),
+        (VERSIONS[0].upgrade)(&VERSION_1_RECORD[8..], &DEFAULTS),
         Some(fixture_config())
     );
 }
@@ -437,7 +449,10 @@ fn version_1_record_upgrades_to_the_live_config() {
 #[test]
 fn version_1_record_of_5000_ms_upgrades_without_an_interval() {
     let record = version_1_record_at_5000_ms();
-    assert_eq!((VERSIONS[0].upgrade)(&record[8..]), Some(fixture_config()));
+    assert_eq!(
+        (VERSIONS[0].upgrade)(&record[8..], &DEFAULTS),
+        Some(fixture_config())
+    );
 }
 
 // The record of version 2 upgrades to the live config, so an edit to
@@ -446,7 +461,7 @@ fn version_1_record_of_5000_ms_upgrades_without_an_interval() {
 fn version_2_record_upgrades_to_the_live_config() {
     assert_eq!(VERSIONS[1].hash, VERSION_2_RECORD[..8]);
     assert_eq!(
-        (VERSIONS[1].upgrade)(&VERSION_2_RECORD[8..]),
+        (VERSIONS[1].upgrade)(&VERSION_2_RECORD[8..], &DEFAULTS),
         Some(fixture_config())
     );
 }
@@ -457,7 +472,10 @@ fn version_2_record_upgrades_with_its_cooldown_and_without_its_gain() {
     let record = version_2_record_with_other_values();
     let mut expected = fixture_config();
     expected.thermal.cooldown_temp = Temperature::from_celsius(50);
-    assert_eq!((VERSIONS[1].upgrade)(&record[8..]), Some(expected));
+    assert_eq!(
+        (VERSIONS[1].upgrade)(&record[8..], &DEFAULTS),
+        Some(expected)
+    );
 }
 
 // The record of version 3 loads as the live config, so an edit to the
@@ -477,9 +495,54 @@ fn version_3_record_loads_as_the_live_config() {
 fn live_config_converts_down_to_version_2_and_up_again() {
     let config = fixture_config();
     let mut buffer = [0u8; LOAD_BUFFER_SIZE];
-    let length = (VERSIONS[1].downgrade)(&config, &mut buffer).expect("BUG: the record fits");
+    let length =
+        (VERSIONS[1].downgrade)(&config, &DEFAULTS, &mut buffer).expect("BUG: the record fits");
     assert_eq!(buffer[..length], *VERSION_2_RECORD);
-    assert_eq!((VERSIONS[1].upgrade)(&buffer[8..length]), Some(config));
+    assert_eq!(
+        (VERSIONS[1].upgrade)(&buffer[8..length], &DEFAULTS),
+        Some(config)
+    );
+}
+
+/// The defaults of a board that reads both kinds of temperature.
+const BOTH_KINDS: HashboardDefaults = HashboardDefaults {
+    dangerous: TemperatureDescriptor {
+        chip: Some(Temperature::from_celsius(70)),
+        hashboard: Some(Temperature::from_celsius(75)),
+    },
+    ..DEFAULTS
+};
+
+// Version 2 reads an absent limit as a kind that the machine does not
+// read, so a limit that is off goes down as the limit of the board.
+#[test]
+fn a_limit_that_is_off_goes_down_as_the_limit_of_the_board() {
+    let mut config = default_config();
+    config.thermal.dangerous = TemperatureDescriptor {
+        chip: Some(Temperature::from_celsius(100)),
+        hashboard: None,
+    };
+    let mut buffer = [0u8; LOAD_BUFFER_SIZE];
+    let length =
+        (VERSIONS[1].downgrade)(&config, &BOTH_KINDS, &mut buffer).expect("BUG: the record fits");
+    let mut expected = config.clone();
+    expected.thermal.dangerous.hashboard = BOTH_KINDS.dangerous.hashboard;
+    assert_eq!(
+        (VERSIONS[1].upgrade)(&buffer[8..length], &DEFAULTS),
+        Some(expected)
+    );
+}
+
+// Version 2 has no limit that is off, so a limit that its record lacks
+// for a kind that the board now reads comes up as the limit of the board.
+#[test]
+fn version_2_record_without_a_limit_upgrades_with_the_limit_of_the_board() {
+    let mut expected = fixture_config();
+    expected.thermal.dangerous.chip = BOTH_KINDS.dangerous.chip;
+    assert_eq!(
+        (VERSIONS[1].upgrade)(&VERSION_2_RECORD[8..], &BOTH_KINDS),
+        Some(expected)
+    );
 }
 
 // Version 2 refuses a hashboard limit above the chip limit, so the
@@ -490,10 +553,14 @@ fn a_hashboard_limit_above_the_chip_limit_goes_down_at_the_chip_limit() {
     config.thermal.dangerous.chip = Some(Temperature::from_celsius(90));
     config.thermal.dangerous.hashboard = Some(Temperature::from_celsius(100));
     let mut buffer = [0u8; LOAD_BUFFER_SIZE];
-    let length = (VERSIONS[1].downgrade)(&config, &mut buffer).expect("BUG: the record fits");
+    let length =
+        (VERSIONS[1].downgrade)(&config, &DEFAULTS, &mut buffer).expect("BUG: the record fits");
     let mut expected = config.clone();
     expected.thermal.dangerous.hashboard = Some(Temperature::from_celsius(90));
-    assert_eq!((VERSIONS[1].upgrade)(&buffer[8..length]), Some(expected));
+    assert_eq!(
+        (VERSIONS[1].upgrade)(&buffer[8..length], &DEFAULTS),
+        Some(expected)
+    );
 }
 
 // Version 2 refuses a cooldown that is not below its highest limit, so
@@ -508,11 +575,38 @@ fn a_cooldown_above_the_lowered_limits_goes_down_below_them() {
     config.cooling.target.temp = Temperature::from_celsius(50);
     assert_eq!(config.thermal.validate(&BOTH_THERMAL_BOUNDS), Ok(()));
     let mut buffer = [0u8; LOAD_BUFFER_SIZE];
-    let length = (VERSIONS[1].downgrade)(&config, &mut buffer).expect("BUG: the record fits");
+    let length =
+        (VERSIONS[1].downgrade)(&config, &DEFAULTS, &mut buffer).expect("BUG: the record fits");
     let mut expected = config.clone();
     expected.thermal.dangerous.hashboard = Some(Temperature::from_celsius(60));
     expected.thermal.cooldown_temp = Temperature::from_celsius(59);
-    assert_eq!((VERSIONS[1].upgrade)(&buffer[8..length]), Some(expected));
+    assert_eq!(
+        (VERSIONS[1].upgrade)(&buffer[8..length], &DEFAULTS),
+        Some(expected)
+    );
+}
+
+// Version 2 refuses a setpoint that is not below the limit of its kind,
+// which the live config accepts while that limit is off. The hashboard
+// limit goes down with it, to the chip limit of the board.
+#[test]
+fn a_setpoint_above_a_limit_that_is_off_goes_down_below_the_limit() {
+    let mut config = default_config();
+    config.cooling.target.source = Source::Chip;
+    config.cooling.target.temp = Temperature::from_celsius(75);
+    let mut buffer = [0u8; LOAD_BUFFER_SIZE];
+    let length =
+        (VERSIONS[1].downgrade)(&config, &BOTH_KINDS, &mut buffer).expect("BUG: the record fits");
+    let mut expected = config.clone();
+    expected.thermal.dangerous = TemperatureDescriptor {
+        chip: Some(Temperature::from_celsius(70)),
+        hashboard: Some(Temperature::from_celsius(70)),
+    };
+    expected.cooling.target.temp = Temperature::from_celsius(69);
+    assert_eq!(
+        (VERSIONS[1].upgrade)(&buffer[8..length], &DEFAULTS),
+        Some(expected)
+    );
 }
 
 // A record that the live config goes down to holds 1000 ms, and it
@@ -521,7 +615,11 @@ fn a_cooldown_above_the_lowered_limits_goes_down_below_them() {
 fn live_config_converts_down_to_1000_ms_and_up_again() {
     let config = fixture_config();
     let mut buffer = [0u8; LOAD_BUFFER_SIZE];
-    let length = (VERSIONS[0].downgrade)(&config, &mut buffer).expect("BUG: the record fits");
+    let length =
+        (VERSIONS[0].downgrade)(&config, &DEFAULTS, &mut buffer).expect("BUG: the record fits");
     assert_eq!(buffer[..length], *VERSION_1_RECORD);
-    assert_eq!((VERSIONS[0].upgrade)(&buffer[8..length]), Some(config));
+    assert_eq!(
+        (VERSIONS[0].upgrade)(&buffer[8..length], &DEFAULTS),
+        Some(config)
+    );
 }

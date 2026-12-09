@@ -38,7 +38,8 @@ use super::load_initial;
 use crate::storage::LOAD_BUFFER_SIZE;
 use crate::storage::{SEED_KEY, encode_record};
 use crate::tests_fixture::{
-    BOUNDS, DEFAULTS, FIXED_ONLY_BOUNDS, INFO, THERMAL_BOUNDS, default_config, info,
+    BOTH_THERMAL_BOUNDS, BOUNDS, DEFAULTS, FIXED_ONLY_BOUNDS, INFO, THERMAL_BOUNDS, default_config,
+    info,
 };
 use crate::tests_memory::{Fault, Memory};
 use crate::{
@@ -288,21 +289,47 @@ fn stored_tuning_of_an_unoffered_tuner_takes_the_default_tuning() {
     assert_eq!(boot(&mut storage, &FIXED_ONLY_INFO, None), expected);
 }
 
-// Stored dangerous temperatures that name other reading kinds than the
-// machine take the machine's own, and the rest of the stored config
+// Stored dangerous temperatures that name a reading kind the machine does
+// not measure take the machine's own, and the rest of the stored config
 // survives.
 #[test]
-fn stored_thresholds_of_other_kinds_take_the_machine_ones() {
+fn stored_thresholds_of_an_unread_kind_take_the_machine_ones() {
     let mut saved = operator();
     saved.thermal.dangerous = TemperatureDescriptor {
         chip: Some(Temperature::from_celsius(110)),
         hashboard: Some(Temperature::from_celsius(80)),
     };
+    saved.thermal.cooldown_temp = Temperature::from_celsius(50);
+    assert_ne!(
+        saved.thermal.cooldown_temp,
+        defaults().thermal.cooldown_temp
+    );
     let mut storage = store_with(&saved);
 
     let mut expected = saved;
     expected.thermal.dangerous = DEFAULTS.dangerous;
     assert_eq!(boot(&mut storage, &INFO, None), expected);
+}
+
+// A stored limit that is absent for a kind that the machine reads is a
+// limit that the operator turned off, so it stays off.
+#[test]
+fn stored_limit_that_is_off_stays_off() {
+    let mut saved = operator();
+    saved.thermal.dangerous = TemperatureDescriptor {
+        chip: Some(Temperature::from_celsius(110)),
+        hashboard: None,
+    };
+    let mut storage = store_with(&saved);
+
+    let booted = block_on(load_initial(
+        &mut storage,
+        &DEFAULTS,
+        &INFO,
+        &BOTH_THERMAL_BOUNDS,
+        None,
+    ));
+    assert_eq!(booted, saved);
 }
 
 // A stored cooling target that follows a reading kind the machine does

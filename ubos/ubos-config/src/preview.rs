@@ -214,7 +214,7 @@ impl<S: Storage> Context<'_, S> {
     /// handler, and drop every later command, so no write replaces that
     /// record before the handler reboots the board.
     async fn downgrade(&mut self, staged: StagedConfig) -> ! {
-        store_downgraded(&self.committed, staged, &mut self.storage).await;
+        store_downgraded(&self.committed, self.defaults, staged, &mut self.storage).await;
         self.runner.downgrade_done();
         // One event stands for every dropped change, so a client that keeps
         // posting cannot push the update events out of the ring.

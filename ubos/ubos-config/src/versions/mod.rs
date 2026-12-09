@@ -90,8 +90,8 @@
 
 use serde::{Serialize, de::DeserializeOwned};
 
-use crate::Config;
 use crate::storage::encode_record;
+use crate::{Config, HashboardDefaults};
 
 pub(crate) mod v1;
 pub(crate) mod v2;
@@ -131,11 +131,14 @@ pub(crate) trait Step: Versioned {
     /// The schema of the next version.
     type Next: Live;
 
-    /// This config in the schema after it.
-    fn up(self) -> Self::Next;
+    /// This config in the schema after it. `defaults` gives the values of
+    /// the board for what the next schema needs and this one lacks.
+    fn up(self, defaults: &HashboardDefaults) -> Self::Next;
 
     /// `next` in this schema, without the fields this schema lacks.
-    fn down(next: &Self::Next) -> Self;
+    /// `defaults` gives the values of the board for what this schema
+    /// needs and `next` lacks.
+    fn down(next: &Self::Next, defaults: &HashboardDefaults) -> Self;
 }
 
 /// A schema that converts to and from the live config.
@@ -143,30 +146,30 @@ pub(crate) trait Step: Versioned {
 /// The live [`Config`] converts as itself, and every [`Step`] through
 /// the steps after it, so no code spells a chain of steps.
 pub(crate) trait Live: Sized {
-    /// This config as the live config.
-    fn into_live(self) -> Config;
+    /// This config as the live config, as [`Step::up`] gives it.
+    fn into_live(self, defaults: &HashboardDefaults) -> Config;
 
-    /// `live` in this schema.
-    fn from_live(live: &Config) -> Self;
+    /// `live` in this schema, as [`Step::down`] gives it.
+    fn from_live(live: &Config, defaults: &HashboardDefaults) -> Self;
 }
 
 impl Live for Config {
-    fn into_live(self) -> Config {
+    fn into_live(self, _defaults: &HashboardDefaults) -> Config {
         self
     }
 
-    fn from_live(live: &Config) -> Self {
+    fn from_live(live: &Config, _defaults: &HashboardDefaults) -> Self {
         live.clone()
     }
 }
 
 impl<T: Step> Live for T {
-    fn into_live(self) -> Config {
-        self.up().into_live()
+    fn into_live(self, defaults: &HashboardDefaults) -> Config {
+        self.up(defaults).into_live(defaults)
     }
 
-    fn from_live(live: &Config) -> Self {
-        T::down(&T::Next::from_live(live))
+    fn from_live(live: &Config, defaults: &HashboardDefaults) -> Self {
+        T::down(&T::Next::from_live(live, defaults), defaults)
     }
 }
 
@@ -178,12 +181,13 @@ pub(crate) struct Version {
     /// The schema hash in front of a record of the version.
     pub(crate) hash: [u8; 8],
     /// The live config in a payload, a record of this version without
-    /// its hash, or `None` when the payload does not decode.
-    pub(crate) upgrade: fn(&[u8]) -> Option<Config>,
+    /// its hash, or `None` when the payload does not decode. The defaults
+    /// are those of the board, for [`Step::up`].
+    pub(crate) upgrade: fn(&[u8], &HashboardDefaults) -> Option<Config>,
     /// Encode the live config as a record of this version into the
     /// buffer, and return the record length, or `None` when it does not
-    /// fit.
-    pub(crate) downgrade: fn(&Config, &mut [u8]) -> Option<usize>,
+    /// fit. The defaults are those of the board, for [`Step::down`].
+    pub(crate) downgrade: fn(&Config, &HashboardDefaults, &mut [u8]) -> Option<usize>,
 }
 
 impl Version {
@@ -199,13 +203,19 @@ impl Version {
 }
 
 /// The payload of a `T` record converted to the live config.
-fn upgrade<T: Versioned + Live>(payload: &[u8]) -> Option<Config> {
-    postcard::from_bytes::<T>(payload).ok().map(Live::into_live)
+fn upgrade<T: Versioned + Live>(payload: &[u8], defaults: &HashboardDefaults) -> Option<Config> {
+    postcard::from_bytes::<T>(payload)
+        .ok()
+        .map(|config| config.into_live(defaults))
 }
 
 /// The live config encoded as a `T` record.
-fn downgrade<T: Versioned + Live>(config: &Config, buffer: &mut [u8]) -> Option<usize> {
-    encode_record(T::HASH, &T::from_live(config), buffer).ok()
+fn downgrade<T: Versioned + Live>(
+    config: &Config,
+    defaults: &HashboardDefaults,
+    buffer: &mut [u8],
+) -> Option<usize> {
+    encode_record(T::HASH, &T::from_live(config, defaults), buffer).ok()
 }
 
 /// The version older than the newest of `versions`, oldest first, whose

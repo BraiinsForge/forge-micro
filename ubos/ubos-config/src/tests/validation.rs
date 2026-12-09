@@ -365,6 +365,32 @@ fn thermal_limit_of_a_kind_that_the_machine_does_not_read_rejected() {
     );
 }
 
+// A limit that is absent for a kind that the machine reads is off.
+#[test]
+fn thermal_with_one_limit_off_passes() {
+    let mut current = default_config();
+    current.thermal.dangerous = both_kinds();
+    for dangerous in [
+        TemperatureDescriptor {
+            chip: None,
+            ..both_kinds()
+        },
+        TemperatureDescriptor {
+            hashboard: None,
+            ..both_kinds()
+        },
+    ] {
+        let mut update = empty_update();
+        let mut thermal = valid_thermal();
+        thermal.dangerous = dangerous;
+        update.thermal = Some(thermal);
+        assert_eq!(
+            update.validate(&current, &BOUNDS, &BOTH_THERMAL_BOUNDS),
+            Ok(())
+        );
+    }
+}
+
 // Each limit judges its own readings, so the two have no order.
 #[test]
 fn thermal_hashboard_above_chip_passes() {
@@ -425,8 +451,8 @@ fn thermal_json_carries_a_missing_kind_as_null() {
 
 #[test]
 fn thermal_json_with_the_removed_sample_interval_decodes_without_it() {
-    let with = r#"{"thermal":{"sample_interval_ms":5000,"dangerous_hashboard_temp":90000,"cooldown_temp":45000}}"#;
-    let without = r#"{"thermal":{"dangerous_hashboard_temp":90000,"cooldown_temp":45000}}"#;
+    let with = r#"{"thermal":{"sample_interval_ms":5000,"dangerous_hashboard_temp":90000,"dangerous_chip_temp":null,"cooldown_temp":45000}}"#;
+    let without = r#"{"thermal":{"dangerous_hashboard_temp":90000,"dangerous_chip_temp":null,"cooldown_temp":45000}}"#;
     let (with, _) =
         serde_json_core::de::from_str::<ConfigUpdate>(with).expect("deserialize succeeds");
     let (without, _) =
@@ -438,6 +464,13 @@ fn thermal_json_with_the_removed_sample_interval_decodes_without_it() {
 #[test]
 fn thermal_json_without_a_dangerous_temperature_rejected() {
     let json = r#"{"thermal":{"cooldown_temp":45000}}"#;
+    assert!(serde_json_core::de::from_str::<ConfigUpdate>(json).is_err());
+}
+
+// A missing key is no `null`, so it turns no limit off.
+#[test]
+fn thermal_json_without_the_key_of_one_limit_rejected() {
+    let json = r#"{"thermal":{"dangerous_hashboard_temp":90000,"cooldown_temp":45000}}"#;
     assert!(serde_json_core::de::from_str::<ConfigUpdate>(json).is_err());
 }
 
@@ -797,9 +830,7 @@ fn thermal_only_update_rejected_when_current_target_above_new_dangerous() {
     update.thermal = Some(thermal);
     assert_eq!(
         update.validate(&current, &BOUNDS, &THERMAL_BOUNDS),
-        Err(
-            "current cooling.target.temp must remain less than the dangerous temperature of its kind"
-        )
+        Err("cooling.target.temp must be less than the dangerous temperature of its kind")
     );
 }
 
@@ -997,28 +1028,12 @@ fn chip_target(temp: Temperature) -> CoolingUpdate {
     }
 }
 
-// On a machine that reads both kinds, a chip target is held below the
-// chip threshold and not the hashboard one, so 80 °C passes under a
-// 75 °C hashboard stop.
-#[test]
-fn cooling_chip_target_above_the_hashboard_threshold_passes() {
-    let mut current = default_config();
-    current.thermal.dangerous = both_kinds();
-    let mut update = empty_update();
-    update.cooling = Some(chip_target(Temperature::from_celsius(80)));
-    assert!(
-        update
-            .validate(&current, &BOUNDS, &BOTH_THERMAL_BOUNDS)
-            .is_ok()
-    );
-}
-
 #[test]
 fn cooling_chip_target_at_the_chip_threshold_rejected() {
     let mut current = default_config();
     current.thermal.dangerous = TemperatureDescriptor {
         chip: Some(Temperature::from_celsius(80)),
-        hashboard: Some(Temperature::from_celsius(75)),
+        hashboard: Some(Temperature::from_celsius(90)),
     };
     let mut update = empty_update();
     update.cooling = Some(chip_target(Temperature::from_celsius(80)));
@@ -1265,6 +1280,60 @@ fn network_hostname_valid_passes() {
         .push_str("miner-01")
         .expect("BUG: hostname fits");
     assert!(network.validate().is_ok());
+}
+
+// On a machine that reads both kinds, a chip target is held below the
+// chip limit and not the hashboard one, so 80 °C passes under a 75 °C
+// hashboard stop.
+#[test]
+fn cooling_chip_target_above_the_hashboard_limit_passes() {
+    let mut current = default_config();
+    current.thermal.dangerous = TemperatureDescriptor {
+        chip: Some(Temperature::from_celsius(100)),
+        hashboard: Some(Temperature::from_celsius(75)),
+    };
+    let mut update = empty_update();
+    update.cooling = Some(chip_target(Temperature::from_celsius(80)));
+    assert_eq!(
+        update.validate(&current, &BOUNDS, &BOTH_THERMAL_BOUNDS),
+        Ok(())
+    );
+}
+
+// A limit that is off does not bound the setpoint of its own kind.
+#[test]
+fn cooling_chip_target_passes_at_any_setpoint_while_the_chip_limit_is_off() {
+    let mut current = default_config();
+    current.thermal.dangerous = TemperatureDescriptor {
+        chip: None,
+        hashboard: Some(Temperature::from_celsius(90)),
+    };
+    let mut update = empty_update();
+    update.cooling = Some(chip_target(Temperature::from_celsius(85)));
+    assert_eq!(
+        update.validate(&current, &BOUNDS, &BOTH_THERMAL_BOUNDS),
+        Ok(())
+    );
+}
+
+// An update of thermal alone is checked against the live target.
+#[test]
+fn thermal_only_update_that_turns_on_a_limit_at_the_live_target_rejected() {
+    let mut current = default_config();
+    current.thermal.dangerous = TemperatureDescriptor {
+        chip: None,
+        hashboard: Some(Temperature::from_celsius(90)),
+    };
+    current.cooling.target.source = Source::Chip;
+    current.cooling.target.temp = Temperature::from_celsius(80);
+    let mut thermal = current.thermal.clone();
+    thermal.dangerous.chip = Some(Temperature::from_celsius(80));
+    let mut update = empty_update();
+    update.thermal = Some(thermal);
+    assert_eq!(
+        update.validate(&current, &BOUNDS, &BOTH_THERMAL_BOUNDS),
+        Err("cooling.target.temp must be less than the dangerous temperature of its kind")
+    );
 }
 
 // --- Config::validate ---

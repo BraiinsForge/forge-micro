@@ -24,6 +24,7 @@ use super::super::{Step, Versioned, schema_hash, v1};
 use super::{
     ApiConfig, CoolingConfig, MAX_POOLS, MinerConfig, NetworkConfig, PoolEntry, ThermalConfig,
 };
+use crate::HashboardDefaults;
 
 #[derive(
     Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, postcard_schema::Schema,
@@ -57,7 +58,7 @@ impl Step for v1::Config {
     type Next = Config;
 
     /// A stored interval other than 1 s is dropped, and thermal runs at 1 s.
-    fn up(self) -> Config {
+    fn up(self, _defaults: &HashboardDefaults) -> Config {
         let v1::Config {
             pool,
             thermal,
@@ -79,7 +80,7 @@ impl Step for v1::Config {
         }
     }
 
-    fn down(next: &Config) -> Self {
+    fn down(next: &Config, _defaults: &HashboardDefaults) -> Self {
         let Config {
             pool,
             thermal,

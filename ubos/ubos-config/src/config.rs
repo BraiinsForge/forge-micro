@@ -23,7 +23,7 @@
 use crate::{
     ApiConfig, Config, CoolingConfig, DEFAULT_POOL_HOST, DEFAULT_POOL_PORT, DEFAULT_POOL_USER,
     DefaultTuning, FanMode, HashboardDefaults, MinerConfig, MiningBounds, NetworkConfig, PoolEntry,
-    ThermalBounds, ThermalConfig, cooling, pool, thermal, versions,
+    ThermalBounds, ThermalConfig, cooling, pool, versions,
 };
 
 impl Config {
@@ -56,15 +56,12 @@ impl Config {
             .expect("BUG: single default pool entry exceeds Config::pool capacity");
         Self {
             pool,
-            thermal: ThermalConfig {
-                // The stop thresholds come from the board rather than from
-                // a single hardcoded default, so a board comes up with a
-                // threshold for each kind of reading it measures: its chip
-                // family's junction ceiling, the temperature its hashboard
-                // may reach, or both.
-                dangerous: defaults.dangerous,
-                cooldown_temp: thermal::DEFAULT_COOLDOWN_TEMP,
-            },
+            // The stop thresholds come from the board rather than from a
+            // single hardcoded default, so a board comes up with a
+            // threshold for each kind of reading it measures: its chip
+            // family's junction ceiling, the temperature its hashboard
+            // may reach, or both.
+            thermal: ThermalConfig::for_board(defaults),
             cooling: CoolingConfig {
                 // A fixed duty is an operator choice, never a default.
                 mode: FanMode::Auto,
@@ -93,7 +90,8 @@ impl Config {
     /// Runs the pool, thermal, miner, api, and network
     /// sub-validators, bounds both cooling duties, and enforces the
     /// cross-field rule that `cooling.target` names a kind of reading that
-    /// the machine measures and stays below its dangerous temperature.
+    /// the machine measures and stays below its dangerous temperature
+    /// while that limit is on.
     /// Stored blobs pass through serde and can carry out-of-range or
     /// non-finite floats in those fields; [`crate::load::load_initial`]
     /// calls this after [`crate::decode_blob`] so a corrupted blob falls

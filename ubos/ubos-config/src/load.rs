@@ -27,7 +27,7 @@ use crate::seed::Taken;
 use crate::storage::{LOAD_BUFFER_SIZE, SEED_KEY, TAKEN_BUFFER_SIZE};
 use crate::{
     CONFIG_KEY, Config, HashboardDefaults, LoadError, MiningBounds, MiningInfo, Seed, SeedFailure,
-    Storage, ThermalBounds, decode_blob, versions,
+    Source, Storage, ThermalBounds, ThermalConfig, decode_blob, versions,
 };
 
 #[cfg(test)]
@@ -147,7 +147,7 @@ fn decode_stored<E>(
     info: &'static MiningInfo,
     thermal_bounds: &ThermalBounds,
 ) -> Option<Loaded> {
-    let mut loaded = decode_record::<E>(blob)?;
+    let mut loaded = decode_record::<E>(blob, defaults)?;
     let (Loaded::Live(config) | Loaded::Upgraded(config)) = &mut loaded;
     // Firmware updates narrow the tuners and ranges a stored tuning
     // passed. Only the tuning is replaced then, so the operator keeps
@@ -169,13 +169,18 @@ fn decode_stored<E>(
     // A firmware update can change the kinds of reading a machine
     // measures, and a threshold is kept only for a kind the machine reads.
     // Only the thresholds are replaced then, as the tuning is.
-    let dangerous = defaults.dangerous;
-    if !config.thermal.dangerous.same_kinds(&dangerous) {
+    let dangerous = config.thermal.dangerous;
+    if (dangerous.chip.is_some() && !thermal_bounds.reads(Source::Chip))
+        || (dangerous.hashboard.is_some() && !thermal_bounds.reads(Source::Hashboard))
+    {
         warn!(
-            "config: stored dangerous temperatures name other reading kinds than the machine, using the default ones"
+            "config: stored dangerous temperatures name a reading kind the machine does not measure, using the default ones"
         );
         crate::events::config_thermal_adjusted();
-        config.thermal.dangerous = dangerous;
+        config.thermal = ThermalConfig {
+            cooldown_temp: config.thermal.cooldown_temp,
+            ..ThermalConfig::for_board(defaults)
+        };
     }
     // The target follows one kind, so a target of a kind the machine does
     // not read is replaced with the board's, as the thresholds are.
@@ -198,7 +203,7 @@ fn decode_stored<E>(
 /// The live config in a stored record, or `None` after a logged reason
 /// when it does not decode: decoded directly when the record is in this
 /// build's schema, and upgraded when an older version wrote it.
-fn decode_record<E>(blob: &[u8]) -> Option<Loaded> {
+fn decode_record<E>(blob: &[u8], defaults: &HashboardDefaults) -> Option<Loaded> {
     let error = match decode_blob::<E>(blob) {
         Ok(config) => return Some(Loaded::Live(config)),
         Err(error) => error,
@@ -206,7 +211,7 @@ fn decode_record<E>(blob: &[u8]) -> Option<Loaded> {
     if let LoadError::SchemaMismatch { stored, .. } = error
         && let Some(version) = versions::older_version(stored, versions::VERSIONS)
     {
-        return upgrade_record(version, &blob[stored.len()..]).map(Loaded::Upgraded);
+        return upgrade_record(version, &blob[stored.len()..], defaults).map(Loaded::Upgraded);
     }
     log_decode_error(&error);
     None
@@ -217,8 +222,12 @@ fn decode_record<E>(blob: &[u8]) -> Option<Loaded> {
 ///
 /// The upgrade decodes and converts without an await, so the task never
 /// holds the old and the new config across a suspend point.
-fn upgrade_record(version: &versions::Version, payload: &[u8]) -> Option<Config> {
-    let Some(config) = (version.upgrade)(payload) else {
+fn upgrade_record(
+    version: &versions::Version,
+    payload: &[u8],
+    defaults: &HashboardDefaults,
+) -> Option<Config> {
+    let Some(config) = (version.upgrade)(payload, defaults) else {
         warn!(
             "config: the record of version {} does not decode, using defaults",
             version.number

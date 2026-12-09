@@ -17,18 +17,20 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! Version 3 of the config schema, which drops the values of the PID
-//! that nothing reads: the gains and the smoothers. The fan floor, which
-//! is all that the PID section then holds, moves up into the cooling
-//! section.
+//! Version 3 of the config schema, which reads an absent dangerous limit
+//! as a limit that is off, and drops the values of the PID that nothing
+//! reads: the gains and the smoothers. The fan floor, which is all that
+//! the PID section then holds, moves up into the cooling section.
 
 mod config;
 mod cooling;
+mod thermal;
 
 pub use super::v2::{
     ApiConfig, DNS_SERVERS, FanMode, FrequencyVoltageTarget, HOSTNAME_MAX, MAX_POOLS, MinerConfig,
     NAME_CAPACITY, NetworkConfig, NetworkMode, PidTarget, PoolEntry, PowerTarget, ProtocolKind,
-    Source, Statistic, TemperatureDescriptor, ThermalConfig, Tuning,
+    Statistic, Tuning,
 };
 pub use config::Config;
 pub use cooling::CoolingConfig;
+pub use thermal::{Source, TemperatureDescriptor, ThermalConfig};

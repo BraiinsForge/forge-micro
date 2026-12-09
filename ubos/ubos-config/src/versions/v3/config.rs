@@ -24,8 +24,10 @@ use ubos_core::units::Temperature;
 
 use super::super::{Step, Versioned, schema_hash, v2};
 use super::{
-    ApiConfig, CoolingConfig, MAX_POOLS, MinerConfig, NetworkConfig, PoolEntry, ThermalConfig,
+    ApiConfig, CoolingConfig, MAX_POOLS, MinerConfig, NetworkConfig, PoolEntry,
+    TemperatureDescriptor, ThermalConfig,
 };
+use crate::HashboardDefaults;
 
 #[derive(
     Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, postcard_schema::Schema,
@@ -64,12 +66,19 @@ const VERSION_2_INPUT_SMOOTHER_HALF_DECAY_SECS: u32 = 0;
 /// limit.
 const VERSION_2_COOLDOWN_GAP_MC: i32 = 1000;
 
+/// How far below the limit of its kind `down` puts a setpoint that is not
+/// below it, in millidegrees. Version 2 accepts any setpoint below the
+/// limit.
+const VERSION_2_TARGET_GAP_MC: i32 = 1000;
+
 impl Step for v2::Config {
     type Next = Config;
 
     /// The unread PID fields are dropped, and the fan floor moves out of
-    /// the PID section.
-    fn up(self) -> Config {
+    /// the PID section. An absent limit takes the limit of the board,
+    /// because version 2 has no limit that is off: it holds no limit only
+    /// for a kind that the machine did not read when it stored the record.
+    fn up(self, defaults: &HashboardDefaults) -> Config {
         let v2::Config {
             pool,
             thermal,
@@ -80,7 +89,13 @@ impl Step for v2::Config {
         } = self;
         Config {
             pool,
-            thermal,
+            thermal: ThermalConfig {
+                dangerous: TemperatureDescriptor {
+                    chip: thermal.dangerous.chip.or(defaults.dangerous.chip),
+                    hashboard: thermal.dangerous.hashboard.or(defaults.dangerous.hashboard),
+                },
+                cooldown_temp: thermal.cooldown_temp,
+            },
             cooling: CoolingConfig {
                 mode: cooling.mode,
                 target: cooling.target,
@@ -93,10 +108,12 @@ impl Step for v2::Config {
         }
     }
 
-    /// The hashboard limit and the cooldown are lowered to what version 2
-    /// accepts, because a firmware that refuses the record boots on its
-    /// defaults.
-    fn down(next: &Config) -> Self {
+    /// A limit that is off takes the limit of the board, because version 2
+    /// reads an absent limit as a kind that the machine does not read and
+    /// then replaces both limits. The hashboard limit, the cooldown and
+    /// the setpoint are lowered to what version 2 accepts, because a
+    /// firmware that refuses the record boots on its defaults.
+    fn down(next: &Config, defaults: &HashboardDefaults) -> Self {
         let Config {
             pool,
             thermal,
@@ -105,7 +122,10 @@ impl Step for v2::Config {
             api,
             network,
         } = next.clone();
-        let mut dangerous = thermal.dangerous;
+        let mut dangerous = TemperatureDescriptor {
+            chip: thermal.dangerous.chip.or(defaults.dangerous.chip),
+            hashboard: thermal.dangerous.hashboard.or(defaults.dangerous.hashboard),
+        };
         if let Some(chip) = dangerous.chip {
             dangerous.hashboard = dangerous.hashboard.map(|hashboard| hashboard.min(chip));
         }
@@ -118,6 +138,13 @@ impl Step for v2::Config {
             cooldown_temp =
                 Temperature::from_millicelsius(highest.millicelsius() - VERSION_2_COOLDOWN_GAP_MC);
         }
+        let mut target = cooling.target;
+        if let Some(limit) = dangerous.temp(target.source)
+            && target.temp >= limit
+        {
+            target.temp =
+                Temperature::from_millicelsius(limit.millicelsius() - VERSION_2_TARGET_GAP_MC);
+        }
         Self {
             pool,
             thermal: v2::ThermalConfig {
@@ -126,7 +153,7 @@ impl Step for v2::Config {
             },
             cooling: v2::CoolingConfig {
                 mode: cooling.mode,
-                target: cooling.target,
+                target,
                 fixed_fan_pwm: cooling.fixed_fan_pwm,
                 pid: v2::PidConfig {
                     min_fan_pwm: cooling.min_fan_pwm,

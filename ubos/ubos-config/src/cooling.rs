@@ -56,8 +56,8 @@ impl CoolingConfig {
     /// # Errors
     ///
     /// When the temperature is outside the bounds, the machine does not
-    /// read the target's kind, or the temperature is not below that kind's
-    /// threshold.
+    /// read the target's kind, or the temperature is not below the limit
+    /// of that kind while the limit is on.
     pub fn validate_target(
         target: PidTarget,
         thermal: &ThermalConfig,
@@ -71,6 +71,7 @@ impl CoolingConfig {
                 "cooling.target.source must be a kind of reading that the machine measures",
             );
         }
+        // A limit that is off stops nothing, so it bounds no setpoint.
         if let Some(limit) = thermal.dangerous.temp(target.source)
             && target.temp >= limit
         {

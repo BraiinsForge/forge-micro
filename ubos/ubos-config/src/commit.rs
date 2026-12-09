@@ -40,6 +40,7 @@ mod tests;
 /// store.
 pub(crate) async fn store_downgraded<S: Storage>(
     config: &Config,
+    defaults: &HashboardDefaults,
     staged: StagedConfig,
     storage: &mut S,
 ) {
@@ -48,7 +49,7 @@ pub(crate) async fn store_downgraded<S: Storage>(
         return;
     };
     let mut buffer = [0u8; LOAD_BUFFER_SIZE];
-    let Some(length) = (version.downgrade)(config, &mut buffer) else {
+    let Some(length) = (version.downgrade)(config, defaults, &mut buffer) else {
         warn!(
             "config: cannot encode the config of version {} for the new image",
             version.number

@@ -23,6 +23,7 @@ use core::ops::RangeInclusive;
 
 use ubos_core::units::Temperature;
 
+use crate::HashboardDefaults;
 pub use crate::versions::live::{Source, TemperatureDescriptor, ThermalConfig};
 
 #[cfg(test)]
@@ -41,21 +42,14 @@ impl Source {
 }
 
 impl TemperatureDescriptor {
-    /// The temperature of `source`, when the machine reads it.
+    /// The limit of `source`, or `None` when it is off or the machine
+    /// does not read that kind.
     #[must_use]
     pub const fn temp(&self, source: Source) -> Option<Temperature> {
         match source {
             Source::Chip => self.chip,
             Source::Hashboard => self.hashboard,
         }
-    }
-
-    /// Whether `other` names the same kinds of reading, whatever its
-    /// temperatures.
-    #[must_use]
-    pub const fn same_kinds(&self, other: &Self) -> bool {
-        self.chip.is_some() == other.chip.is_some()
-            && self.hashboard.is_some() == other.hashboard.is_some()
     }
 
     /// The highest of the temperatures, or `None` when there is none.
@@ -70,6 +64,16 @@ impl TemperatureDescriptor {
 pub(crate) const DEFAULT_COOLDOWN_TEMP: Temperature = Temperature::from_celsius(45);
 
 impl ThermalConfig {
+    /// The thresholds of a board that hands in `defaults`, with each limit
+    /// on.
+    #[must_use]
+    pub(crate) const fn for_board(defaults: &HashboardDefaults) -> Self {
+        Self {
+            dangerous: defaults.dangerous,
+            cooldown_temp: DEFAULT_COOLDOWN_TEMP,
+        }
+    }
+
     /// Checks the section against `bounds`, which name the kinds of
     /// temperature that the machine reads.
     ///

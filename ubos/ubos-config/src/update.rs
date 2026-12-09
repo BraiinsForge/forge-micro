@@ -167,11 +167,9 @@ impl ConfigUpdate {
 
     /// Validate the present fields against `bounds`, against
     /// `thermal_bounds` and against `current`, the config they merge into.
-    /// An incoming `thermal` must name the reading kinds of `current`,
-    /// because they belong to the machine. The cooling target must name a
-    /// kind the machine reads and stay below its dangerous temperature,
-    /// checked whichever side the update carries, against the incoming
-    /// value where present.
+    /// The cooling target must name a kind the machine reads and stay below
+    /// its dangerous temperature while that limit is on, checked whichever
+    /// side the update carries, against the incoming value where present.
     ///
     /// # Errors
     ///
@@ -189,11 +187,6 @@ impl ConfigUpdate {
         }
         if let Some(thermal) = &self.thermal {
             thermal.validate(thermal_bounds)?;
-            if !thermal.dangerous.same_kinds(&current.thermal.dangerous) {
-                return Err(
-                    "thermal must set a dangerous temperature for each reading kind of the machine, and for no other kind",
-                );
-            }
         }
         if let Some(miner) = &self.miner {
             miner.validate(bounds)?;
@@ -221,21 +214,11 @@ impl ConfigUpdate {
         }
 
         if self.thermal.is_some() || cooling_target.is_some() {
-            let thermal = self.thermal.as_ref().unwrap_or(&current.thermal);
-
-            if let Some(target) = cooling_target {
-                CoolingConfig::validate_target(target, thermal, thermal_bounds)?;
-            } else if CoolingConfig::validate_target(
-                current.cooling.target,
-                thermal,
+            CoolingConfig::validate_target(
+                cooling_target.unwrap_or(current.cooling.target),
+                self.thermal.as_ref().unwrap_or(&current.thermal),
                 thermal_bounds,
-            )
-            .is_err()
-            {
-                return Err(
-                    "current cooling.target.temp must remain less than the dangerous temperature of its kind",
-                );
-            }
+            )?;
         }
 
         Ok(())
