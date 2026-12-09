@@ -482,14 +482,17 @@ async fn boot(spawner: Spawner) {
         // bring-up.
         let reset = ubos_esp32::expander::ExpanderResetPin::new(bus, mining::RESET_BIT).await;
         let resets = [reset];
+        let subsystems = ubos_mining::Subsystems {
+            psu: handles.psu,
+            cooling: handles.cooling,
+            thermal: handles.thermal,
+            config: handles.config,
+        };
         spawner.spawn(unwrap!(mining::miner_task(
             mining::CHAINS.each_ref(),
             resets,
             runners.mining,
-            handles.thermal,
-            handles.config,
-            handles.psu,
-            handles.cooling
+            subsystems
         )));
 
         let hashboard_temp = ubos_temperature::SensorArray::new(

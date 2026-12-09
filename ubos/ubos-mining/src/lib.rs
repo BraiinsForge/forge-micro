@@ -57,7 +57,7 @@ pub mod test_util;
 pub mod tuner;
 
 pub use control::{Handle, Message, MiningState, MiningSubscription, Runner};
-pub use miner::{Miner, MinerError, PlanFailure};
+pub use miner::{Miner, MinerError, PlanFailure, Subsystems};
 pub use park::{Park, ParkRequest};
 pub use serial::Chain;
 

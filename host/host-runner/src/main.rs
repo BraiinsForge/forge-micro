@@ -689,15 +689,14 @@ fn main() {
                         miner_serial::miner_chain_task(&PARK, thermal_handle)
                             .expect("BUG: miner_chain_task token"),
                     );
+                let subsystems = ubos_mining::Subsystems {
+                    psu: psu_handle,
+                    cooling: cooling_handle,
+                    thermal: thermal_handle,
+                    config: config_handle,
+                };
                 spawner.spawn(
-                    miner::miner_task(
-                        psu_handle,
-                        cooling_handle,
-                        mining_runner,
-                        thermal_handle,
-                        config_handle,
-                    )
-                        .expect("BUG: miner_task token"),
+                    miner::miner_task(subsystems, mining_runner).expect("BUG: miner_task token"),
                 );
             }
             None => {

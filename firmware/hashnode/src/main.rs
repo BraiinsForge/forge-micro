@@ -343,14 +343,17 @@ async fn boot(spawner: Spawner) {
 
     let reset = mining::BoardResetPin::new(Output::new(hw.hb_rst, Level::Low));
     let resets = [reset];
+    let subsystems = ubos_mining::Subsystems {
+        psu: handles.psu,
+        cooling: handles.cooling,
+        thermal: handles.thermal,
+        config: handles.config,
+    };
     spawner.spawn(unwrap!(mining::miner_task(
         mining::CHAINS.each_ref(),
         resets,
         runners.mining,
-        handles.thermal,
-        handles.config,
-        handles.psu,
-        handles.cooling
+        subsystems
     )));
 
     let hashboard_temp =

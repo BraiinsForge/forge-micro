@@ -74,6 +74,17 @@ pub use error::{MinerError, PlanFailure};
 /// rail for as long as it is powered.
 const BRING_UP_CYCLES: u8 = 3;
 
+/// The handles of the other subsystems that the miner commands or reads.
+/// A board fills it once and gives it to the miner task, so the task
+/// takes one argument for them.
+#[derive(Clone, Copy)]
+pub struct Subsystems {
+    pub psu: PsuHandle,
+    pub cooling: ubos_cooling::Handle,
+    pub thermal: ubos_thermal::Handle,
+    pub config: ubos_config::Handle,
+}
+
 /// The ASIC mining state machine driving the injected chip driver. `T`
 /// is the machine's tuner set, and `P` the PSU family of its descriptor.
 pub struct Miner<R, T, P, const CHAINS: usize>
@@ -116,10 +127,10 @@ where
     T: MachineTuner<CHAINS>,
     P: Copy + 'static,
 {
-    /// Construct a `Miner` from the PSU handle, the fan handle, the
-    /// descriptor of the machine, one serial actor with its reset pin per chain of the
-    /// machine, in chain order, and the function that reads what the
-    /// platform reports beyond the common readings.
+    /// Construct a `Miner` from the handles of the other subsystems, the
+    /// descriptor of the machine, the handle and the reset pin of each
+    /// chain of the machine, in chain order, and the function that reads
+    /// what the platform reports beyond the common readings.
     ///
     /// # Panics
     ///
@@ -132,16 +143,13 @@ where
     /// wrong must not mine. `CHAINS` above `crate::stats::MAX_CHAINS`,
     /// which a [`crate::stats::Chains`] snapshot has no slot for, fails
     /// to compile.
-    #[allow(clippy::too_many_arguments)]
     pub fn new(
-        psu_handle: PsuHandle,
-        cooling: ubos_cooling::Handle,
+        subsystems: Subsystems,
         machine: &'static MachineDescriptor<P>,
         chains: [&'static chain::Handle; CHAINS],
         resets: [R; CHAINS],
         read_platform: fn() -> T::PlatformReadings,
         mining: Runner,
-        thermal: ubos_thermal::Handle,
     ) -> Self {
         const {
             assert!(
@@ -166,14 +174,14 @@ where
             );
         }
         let miner = Self {
-            psu_handle,
-            cooling,
+            psu_handle: subsystems.psu,
+            cooling: subsystems.cooling,
             machine,
             chains,
             resets,
             read_platform,
             mining,
-            thermal,
+            thermal: subsystems.thermal,
             empty_cycles: 0,
             scaled_to_chains: CHAINS,
         };
@@ -459,19 +467,16 @@ macro_rules! miner_task {
             chains: [&'static ubos_mining::chain::Handle; $chains],
             resets: [$reset; $chains],
             mining: ubos_mining::Runner,
-            thermal: ubos_thermal::Handle,
-            config: ubos_config::Handle,
-            psu_handle: ubos_psu::Handle,
-            cooling: ubos_cooling::Handle,
+            subsystems: ubos_mining::Subsystems,
             $($spawned)*
         ) -> ! {
             /// Park interval after the state machine returns.
             const PARK_INTERVAL: embassy_time::Duration = embassy_time::Duration::from_secs(60);
 
             let mut miner = ubos_mining::Miner::<_, $tuner, _, { $chains }>::new(
-                psu_handle, cooling, $machine, chains, resets, $platform, mining, thermal,
+                subsystems, $machine, chains, resets, $platform, mining,
             );
-            miner.run(config).await;
+            miner.run(subsystems.config).await;
             defmt::info!("ubos-mining miner exited");
             loop {
                 embassy_time::Timer::after(PARK_INTERVAL).await;

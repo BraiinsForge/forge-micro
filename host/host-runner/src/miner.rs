@@ -27,11 +27,8 @@ use crate::gpiod::{GpiodResetPin, RESET_LINE};
 
 #[embassy_executor::task]
 pub async fn miner_task(
-    psu_handle: ubos_psu::Handle,
-    cooling_handle: ubos_cooling::Handle,
+    subsystems: ubos_mining::Subsystems,
     mining_runner: ubos_mining::Runner,
-    thermal_handle: ubos_thermal::Handle,
-    config_handle: ubos_config::Handle,
 ) -> ! {
     let reset_pin = match GpiodResetPin::open(RESET_LINE) {
         Ok(pin) => pin,
@@ -42,16 +39,14 @@ pub async fn miner_task(
     };
     info!("host-runner: miner bringup");
     let mut miner = ubos_mining::Miner::<_, crate::TunerSet, _, 1>::new(
-        psu_handle,
-        cooling_handle,
+        subsystems,
         &crate::MACHINE,
         crate::miner_serial::CHAINS.each_ref(),
         [reset_pin],
         || (),
         mining_runner,
-        thermal_handle,
     );
-    miner.run(config_handle).await;
+    miner.run(subsystems.config).await;
     info!("host-runner: miner exited; shutting down");
     Timer::after(Duration::from_secs(1)).await;
     std::process::exit(0);
