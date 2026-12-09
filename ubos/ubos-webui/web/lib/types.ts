@@ -169,9 +169,10 @@ export interface ThermalConfig {
   dangerous_chip_temp: number | null;
 }
 
-// The fan runs the PID against the target under `auto` and holds the
-// fixed duty under `fixed`, the two wire names of the config enum.
-export type FanMode = 'auto' | 'fixed';
+// The fan runs the PID against the target under `auto`, takes the duty
+// of the heat balance at the target under `balance`, and holds the fixed
+// duty under `fixed`, the three wire names of the config enum.
+export type FanMode = 'auto' | 'balance' | 'fixed';
 
 /** What a temperature reading measures. */
 export type Source = 'chip' | 'hashboard';

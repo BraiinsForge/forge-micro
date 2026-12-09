@@ -172,8 +172,11 @@ export default function ConfigThermal({ thermal, cooling, thermalBounds, cooling
             </span>
             <span class="fldCtl">
               <div class="seg">
-                <button type="button" class={!isFixed ? 'active' : ''} onClick={() => setMode('auto')}>
+                <button type="button" class={mode === 'auto' ? 'active' : ''} onClick={() => setMode('auto')}>
                   Auto
+                </button>
+                <button type="button" class={mode === 'balance' ? 'active' : ''} onClick={() => setMode('balance')}>
+                  Balance
                 </button>
                 <button type="button" class={isFixed ? 'active' : ''} onClick={() => setMode('fixed')}>
                   Fixed
