@@ -1096,6 +1096,11 @@ where
             SerialMessage::WorkAvailable => Reply::Flag(self.work_available(work_receivers)),
             SerialMessage::EnterReset => {
                 self.reset_pin.enter_reset().await;
+                // A chip in reset answers nothing, and each read of one
+                // waits its timeout while the chain serves no park and
+                // no command.
+                self.poll_cadence = None;
+                self.sensor_laps = SensorLaps::default();
                 Reply::Unit(Ok(()))
             }
             SerialMessage::ExitReset => {

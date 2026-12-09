@@ -757,6 +757,27 @@ fn the_status_turns_of_one_lap_read_the_temperature_of_each_chip() {
 }
 
 #[test]
+fn enter_reset_stops_the_polls_and_the_sensor_reads_of_the_chain() {
+    let mut chain = command_chain(
+        StubDriver::new(POLL, 0)
+            .with_enumerate_count(3)
+            .with_die_sensor(Some(Temperature::from_celsius(60))),
+    );
+    run_command(&mut chain, SerialMessage::ResetEnumerate);
+    run_command(
+        &mut chain,
+        SerialMessage::StartSendingWork(Duration::from_millis(100)),
+    );
+
+    let reply = run_command(&mut chain, SerialMessage::EnterReset);
+    block_on(chain.sensor_turn());
+
+    assert!(matches!(reply, Reply::Unit(Ok(()))));
+    assert!(chain.poll_cadence.is_none());
+    assert_eq!(chain.driver.temperature_reads, []);
+}
+
+#[test]
 fn start_sending_work_arms_the_poll_cadence_only_for_a_poll_driver() {
     let mut chain = command_chain(StubDriver::new(POLL, 0));
     let period = Duration::from_millis(100);
