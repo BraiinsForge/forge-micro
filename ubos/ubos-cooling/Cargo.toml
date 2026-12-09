@@ -15,6 +15,7 @@ defmt   = [
     "ubos-config/defmt",
     "ubos-logging/defmt",
     "ubos-machine/defmt",
+    "ubos-psu/defmt",
     "ubos-thermal/defmt",
 ]
 
@@ -28,6 +29,7 @@ defmt           = { workspace = true, optional = true }
 ubos-config     = { workspace = true, default-features = false }
 ubos-core       = { workspace = true }
 ubos-machine    = { workspace = true }
+ubos-psu        = { workspace = true }
 ubos-thermal    = { workspace = true, default-features = false }
 ubos-metrics    = { workspace = true, default-features = false }
 ubos-logging    = { workspace = true }
@@ -49,6 +51,8 @@ ubos-thermal     = { workspace = true, features = ["test-util"] }
 # `FileStorage` is the store of the host, and the tests run the real config
 # task on it.
 ubos-config      = { workspace = true, default-features = false, features = ["std"] }
+# The tests cut the rail as the PSU task does.
+ubos-psu         = { workspace = true, features = ["test-util"] }
 # The hashboard that the config task of the tests runs on.
 ubos-machine     = { workspace = true }
 # The tests run the ingest task and read the series it stores.
