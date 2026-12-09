@@ -68,6 +68,7 @@ rusty_fork_test! {
             TwoFans,
             &mut runners.fan,
             rig.thermal,
+            rig.psu,
             rig.config,
             PidTuning::FACTORY,
         ));

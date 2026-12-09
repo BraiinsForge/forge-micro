@@ -17,7 +17,7 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! Integration test for the demand of mining in [`super::run_cooling`], on the shared
+//! Integration test for the rail of the PSU in [`super::run_cooling`], on the shared
 //! harness in `tests/harness.rs`.
 //!
 //! All phases share one `run_cooling` instance and the statics it reads
@@ -37,7 +37,6 @@ use super::tests_harness::{
     FakeTach, METRICS_STATICS, RecordingFan, Rig, default_config, drive, publish_reading,
     run_config, warm_reading,
 };
-use crate::FanDemand;
 use crate::control::CONTROL_INTERVAL;
 use crate::machine::RAIL_OFF_HOLD;
 
@@ -59,6 +58,7 @@ rusty_fork_test! {
             FakeTach,
             &mut runners.fan,
             rig.thermal,
+            rig.psu,
             rig.config,
             PidTuning::FACTORY,
         ));
@@ -72,8 +72,8 @@ rusty_fork_test! {
             "a warm reading must put the PID between the floor and full, not at {mining_pwm:?}"
         );
 
-        // The loop takes the demand on its next wake.
-        rig.fan.set_demand(FanDemand::Idle);
+        // The loop takes the rail on its next wake.
+        runners.psu.publish_rail_cut(true);
         driver.advance(CONTROL_INTERVAL);
         drive!(cooling, ingest);
         let held = rig.fan.current().expect("published");
@@ -98,7 +98,7 @@ rusty_fork_test! {
         );
         runners.thermal.publish_dangerous(false);
 
-        rig.fan.set_demand(FanDemand::Normal);
+        runners.psu.publish_rail_cut(false);
         drive!(cooling, ingest);
         publish_reading(&rig, &mut runners.thermal, driver, Some(warm_reading()), || drive!(cooling, ingest));
         let resumed = rig.fan.current().expect("published");

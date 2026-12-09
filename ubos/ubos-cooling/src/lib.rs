@@ -32,10 +32,9 @@
 //! mode while the rail is on. A reading with no measurement leaves the
 //! fan at the duty it has.
 //!
-//! The task follows the demand that mining sets on [`Handle`], and mining
-//! asks for an idle fan after it cut the rail. The fan then keeps its duty
-//! for `RAIL_OFF_HOLD` and runs at the floor in either mode, until mining
-//! asks for the control again, which it does before it enables the rail.
+//! The task reads from the PSU handle whether the rail is cut. After a
+//! cut that the PSU confirmed, the fan keeps its duty for `RAIL_OFF_HOLD`
+//! and then runs at the floor in either mode, until an enable starts.
 //! A rail cut under the dangerous temperature flag keeps full for that
 //! hold.
 //!

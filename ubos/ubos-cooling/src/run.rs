@@ -28,10 +28,12 @@ use ubos_logging::{Debug2Format, info, warn};
 use ubos_metrics::catalog::{STAT_LABEL, TYPE_LABEL};
 use ubos_metrics::metric;
 use ubos_metrics::value::Flag;
+use ubos_psu::Handle as PsuHandle;
 use ubos_thermal::Handle as ThermalHandle;
 
 use crate::context::log_cooling;
 use crate::control::{CONTROL_INTERVAL, Cooling, PidInput};
+use crate::machine::Rail;
 use crate::{FanOutput, FanState, PidTuning, Runner, TachReader};
 
 /// The longest the loop awaits one fan write or one tach read. Both calls
@@ -166,12 +168,22 @@ fn publish_pid(pid: Option<PidInput>) {
     }
 }
 
+/// What the PSU says of the rail, as a free function because the handle
+/// is a type of another crate. A board with no PSU task reads
+/// [`Rail::On`], so a board that nothing vouches for keeps its cooling.
+fn rail(psu: PsuHandle) -> Rail {
+    if psu.is_rail_cut() {
+        return Rail::Cut;
+    }
+    Rail::On
+}
+
 /// Run the cooling loop forever.
 ///
 /// The loop selects between the next reading of the thermal task and
 /// its own `CONTROL_INTERVAL` tick. The tick is the cadence of a fixed
-/// duty and of the tach, and it bounds how late the loop takes the demand
-/// of mining, the dangerous temperature flag and the end of the hold
+/// duty and of the tach, and it bounds how late the loop takes the rail
+/// of the PSU, the dangerous temperature flag and the end of the hold
 /// after a rail cut, which every wake takes. Each wake is one event for the
 /// `FanMachine`, which holds the states and their transitions.
 pub async fn run_cooling<F, T, const N: usize>(
@@ -179,6 +191,7 @@ pub async fn run_cooling<F, T, const N: usize>(
     tach: T,
     runner: &mut Runner,
     thermal_handle: ThermalHandle,
+    psu_handle: PsuHandle,
     config_handle: ConfigHandle,
     tuning: PidTuning,
 ) -> !
@@ -204,7 +217,6 @@ where
     info!("cooling: tuning {:?}", Debug2Format(&tuning));
 
     let mut subscription = thermal_handle.subscribe_pid_temperature();
-    let mut demand_subscription = runner.subscribe_demand();
     let mut ticker = Ticker::every(CONTROL_INTERVAL);
     loop {
         let event = select(subscription.changed(), ticker.next()).await;
@@ -215,9 +227,7 @@ where
         }
         // Before the flag, so a rail that comes on under a set flag ends
         // in `Dangerous` on this wake.
-        if let Some(demand) = demand_subscription.try_changed() {
-            cooling.on_demand(demand, now).await;
-        }
+        cooling.on_rail(rail(psu_handle), now).await;
         let pwm = if thermal_handle.is_dangerous() {
             cooling.on_danger(now).await
         } else {
@@ -248,6 +258,7 @@ macro_rules! cooling_task {
             tach: $tach,
             mut runner: ubos_cooling::Runner,
             thermal_handle: ubos_thermal::Handle,
+            psu_handle: ubos_psu::Handle,
             config_handle: ubos_config::Handle,
             tuning: ubos_cooling::PidTuning,
         ) -> ! {
@@ -256,6 +267,7 @@ macro_rules! cooling_task {
                 tach,
                 &mut runner,
                 thermal_handle,
+                psu_handle,
                 config_handle,
                 tuning,
             )

@@ -56,6 +56,7 @@ use crate::{FanOutput, Handle, Runner, TachReader};
 pub(crate) struct Rig {
     pub(crate) fan: Handle,
     pub(crate) thermal: ThermalHandle,
+    pub(crate) psu: ubos_psu::Handle,
     pub(crate) config: ConfigHandle,
     dir: std::path::PathBuf,
 }
@@ -69,6 +70,7 @@ pub(crate) struct Thermal {
 pub(crate) struct Runners {
     pub(crate) fan: Runner,
     pub(crate) thermal: Thermal,
+    pub(crate) psu: ubos_psu::Runner,
     pub(crate) config: ConfigRunner,
 }
 
@@ -92,10 +94,12 @@ impl Rig {
         METRICS_STATICS.install();
         let (fan_runner, fan) = Handle::take();
         let (thermal_runner, thermal) = ThermalHandle::take();
+        let (psu_runner, psu) = ubos_psu::Handle::take();
         let (config_runner, config) = ConfigHandle::take();
         let rig = Self {
             fan,
             thermal,
+            psu,
             config,
             dir,
         };
@@ -104,6 +108,7 @@ impl Rig {
             thermal: Thermal {
                 runner: thermal_runner,
             },
+            psu: psu_runner,
             config: config_runner,
         };
         (rig, runners)

@@ -28,11 +28,20 @@ use ubos_core::units::Temperature;
 use ubos_logging::info;
 
 use crate::context::{Change, Context};
-use crate::handle::FanDemand;
 
 #[cfg(test)]
 #[path = "tests/machine.rs"]
 mod tests;
+
+/// What the PSU says of the hashboard rail.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Rail {
+    /// The rail is on or can be on, so the control drives the fan.
+    On,
+    /// The PSU confirmed a cut, so the board makes no heat and the fan
+    /// idles.
+    Cut,
+}
 
 /// What one step of the machine answers. No state waits, so one poll
 /// finishes a step.
@@ -45,10 +54,9 @@ pub(crate) enum Event<'a> {
     /// thermal. A reading without a temperature means that no reading of
     /// the target's kind is inside the window of the thermal filter.
     Reading(Option<Temperature>),
-    /// What mining asks of the fan. The watch of the demand can repeat
-    /// one, so a state takes the demand it already stands for as no
-    /// change.
-    Demand(FanDemand),
+    /// The rail at this wake. Each wake brings it, so a state takes the
+    /// rail it already stands for as no change.
+    Rail(Rail),
     /// The control tick, independent of the thermal task. It is the only
     /// cadence of a fixed duty, so a new one reaches the fan within one
     /// `CONTROL_INTERVAL`.
@@ -102,8 +110,8 @@ pub(crate) struct Dangerous;
 /// duty cools the board without a thermal shock.
 pub(crate) const RAIL_OFF_HOLD: Duration = Duration::from_secs(60);
 
-/// Mining cut the rail and asked for an idle fan, so the fan keeps its
-/// duty for [`RAIL_OFF_HOLD`] in both modes. The dangerous temperature flag still raises the duty to
+/// The rail is cut, so the fan keeps its duty for [`RAIL_OFF_HOLD`] in
+/// both modes. The dangerous temperature flag still raises the duty to
 /// full here, because the loop can see the cut before it sees the flag.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Hold {
@@ -309,8 +317,8 @@ impl<'a> State<Step<'a>> for NoMeasurement {
             // takes a raised floor.
             Event::Tick => step.context.raise_to_floor(),
             Event::Danger => return NoMeasurementNext::Danger(Dangerous::enter(step.context)),
-            Event::Demand(FanDemand::Idle) => return NoMeasurementNext::Cut(Hold::enter(step.now)),
-            Event::Demand(FanDemand::Normal) | Event::Reading(None) => {}
+            Event::Rail(Rail::Cut) => return NoMeasurementNext::Cut(Hold::enter(step.now)),
+            Event::Rail(Rail::On) | Event::Reading(None) => {}
             Event::Reading(Some(temp)) => {
                 return NoMeasurementNext::Measure(Pid::enter(step.context, temp));
             }
@@ -331,8 +339,8 @@ impl<'a> State<Step<'a>> for Pid {
             },
             Event::Tick => step.context.raise_to_floor(),
             Event::Danger => return PidNext::Danger(Dangerous::enter(step.context)),
-            Event::Demand(FanDemand::Idle) => return PidNext::Cut(Hold::enter(step.now)),
-            Event::Demand(FanDemand::Normal) => {}
+            Event::Rail(Rail::Cut) => return PidNext::Cut(Hold::enter(step.now)),
+            Event::Rail(Rail::On) => {}
             Event::Reading(None) => return PidNext::Lose(NoMeasurement),
             Event::Reading(Some(temp)) => {
                 return PidNext::Follow(Self::follow(step.context, temp));
@@ -355,8 +363,8 @@ impl<'a> State<Step<'a>> for Fixed {
                 Change::Target | Change::Neither => {}
             },
             Event::Danger => return FixedNext::Danger(Dangerous::enter(step.context)),
-            Event::Demand(FanDemand::Idle) => return FixedNext::Cut(Hold::enter(step.now)),
-            Event::Demand(FanDemand::Normal) => {}
+            Event::Rail(Rail::Cut) => return FixedNext::Cut(Hold::enter(step.now)),
+            Event::Rail(Rail::On) => {}
             Event::Reading(_) | Event::Tick => step.context.take_fixed_duty(),
         }
         FixedNext::Stay(self)
@@ -371,8 +379,8 @@ impl<'a> State<Step<'a>> for Dangerous {
     async fn run(self, step: &mut Step<'a>) -> DangerousNext {
         let temp = match step.event {
             Event::Reading(temp) => temp,
-            Event::Demand(FanDemand::Idle) => return DangerousNext::Cut(Hold::enter(step.now)),
-            Event::Tick | Event::Danger | Event::Demand(FanDemand::Normal) => {
+            Event::Rail(Rail::Cut) => return DangerousNext::Cut(Hold::enter(step.now)),
+            Event::Tick | Event::Danger | Event::Rail(Rail::On) => {
                 return DangerousNext::Stay(self);
             }
             Event::Config(new) => {
@@ -399,7 +407,7 @@ impl<'a> State<Step<'a>> for Hold {
     /// other event is a wake that can end the hold.
     async fn run(self, step: &mut Step<'a>) -> HoldNext {
         match step.event {
-            Event::Demand(FanDemand::Normal) => {
+            Event::Rail(Rail::On) => {
                 log_rail_on();
                 return match step.context.config().mode {
                     FanMode::Auto => HoldNext::Resume(NoMeasurement),
@@ -413,7 +421,7 @@ impl<'a> State<Step<'a>> for Hold {
                 step.context.take_config(new);
             }
             Event::Danger => step.context.full(),
-            Event::Demand(FanDemand::Idle) | Event::Reading(_) | Event::Tick => {}
+            Event::Rail(Rail::Cut) | Event::Reading(_) | Event::Tick => {}
         }
         if step.now.saturating_duration_since(self.since) < RAIL_OFF_HOLD {
             return HoldNext::Stay(self);
@@ -428,7 +436,7 @@ impl<'a> State<Step<'a>> for Idle {
     /// The state stands in both modes, as [`Hold`] does.
     async fn run(self, step: &mut Step<'a>) -> IdleNext {
         match step.event {
-            Event::Demand(FanDemand::Normal) => {
+            Event::Rail(Rail::On) => {
                 log_rail_on();
                 return match step.context.config().mode {
                     FanMode::Auto => IdleNext::Resume(NoMeasurement),
@@ -443,7 +451,7 @@ impl<'a> State<Step<'a>> for Idle {
                 step.context.take_config(new);
                 step.context.take_floor();
             }
-            Event::Demand(FanDemand::Idle) | Event::Reading(_) | Event::Tick | Event::Danger => {}
+            Event::Rail(Rail::Cut) | Event::Reading(_) | Event::Tick | Event::Danger => {}
         }
         IdleNext::Stay(self)
     }

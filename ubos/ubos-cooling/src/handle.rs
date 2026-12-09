@@ -23,7 +23,7 @@
 //! handle to the task.
 
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
-use embassy_sync::watch::{Receiver, Watch};
+use embassy_sync::watch::Watch;
 use ubos_config::Source;
 use ubos_core::units::{FanPwm, FanRpm};
 
@@ -69,9 +69,6 @@ const DEMAND_BEFORE_MINING: FanDemand = FanDemand::Normal;
 /// task.
 const DEMAND_WATCH_CAPACITY: usize = 1;
 
-/// The subscription of the cooling task to the demand.
-pub(crate) type DemandSubscription = Receiver<'static, CSMutex, FanDemand, DEMAND_WATCH_CAPACITY>;
-
 static DEMAND_WATCH: Watch<CSMutex, FanDemand, DEMAND_WATCH_CAPACITY> =
     Watch::new_with(DEMAND_BEFORE_MINING);
 
@@ -92,18 +89,6 @@ pub struct Runner(());
 impl Runner {
     pub(crate) fn publish(&self, state: FanState) {
         STATE_WATCH.sender().send(state);
-    }
-
-    /// Subscribe to the demand of mining. The first read answers the
-    /// present demand.
-    ///
-    /// # Panics
-    ///
-    /// Panics on a second call, because the watch has one slot.
-    pub(crate) fn subscribe_demand(&self) -> DemandSubscription {
-        DEMAND_WATCH
-            .receiver()
-            .expect("BUG: the cooling task subscribed to the demand twice")
     }
 }
 
