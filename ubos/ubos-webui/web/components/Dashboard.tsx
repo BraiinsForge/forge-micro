@@ -295,11 +295,10 @@ export default function Dashboard({ shown }: DashboardProps) {
             <span>Hottest</span>
             <span>Status</span>
           </div>
-          {visibleChains(info).map((chain, _, chains) => {
+          {visibleChains(info).map((chain) => {
             const st = chainStatus(chain.state);
             const present = chain.state === 'present';
-            // One chain is the whole machine, so its row shows the machine's reading.
-            const hottest = chains.length === 1 ? temperature?.chipMax : chain.hottest_chip_c;
+            const hottest = chain.hottest_chip_c;
             return (
               <div class={'hb ' + st.cls} key={chain.chain}>
                 <span>{chain.chain}</span>
