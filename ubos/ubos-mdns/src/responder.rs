@@ -35,6 +35,7 @@ use edge_mdns::io::{self, IPV4_DEFAULT_SOCKET, MdnsIoError};
 use edge_mdns::{HostAnswer, HostAnswers, HostAnswersMdnsHandler, MdnsError};
 use edge_nal::UdpSplit;
 use edge_nal_embassy::{Udp, UdpBuffers, UdpError};
+use embassy_futures::join::join;
 use embassy_net::Stack;
 use embassy_sync::blocking_mutex::raw::NoopRawMutex;
 use embassy_sync::signal::Signal;
@@ -55,6 +56,8 @@ const TCP_PROTOCOL: &str = "_tcp";
 /// RFC 6762 §10 recommends 120 s for volatile addresses such as DHCP leases.
 const TTL_SECS: u32 = 120;
 const RETRY_DELAY_SECS: u64 = 5;
+/// Gap between the first two announcements, which RFC 6762 §8.3 asks for.
+const ANNOUNCE_GAP_SECS: u64 = 1;
 /// RFC 6762 §17 caps mDNS messages at the interface UDP payload max.
 const BUFFER_SIZE: usize = 1472;
 const METADATA_SLOTS: usize = 4;
@@ -324,8 +327,7 @@ async fn bind_and_run(
         services,
     });
 
-    // Nothing signals this: an address change is picked up by the
-    // socket-error restart loop in `run_mdns` instead.
+    // The responder announces once as it starts and again on each signal.
     let broadcast = Signal::new();
     // Only this task reaches the responder's locks, so they take no
     // critical section: one would be held over every reply the handler
@@ -341,7 +343,12 @@ async fn bind_and_run(
         &broadcast,
     );
 
-    mdns.run(handler).await
+    let second_announcement = async {
+        Timer::after(Duration::from_secs(ANNOUNCE_GAP_SECS)).await;
+        broadcast.signal(());
+    };
+    let (result, ()) = join(mdns.run(handler), second_announcement).await;
+    result
 }
 
 /// Length of the `-XX` per-unit suffix appended to `base` by

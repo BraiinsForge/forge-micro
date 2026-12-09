@@ -4509,6 +4509,7 @@ dependencies = [
  "edge-mdns",
  "edge-nal",
  "edge-nal-embassy",
+ "embassy-futures",
  "embassy-net",
  "embassy-sync 0.8.0",
  "embassy-time",

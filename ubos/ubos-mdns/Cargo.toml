@@ -16,6 +16,7 @@ defmt   = ["dep:defmt", "ubos-logging/defmt", "edge-mdns/defmt"]
 edge-mdns        = { workspace = true, features = ["io"] }
 edge-nal         = { workspace = true }
 edge-nal-embassy = { workspace = true, features = ["udp", "multicast", "proto-ipv4", "medium-ethernet"] }
+embassy-futures  = { workspace = true }
 embassy-net      = { workspace = true, features = ["udp", "dhcpv4"] }
 embassy-sync     = { workspace = true }
 embassy-time     = { workspace = true }
