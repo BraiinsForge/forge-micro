@@ -695,7 +695,6 @@ fn main() {
                         );
                         let subsystems = ubos_mining::Subsystems {
                             psu: psu_handle,
-                            cooling: cooling_handle,
                             thermal: thermal_handle,
                             config: config_handle,
                         };

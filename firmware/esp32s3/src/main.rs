@@ -494,7 +494,6 @@ async fn boot(spawner: Spawner) {
         spawner.spawn(unwrap!(reset_line_task(reset_line)));
         let subsystems = ubos_mining::Subsystems {
             psu: handles.psu,
-            cooling: handles.cooling,
             thermal: handles.thermal,
             config: handles.config,
         };

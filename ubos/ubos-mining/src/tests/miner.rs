@@ -961,20 +961,9 @@ fn test_miner<T: MachineTuner<CHAINS, PlatformReadings = ()>, const CHAINS: usiz
         read_platform: || (),
         mining: psu_driver.mining.runner(),
         thermal: crate::fixture::thermal(),
-        cooling: test_cooling(),
         empty_cycles: 0,
         scaled_to_chains: CHAINS,
     }
-}
-
-/// The fan handle of the test with its runner, taken once, because each
-/// miner of a test holds the same handle.
-static COOLING: std::sync::OnceLock<(ubos_cooling::Runner, ubos_cooling::Handle)> =
-    std::sync::OnceLock::new();
-
-/// The fan handle a board takes in `main`.
-pub(super) fn test_cooling() -> ubos_cooling::Handle {
-    COOLING.get_or_init(ubos_cooling::Handle::take).1
 }
 
 /// The runner that [`crate::fixture::thermal`] took, for a test that publishes as

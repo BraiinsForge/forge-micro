@@ -311,7 +311,6 @@ async fn main(spawner: Spawner) {
         spawner.spawn(unwrap!(psu::psu_task(psu, runners.psu, handles.thermal)));
         let subsystems = ubos_mining::Subsystems {
             psu: handles.psu,
-            cooling: handles.cooling,
             thermal: handles.thermal,
             config: handles.config,
         };

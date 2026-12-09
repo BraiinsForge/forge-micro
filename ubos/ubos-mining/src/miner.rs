@@ -52,7 +52,6 @@ use crate::stats::ChainPresence;
 use embassy_futures::join::join_array;
 use embassy_time::{Duration, Instant, with_timeout};
 use ubos_config::{PowerTarget, Tuning};
-use ubos_cooling::FanDemand;
 use ubos_core::units::{Frequency, Power, Temperature, Voltage};
 use ubos_logging::{Debug2Format, error, warn};
 use ubos_machine::{HashboardDescriptor, MachineDescriptor};
@@ -87,7 +86,6 @@ const ENTER_RESET_TIMEOUT: Duration = Duration::from_secs(1);
 #[derive(Clone, Copy)]
 pub struct Subsystems {
     pub psu: PsuHandle,
-    pub cooling: ubos_cooling::Handle,
     pub thermal: ubos_thermal::Handle,
     pub config: ubos_config::Handle,
 }
@@ -100,8 +98,6 @@ where
     P: Copy + 'static,
 {
     psu_handle: PsuHandle,
-    /// Where the miner tells the fan whether the rail is on.
-    cooling: ubos_cooling::Handle,
     /// The machine this miner drives. Its hashboard gives the chip facts
     /// that drive the tuner.
     machine: &'static MachineDescriptor<P>,
@@ -176,7 +172,6 @@ where
         }
         let miner = Self {
             psu_handle: subsystems.psu,
-            cooling: subsystems.cooling,
             machine,
             chains,
             read_platform,
@@ -289,9 +284,7 @@ where
             chain.refresh();
         }
         match self.psu_handle.disable().await {
-            // Only a cut that the supply confirmed lets the fan idle, so
-            // a rail that may still be on keeps its cooling.
-            Ok(()) => self.cooling.set_demand(FanDemand::Idle),
+            Ok(()) => {}
             // A failed init has its own event, so each cut after it is
             // logged alone.
             Err(error @ PsuError::InitFailed(_)) => {

@@ -62,7 +62,7 @@ mod pid;
 mod run;
 
 pub use fan::{FanOutput, TachReader, pulses_to_rpm};
-pub use handle::{FanDemand, FanState, Handle, Runner};
+pub use handle::{FanState, Handle, Runner};
 pub use run::run_cooling;
 // `cooling_task!` names the tuning through this crate, so a board that
 // spawns the task needs no dependency for the type alone.

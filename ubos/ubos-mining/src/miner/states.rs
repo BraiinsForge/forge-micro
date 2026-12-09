@@ -27,7 +27,6 @@ use embassy_futures::select::{Either3, select3};
 use embassy_time::{Duration, Instant, Timer, with_timeout};
 use transitions::{State, successors};
 use ubos_config::{ConfigSubscription, Tuning};
-use ubos_cooling::FanDemand;
 use ubos_logging::{Debug2Format, error, info, warn};
 
 use super::BRING_UP_CYCLES;
@@ -130,10 +129,6 @@ where
     /// A failed enable is recorded and bring-up goes on, because enumeration
     /// finds a rail that did not come up.
     async fn run(self, context: &mut Context<'_, T, P, CHAINS>) -> EnableNext {
-        // Before the hold, which is longer than the fan takes to follow
-        // the demand, so the fan has left its idle duty when the rail
-        // comes on, whatever the enable answers.
-        context.miner.cooling.set_demand(FanDemand::Normal);
         Timer::after(RESET_HOLD).await;
         info!("mining: enabling PSU");
         match context.miner.psu_handle.enable().await {
@@ -143,6 +138,9 @@ where
                 crate::events::psu_enable_failed();
             }
         }
+        // Longer than one wake of cooling, which reads the end of the
+        // rail cut only then, so the fan has left its idle duty before a
+        // chain leaves reset.
         Timer::after(RESET_HOLD).await;
         EnableNext::Enabled(ExitReset)
     }
