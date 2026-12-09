@@ -54,6 +54,7 @@ use ubos_core::index::HashboardIndex;
 use ubos_core::units::Frequency;
 
 use crate::control::CHAINS_WATCH;
+use crate::fixture::NoResetPin;
 
 use crate::consts::WORK_REGISTRY_SLOTS;
 
@@ -213,7 +214,7 @@ fn genesis_assignment() -> WorkAssignment {
 /// `dispatch_work` mutates. The actor is the single-chain one, so the
 /// version mask is never partitioned away from a test's assignment.
 struct Harness<'a, const N: usize> {
-    chain: Chain<MockSerial, Bm13xxDriver, Pinned>,
+    chain: Chain<MockSerial, NoResetPin, Bm13xxDriver, Pinned>,
     session: &'a AsicSession<N>,
     receivers: [DynReceiver<'a, WorkAssignment>; N],
 }
@@ -225,6 +226,7 @@ impl<'a, const N: usize> Harness<'a, N> {
                 handle(0, 1),
                 &BMM101_HASHBOARD,
                 MockSerial::new(),
+                NoResetPin,
                 Bm13xxDriver::new(Chip::Bm1362, BMM101_HASHBOARD.topology()),
                 Pinned::new(pinned_slot),
                 crate::fixture::thermal(),
@@ -645,7 +647,7 @@ impl ChipDriver for StubDriver {
 }
 
 /// The chain that the command tests run one command at a time on.
-type CommandChain<S> = Chain<MockSerial, StubDriver, S>;
+type CommandChain<S> = Chain<MockSerial, NoResetPin, StubDriver, S>;
 
 /// The chain of `handle` over a silent line, which `driver` drives and
 /// `scheduler` dispatches for.
@@ -654,6 +656,7 @@ fn chain_of<S>(handle: &'static Handle, driver: StubDriver, scheduler: S) -> Com
         handle,
         &BMM101_HASHBOARD,
         MockSerial::new(),
+        NoResetPin,
         driver,
         scheduler,
         crate::fixture::thermal(),
@@ -1342,6 +1345,7 @@ fn read_of_zero_bytes_ends_the_run_and_the_same_actor_serves_a_later_command() {
                 chain,
                 &BMM101_HASHBOARD,
                 serial,
+                NoResetPin,
                 driver,
                 scheduler,
                 crate::fixture::thermal(),
@@ -1376,6 +1380,7 @@ fn read_of_zero_bytes_ends_the_run_and_the_same_actor_serves_a_later_command() {
                 chain,
                 &BMM101_HASHBOARD,
                 serial,
+                NoResetPin,
                 driver,
                 scheduler,
                 crate::fixture::thermal(),
@@ -1421,6 +1426,7 @@ fn a_park_wake_without_a_request_leaves_the_idle_worker_serving() {
                 chain,
                 &BMM101_HASHBOARD,
                 serial,
+                NoResetPin,
                 driver,
                 scheduler,
                 crate::fixture::thermal(),
@@ -1459,6 +1465,7 @@ fn read_line_error_recovers_the_parser_and_the_actor_keeps_serving_commands() {
                 chain,
                 &BMM101_HASHBOARD,
                 serial,
+                NoResetPin,
                 driver,
                 scheduler,
                 crate::fixture::thermal(),
@@ -1531,6 +1538,7 @@ fn a_poll_collects_a_solution_through_process_solutions_without_calling_ingest()
                 chain,
                 &BMM101_HASHBOARD,
                 serial,
+                NoResetPin,
                 driver,
                 scheduler,
                 crate::fixture::thermal(),
@@ -1609,6 +1617,7 @@ fn run_clamps_a_driver_reporting_more_work_slots_than_the_registry_holds() {
                 chain,
                 &BMM101_HASHBOARD,
                 serial,
+                NoResetPin,
                 driver,
                 scheduler,
                 crate::fixture::thermal(),
@@ -1687,6 +1696,7 @@ fn published_pool_weights_reach_the_scheduler() {
                 chain,
                 &BMM101_HASHBOARD,
                 serial,
+                NoResetPin,
                 driver,
                 scheduler,
                 crate::fixture::thermal(),
@@ -1764,6 +1774,7 @@ fn a_command_waits_for_an_in_flight_poll_and_the_solution_survives() {
                 chain,
                 &BMM101_HASHBOARD,
                 serial,
+                NoResetPin,
                 driver,
                 scheduler,
                 crate::fixture::thermal(),

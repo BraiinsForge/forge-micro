@@ -253,6 +253,7 @@ async fn boot(spawner: Spawner) {
         config::Ota::MAX_IMAGE_BYTES,
     ));
 
+    let reset = mining::BoardResetPin::new(Output::new(hw.hb_rst, Level::Low));
     ubos_rp::spawn_miner_core1!(
         core1 = hw.core1,
         stack = CORE1_STACK,
@@ -264,6 +265,7 @@ async fn boot(spawner: Spawner) {
                     &mining::CHAINS[0],
                     config::BOARD,
                     miner_serial,
+                    reset,
                     ubos_asic::Bm13xxDriver::new(config::CHIP, config::BOARD.topology()),
                     ubos_mining::scheduler::FeeScheduler::new(config::FEE_POOL.permille),
                     handles.thermal,
@@ -312,8 +314,6 @@ async fn boot(spawner: Spawner) {
             embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice::new(bus),
         );
         spawner.spawn(unwrap!(psu::psu_task(psu, runners.psu, handles.thermal)));
-        let reset = mining::BoardResetPin::new(Output::new(hw.hb_rst, Level::Low));
-        let resets = [reset];
         let subsystems = ubos_mining::Subsystems {
             psu: handles.psu,
             cooling: handles.cooling,
@@ -322,7 +322,6 @@ async fn boot(spawner: Spawner) {
         };
         spawner.spawn(unwrap!(mining::miner_task(
             mining::CHAINS.each_ref(),
-            resets,
             runners.mining,
             subsystems
         )));

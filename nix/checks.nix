@@ -910,6 +910,7 @@ hostClippyChecks
       "rp2350-bootloader"
     ];
     holders = {
+      esp32s3 = [ "reset_line_task" ];
       forge-axe = [ "rgb_task" ];
     };
   };

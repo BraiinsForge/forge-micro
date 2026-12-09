@@ -206,14 +206,14 @@ ubos-asic  (sans-IO: no UART, no direct I/O)
       Bm13xxDriver             (bridges ChipProtocol onto Transport)
   (other vendor drivers implement ChipDriver from their own crates)
 ubos-mining
-  Chain (one per chain)      ← owns the UART of one chain and the select
-                               loop; it is the Transport and runs the
+  Chain (one per chain)      ← owns the UART and the reset pin of one
+                               chain and the select loop; it is the Transport and runs the
                                concrete driver the consumer injects
   chain::Handle              ← the command queue and the counters of one
                                chain; the miner sends, the Chain receives
-  Miner                      ← holds one chain::Handle and one reset pin
-                               per chain; enumerates every chain and
-                               retries a bad chip count
+  Miner                      ← holds one chain::Handle per chain;
+                               enumerates every chain and retries a
+                               bad chip count
   tuner (policy)             ← returns plans without hardware access
 ```
 
@@ -246,7 +246,7 @@ send via `ChipDriver::send_work`), a result arm (a UART read fed to
 `ChipDriver::ingest` for push chips, or a poll ticker that
 returns readiness for poll chips), the command queue of the handle (reset,
 reset-and-enumerate, configure, sensor sweep, set-frequency, start work,
-work-available query), the
+work-available query, enter reset, exit reset, enter work mode), the
 park signal, and the deadline of the next publish of its counters. The
 miner is the only commander of a chain, so each command method of the
 handle is private to `ubos-mining`. On dual-core boards every actor is pinned to Core 1 so the

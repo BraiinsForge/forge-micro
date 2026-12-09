@@ -193,6 +193,15 @@ static ASIC_SESSION: ubos_firmware::AsicSession<POOL_SLOTS> = ubos_firmware::Asi
 
 static PARK: ubos_mining::Park = ubos_mining::Park::new();
 
+static RESET_LINK: ubos_esp32::expander::ResetLink = ubos_esp32::expander::ResetLink::new();
+
+/// Writes the reset line of the hashboard for the chain task on core 1,
+/// because the I2C bus of the expander stays on core 0.
+#[embassy_executor::task]
+async fn reset_line_task(line: ubos_esp32::expander::ExpanderResetPin) -> ! {
+    line.serve(&RESET_LINK).await
+}
+
 /// Board shell for [`ubos_firmware::run_stratum_session`]: the
 /// `#[embassy_executor::task]` attribute sizes a typed task pool from this
 /// board's `POOL_SLOTS` and rejects the generic function a shared shell
@@ -276,6 +285,7 @@ async fn boot(spawner: Spawner) {
                         &mining::CHAINS[0],
                         config::BOARD,
                         miner_serial,
+                        ubos_esp32::expander::RemoteResetPin::new(&RESET_LINK),
                         ubos_asic::Bm13xxDriver::new(config::CHIP, config::BOARD.topology()),
                         ubos_mining::scheduler::FeeScheduler::new(config::FEE_POOL.permille),
                         handles.thermal,
@@ -480,8 +490,8 @@ async fn boot(spawner: Spawner) {
 
         // Held asserted until the miner task sequences the release during
         // bring-up.
-        let reset = ubos_esp32::expander::ExpanderResetPin::new(bus, mining::RESET_BIT).await;
-        let resets = [reset];
+        let reset_line = ubos_esp32::expander::ExpanderResetPin::new(bus, mining::RESET_BIT).await;
+        spawner.spawn(unwrap!(reset_line_task(reset_line)));
         let subsystems = ubos_mining::Subsystems {
             psu: handles.psu,
             cooling: handles.cooling,
@@ -490,7 +500,6 @@ async fn boot(spawner: Spawner) {
         };
         spawner.spawn(unwrap!(mining::miner_task(
             mining::CHAINS.each_ref(),
-            resets,
             runners.mining,
             subsystems
         )));

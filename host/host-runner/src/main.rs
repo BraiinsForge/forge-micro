@@ -45,7 +45,7 @@ use embassy_executor::{Executor, Spawner};
 use embassy_futures::select::{Either3, select, select3};
 use embassy_net::{Runner, Stack, StackResources};
 use embassy_time::{Duration, Timer};
-use log::{info, warn};
+use log::{error, info, warn};
 use rand::TryRng;
 use rand::rngs::SysRng;
 use static_cell::{ConstStaticCell, StaticCell};
@@ -684,20 +684,31 @@ fn main() {
         match psu {
             Some(psu) => {
                 spawner.spawn(psu::psu_task(psu, psu_runner, thermal_handle).expect("BUG: psu_task token"));
-                spawner
-                    .spawn(
-                        miner_serial::miner_chain_task(&PARK, thermal_handle)
-                            .expect("BUG: miner_chain_task token"),
-                    );
-                let subsystems = ubos_mining::Subsystems {
-                    psu: psu_handle,
-                    cooling: cooling_handle,
-                    thermal: thermal_handle,
-                    config: config_handle,
-                };
-                spawner.spawn(
-                    miner::miner_task(subsystems, mining_runner).expect("BUG: miner_task token"),
-                );
+                match gpiod::GpiodResetPin::open(gpiod::RESET_LINE) {
+                    Ok(reset) => {
+                        spawner.spawn(
+                            miner_serial::miner_chain_task(&PARK, thermal_handle, reset)
+                                .expect("BUG: miner_chain_task token"),
+                        );
+                        let subsystems = ubos_mining::Subsystems {
+                            psu: psu_handle,
+                            cooling: cooling_handle,
+                            thermal: thermal_handle,
+                            config: config_handle,
+                        };
+                        spawner.spawn(
+                            miner::miner_task(subsystems, mining_runner)
+                                .expect("BUG: miner_task token"),
+                        );
+                    }
+                    Err(error) => {
+                        error!("host-runner: failed to open reset gpio: {error}; miner disabled");
+                        spawner.spawn(
+                            miner::miner_idle_task(mining_runner)
+                                .expect("BUG: miner_idle_task token"),
+                        );
+                    }
+                }
             }
             None => {
                 warn!(

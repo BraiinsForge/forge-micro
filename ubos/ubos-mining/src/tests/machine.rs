@@ -81,6 +81,7 @@ fn run_mining_with_driver<M: MachineTuner<1>>(
         chain,
         &BMM101_HASHBOARD,
         QuietSerial,
+        crate::fixture::NoResetPin,
         driver,
         NoWork,
         crate::fixture::thermal(),
@@ -356,7 +357,7 @@ rusty_fork_test! {
                 psu,
                 select(
                     join(
-                        drive(&mut miner, state, &mut subscription),
+                        beside_resets([&CHAIN], drive(&mut miner, state, &mut subscription)),
                         stop_after_the_cut,
                     ),
                     Timer::after(Duration::from_millis(500)),
@@ -432,7 +433,7 @@ rusty_fork_test! {
                 psu,
                 select(
                     join(
-                        drive(&mut miner, state, &mut subscription),
+                        beside_resets([&CHAIN], drive(&mut miner, state, &mut subscription)),
                         stop_once_the_script_is_spent,
                     ),
                     Timer::after(Duration::from_millis(500)),
@@ -531,7 +532,7 @@ rusty_fork_test! {
             let Either::Second(Either::First(())) = block_on_with(
                 psu,
                 select(
-                    machine,
+                    beside_resets([&CHAIN], machine),
                     select(stop_the_machine, Timer::after(Duration::from_millis(500))),
                 ),
             ) else {
@@ -589,7 +590,7 @@ rusty_fork_test! {
             let (outcome, ()) = block_on_with(
                 psu,
                 join(
-                    drive(&mut miner, state, &mut subscription),
+                    beside_resets([&CHAIN], drive(&mut miner, state, &mut subscription)),
                     stop_after_failure,
                 ),
             );
@@ -673,7 +674,10 @@ rusty_fork_test! {
             {
                 let mut settle = core::pin::pin!(beside_psu(
                     psu,
-                    miner.advance(MinerState::Enable(Enable), &mut subscription)
+                    beside_resets(
+                        [&CHAIN],
+                        miner.advance(MinerState::Enable(Enable), &mut subscription)
+                    )
                 ));
                 let mut context = Context::from_waker(Waker::noop());
                 assert!(crate::control::COMMAND_CHANNEL.try_send(Message::Start).is_ok());
@@ -758,7 +762,7 @@ rusty_fork_test! {
             let Either::First(outcome) = block_on_with(
                 psu,
                 select(
-                    miner.advance(settling, &mut subscription),
+                    beside_resets([&CHAIN], miner.advance(settling, &mut subscription)),
                     Timer::after(delay / 2),
                 ),
             ) else {
@@ -845,7 +849,7 @@ rusty_fork_test! {
             let mut subscription = test_config().0;
             {
                 let mut step =
-                    core::pin::pin!(beside_psu(psu, miner.advance(state, &mut subscription)));
+                    core::pin::pin!(beside_psu(psu, beside_resets([&CHAIN], miner.advance(state, &mut subscription))));
                 let mut context = Context::from_waker(Waker::noop());
                 // The voltage write yields once before it completes.
                 assert!(step.as_mut().poll(&mut context).is_pending());
@@ -901,7 +905,7 @@ rusty_fork_test! {
             let mut context = Context::from_waker(Waker::noop());
             {
                 let mut step =
-                    core::pin::pin!(beside_psu(psu, miner.advance(state, &mut subscription)));
+                    core::pin::pin!(beside_psu(psu, beside_resets([&CHAIN], miner.advance(state, &mut subscription))));
                 // The voltage write signals SHUTDOWN and never completes.
                 assert!(step.as_mut().poll(&mut context).is_pending());
                 // Consume SHUTDOWN and enter the grace period with the write pending.
@@ -973,7 +977,9 @@ fn check_stop_after_reset(disable_fails: bool) {
 
     critical_section::with(|_| {
         static CHAIN: chain::Handle = chain::Handle::new(HashboardIndex(0), 1);
+        static SESSION: AsicSession<1, 1> = AsicSession::new();
         static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
+        let resets = ResetLog::default();
         let (runner, mining) = crate::Handle::take();
         let mut states = mining.subscribe();
         let mut subscription = test_config().0;
@@ -988,11 +994,25 @@ fn check_stop_after_reset(disable_fails: bool) {
         block_on(mining.stop());
         assert_eq!(block_on(states.changed()), MiningState::Starting);
         let state = MinerState::<OnePlanTuner>::Reset(Reset);
-        assert!(matches!(
-            block_on_with(psu, miner.advance(state, &mut subscription)),
-            Some(MinerState::Stopped(_))
-        ));
-        assert_eq!(miner.resets[0].log.as_slice(), &[ResetCall::Enter]);
+        let exercise = async {
+            let outcome = miner.advance(state, &mut subscription).await;
+            CHAIN.terminate().await.expect("actor terminates");
+            outcome
+        };
+        let run = Chain::new(
+            &CHAIN,
+            &BMM101_HASHBOARD,
+            QuietSerial,
+            LoggingResetPin { log: &resets },
+            BringUpDriver::new(&[4]),
+            NoWork,
+            crate::fixture::thermal(),
+        )
+        .run(crate::fixture::park(), &SESSION);
+        let (outcome, result) = block_on_with(psu, join(exercise, run));
+        result.expect("actor succeeds");
+        assert!(matches!(outcome, Some(MinerState::Stopped(_))));
+        assert_eq!(resets.borrow().as_slice(), &[ResetCall::Enter]);
         LOG.lock(|log| assert_eq!(log.borrow().as_slice(), &[Write::Disable]));
         assert_eq!(block_on(states.changed()), MiningState::Stopped);
     });
@@ -1002,6 +1022,31 @@ rusty_fork_test! {
     #[test]
     fn stop_publishes_stopped_after_reset_when_psu_disable_succeeds() {
         check_stop_after_reset(false);
+    }
+
+    #[test]
+    fn a_rail_cut_does_not_wait_for_a_chain_that_does_not_answer() {
+        critical_section::with(|_| {
+            static CHAIN: chain::Handle = chain::Handle::new(HashboardIndex(0), 1);
+            static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
+            let (psu_driver, psu) = test_psu(TestPsu {
+                mining: mining_handle(),
+                log: &LOG,
+                behavior: Cell::new(VoltageWrite::Succeed),
+                disable_fails: false,
+            });
+            let mut miner = test_miner::<OnePlanTuner, 1>(psu_driver, psu, [&CHAIN]);
+            // No task serves the chain, as when its task is parked.
+            let cut = block_on_with(
+                psu,
+                select(
+                    miner.cut_rail(),
+                    Timer::after(crate::miner::ENTER_RESET_TIMEOUT * 3),
+                ),
+            );
+            assert!(matches!(cut, Either::First(())));
+            LOG.lock(|log| assert_eq!(log.borrow().as_slice(), &[Write::Disable]));
+        });
     }
 
     #[test]
@@ -1253,7 +1298,7 @@ rusty_fork_test! {
                 plan_log: Some((0, &LOG)),
                 ..BringUpDriver::new(&[4])
             };
-            let run = Chain::new(&CHAIN, board, QuietSerial, driver, NoWork, crate::fixture::thermal()).run(crate::fixture::park(), &SESSION);
+            let run = Chain::new(&CHAIN, board, QuietSerial, crate::fixture::NoResetPin, driver, NoWork, crate::fixture::thermal()).run(crate::fixture::park(), &SESSION);
             match block_on_with(
                 psu,
                 select(
@@ -1495,7 +1540,7 @@ rusty_fork_test! {
             // set while the rail is off.
             thermal.publish_missing_pid(true);
             assert!(matches!(
-                block_on_with(psu, miner.advance(MinerState::Reset(Reset), &mut subscription)),
+                block_on_with(psu, beside_resets([&CHAIN], miner.advance(MinerState::Reset(Reset), &mut subscription))),
                 Some(MinerState::WaitForPool(_))
             ));
             let before: [MinerState<OnePlanTuner>; 5] = [
@@ -1788,6 +1833,7 @@ rusty_fork_test! {
             let mut miner = test_miner(psu_driver, psu, [&CHAIN]);
             let mut subscription = test_config().0;
             let waiting = || MinerState::<OnePlanTuner>::WaitForPool(WaitForPool);
+            let resets = ResetLog::default();
             let exercise = async {
                 // No job: the wait is still pending after several polls.
                 let pending = select(
@@ -1807,12 +1853,12 @@ rusty_fork_test! {
                 psu_driver.mining.stop().await;
                 let outcome = miner.advance(waiting(), &mut subscription).await;
                 assert!(matches!(outcome, Some(MinerState::Stopped(_))));
-                assert_eq!(miner.resets[0].log.as_slice(), &[ResetCall::Enter]);
+                assert_eq!(resets.borrow().as_slice(), &[ResetCall::Enter]);
                 LOG.lock(|log| assert_eq!(log.borrow().as_slice(), &[Write::Disable]));
 
                 CHAIN.terminate().await.expect("actor terminates");
             };
-            let run = Chain::new(&CHAIN, &BMM101_HASHBOARD, QuietSerial, BringUpDriver::new(&[4]), RatioScheduler::<1>::new(), crate::fixture::thermal()).run(crate::fixture::park(), &SESSION);
+            let run = Chain::new(&CHAIN, &BMM101_HASHBOARD, QuietSerial, LoggingResetPin { log: &resets }, BringUpDriver::new(&[4]), RatioScheduler::<1>::new(), crate::fixture::thermal()).run(crate::fixture::park(), &SESSION);
             let outcome = block_on_with(
                 psu,
                 select(join(exercise, run), Timer::after(Duration::from_secs(10))),
@@ -1869,7 +1915,7 @@ rusty_fork_test! {
 
                 CHAIN.terminate().await.expect("actor terminates");
             };
-            let run = Chain::new(&CHAIN, &BMM101_HASHBOARD, QuietSerial, BringUpDriver::new(&[4]), FeeScheduler::<2>::new(20), crate::fixture::thermal()).run(crate::fixture::park(), &SESSION);
+            let run = Chain::new(&CHAIN, &BMM101_HASHBOARD, QuietSerial, crate::fixture::NoResetPin, BringUpDriver::new(&[4]), FeeScheduler::<2>::new(20), crate::fixture::thermal()).run(crate::fixture::park(), &SESSION);
             let outcome = block_on_with(
                 psu,
                 select(join(exercise, run), Timer::after(Duration::from_secs(10))),
@@ -1888,7 +1934,7 @@ rusty_fork_test! {
     // only a stop can leave.
     #[test]
     fn every_state_is_reachable_and_leads_back_to_choose() {
-        type TestContext = Context<'static, LoggingResetPin, OnePlanTuner, ubos_psu::BmmPsu, 1>;
+        type TestContext = Context<'static, OnePlanTuner, ubos_psu::BmmPsu, 1>;
         assert_eq!(
             transitions::check::<MinerState<OnePlanTuner>, TestContext>(
                 <Choose as transitions::Named>::NAME

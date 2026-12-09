@@ -54,7 +54,7 @@ use ubos_tuner::{Plan, Readings};
 
 use crate::stats::{ChainFailure, ChainPresence};
 use embassy_futures::block_on;
-use embassy_futures::join::{join, join3};
+use embassy_futures::join::{join, join_array, join3};
 use ubos_asic::{ChipDescriptor, ChipDriver, ChipError};
 use ubos_asic::{PollBatch, PollProgress, ResultMode, ShareTarget, SolutionBatch, Transport};
 use ubos_core::index::HashboardIndex;
@@ -62,10 +62,10 @@ use ubos_core::units::Frequency;
 use ubos_machine::{BMM101_HASHBOARD, HashboardDescriptor, MINIMINER_RP2350, MachineDescriptor};
 
 /// The miner the tests build: a miniminer of `CHAINS` chains.
-type TestMiner<T, const CHAINS: usize> = Miner<LoggingResetPin, T, ubos_psu::BmmPsu, CHAINS>;
+type TestMiner<T, const CHAINS: usize> = Miner<T, ubos_psu::BmmPsu, CHAINS>;
 
 use crate::Chain;
-use crate::chain;
+use crate::chain::{self, Reply, SerialMessage};
 use crate::reset::ResetPin;
 use crate::scheduler::Scheduler;
 
@@ -80,27 +80,46 @@ enum ResetCall {
     Exit,
 }
 
-/// `ResetPin` mock that records every call in order, so a test can
-/// assert the pulse sequence a retry drives.
-struct LoggingResetPin {
-    log: heapless::Vec<ResetCall, 16>,
+/// The reset calls of one chain, in order.
+type ResetLog = RefCell<heapless::Vec<ResetCall, 16>>;
+
+/// `ResetPin` mock that records every call in the log of the test, which
+/// outlives the chain that owns the pin.
+struct LoggingResetPin<'a> {
+    log: &'a ResetLog,
 }
 
-impl LoggingResetPin {
-    fn new() -> Self {
-        Self {
-            log: heapless::Vec::new(),
-        }
-    }
-}
-
-impl ResetPin for LoggingResetPin {
+impl ResetPin for LoggingResetPin<'_> {
     async fn enter_reset(&mut self) {
-        let _ = self.log.push(ResetCall::Enter);
+        let _ = self.log.borrow_mut().push(ResetCall::Enter);
     }
 
     async fn exit_reset(&mut self) {
-        let _ = self.log.push(ResetCall::Exit);
+        let _ = self.log.borrow_mut().push(ResetCall::Exit);
+    }
+}
+
+/// Answer the reset commands of `chains` beside `future`, as the task of
+/// each chain would, for a test that drives the miner with no chain task.
+/// Every other command stays unanswered, as it does with no task.
+async fn beside_resets<F: core::future::Future, const N: usize>(
+    chains: [&'static chain::Handle; N],
+    future: F,
+) -> F::Output {
+    let serve = join_array(chains.map(|chain| async move {
+        loop {
+            let (seq, command) = chain.cmd.receive().await;
+            if matches!(
+                command,
+                SerialMessage::EnterReset | SerialMessage::ExitReset | SerialMessage::EnterWorkMode
+            ) {
+                chain.reply.signal((seq, Reply::Unit(Ok(()))));
+            }
+        }
+    }));
+    match select(future, serve).await {
+        Either::First(output) => output,
+        Either::Second(_) => unreachable!("the reset server never returns"),
     }
 }
 
@@ -300,8 +319,8 @@ struct ChainFixture {
 }
 
 /// Run `chain::Handle::bring_up` against the chain of `fixture`, driving
-/// the loop of that chain concurrently, and return the reset pin for the
-/// test to inspect.
+/// the loop of that chain concurrently, and return the reset calls for
+/// the test to inspect.
 ///
 /// Runs inside `critical_section::with`, the same serialisation
 /// `tests/chain.rs` uses around every test that drives `Chain::run`:
@@ -311,11 +330,11 @@ fn run_bring_up_chain(
     fixture: &ChainFixture,
     driver: BringUpDriver,
     expected: u8,
-) -> LoggingResetPin {
+) -> heapless::Vec<ResetCall, 16> {
     critical_section::with(|_| {
-        let mut reset = LoggingResetPin::new();
+        let log = ResetLog::default();
         let bring_up = async {
-            fixture.chain.bring_up(&mut reset, expected).await;
+            fixture.chain.bring_up(expected).await;
             let terminate_result = fixture.chain.terminate().await;
             assert!(matches!(terminate_result, Ok(())));
         };
@@ -323,6 +342,7 @@ fn run_bring_up_chain(
             fixture.chain,
             driver.board(),
             QuietSerial,
+            LoggingResetPin { log: &log },
             driver,
             NoWork,
             crate::fixture::thermal(),
@@ -330,7 +350,7 @@ fn run_bring_up_chain(
         .run(crate::fixture::park(), fixture.session);
         let ((), run_result) = block_on(join(bring_up, run));
         assert!(matches!(run_result, Ok(())));
-        reset
+        log.into_inner()
     })
 }
 
@@ -354,7 +374,7 @@ rusty_fork_test! {
             ChainPresence::Present { chips: EXPECTED }
         );
         assert!(
-            reset.log.is_empty(),
+            reset.is_empty(),
             "a present chain is left as bring-up found it, with no reset pulse"
         );
     }
@@ -377,7 +397,7 @@ rusty_fork_test! {
 
         assert_eq!(fixture.chain.stats().presence(), ChainPresence::Absent);
         assert_eq!(
-            reset.log.as_slice(),
+            reset.as_slice(),
             &[
                 ResetCall::Enter,
                 ResetCall::Exit,
@@ -417,10 +437,9 @@ rusty_fork_test! {
         // Every attempt but the last is followed by a reset pulse, and the
         // final Faulted verdict adds one more Enter to park the chain.
         let expected_pulses = usize::from(ENUMERATE_ATTEMPTS - 1) * 2 + 1;
-        assert_eq!(reset.log.len(), expected_pulses);
+        assert_eq!(reset.len(), expected_pulses);
         assert_eq!(
             *reset
-                .log
                 .last()
                 .expect("bring_up always logs at least one reset call"),
             ResetCall::Enter,
@@ -454,7 +473,6 @@ rusty_fork_test! {
         );
         assert_eq!(
             *reset
-                .log
                 .last()
                 .expect("bring_up always logs at least one reset call"),
             ResetCall::Enter,
@@ -487,7 +505,6 @@ rusty_fork_test! {
         );
         assert_eq!(
             *reset
-                .log
                 .last()
                 .expect("bring_up always logs at least one reset call"),
             ResetCall::Enter,
@@ -515,7 +532,7 @@ rusty_fork_test! {
         // The retry pulse between the two attempts is Enter followed by
         // Exit, at the head of the log.
         assert_eq!(
-            &reset.log[..2],
+            &reset[..2],
             &[ResetCall::Enter, ResetCall::Exit],
             "the retry pulse enters and then exits reset"
         );
@@ -555,8 +572,8 @@ rusty_fork_test! {
                 assert!(matches!(terminate_b, Ok(())));
                 bring_up_outcome
             };
-            let run_a = Chain::new(&CHAIN_A, &BMM101_HASHBOARD, QuietSerial, BringUpDriver::new(&[0]), NoWork, crate::fixture::thermal()).run(crate::fixture::park(), &SESSION);
-            let run_b = Chain::new(&CHAIN_B, &BMM101_HASHBOARD, QuietSerial, BringUpDriver::new(&[0]), NoWork, crate::fixture::thermal()).run(crate::fixture::park(), &SESSION);
+            let run_a = Chain::new(&CHAIN_A, &BMM101_HASHBOARD, QuietSerial, crate::fixture::NoResetPin, BringUpDriver::new(&[0]), NoWork, crate::fixture::thermal()).run(crate::fixture::park(), &SESSION);
+            let run_b = Chain::new(&CHAIN_B, &BMM101_HASHBOARD, QuietSerial, crate::fixture::NoResetPin, BringUpDriver::new(&[0]), NoWork, crate::fixture::thermal()).run(crate::fixture::park(), &SESSION);
 
             let (bring_up_outcome, primary_run, secondary_run) =
                 block_on_with(psu, join3(bring_up, run_a, run_b));
@@ -643,8 +660,8 @@ rusty_fork_test! {
                 bring_up_outcome
             };
             // chain::Handle A comes up present; chain B stays absent.
-            let run_a = Chain::new(&CHAIN_A, &BMM101_HASHBOARD, QuietSerial, BringUpDriver::new(&[EXPECTED]), NoWork, crate::fixture::thermal()).run(crate::fixture::park(), &SESSION);
-            let run_b = Chain::new(&CHAIN_B, &BMM101_HASHBOARD, QuietSerial, BringUpDriver::new(&[0]), NoWork, crate::fixture::thermal()).run(crate::fixture::park(), &SESSION);
+            let run_a = Chain::new(&CHAIN_A, &BMM101_HASHBOARD, QuietSerial, crate::fixture::NoResetPin, BringUpDriver::new(&[EXPECTED]), NoWork, crate::fixture::thermal()).run(crate::fixture::park(), &SESSION);
+            let run_b = Chain::new(&CHAIN_B, &BMM101_HASHBOARD, QuietSerial, crate::fixture::NoResetPin, BringUpDriver::new(&[0]), NoWork, crate::fixture::thermal()).run(crate::fixture::park(), &SESSION);
 
             let (bring_up_outcome, primary_run, secondary_run) =
                 block_on_with(psu, join3(bring_up, run_a, run_b));
@@ -901,7 +918,6 @@ fn test_miner<T: MachineTuner<CHAINS, PlatformReadings = ()>, const CHAINS: usiz
             ..MINIMINER_RP2350
         })),
         chains,
-        resets: core::array::from_fn(|_| LoggingResetPin::new()),
         read_platform: || (),
         mining: psu_driver.mining.runner(),
         thermal: crate::fixture::thermal(),
@@ -1009,8 +1025,8 @@ rusty_fork_test! {
                 A.terminate().await.expect("actor terminates");
                 B.terminate().await.expect("actor terminates");
             };
-            let run_a = Chain::new(&A, &BMM101_HASHBOARD, QuietSerial, driver(0), NoWork, crate::fixture::thermal()).run(crate::fixture::park(), &SESSION);
-            let run_b = Chain::new(&B, &BMM101_HASHBOARD, QuietSerial, driver(2), NoWork, crate::fixture::thermal()).run(crate::fixture::park(), &SESSION);
+            let run_a = Chain::new(&A, &BMM101_HASHBOARD, QuietSerial, crate::fixture::NoResetPin, driver(0), NoWork, crate::fixture::thermal()).run(crate::fixture::park(), &SESSION);
+            let run_b = Chain::new(&B, &BMM101_HASHBOARD, QuietSerial, crate::fixture::NoResetPin, driver(2), NoWork, crate::fixture::thermal()).run(crate::fixture::park(), &SESSION);
             let outcome = block_on_with(
                 psu,
                 select(

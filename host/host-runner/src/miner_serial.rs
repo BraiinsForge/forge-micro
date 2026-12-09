@@ -40,6 +40,7 @@ pub static CHAINS: [ubos_mining::chain::Handle; 1] = ubos_mining::chain::Handle:
 pub async fn miner_chain_task(
     park: &'static ubos_mining::Park,
     thermal: ubos_thermal::Handle,
+    reset: crate::gpiod::GpiodResetPin,
 ) -> ! {
     let serial = match Serial::open(MINER_SERIAL_PATH, INITIAL_BAUDRATE) {
         Ok(serial) => serial,
@@ -60,6 +61,7 @@ pub async fn miner_chain_task(
         &CHAINS[0],
         crate::BOARD,
         serial,
+        reset,
         ubos_asic::Bm13xxDriver::new(CHIP, crate::BOARD.topology()),
         scheduler,
         thermal,

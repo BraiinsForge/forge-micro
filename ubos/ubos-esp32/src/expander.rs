@@ -23,9 +23,17 @@
 //! The other seven belong to whatever else the carrier wires to the expander,
 //! so every write here changes this pin's bit alone and leaves the rest as
 //! the device last reported them.
+//!
+//! The chain task on core 1 owns the reset line, and the async driver of
+//! the I2C bus stays on the core that built it. So the line has two
+//! ends: [`RemoteResetPin`] for the chain, and [`ExpanderResetPin`] for
+//! a task on core 0 that writes what the other end asks.
 
 use defmt::warn;
 use embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice;
+use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
+use embassy_sync::channel::Channel;
+use embassy_sync::signal::Signal;
 use tca9554::{Address, Tca9554};
 
 use crate::i2c::{Bus, Device};
@@ -90,14 +98,76 @@ impl ExpanderResetPin {
         }
         self.outputs = outputs;
     }
+
+    /// Write each level that the [`RemoteResetPin`] of `link` asks for,
+    /// and answer it once the write is done.
+    pub async fn serve(mut self, link: &'static ResetLink) -> ! {
+        loop {
+            let (tag, high) = link.request.receive().await;
+            let what = if high { "exit_reset" } else { "enter_reset" };
+            self.set_pin(high, what).await;
+            link.done.signal(tag);
+        }
+    }
 }
 
-impl ubos_mining::reset::ResetPin for ExpanderResetPin {
+/// What joins the two ends of one reset line. Construct as a `static`.
+pub struct ResetLink {
+    /// The level to write, with the tag of the request.
+    request: Channel<CriticalSectionRawMutex, (u32, bool), 1>,
+    /// The tag of the request last written, so an answer to a request
+    /// whose caller was dropped is not taken for the next one.
+    done: Signal<CriticalSectionRawMutex, u32>,
+}
+
+impl ResetLink {
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            request: Channel::new(),
+            done: Signal::new(),
+        }
+    }
+}
+
+impl Default for ResetLink {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// The reset line as the chain task holds it.
+pub struct RemoteResetPin {
+    link: &'static ResetLink,
+    next_tag: u32,
+}
+
+impl RemoteResetPin {
+    #[must_use]
+    pub const fn new(link: &'static ResetLink) -> Self {
+        Self { link, next_tag: 0 }
+    }
+
+    /// Ask the other end for the level and wait until it is written.
+    ///
+    /// CAUTION: the chain task cannot park while it waits here, and a
+    /// flash access on core 0 spins for the park without running the task
+    /// that writes the level. A flash access that starts during this wait
+    /// therefore misses its park and is refused.
+    async fn set(&mut self, high: bool) {
+        let tag = self.next_tag;
+        self.next_tag = tag.wrapping_add(1);
+        self.link.request.send((tag, high)).await;
+        while self.link.done.wait().await != tag {}
+    }
+}
+
+impl ubos_mining::reset::ResetPin for RemoteResetPin {
     async fn enter_reset(&mut self) {
-        self.set_pin(false, "enter_reset").await;
+        self.set(false).await;
     }
 
     async fn exit_reset(&mut self) {
-        self.set_pin(true, "exit_reset").await;
+        self.set(true).await;
     }
 }

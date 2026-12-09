@@ -43,6 +43,7 @@
 ///                     &mining::CHAINS[0],
 ///                     config::BOARD,
 ///                     miner_serial,
+///                     reset,
 ///                     driver,
 ///                     scheduler,
 ///                     handles.thermal,

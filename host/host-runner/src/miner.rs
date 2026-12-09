@@ -17,32 +17,22 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! Drives `ubos_mining::Miner` against the gpiocdev-backed reset pin
-//! and the handle of the workspace-static `BmmPsuDriver`.
+//! Drives `ubos_mining::Miner` against the handle of the
+//! workspace-static `BmmPsuDriver`.
 
 use embassy_time::{Duration, Timer};
-use log::{error, info};
-
-use crate::gpiod::{GpiodResetPin, RESET_LINE};
+use log::info;
 
 #[embassy_executor::task]
 pub async fn miner_task(
     subsystems: ubos_mining::Subsystems,
     mining_runner: ubos_mining::Runner,
 ) -> ! {
-    let reset_pin = match GpiodResetPin::open(RESET_LINE) {
-        Ok(pin) => pin,
-        Err(error) => {
-            error!("host-runner: failed to open reset gpio: {error}; miner disabled");
-            mining_runner.run_idle().await
-        }
-    };
     info!("host-runner: miner bringup");
-    let mut miner = ubos_mining::Miner::<_, crate::TunerSet, _, 1>::new(
+    let mut miner = ubos_mining::Miner::<crate::TunerSet, _, 1>::new(
         subsystems,
         &crate::MACHINE,
         crate::miner_serial::CHAINS.each_ref(),
-        [reset_pin],
         || (),
         mining_runner,
     );

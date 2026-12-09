@@ -44,7 +44,6 @@ use ubos_metrics::value::{Count, Flag};
 
 use crate::control::CHAINS_WATCH;
 use crate::miner::MinerError;
-use crate::reset::ResetPin;
 use crate::stats::{ChainFailure, ChainPresence, ChainSnapshot, ChainStats};
 
 use super::presence::{self, Action};
@@ -99,6 +98,12 @@ pub(crate) enum SerialMessage {
     /// hold a job. Answered from the session's work receivers without
     /// touching the chips, so it is valid while the chain sits in reset.
     WorkAvailable,
+    /// Hold the chips in reset with the reset pin of the chain.
+    EnterReset,
+    /// Release the chips from reset.
+    ExitReset,
+    /// Move the mode line of the chain from configuring to hashing.
+    EnterWorkMode,
     /// Tell the server task to exit its loop.
     #[cfg(test)]
     Terminate,
@@ -396,6 +401,23 @@ impl Handle {
         }
     }
 
+    /// Hold the chips of this chain in reset. The task of the chain owns
+    /// the pin, so a task that is parked or busy answers late.
+    pub(crate) async fn enter_reset(&self) {
+        let _ = Self::unit(self.cmd_reply(SerialMessage::EnterReset).await);
+    }
+
+    /// Release the chips of this chain from reset.
+    pub(crate) async fn exit_reset(&self) {
+        let _ = Self::unit(self.cmd_reply(SerialMessage::ExitReset).await);
+    }
+
+    /// Tell the chain that it is configured and clocked and only hashes
+    /// from here; see [`crate::reset::ResetPin::enter_work_mode`].
+    pub(crate) async fn enter_work_mode(&self) {
+        let _ = Self::unit(self.cmd_reply(SerialMessage::EnterWorkMode).await);
+    }
+
     /// True for a chain the most recent enumeration found present, read
     /// from the published accounting.
     pub(crate) fn is_present(&self) -> bool {
@@ -413,7 +435,7 @@ impl Handle {
     /// because a refused configuration can leave the chip on the fast
     /// UART, where a boot-baud enumerate reads no chips and the decision
     /// table would file a real board as absent.
-    pub(crate) async fn bring_up(&self, pin: &mut impl ResetPin, expected: u8) {
+    pub(crate) async fn bring_up(&self, expected: u8) {
         let index = self.index.0;
         let mut attempt = 1u8;
         let (presence, found) = loop {
@@ -453,9 +475,9 @@ impl Handle {
                     // whatever state the failed attempt left it in; the
                     // pulse and hold here gives it a clean boot, and the
                     // driver's own retries absorb one that boots slower.
-                    pin.enter_reset().await;
+                    self.enter_reset().await;
                     Timer::after(RETRY_RESET_HOLD).await;
-                    pin.exit_reset().await;
+                    self.exit_reset().await;
                     Timer::after(RETRY_SETTLE).await;
                     attempt += 1;
                 }
@@ -474,11 +496,11 @@ impl Handle {
         match presence {
             ChainPresence::Present { .. } => {}
             ChainPresence::Absent => {
-                pin.enter_reset().await;
+                self.enter_reset().await;
                 crate::events::chain_absent(index);
             }
             ChainPresence::Faulted { found } => {
-                pin.enter_reset().await;
+                self.enter_reset().await;
                 if found == expected {
                     error!(
                         "mining: chain {} refused its configuration on every attempt; parking",

@@ -28,6 +28,7 @@ pub static CHAINS: [ubos_mining::chain::Handle; crate::config::CHAINS] =
 ubos_mining::chain_task!(
     chains = CHAINS,
     ubos_rp::uart::MinerUart,
+    BoardResetPin,
     ubos_firmware::AsicSession<{ crate::POOL_SLOTS }>,
     ubos_asic::Bm13xxDriver,
     ubos_mining::scheduler::FeeScheduler<{ crate::POOL_SLOTS }>
@@ -36,7 +37,6 @@ ubos_mining::chain_task!(
 pub type BoardResetPin = ubos_mining::reset::OutputResetPin<embassy_rp::gpio::Output<'static>>;
 
 ubos_mining::miner_task!(
-    BoardResetPin,
     machine: ubos_psu::ForgeAxePsu,
     crate::config::CHAINS,
     crate::config::TunerSet

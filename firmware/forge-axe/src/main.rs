@@ -382,6 +382,10 @@ async fn boot(spawner: Spawner) {
         config::Ota::MAX_IMAGE_BYTES,
     ));
 
+    // HB_RST (GPIO32) starts low, so the chips stay in reset until the
+    // miner task brings them up. The chain on core 1 holds the pin, so
+    // a boot that stops below does not release it.
+    let reset = mining::BoardResetPin::new(Output::new(hw.hb_rst, Level::Low));
     ubos_rp::spawn_miner_core1!(
         core1 = hw.core1,
         stack = CORE1_STACK,
@@ -393,6 +397,7 @@ async fn boot(spawner: Spawner) {
                     &mining::CHAINS[0],
                     config::BOARD,
                     miner_serial,
+                    reset,
                     ubos_asic::Bm13xxDriver::new(config::CHIP, config::BOARD.topology()),
                     ubos_mining::scheduler::FeeScheduler::new(config::FEE_POOL.permille),
                     handles.thermal,
@@ -440,13 +445,11 @@ async fn boot(spawner: Spawner) {
     let i2c = I2c::new_async(hw.i2c, hw.scl, hw.sda, Irqs, i2c_config);
     let bus: &'static i2c::Bus = I2C1_BUS.init(Mutex::new(i2c));
 
-    // PWR_EN (GPIO33) and HB_RST (GPIO32) start low before the EEPROMs
-    // are read, so the rail stays off and the chips stay in reset until
-    // the miner task brings them up.
-    // TODO: hold both low after the boot stops below: returning drops
-    // the outputs, and dropping an output releases its pin.
+    // PWR_EN (GPIO33) starts low before the EEPROMs are read, so the
+    // rail stays off until the miner task brings it up.
+    // TODO: hold it low after the boot stops below: returning drops the
+    // output, and dropping an output releases its pin.
     let pwr_en = Output::new(hw.pwr_en, Level::Low);
-    let hb_rst = Output::new(hw.hb_rst, Level::Low);
 
     // Read the EEPROMs before powering anything up: the boards they name
     // decide the PSU settings and the sensors the thermal monitor reads.
@@ -473,8 +476,6 @@ async fn boot(spawner: Spawner) {
     );
     spawner.spawn(unwrap!(psu::psu_task(psu, runners.psu, handles.thermal)));
 
-    let reset = mining::BoardResetPin::new(hb_rst);
-    let resets = [reset];
     let subsystems = ubos_mining::Subsystems {
         psu: handles.psu,
         cooling: handles.cooling,
@@ -483,7 +484,6 @@ async fn boot(spawner: Spawner) {
     };
     spawner.spawn(unwrap!(mining::miner_task(
         mining::CHAINS.each_ref(),
-        resets,
         runners.mining,
         subsystems,
         machine

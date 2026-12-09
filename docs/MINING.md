@@ -30,8 +30,8 @@ driver is exercised without a hashboard on the bench.
 
 | Task | Owner | Role |
 |------|-------|------|
-| `chain_task` | `mining.rs` | Runs one `Chain`, which the board builds over one entry of its static `mining::CHAINS` array of `chain::Handle`. One task per hashboard chain: command dispatch, parser, in-flight work registry, and baud-rate switch. Pinned to Core 1 so embassy-net on Core 0 stays responsive. |
-| `miner_task` | `mining.rs` | Drives `Miner::<_, T, _, CHAINS>::new(subsystems, MACHINE, chains, resets, platform, mining).run(subsystems.config)` against the tuner `MinerConfig::tuning` selects from the firmware's tuner set `T`. Bring-up / teardown state machine: reset assert, wait until the scheduler would dispatch work, PSU up, reset release, per-chain enumeration, per-chain safe-boot configuration, start work, apply tuner plans, PSU off. |
+| `chain_task` | `mining.rs` | Runs one `Chain`, which the board builds over one entry of its static `mining::CHAINS` array of `chain::Handle`. One task per hashboard chain: command dispatch, the reset pin, parser, in-flight work registry, and baud-rate switch. Pinned to Core 1 so embassy-net on Core 0 stays responsive. |
+| `miner_task` | `mining.rs` | Drives `Miner::<T, _, CHAINS>::new(subsystems, MACHINE, chains, platform, mining).run(subsystems.config)` against the tuner `MinerConfig::tuning` selects from the firmware's tuner set `T`. Bring-up / teardown state machine: reset assert, wait until the scheduler would dispatch work, PSU up, reset release, per-chain enumeration, per-chain safe-boot configuration, start work, apply tuner plans, PSU off. |
 | `psu_task` | `psu.rs` | Drives `ubos_psu::PowerSupply::run` with the PSU runner. Carries out the rail commands the other tasks send through the PSU handle, records the voltage each command sets, and reads the supply and publishes what it reads. The rustdoc of `PowerSupply::run` holds the order and the timing. |
 
 The SIC45x rail is gated by the `SIC_EN` GPIO the `BoardPsu` owns, not by
@@ -214,7 +214,7 @@ Each serial actor records its chain's frequency after a successful command.
 The PSU task records the voltage a successful PSU command sets.
 The plan executor first lowers frequencies, then changes the rail, then raises frequencies.
 
-The firmware names the tuner set as the `T` of `Miner` and the fourth argument of `miner_task!`.
+The firmware names the tuner set as the `T` of `Miner` and the third argument of `miner_task!`.
 The miniminer boards and the host runner name `Tuners`, which serves both the fixed and the power-ramp policy.
 The hashnode and the Forge Axe name `FixedTuner` alone: nobody has measured what they may draw, so they offer no power target.
 The loop drives all connectors through `MachineTuner<CHAINS>`.
@@ -225,9 +225,9 @@ The miner also supplies the PSU snapshot, the last confirmed voltage command, an
 Telemetry can lag or show voltage droop.
 
 What the platform reports beyond `Readings` arrives as the set's `PlatformReadings`.
-The firmware passes the function that reads them as the fifth argument of `miner_task!`.
+The firmware passes the function that reads them as the fourth argument of `miner_task!`.
 The miner calls it once per step and passes the result to the tuner, which reads nothing itself.
-Both shared policies take `()`, and the four-argument form of the macro supplies it.
+Both shared policies take `()`, and the three-argument form of the macro supplies it.
 
 The set lists the tuners it offers in `MachineTuner::TUNERS`: each one's name, the `Tuning` variant it reads, and whether a power tuner reads the efficiency.
 The firmware passes the list to `MachineDescriptor::bounds`, so the config accepts only a tuning one of these tuners reads, and the mining form shows only these tuners and the fields they read.
@@ -334,14 +334,16 @@ split the version mask by these two values, so they never hash identical
 headers. Each handle holds the `ChainStats` of its chain.
 
 The board builds one `Chain` for each handle with `Chain::new`, and
-`chain_task` owns it. The `Chain` holds the UART, the chip driver, the
-scheduler and the work in flight. It tracks and publishes the hashrate,
+`chain_task` owns it. The `Chain` holds the UART, the reset pin, the chip
+driver, the scheduler and the work in flight. It tracks and publishes the hashrate,
 the share count and the desync bytes of its chain. It receives the `Park`
 of the board in `run`, and it joins that park while it runs.
 
-The miner holds the handles and the reset pin of each chain. The rail cut
-is the safety path, so the miner can put a chain in reset when the task
-of that chain no longer runs.
+The miner holds the handle of each chain and commands the reset pin
+through it. The `Reset` state and the rail cut wait
+`ENTER_RESET_TIMEOUT` for each chain to enter reset and then go on,
+because a chain whose task is parked, busy or ended answers late or
+never. The rail cut is the safety path, so it then drops the rail.
 
 A consumer outside the miner reads the chains as a snapshot, through
 `Handle::chains`. `GET /api/info` carries a `chains` array with one entry

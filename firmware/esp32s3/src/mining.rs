@@ -35,13 +35,13 @@ pub const RESET_BIT: u8 = 1 << 4;
 ubos_mining::chain_task!(
     chains = CHAINS,
     ubos_esp32::uart::MinerUart,
+    ubos_esp32::expander::RemoteResetPin,
     ubos_firmware::AsicSession<{ crate::POOL_SLOTS }>,
     ubos_asic::Bm13xxDriver,
     ubos_mining::scheduler::FeeScheduler<{ crate::POOL_SLOTS }>
 );
 
 ubos_mining::miner_task!(
-    ubos_esp32::expander::ExpanderResetPin,
     &crate::config::MACHINE,
     crate::config::CHAINS,
     crate::config::TunerSet

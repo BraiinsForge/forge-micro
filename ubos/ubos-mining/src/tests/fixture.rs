@@ -50,3 +50,12 @@ pub(crate) static THERMAL: std::sync::OnceLock<(ubos_thermal::Runner, ubos_therm
 pub(crate) fn thermal() -> ubos_thermal::Handle {
     THERMAL.get_or_init(ubos_thermal::Handle::take).1
 }
+
+/// The reset pin of a chain in a test that reads no reset call.
+pub(crate) struct NoResetPin;
+
+impl crate::reset::ResetPin for NoResetPin {
+    async fn enter_reset(&mut self) {}
+
+    async fn exit_reset(&mut self) {}
+}

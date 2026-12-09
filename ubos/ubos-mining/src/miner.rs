@@ -47,7 +47,8 @@ mod tests;
 use core::cmp::Ordering;
 
 use crate::stats::ChainPresence;
-use embassy_time::{Duration, Instant};
+use embassy_futures::join::join_array;
+use embassy_time::{Duration, Instant, with_timeout};
 use ubos_config::{PowerTarget, Tuning};
 use ubos_cooling::FanDemand;
 use ubos_core::units::{Frequency, Power, Temperature, Voltage};
@@ -60,7 +61,6 @@ use ubos_tuner::{ChainReadings, Plan, Readings};
 
 use crate::chain;
 use crate::control::{CHAINS_WATCH, Runner};
-use crate::reset::ResetPin;
 
 use crate::tuner::MachineTuner;
 
@@ -73,6 +73,11 @@ pub use error::{MinerError, PlanFailure};
 /// machine with nothing behind its connectors would otherwise cycle the
 /// rail for as long as it is powered.
 const BRING_UP_CYCLES: u8 = 3;
+
+/// How long the miner waits for a chain to enter reset. A chain whose
+/// task is parked for a flash write, busy in a command or ended answers
+/// late or never, and the miner must go on without it.
+const ENTER_RESET_TIMEOUT: Duration = Duration::from_secs(1);
 
 /// The handles of the other subsystems that the miner commands or reads.
 /// A board fills it once and gives it to the miner task, so the task
@@ -87,9 +92,8 @@ pub struct Subsystems {
 
 /// The ASIC mining state machine driving the injected chip driver. `T`
 /// is the machine's tuner set, and `P` the PSU family of its descriptor.
-pub struct Miner<R, T, P, const CHAINS: usize>
+pub struct Miner<T, P, const CHAINS: usize>
 where
-    R: ResetPin,
     T: MachineTuner<CHAINS>,
     P: Copy + 'static,
 {
@@ -100,9 +104,6 @@ where
     /// that drive the tuner.
     machine: &'static MachineDescriptor<P>,
     chains: [&'static chain::Handle; CHAINS],
-    /// The reset pin of each chain, in chain order. The miner holds them
-    /// so a rail cut never waits for the task of a chain.
-    resets: [R; CHAINS],
     /// Readings only this board's platform has. Read once per step and
     /// passed to the tuner.
     read_platform: fn() -> T::PlatformReadings,
@@ -121,15 +122,14 @@ where
     scaled_to_chains: usize,
 }
 
-impl<R, T, P, const CHAINS: usize> Miner<R, T, P, CHAINS>
+impl<T, P, const CHAINS: usize> Miner<T, P, CHAINS>
 where
-    R: ResetPin,
     T: MachineTuner<CHAINS>,
     P: Copy + 'static,
 {
     /// Construct a `Miner` from the handles of the other subsystems, the
-    /// descriptor of the machine, the handle and the reset pin of each
-    /// chain of the machine, in chain order, and the function that reads
+    /// descriptor of the machine, the handle of each chain of the
+    /// machine, in chain order, and the function that reads
     /// what the platform reports beyond the common readings.
     ///
     /// # Panics
@@ -147,7 +147,6 @@ where
         subsystems: Subsystems,
         machine: &'static MachineDescriptor<P>,
         chains: [&'static chain::Handle; CHAINS],
-        resets: [R; CHAINS],
         read_platform: fn() -> T::PlatformReadings,
         mining: Runner,
     ) -> Self {
@@ -178,7 +177,6 @@ where
             cooling: subsystems.cooling,
             machine,
             chains,
-            resets,
             read_platform,
             mining,
             thermal: subsystems.thermal,
@@ -241,26 +239,48 @@ where
         self.chains[0]
     }
 
+    /// Ask every chain to enter reset, and wait [`ENTER_RESET_TIMEOUT`]
+    /// for each. The task of a chain owns its reset pin, so a chain that
+    /// does not answer is logged and left as it is.
+    async fn hold_chains_in_reset(&self) {
+        join_array(self.chains.map(|chain| async move {
+            if with_timeout(ENTER_RESET_TIMEOUT, chain.enter_reset())
+                .await
+                .is_err()
+            {
+                warn!(
+                    "mining: chain {} did not enter reset in time",
+                    chain.index()
+                );
+            }
+        }))
+        .await;
+    }
+
     /// Put every chain in reset, drop the rail and let the fan idle.
     ///
     /// The order matters. Reset is asserted before the rail goes, so the
-    /// chips are held rather than losing power mid-transaction. A failure to
-    /// disable the PSU is logged; the chips remain in reset.
+    /// chips are held rather than losing power mid-transaction. The task
+    /// of a chain owns its reset pin, so the cut waits
+    /// [`ENTER_RESET_TIMEOUT`] for each chain and then drops the rail. A
+    /// chain that is parked or busy in a long command misses that time,
+    /// and its chips then lose power out of reset: a rail that stays on
+    /// is the worse fault, so the cut is late by that time at most. A
+    /// failure to disable the PSU is logged; the chips remain in reset.
     ///
     /// A chain that was present is recorded as `Unknown` here: its
     /// enumeration is void once the reset is asserted, and the next
     /// bring-up decides it again. An absent or faulted chain keeps its
     /// verdict, so a parked connector still reads as parked while the
-    /// machine is down. The store is a direct write rather than an actor
-    /// command, so a cut never waits behind a bring-up command the actor
-    /// is still running.
+    /// machine is down. The store is a direct write rather than a
+    /// command of the chain, so it holds for a chain that did not answer.
     ///
     /// Thermal is told last, so it expects a die from no chain until the
     /// next bring-up, and a chain that does not come up then is not taken
     /// for one that fell silent.
     async fn cut_rail(&mut self) {
-        for (chain, reset) in self.chains.iter().zip(&mut self.resets) {
-            reset.enter_reset().await;
+        self.hold_chains_in_reset().await;
+        for chain in &self.chains {
             if chain.is_present() {
                 chain.stats().set_presence(ChainPresence::Unknown);
             }
@@ -456,16 +476,15 @@ where
 /// metal never happens. The shell parks afterwards for the same reason
 /// `ubos_mining::chain_task` does.
 ///
-/// The second argument is the machine descriptor. A board that knows its
+/// The first argument is the machine descriptor. A board that knows its
 /// machine only after boot writes `machine: <Psu>` there instead, and its
 /// task then takes the descriptor as its last spawn argument.
 #[macro_export]
 macro_rules! miner_task {
-    (@task $reset:ty, $machine:expr, $chains:expr, $tuner:ty, $platform:expr, $($spawned:tt)*) => {
+    (@task $machine:expr, $chains:expr, $tuner:ty, $platform:expr, $($spawned:tt)*) => {
         #[embassy_executor::task]
         pub async fn miner_task(
             chains: [&'static ubos_mining::chain::Handle; $chains],
-            resets: [$reset; $chains],
             mining: ubos_mining::Runner,
             subsystems: ubos_mining::Subsystems,
             $($spawned)*
@@ -473,8 +492,8 @@ macro_rules! miner_task {
             /// Park interval after the state machine returns.
             const PARK_INTERVAL: embassy_time::Duration = embassy_time::Duration::from_secs(60);
 
-            let mut miner = ubos_mining::Miner::<_, $tuner, _, { $chains }>::new(
-                subsystems, $machine, chains, resets, $platform, mining,
+            let mut miner = ubos_mining::Miner::<$tuner, _, { $chains }>::new(
+                subsystems, $machine, chains, $platform, mining,
             );
             miner.run(subsystems.config).await;
             defmt::info!("ubos-mining miner exited");
@@ -483,16 +502,16 @@ macro_rules! miner_task {
             }
         }
     };
-    ($reset:ty, machine: $psu:ty, $chains:expr, $tuner:ty) => {
+    (machine: $psu:ty, $chains:expr, $tuner:ty) => {
         ubos_mining::miner_task!(
-            @task $reset, machine, $chains, $tuner, || (),
+            @task machine, $chains, $tuner, || (),
             machine: &'static ubos_machine::MachineDescriptor<$psu>,
         );
     };
-    ($reset:ty, $machine:expr, $chains:expr, $tuner:ty) => {
-        ubos_mining::miner_task!($reset, $machine, $chains, $tuner, || ());
+    ($machine:expr, $chains:expr, $tuner:ty) => {
+        ubos_mining::miner_task!($machine, $chains, $tuner, || ());
     };
-    ($reset:ty, $machine:expr, $chains:expr, $tuner:ty, $platform:expr) => {
-        ubos_mining::miner_task!(@task $reset, $machine, $chains, $tuner, $platform,);
+    ($machine:expr, $chains:expr, $tuner:ty, $platform:expr) => {
+        ubos_mining::miner_task!(@task $machine, $chains, $tuner, $platform,);
     };
 }

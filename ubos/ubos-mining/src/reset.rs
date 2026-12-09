@@ -36,7 +36,7 @@ use embedded_hal::digital::OutputPin;
 mod tests;
 
 // async fn in a public trait: the only implementors are the per-board
-// reset pins, consumed by `Miner` through a generic bound, never across
+// reset pins, consumed by `Chain` through a generic bound, never across
 // an auto-trait boundary, so the Send-leakage caveat does not apply.
 #[allow(async_fn_in_trait)]
 pub trait ResetPin {

@@ -37,7 +37,6 @@ use super::states::{
 };
 use super::temperature::{danger_raised, or_never, temperature_lost};
 use crate::control::MiningState;
-use crate::reset::ResetPin;
 use crate::tuner::MachineTuner;
 
 /// How long an interrupted hardware plan has to finish before the miner
@@ -45,9 +44,8 @@ use crate::tuner::MachineTuner;
 /// still on the bus its own `COMMAND_GRACE` before it starts the cut.
 pub(super) const INTERRUPT_TIMEOUT: Duration = Duration::from_millis(100);
 
-impl<R, T, P, const CHAINS: usize> Miner<R, T, P, CHAINS>
+impl<T, P, const CHAINS: usize> Miner<T, P, CHAINS>
 where
-    R: ResetPin,
     T: MachineTuner<CHAINS>,
     P: Copy + 'static,
 {
@@ -200,13 +198,12 @@ async fn next_stop(
 /// subscription the state reads the tuning through. The subscription is
 /// a borrow, so a test drives the machine from a configuration of its
 /// own.
-pub(super) struct Context<'m, R, T, P, const CHAINS: usize>
+pub(super) struct Context<'m, T, P, const CHAINS: usize>
 where
-    R: ResetPin,
     T: MachineTuner<CHAINS>,
     P: Copy + 'static,
 {
-    pub(super) miner: &'m mut Miner<R, T, P, CHAINS>,
+    pub(super) miner: &'m mut Miner<T, P, CHAINS>,
     pub(super) config: &'m mut ConfigSubscription,
 }
 

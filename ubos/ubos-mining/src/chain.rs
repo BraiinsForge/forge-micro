@@ -75,9 +75,10 @@ mod tests;
 
 use crate::park::Park;
 use crate::registry::WorkRegistry;
+use crate::reset::ResetPin;
 use crate::scheduler::Scheduler;
 pub use handle::Handle;
-use handle::{Reply, SerialMessage};
+pub(crate) use handle::{Reply, SerialMessage};
 
 /// How often a chain publishes its counters.
 const PUBLISH_INTERVAL: Duration = Duration::from_secs(2);
@@ -365,14 +366,15 @@ where
     }
 }
 
-/// The hardware of one chain: its UART, its chip driver, its scheduler
-/// and the work in flight. The task of the chain owns it, so the line
+/// The hardware of one chain: its UART, its reset pin, its chip driver,
+/// its scheduler and the work in flight. The task of the chain owns it, so the line
 /// has one writer and needs no lock.
-pub struct Chain<U, D, S> {
+pub struct Chain<U, R, D, S> {
     handle: &'static Handle,
     /// The hashboard the miner tunes this chain as.
     board: &'static HashboardDescriptor,
     io: SerialIo<U>,
+    reset_pin: R,
     driver: D,
     scheduler: S,
     thermal: ubos_thermal::Handle,
@@ -393,12 +395,14 @@ pub struct Chain<U, D, S> {
     publishes: u32,
 }
 
-impl<U, D, S> Chain<U, D, S>
+impl<U, R, D, S> Chain<U, R, D, S>
 where
     U: Read + Write + BaudRate,
+    R: ResetPin,
     D: ChipDriver,
 {
-    /// The chain that `handle` commands, over `uart` and `driver`.
+    /// The chain that `handle` commands, over `uart`, `reset_pin` and
+    /// `driver`.
     ///
     /// `board` is the hashboard of the machine, and `scheduler` is the
     /// dispatch policy of the board: [`crate::scheduler::RatioScheduler`]
@@ -407,6 +411,7 @@ where
         handle: &'static Handle,
         board: &'static HashboardDescriptor,
         uart: U,
+        reset_pin: R,
         driver: D,
         scheduler: S,
         thermal: ubos_thermal::Handle,
@@ -423,6 +428,7 @@ where
                 serial: uart,
                 stats: handle.stats(),
             },
+            reset_pin,
             driver,
             scheduler,
             thermal,
@@ -610,6 +616,10 @@ where
     /// transient FIFO overrun does not kill mining for the rest of the
     /// run. A test ends the run with a command, and it then returns
     /// `Ok(())`.
+    ///
+    /// CAUTION: the run consumes the chain, so a return drops the reset
+    /// pin with it. The lines of the pin are then released while the
+    /// rail can still be on, and no task can drive them again.
     ///
     /// # Panics
     ///
@@ -1084,6 +1094,18 @@ where
                 Reply::Unit(Ok(()))
             }
             SerialMessage::WorkAvailable => Reply::Flag(self.work_available(work_receivers)),
+            SerialMessage::EnterReset => {
+                self.reset_pin.enter_reset().await;
+                Reply::Unit(Ok(()))
+            }
+            SerialMessage::ExitReset => {
+                self.reset_pin.exit_reset().await;
+                Reply::Unit(Ok(()))
+            }
+            SerialMessage::EnterWorkMode => {
+                self.reset_pin.enter_work_mode().await;
+                Reply::Unit(Ok(()))
+            }
             #[cfg(test)]
             SerialMessage::Terminate => {
                 self.handle.reply.signal((seq, Reply::Unit(Ok(()))));
@@ -1219,7 +1241,7 @@ enum ResultEvent {
 /// task pool takes its size from that array's length, so the two
 /// cannot disagree.
 ///
-/// The UART, the session, the driver and the scheduler are types of the
+/// The UART, the reset pin, the session, the driver and the scheduler are types of the
 /// board, because a task cannot be generic: the capacity of the session
 /// is a per-board const, and which chip family a board drives is its own
 /// business. The board builds each chain with [`Chain::new`] where it
@@ -1230,12 +1252,13 @@ macro_rules! chain_task {
     (
         chains = $chains:expr,
         $uart:ty,
+        $reset:ty,
         $session:ty,
         $driver:ty,
         $scheduler:ty
     ) => {
         /// One chain of this board.
-        pub type Chain = ubos_mining::Chain<$uart, $driver, $scheduler>;
+        pub type Chain = ubos_mining::Chain<$uart, $reset, $driver, $scheduler>;
 
         #[embassy_executor::task(pool_size = $chains.len())]
         pub async fn chain_task(
