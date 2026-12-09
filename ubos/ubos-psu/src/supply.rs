@@ -30,7 +30,7 @@ use embassy_sync::channel::Channel;
 use embassy_sync::mutex::Mutex;
 use embassy_sync::signal::Signal;
 use embassy_sync::watch::{Receiver, Watch};
-use portable_atomic::{AtomicU32, Ordering};
+use portable_atomic::{AtomicBool, AtomicU32, Ordering};
 use ubos_core::take_once::TakeOnce;
 use ubos_core::units::{Power, Temperature, Voltage};
 use ubos_events::Cause;
@@ -131,6 +131,8 @@ struct Link {
     caller: Mutex<CSMutex, ()>,
     reading: Watch<CSMutex, PsuReading, WATCH_CAPACITY>,
     setpoint: Watch<CSMutex, Setpoint, 1>,
+    /// See [`Handle::is_rail_cut`].
+    rail_cut: AtomicBool,
     model: Watch<CSMutex, ModelString, 1>,
 }
 
@@ -164,6 +166,7 @@ impl Link {
             caller: Mutex::new(()),
             reading: Watch::new(),
             setpoint: Watch::new(),
+            rail_cut: AtomicBool::new(false),
             model: Watch::new(),
         }
     }
@@ -247,6 +250,14 @@ impl Handle {
     #[must_use]
     pub fn commanded_voltage(&self) -> Option<Voltage> {
         STATE.setpoint.try_get().map(|setpoint| setpoint.requested)
+    }
+
+    /// Whether the supply confirmed a rail cut and no enable has started
+    /// since. An enable ends the cut when it starts, because one that
+    /// fails or is dropped as stuck may still have turned the rail on.
+    #[must_use]
+    pub fn is_rail_cut(&self) -> bool {
+        STATE.rail_cut.load(Ordering::SeqCst)
     }
 
     /// Most recent published reading, or `None` if the PSU task has not
@@ -411,8 +422,15 @@ impl<P: PsuDriver> PowerSupply<P> {
     /// Carry out one command on the driver and record what it changed.
     async fn execute(&mut self, command: Command) -> Result<(), CommandError> {
         match command {
-            Command::Enable => self.driver.enable().await.map_err(Error::reduce),
-            Command::Disable => self.driver.disable().await.map_err(Error::reduce),
+            Command::Enable => {
+                STATE.rail_cut.store(false, Ordering::SeqCst);
+                self.driver.enable().await.map_err(Error::reduce)
+            }
+            Command::Disable => {
+                self.driver.disable().await.map_err(Error::reduce)?;
+                STATE.rail_cut.store(true, Ordering::SeqCst);
+                Ok(())
+            }
             Command::SetVoltage(requested) => {
                 let landed = self
                     .driver

@@ -501,6 +501,27 @@ rusty_fork_test! {
     }
 
     #[test]
+    fn rail_is_cut_from_a_confirmed_disable_to_the_start_of_an_enable() {
+        let (driver, psu, handle, mut runner) = fake_supply();
+        assert!(!handle.is_rail_cut());
+        driver.disable_fails.set(true);
+        assert!(beside(psu, &mut runner, handle.disable()).is_err());
+        assert!(!handle.is_rail_cut());
+        driver.disable_fails.set(false);
+        assert!(beside(psu, &mut runner, handle.disable()).is_ok());
+        assert!(handle.is_rail_cut());
+        driver.enable_hangs.set(true);
+        beside(
+            psu,
+            &mut runner,
+            poll_until(handle.enable(), || {
+                driver.calls.borrow().last() == Some(&"enable")
+            }),
+        );
+        assert!(!handle.is_rail_cut());
+    }
+
+    #[test]
     fn newer_command_waits_for_the_running_one() {
         let (driver, psu, handle, mut runner) = fake_supply();
         driver.enable_hangs.set(true);
