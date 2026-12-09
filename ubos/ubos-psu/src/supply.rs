@@ -48,6 +48,9 @@ use crate::{
 #[path = "tests/supply.rs"]
 mod tests;
 
+#[cfg(any(test, feature = "test-util"))]
+mod test_util;
+
 type CSMutex = CriticalSectionRawMutex;
 
 /// One PSU sample, published at the end of every round of reads. Its

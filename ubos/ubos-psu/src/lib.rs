@@ -48,6 +48,9 @@
 // rejects out-of-range values explicitly.
 #![allow(clippy::cast_possible_truncation)]
 
+#[cfg(all(feature = "test-util", target_os = "none"))]
+compile_error!("`test-util` makes test helpers public. Do not enable it for a bare-metal target.");
+
 pub mod bfm;
 pub mod bmm;
 mod bus;

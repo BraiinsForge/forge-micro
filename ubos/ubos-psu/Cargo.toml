@@ -39,6 +39,9 @@ ubos-thermal       = { workspace = true, default-features = false, features = ["
 
 [features]
 default = []
+# Opens the helpers of `supply/test_util.rs` to the tests of a crate that
+# reads the handle.
+test-util = []
 defmt   = ["dep:defmt", "ubos-events/defmt", "ubos-logging/defmt", "ubos-metrics/defmt", "ubos-thermal/defmt"]
 
 [package.metadata.cargo-shear]
