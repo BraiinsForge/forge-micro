@@ -177,9 +177,18 @@ fn decode_stored<E>(
             "config: stored dangerous temperatures name a reading kind the machine does not measure, using the default ones"
         );
         crate::events::config_thermal_adjusted();
+        let board = ThermalConfig::for_board(defaults);
+        // A cooldown that is not below the highest limit fails the
+        // validation, and a record that fails it loses every setting.
+        let stored = config.thermal.cooldown_temp;
+        let cooldown_temp = if board.dangerous.max().is_some_and(|max| stored < max) {
+            stored
+        } else {
+            board.cooldown_temp
+        };
         config.thermal = ThermalConfig {
-            cooldown_temp: config.thermal.cooldown_temp,
-            ..ThermalConfig::for_board(defaults)
+            cooldown_temp,
+            ..board
         };
     }
     // The target follows one kind, so a target of a kind the machine does

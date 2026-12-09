@@ -311,6 +311,23 @@ fn stored_thresholds_of_an_unread_kind_take_the_machine_ones() {
     assert_eq!(boot(&mut storage, &INFO, None), expected);
 }
 
+// The stored cooldown is not below the limits of the machine, so it
+// goes with the thresholds, and the rest of the stored config survives.
+#[test]
+fn stored_cooldown_above_the_machine_thresholds_takes_the_default() {
+    let mut saved = operator();
+    saved.thermal.dangerous = TemperatureDescriptor {
+        chip: Some(Temperature::from_celsius(110)),
+        hashboard: Some(Temperature::from_celsius(100)),
+    };
+    saved.thermal.cooldown_temp = Temperature::from_celsius(90);
+    let mut storage = store_with(&saved);
+
+    let mut expected = saved;
+    expected.thermal = defaults().thermal;
+    assert_eq!(boot(&mut storage, &INFO, None), expected);
+}
+
 // A stored limit that is absent for a kind that the machine reads is a
 // limit that the operator turned off, so it stays off.
 #[test]
