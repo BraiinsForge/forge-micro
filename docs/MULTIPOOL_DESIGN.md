@@ -474,13 +474,11 @@ pub async fn run_pool_weights_watcher(
   edit reaches it.
 - The first iteration runs at boot and delivers the initial weights
   before awaiting the first generation change.
-- `chain::Handle::set_pool_weights` is fire-and-forget,
-  wrapping a new `SerialMessage::SetPoolWeights([u32; 8])`. This
-  keeps the serial actor config-agnostic: weights arrive as a
-  command like `Reset` or `StartSendingWork`, and `run`'s command
-  arm applies the variant to the scheduler directly before
-  delegating everything else to `handle_command`, whose parameter
-  list is unchanged.
+- `chain::Handle::set_pool_weights` is fire-and-forget: it publishes
+  the `[u32; 8]` to the `pool_weights` watch of the handle and sends
+  no command. This keeps the serial actor config-agnostic: `run`
+  reads the watch at the top of its loop and applies a new value to
+  the scheduler directly, so `on_command` never sees the weights.
 - Each board (and host-runner) spawns the watcher through the same
   one-line task-shell pattern as the ingest task.
 - The watcher consumes the `GENERATION_WATCH` spare receiver, so
