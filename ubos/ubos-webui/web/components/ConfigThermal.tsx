@@ -13,6 +13,7 @@ import type {
   ThermalBounds,
   ThermalConfig,
 } from '../lib/types';
+import Checkbox from './Checkbox';
 import Field from './Field';
 import Section from './Section';
 
@@ -29,10 +30,10 @@ export interface ConfigThermalProps {
 }
 
 export default function ConfigThermal({ thermal, cooling, thermalBounds, coolingBounds }: ConfigThermalProps) {
-  // A machine has a threshold only for a kind of reading it measures, and
-  // the field of a kind it does not read is null and not shown.
-  const hasHashboard = thermal?.dangerous_hashboard_temp !== null;
-  const hasChip = thermal?.dangerous_chip_temp !== null;
+  // The board serves a range only for a kind of reading it measures, and
+  // the field of a kind it does not read is not shown.
+  const hasHashboard = thermalBounds.dangerousHashboardTemp != null;
+  const hasChip = thermalBounds.dangerousChipTemp != null;
   const [hashboardC, setHashboardC] = useState<string | number>(() =>
     thermal?.dangerous_hashboard_temp != null ? thermal.dangerous_hashboard_temp / MC_PER_C : '',
   );
@@ -40,6 +41,10 @@ export default function ConfigThermal({ thermal, cooling, thermalBounds, cooling
     thermal?.dangerous_chip_temp != null ? thermal.dangerous_chip_temp / MC_PER_C : '',
   );
   const [cooldownC, setCooldownC] = useState<string | number>(() => (thermal ? thermal.cooldown_temp / MC_PER_C : ''));
+  // A threshold that is off is null in the config and stops nothing. One
+  // threshold stays on, so the switch of the last one is locked.
+  const [hashboardOn, setHashboardOn] = useState(() => thermal?.dangerous_hashboard_temp != null);
+  const [chipOn, setChipOn] = useState(() => thermal?.dangerous_chip_temp != null);
   const [mode, setMode] = useState<FanMode>(() => (cooling && cooling.mode != null ? cooling.mode : 'auto'));
   const [targetC, setTargetC] = useState<string | number>(() =>
     cooling?.target != null ? cooling.target.temp / MC_PER_C : '',
@@ -80,11 +85,15 @@ export default function ConfigThermal({ thermal, cooling, thermalBounds, cooling
     event.preventDefault();
     if (minFanPwm === '') return toast.err('Min fan speed must be set.');
     if (fixedFanPwm === '') return toast.err('Fixed fan speed must be set.');
+    // A threshold that was off at load has no number, and an emptied
+    // input would go out as 0.
+    if (hashboardOn && hashboardC === '') return toast.err('Hashboard danger threshold must be set.');
+    if (chipOn && chipC === '') return toast.err('Chip danger threshold must be set.');
     return saveConfig({
       thermal: {
-        dangerous_hashboard_temp: hasHashboard ? Math.round(+hashboardC * MC_PER_C) : null,
+        dangerous_hashboard_temp: hashboardOn ? Math.round(+hashboardC * MC_PER_C) : null,
         cooldown_temp: Math.round(+cooldownC * MC_PER_C),
-        dangerous_chip_temp: hasChip ? Math.round(+chipC * MC_PER_C) : null,
+        dangerous_chip_temp: chipOn ? Math.round(+chipC * MC_PER_C) : null,
       },
       cooling: {
         mode,
@@ -111,6 +120,15 @@ export default function ConfigThermal({ thermal, cooling, thermalBounds, cooling
               step="0.5"
               min={hashboard.start}
               max={hashboard.end}
+              off={!hashboardOn}
+            />
+          )}
+          {hasHashboard && (
+            <Checkbox
+              label="Stop mining at the hashboard danger threshold"
+              checked={hashboardOn}
+              onInput={(e) => setHashboardOn(e.currentTarget.checked)}
+              disabled={hashboardOn && !chipOn}
             />
           )}
           {hasChip && (
@@ -124,6 +142,15 @@ export default function ConfigThermal({ thermal, cooling, thermalBounds, cooling
               step="0.5"
               min={chip.start}
               max={chip.end}
+              off={!chipOn}
+            />
+          )}
+          {hasChip && (
+            <Checkbox
+              label="Stop mining at the chip danger threshold"
+              checked={chipOn}
+              onInput={(e) => setChipOn(e.currentTarget.checked)}
+              disabled={chipOn && !hashboardOn}
             />
           )}
           <Field

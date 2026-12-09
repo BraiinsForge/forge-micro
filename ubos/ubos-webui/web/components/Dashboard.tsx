@@ -88,7 +88,8 @@ function StatCard({ label, value, cls, wide }: StatCardProps) {
   );
 }
 
-// The board's stop thresholds, one for each kind of reading it measures.
+// The board's stop thresholds, one for each kind of reading it measures
+// whose threshold is on.
 // The temperature card turns red when the hottest reading of a kind
 // reaches the threshold of that kind.
 interface TempThresholds {

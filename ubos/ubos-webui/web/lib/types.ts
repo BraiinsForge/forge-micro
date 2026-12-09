@@ -155,8 +155,9 @@ export interface PoolConfig {
 export const MC_PER_C = 1000;
 
 // The dangerous thresholds are stop thresholds, one for each kind of
-// reading the machine measures, and null for a kind it does not read. The
-// board judges each kind it reads against its own threshold.
+// reading the machine measures. A threshold is null for a kind the machine
+// does not read, and while the operator has it off. The board judges each
+// kind against its own threshold.
 export interface ThermalConfig {
   dangerous_hashboard_temp: number | null;
   cooldown_temp: number;
