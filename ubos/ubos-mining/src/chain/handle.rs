@@ -104,6 +104,9 @@ pub(crate) enum SerialMessage {
     ExitReset,
     /// Move the mode line of the chain from configuring to hashing.
     EnterWorkMode,
+    /// Record why the bring-up of the chain failed. The chain is the one
+    /// writer of its failure, and the miner decides this one.
+    Fail(ChainFailure),
     /// Tell the server task to exit its loop.
     #[cfg(test)]
     Terminate,
@@ -407,6 +410,11 @@ impl Handle {
         let _ = Self::unit(self.cmd_reply(SerialMessage::EnterReset).await);
     }
 
+    /// Have the chain record `failure` as its last one.
+    async fn fail(&self, failure: ChainFailure) {
+        let _ = Self::unit(self.cmd_reply(SerialMessage::Fail(failure)).await);
+    }
+
     /// Release the chips of this chain from reset.
     pub(crate) async fn exit_reset(&self) {
         let _ = Self::unit(self.cmd_reply(SerialMessage::ExitReset).await);
@@ -485,11 +493,12 @@ impl Handle {
         };
         self.stats.set_presence(presence);
         if let ChainPresence::Faulted { found } = presence {
-            self.stats.set_failure(if found == expected {
+            self.fail(if found == expected {
                 ChainFailure::ConfigRefused
             } else {
                 ChainFailure::ChipCount { found, expected }
-            });
+            })
+            .await;
         }
         self.publish_presence().await;
         chips_discovered(index, found).push().await;

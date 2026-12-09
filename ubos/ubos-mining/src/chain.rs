@@ -1102,6 +1102,10 @@ where
                 self.reset_pin.exit_reset().await;
                 Reply::Unit(Ok(()))
             }
+            SerialMessage::Fail(failure) => {
+                self.handle.stats().set_failure(failure);
+                Reply::Unit(Ok(()))
+            }
             SerialMessage::EnterWorkMode => {
                 self.reset_pin.enter_work_mode().await;
                 Reply::Unit(Ok(()))

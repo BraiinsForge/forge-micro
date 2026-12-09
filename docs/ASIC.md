@@ -246,7 +246,8 @@ send via `ChipDriver::send_work`), a result arm (a UART read fed to
 `ChipDriver::ingest` for push chips, or a poll ticker that
 returns readiness for poll chips), the command queue of the handle (reset,
 reset-and-enumerate, configure, sensor sweep, set-frequency, start work,
-work-available query, enter reset, exit reset, enter work mode), the
+work-available query, enter reset, exit reset, enter work mode, record
+failure), the
 park signal, and the deadline of the next publish of its counters. The
 miner is the only commander of a chain, so each command method of the
 handle is private to `ubos-mining`. On dual-core boards every actor is pinned to Core 1 so the

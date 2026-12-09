@@ -51,8 +51,8 @@ mod tests;
 /// work. It lies past [`MAX_POOL_SLOTS`], so no real slot can collide.
 const NO_POOL: u8 = u8::MAX;
 
-/// Why a chain failed. The miner writes the two bring-up failures after
-/// the last attempt, and the serial actor writes the lost line.
+/// Why a chain failed. The task of the chain is the one writer: the
+/// miner sends it the two bring-up failures after the last attempt.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChainFailure {
     /// The chain answered `found` chips on its last attempt, and its
