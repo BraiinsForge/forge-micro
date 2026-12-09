@@ -370,7 +370,7 @@ slot, from 0. A counter has no `_total` suffix.
 ## Voltage
 
 Code: `ubos/ubos-psu/src/supply.rs`,
-`ubos/ubos-mining/src/serial.rs`,
+`ubos/ubos-mining/src/chain.rs`,
 `ubos/ubos-thermal/src/chain.rs`.
 
 `psu_set_voltage_volts` is the voltage the supply landed the last
@@ -563,7 +563,7 @@ and when they leave the exposition.
 ## Per-pool series
 
 Code: `ubos/stratum-client/src/asic_session.rs`,
-`ubos/ubos-mining/src/serial.rs`.
+`ubos/ubos-mining/src/chain.rs`.
 
 A board runs one stratum session for each configured pool slot. Every
 series here carries the slot in a label, `pool="0"`, `pool="1"`, and
@@ -619,7 +619,7 @@ There are no unlabelled duplicates of these series. A board total is
 
 ## Per-hashboard series
 
-Code: `ubos/ubos-mining/src/serial.rs`, `ubos/ubos-mining/src/chain.rs`.
+Code: `ubos/ubos-mining/src/chain.rs`, `ubos/ubos-mining/src/chain/handle.rs`.
 
 Seven series are labelled `hashboard="i"`, and each chain pushes its
 own. `hashboard_present` and `frequency_hertz` change seldom, so each is

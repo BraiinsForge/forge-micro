@@ -22,7 +22,7 @@
 //! between retries, and the whole-machine `StartWork` / `Recover` split.
 //!
 //! Each test runs a real [`Chain`] concurrently with the
-//! bring-up call, the same way `tests/serial.rs` drives `Chain::run`:
+//! bring-up call, the same way `tests/chain.rs` drives `Chain::run`:
 //! one future is the actor's server loop, the other is the bring-up
 //! call itself, joined so both make progress. `BringUpDriver` scripts
 //! the chip-count and configure outcomes `reset_and_enumerate` and
@@ -261,7 +261,7 @@ impl ChipDriver for BringUpDriver {
 
 /// Serial mock: writes succeed, baud switches are no-ops, and reads
 /// pend forever so only the actor's command arm can resolve its
-/// select. Identical in shape to `tests/serial.rs`'s `ScriptedSerial`
+/// select. Identical in shape to `tests/chain.rs`'s `ScriptedSerial`
 /// with no step scripted, kept local since that type is private to
 /// `serial`'s own test module.
 struct QuietSerial;
@@ -304,7 +304,7 @@ struct ChainFixture {
 /// test to inspect.
 ///
 /// Runs inside `critical_section::with`, the same serialisation
-/// `tests/serial.rs` uses around every test that drives `Chain::run`:
+/// `tests/chain.rs` uses around every test that drives `Chain::run`:
 /// under the `defmt` feature `run` writes through one global logger, so
 /// two runs live at once would interleave its frames.
 fn run_bring_up_chain(

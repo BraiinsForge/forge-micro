@@ -50,16 +50,15 @@ mod park;
 mod registry;
 pub mod reset;
 pub mod scheduler;
-pub mod serial;
 pub mod stats;
 #[cfg(feature = "test-util")]
 pub mod test_util;
 pub mod tuner;
 
+pub use chain::Chain;
 pub use control::{Handle, Message, MiningState, MiningSubscription, Runner};
 pub use miner::{Miner, MinerError, PlanFailure, Subsystems};
 pub use park::{Park, ParkRequest};
-pub use serial::Chain;
 
 pub use tuner::power_ramp::RetreatCause;
 use ubos_core::units::{Frequency, Power, Voltage};

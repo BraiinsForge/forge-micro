@@ -249,8 +249,8 @@ The rustdoc of `ubos-mining` holds the rules, in `ubos/ubos-mining/src/`:
 |------|------|------|
 | What each presence means | `ChainPresence` | `stats/presence.rs` |
 | The retry budget and what the miner does with each answer | `transition` and `ENUMERATE_ATTEMPTS` | `chain/presence.rs` |
-| What one bring-up attempt does | `chain::Handle::bring_up` | `chain.rs` |
-| The wait between two attempts | `RETRY_SETTLE` | `chain.rs` |
+| What one bring-up attempt does | `chain::Handle::bring_up` | `chain/handle.rs` |
+| The wait between two attempts | `RETRY_SETTLE` | `chain/handle.rs` |
 
 Only a bring-up where no chain becomes present cuts the rail and starts
 another cycle. One absent or faulted chain does not stop the others.
