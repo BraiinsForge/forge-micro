@@ -4702,6 +4702,7 @@ dependencies = [
  "embassy-sync 0.8.0",
  "embassy-time",
  "embedded-hal-async",
+ "heapless 0.9.4",
  "portable-atomic",
  "rusty-fork",
  "ubos-config",

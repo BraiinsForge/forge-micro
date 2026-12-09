@@ -46,8 +46,8 @@ const INPUT_BATCH: usize = 16;
 /// Give `reading` its series, check it against the limit of its kind,
 /// and keep it for the next tick: the die of a chip in the peak of its
 /// chain, and any other reading in the temperatures. The check is
-/// here so that a hot reading sets the flag when it arrives and not on
-/// the next tick.
+/// here so that a hot reading counts towards the flag when it arrives
+/// and not on the next tick.
 fn take_reading(
     reading: Reading,
     temperatures: &mut Temperatures,

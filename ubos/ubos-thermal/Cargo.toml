@@ -28,6 +28,7 @@ embassy-futures    = { workspace = true }
 embassy-sync       = { workspace = true }
 embassy-time       = { workspace = true }
 embedded-hal-async = { workspace = true }
+heapless           = { workspace = true }
 defmt              = { workspace = true, optional = true }
 portable-atomic    = { workspace = true }
 ubos-config        = { workspace = true, default-features = false }

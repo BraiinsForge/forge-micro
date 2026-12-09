@@ -72,7 +72,8 @@ static WATCHES: Watches = Watches::new();
 /// The operator's acknowledge of the dangerous temperature flag, from
 /// [`Handle::acknowledge`]. The loop takes it on a tick. A reading at its
 /// limit that the loop took since the tick before keeps the dangerous
-/// flag, and one that still waits in the input channel sets it again.
+/// flag, and one that still waits in the input channel counts towards it
+/// again.
 static ACKNOWLEDGE: Signal<CSMutex, ()> = Signal::new();
 
 /// The word of the miner that the rail is cut, from
@@ -236,8 +237,8 @@ impl Handle {
             .expect("BUG: Handle receiver slots exhausted; raise WATCH_CAPACITY")
     }
 
-    /// Clear the dangerous temperature flag on the operator's word. A
-    /// reading that reaches its limit afterwards sets it again.
+    /// Clear the dangerous temperature flag on the operator's word. The
+    /// readings that reach their limit afterwards count towards it again.
     pub fn acknowledge(&self) {
         ACKNOWLEDGE.signal(());
     }

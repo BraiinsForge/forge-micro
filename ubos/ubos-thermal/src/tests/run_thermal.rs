@@ -44,6 +44,7 @@ use ubos_core::index::{ChipAddress, HashboardIndex};
 use ubos_core::units::{Frequency, Temperature, Voltage};
 
 use super::{Reading, SAMPLE_INTERVAL, TempSource, run};
+use crate::danger::DANGER_READINGS;
 use crate::handle::{INPUT_DEPTH, input_len};
 use crate::test_support::{DEFAULTS, clock, default_config};
 
@@ -150,6 +151,14 @@ fn tick<F: Future>(thermal: &mut Pin<&mut F>) {
     settle(thermal);
     MockDriver::get().advance(SAMPLE_INTERVAL);
     settle(thermal);
+}
+
+/// Submit `reading` as many times as set the flag when it is at its
+/// limit.
+fn submit_dangerous(handle: crate::Handle, reading: Reading) {
+    for _ in 0..DANGER_READINGS {
+        handle.submit(reading);
+    }
 }
 
 fn die_reading(chain: HashboardIndex, chip: u8, celsius: i32) -> Reading {
@@ -375,7 +384,7 @@ rusty_fork_test! {
         assert!(config.try_send(ubos_config::Message::Update(judged)));
         settle(&mut config_task);
         tick(&mut thermal);
-        thermal_handle.submit(Reading {
+        submit_dangerous(thermal_handle, Reading {
             source: TempSource::chip(HashboardIndex(0), ChipAddress::One(0)),
             value: limit,
         });
@@ -420,11 +429,11 @@ rusty_fork_test! {
         let mut thermal = pin!(run(&mut thermal_runner, config));
         prime(&mut thermal);
         assert!(!thermal_handle.is_dangerous(), "the flag starts clear");
-        thermal_handle.submit(hashboard_reading(200));
+        submit_dangerous(thermal_handle, hashboard_reading(200));
         tick(&mut thermal);
         assert!(
             thermal_handle.is_dangerous(),
-            "a reading above its limit sets the flag"
+            "the readings above their limit set the flag"
         );
         for _ in 0..COOL_TICKS {
             thermal_handle.submit(hashboard_reading(WARM));
@@ -451,7 +460,7 @@ rusty_fork_test! {
         settle(&mut config_task);
         let mut thermal = pin!(run(&mut thermal_runner, config));
         prime(&mut thermal);
-        thermal_handle.submit(hashboard_reading(200));
+        submit_dangerous(thermal_handle, hashboard_reading(200));
         tick(&mut thermal);
         assert!(thermal_handle.is_dangerous());
         // The acknowledge arrives between a tick and the next hot reading.
@@ -478,7 +487,7 @@ rusty_fork_test! {
         assert!(config.try_send(ubos_config::Message::Update(judged)));
         settle(&mut config_task);
         tick(&mut thermal);
-        thermal_handle.submit(chip_reading(95));
+        submit_dangerous(thermal_handle, chip_reading(95));
         tick(&mut thermal);
         assert!(thermal_handle.is_dangerous());
         // The rail is cut, so no die arrives, and the peak of the chain
@@ -617,7 +626,7 @@ rusty_fork_test! {
         assert!(config.try_send(ubos_config::Message::Update(judged)));
         settle(&mut config_task);
         tick(&mut thermal);
-        thermal_handle.submit(chip_reading(95));
+        submit_dangerous(thermal_handle, chip_reading(95));
         tick(&mut thermal);
         assert!(thermal_handle.is_dangerous());
         assert!(thermal_handle.is_missing_pid());
@@ -643,9 +652,9 @@ rusty_fork_test! {
         prime(&mut thermal);
         let mut flag = thermal_handle.subscribe_dangerous();
         assert_eq!(flag.try_changed(), Some(false), "the first publish");
-        thermal_handle.submit(hashboard_reading(200));
+        submit_dangerous(thermal_handle, hashboard_reading(200));
         tick(&mut thermal);
-        assert_eq!(flag.try_changed(), Some(true), "the reading crossed");
+        assert_eq!(flag.try_changed(), Some(true), "the readings crossed");
         thermal_handle.submit(hashboard_reading(200));
         tick(&mut thermal);
         assert_eq!(flag.try_changed(), None, "a second hot tick is no edge");
@@ -682,7 +691,7 @@ rusty_fork_test! {
         assert!(config.try_send(ubos_config::Message::Update(lowered)));
         settle(&mut config_task);
         settle(&mut thermal);
-        thermal_handle.submit(hashboard_reading(WARM));
+        submit_dangerous(thermal_handle, hashboard_reading(WARM));
         settle(&mut thermal);
         assert!(
             thermal_handle.is_dangerous(),
