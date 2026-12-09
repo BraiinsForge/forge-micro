@@ -85,13 +85,12 @@ map and the dependency direction.
     variants, a public `State` snapshot, a `Copy` handle, a runner, and
     one `run` task. The handle is the API. The statics are not. The
     commands of the PSU are the methods of its handle over a private
-    `Command` enum. The one command of cooling is the fan demand of
-    mining: a method of its handle over a private watch, because only
-    the newest demand counts. Thermal takes readings where another module takes
-    commands. Every producer submits each reading through the handle of
-    thermal when it measures it: a source of `ubos-temperature`, and the
-    actor of a chain for the die of a chip, and the PSU task for the
-    sensor of a supply. All of them go to one
+    `Command` enum. Cooling takes no command: it reads from the handle
+    of the PSU whether the rail is cut. Thermal takes readings where
+    another module takes commands. Every producer submits each reading
+    through the handle of thermal when it measures it: a source of
+    `ubos-temperature`, and the actor of a chain for the die of a chip,
+    and the PSU task for the sensor of a supply. All of them go to one
     private input channel, and no producer waits on it. Thermal takes a
     reading when it arrives and publishes on a timer of its own.
     `ubos-temperature` is no subsystem of this template: it has no state

@@ -107,11 +107,11 @@ the module doc of `ubos/ubos-thermal/src/danger.rs`.
 stops while the flag is set.
 
 The fan follows the rail during the stop, and the flag only while the
-rail is on. `ubos-mining` cuts the rail on the flag and then asks the
-fan handle for an idle fan. `ubos-cooling` then keeps the fan at full
+rail is on. `ubos-mining` cuts the rail on the flag. `ubos-cooling`
+reads the cut from the PSU handle. It then keeps the fan at full
 for `RAIL_OFF_HOLD`, and after that it runs the fan at the floor while
-the flag is still set. `ubos-mining` asks for the control again before
-it enables the rail. This is a decision: the
+the flag is still set. The fan follows the control again when
+`ubos-mining` starts to enable the rail. This is a decision: the
 flag stays set until the operator acknowledges it, and a board with no
 power makes no heat, so the hold carries the heat of the mining away
 and the floor is enough for the time the board waits for the operator.
@@ -150,7 +150,7 @@ The rustdoc of each crate holds its part of the rules:
 | The dies that thermal drops on a rail cut | `Handle::forget_chains` | `ubos/ubos-thermal/src/handle.rs` |
 | What the fan does without a PID temperature | `NoMeasurement` | `ubos/ubos-cooling/src/machine.rs` |
 | What the fan does while the stop holds the rail off | `Hold`, `Idle` | `ubos/ubos-cooling/src/machine.rs` |
-| How mining tells the fan that the rail is off | `FanDemand` | `ubos/ubos-cooling/src/handle.rs` |
+| How the fan learns that the rail is off | `Handle::is_rail_cut` | `ubos/ubos-psu/src/supply.rs` |
 
 A board whose chips measure the temperature has no reading while its
 rail is off, so its stop does not end by itself. The operator ends it

@@ -77,9 +77,8 @@ that read it: `ubos-mining` depends on
 `ubos-machine` for the machine descriptor, `ubos-cooling` depends on it
 for `PidTuning`, and `MAX_CHAINS`, which `ubos-core` defines, reaches them
 through `ubos-machine` or `ubos-core`. `ubos-cooling` depends on
-`transitions` for the machine of its fan states. `ubos-mining` depends
-on `ubos-cooling` for the fan handle, where it sets whether the fan
-follows the control or idles.
+`transitions` for the machine of its fan states, and on `ubos-psu` for
+the PSU handle, where it reads whether the rail is cut.
 
 Each crate holds the state that it produces, and a consumer reads that
 state through the handle of the crate. `ubos-mining` holds the hashrate
