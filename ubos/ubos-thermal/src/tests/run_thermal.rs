@@ -40,6 +40,7 @@ use ubos_config::{
     DefaultTuning, FileStorage, MiningBounds, MiningInfo, Runner as ConfigRunner, ThermalInfo,
     TunerInfo,
 };
+use ubos_core::index::{ChipAddress, HashboardIndex};
 use ubos_core::units::{Frequency, Temperature, Voltage};
 
 use super::{Reading, SAMPLE_INTERVAL, TempSource, run};
@@ -152,9 +153,9 @@ fn tick<F: Future>(thermal: &mut Pin<&mut F>) {
 }
 
 fn chip_reading(celsius: i32) -> Reading {
-    let chain = ubos_core::index::HashboardIndex(0);
+    let chain = HashboardIndex(0);
     Reading {
-        source: TempSource::chip(chain, ubos_core::index::ChipAddress::One(0)),
+        source: TempSource::chip(chain, ChipAddress::One(0)),
         value: Temperature::from_celsius(celsius),
     }
 }
@@ -372,7 +373,7 @@ rusty_fork_test! {
         settle(&mut config_task);
         tick(&mut thermal);
         thermal_handle.submit(Reading {
-            source: TempSource::chip(ubos_core::index::HashboardIndex(0), ubos_core::index::ChipAddress::One(0)),
+            source: TempSource::chip(HashboardIndex(0), ChipAddress::One(0)),
             value: limit,
         });
         settle(&mut thermal);
@@ -389,7 +390,7 @@ rusty_fork_test! {
 const SENSOR: u8 = 0x48;
 
 fn hashboard_reading(celsius: i32) -> Reading {
-    let chain = ubos_core::index::HashboardIndex(0);
+    let chain = HashboardIndex(0);
     Reading {
         source: TempSource::hashboard(chain, SENSOR),
         value: Temperature::from_celsius(celsius),
@@ -510,7 +511,7 @@ rusty_fork_test! {
         assert!(
             thermal_handle
                 .chains()
-                .hottest(ubos_core::index::HashboardIndex(0))
+                .hottest(HashboardIndex(0))
                 .is_none()
         );
     }
