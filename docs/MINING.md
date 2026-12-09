@@ -415,12 +415,11 @@ Code: `firmware/hashnode/src/main.rs` binds
 The hashboard carries a TMP461 sensor and two TMP102 sensors on the
 shared I2C1 bus. The TMP461 remote channel reads the ASIC die. The
 TMP461 local channel and the two TMP102 sensors read the hashboard.
-The overheat stop judges each kind of reading against its own threshold. It
-stops when the die reading reaches `dangerous_chip_temp`, or when the
-hottest hashboard reading reaches `dangerous_hashboard_temp`. A limit
-that the operator turned off is `null` in the config, and it stops
-nothing. The flag
-then stays until the operator acknowledges it. See "The overheat stop". `BFMX4_HASHBOARD` in `ubos-machine` gives the
+The overheat stop judges each kind of reading against its own threshold:
+a die reading against `dangerous_chip_temp`, and a hashboard reading
+against `dangerous_hashboard_temp`. A limit
+that the operator turned off is `null` in the config, and it judges
+nothing. See "The overheat stop". `BFMX4_HASHBOARD` in `ubos-machine` gives the
 factory value of both thresholds.
 
 ## Host parity
