@@ -208,8 +208,151 @@ fn the_dropped_readings_at_their_limit_count_once_for_each_tick() {
     }
 }
 
-// The test installs the event ring, so it runs in a process of its own.
+/// Longer than the window, so two readings this far apart never count
+/// together.
+const PAST_WINDOW: Duration = Duration::from_secs(DANGER_WINDOW.as_secs() + 1);
+
+fn advance(time: Duration) {
+    embassy_time::MockDriver::get().advance(time);
+}
+
+#[test]
+fn fewer_readings_at_their_limit_than_the_count_do_not_set_the_flag() {
+    static WATCH: FlagWatch = FlagWatch::new();
+    let _clock = clock();
+    let mut danger = Danger::new(&WATCH, dangerous());
+    for _ in 1..DANGER_READINGS {
+        danger.on_reading(chip(95));
+        assert_eq!(WATCH.try_get(), None);
+    }
+}
+
+#[test]
+fn readings_at_their_limit_that_the_window_parts_do_not_set_the_flag() {
+    static WATCH: FlagWatch = FlagWatch::new();
+    let _clock = clock();
+    let mut danger = Danger::new(&WATCH, dangerous());
+    for _ in 0..2 * DANGER_READINGS {
+        danger.on_reading(chip(95));
+        advance(PAST_WINDOW);
+    }
+    assert_eq!(WATCH.try_get(), None);
+}
+
+#[test]
+fn a_reading_that_left_the_window_does_not_count() {
+    static WATCH: FlagWatch = FlagWatch::new();
+    let _clock = clock();
+    let mut danger = Danger::new(&WATCH, dangerous());
+    danger.on_reading(chip(95));
+    advance(PAST_WINDOW);
+    // With the first reading these would complete the count.
+    for _ in 1..DANGER_READINGS {
+        danger.on_reading(chip(95));
+    }
+    assert_eq!(WATCH.try_get(), None);
+    danger.on_reading(chip(95));
+    assert!(flag(&WATCH));
+}
+
+#[test]
+fn a_reading_at_the_end_of_the_window_counts() {
+    static WATCH: FlagWatch = FlagWatch::new();
+    let _clock = clock();
+    let mut danger = Danger::new(&WATCH, dangerous());
+    for _ in 1..DANGER_READINGS {
+        danger.on_reading(chip(95));
+    }
+    advance(DANGER_WINDOW);
+    danger.on_reading(chip(95));
+    assert!(flag(&WATCH));
+}
+
+#[test]
+fn the_count_starts_again_after_an_acknowledge() {
+    static WATCH: FlagWatch = FlagWatch::new();
+    let _clock = clock();
+    let mut danger = Danger::new(&WATCH, dangerous());
+    overheat(&mut danger, 95);
+    danger.end_tick();
+    danger.acknowledge();
+    for _ in 1..DANGER_READINGS {
+        danger.on_reading(chip(95));
+    }
+    assert!(!flag(&WATCH));
+}
+
+#[test]
+fn the_count_starts_again_when_a_limit_rises() {
+    static WATCH: FlagWatch = FlagWatch::new();
+    let _clock = clock();
+    let mut danger = Danger::new(&WATCH, dangerous());
+    for _ in 1..DANGER_READINGS {
+        danger.on_reading(chip(95));
+    }
+    danger.set_limits(TemperatureDescriptor {
+        chip: Some(degrees(100)),
+        ..dangerous()
+    });
+    danger.on_reading(chip(100));
+    assert_eq!(WATCH.try_get(), None);
+}
+
+#[test]
+fn the_count_stays_when_a_limit_falls_or_that_of_the_other_kind_changes() {
+    static WATCH: FlagWatch = FlagWatch::new();
+    let _clock = clock();
+    let mut danger = Danger::new(&WATCH, dangerous());
+    danger.on_reading(chip(95));
+    danger.set_limits(TemperatureDescriptor {
+        chip: Some(degrees(85)),
+        ..dangerous()
+    });
+    for _ in 2..DANGER_READINGS {
+        danger.on_reading(chip(95));
+    }
+    danger.set_limits(TemperatureDescriptor {
+        chip: Some(degrees(85)),
+        hashboard: Some(degrees(70)),
+    });
+    danger.on_reading(chip(95));
+    assert!(flag(&WATCH));
+}
+
+#[test]
+fn the_count_stays_when_the_limits_are_written_unchanged() {
+    static WATCH: FlagWatch = FlagWatch::new();
+    let _clock = clock();
+    let mut danger = Danger::new(&WATCH, dangerous());
+    for _ in 1..DANGER_READINGS {
+        danger.on_reading(chip(95));
+    }
+    danger.set_limits(dangerous());
+    danger.on_reading(chip(95));
+    assert!(flag(&WATCH));
+}
+
+// Each test installs the event ring, so it runs in a process of its own.
 rusty_fork_test! {
+    #[test]
+    fn the_event_carries_the_reading_that_completes_the_count() {
+        static WATCH: FlagWatch = FlagWatch::new();
+        test_util::install();
+        let mut danger = Danger::new(&WATCH, dangerous());
+        let hottest = 90 + i32::try_from(DANGER_READINGS).expect("a small count");
+        for celsius in 91..=hottest {
+            danger.on_reading(chip(celsius));
+        }
+        assert!(flag(&WATCH));
+        let records = test_util::records_after(0);
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].code, DANGEROUS);
+        assert_eq!(
+            records[0].args[..size_of::<i32>()],
+            degrees(hottest).millicelsius().to_le_bytes()
+        );
+    }
+
     #[test]
     fn each_edge_of_the_flag_records_one_event_and_a_dropped_acknowledge_none() {
         static WATCH: FlagWatch = FlagWatch::new();
