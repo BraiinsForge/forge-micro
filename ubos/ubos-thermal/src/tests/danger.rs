@@ -77,6 +77,39 @@ fn a_kind_with_no_limit_never_sets_the_flag() {
     assert_eq!(WATCH.try_get(), None);
 }
 
+/// The limits with the chip limit off.
+const fn chip_off() -> TemperatureDescriptor {
+    TemperatureDescriptor {
+        chip: None,
+        ..dangerous()
+    }
+}
+
+#[test]
+fn a_reading_over_a_limit_that_is_off_does_not_set_the_flag() {
+    static WATCH: FlagWatch = FlagWatch::new();
+    let mut danger = Danger::new(&WATCH, chip_off());
+    danger.on_reading(chip(200));
+    assert_eq!(WATCH.try_get(), None);
+    danger.set_limits(dangerous());
+    danger.on_reading(chip(200));
+    assert!(flag(&WATCH));
+}
+
+#[test]
+fn a_set_flag_stays_set_when_its_limit_goes_off_until_the_acknowledge() {
+    static WATCH: FlagWatch = FlagWatch::new();
+    let mut danger = Danger::new(&WATCH, dangerous());
+    danger.on_reading(chip(95));
+    danger.end_tick();
+    danger.set_limits(chip_off());
+    danger.on_reading(chip(95));
+    danger.end_tick();
+    assert!(flag(&WATCH));
+    danger.acknowledge();
+    assert!(!flag(&WATCH));
+}
+
 #[test]
 fn a_hot_reading_sets_the_flag_at_once() {
     static WATCH: FlagWatch = FlagWatch::new();
