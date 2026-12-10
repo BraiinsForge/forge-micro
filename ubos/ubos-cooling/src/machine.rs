@@ -85,17 +85,17 @@ pub(crate) struct Step<'a> {
     pub(crate) now: Instant,
 }
 
-/// Auto mode with no temperature of the PID target, so the PID commands
-/// nothing and the fan keeps its duty above the floor. A board is in this
+/// Auto or balance mode with no temperature of the PID target, so
+/// neither law commands and the fan keeps its duty above the floor. A board is in this
 /// state from its boot or from a rail that came on to its first
 /// temperature, and whenever the reading of the target is missing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct NoMeasurement;
 
-/// Auto mode with the PID on the fan.
+/// Auto or balance mode with the law of the mode on the fan.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Regulate {
-    /// The temperature of the last PID step, for the metrics.
+    /// The temperature of the last step of the law, for the metrics.
     pub(crate) measured: Temperature,
 }
 
@@ -154,7 +154,7 @@ successors! {
 successors! {
     /// What [`Regulate`] may lead to.
     pub(crate) enum RegulateNext {
-        /// A step that leaves the PID on the fan.
+        /// A step that leaves the law on the fan.
         Follow(Regulate),
         /// A reading of the target without a temperature.
         Lose(NoMeasurement),
@@ -193,9 +193,10 @@ successors! {
         /// A step that brings no reading of the target, which a config
         /// change and a flag that stays set are too.
         Stay(Dangerous),
-        /// A temperature of the target arrived in auto mode.
+        /// A temperature of the target arrived in auto or balance mode.
         Recover(Regulate),
-        /// A reading of the target without a temperature, in auto mode.
+        /// A reading of the target without a temperature, in auto or
+        /// balance mode.
         Blind(NoMeasurement),
         /// A reading of the target in fixed mode.
         Fix(Fixed),
@@ -266,13 +267,13 @@ impl FanMachine {
 }
 
 impl Regulate {
-    /// Hand the fan to the PID from another state.
+    /// Hand the fan to the law of the mode from another state.
     fn enter(context: &mut Context, sample: Sample) -> Self {
         context.restart_input();
         Self::follow(context, sample)
     }
 
-    /// Advance the PID by `sample`.
+    /// Advance the law of the mode by `sample`.
     fn follow(context: &mut Context, sample: Sample) -> Self {
         context.follow(sample);
         Self {

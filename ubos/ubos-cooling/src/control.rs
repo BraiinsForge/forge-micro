@@ -72,8 +72,8 @@ impl Cooling {
         self.context.pwm()
     }
 
-    /// What the PID follows, for the metrics. `None` in every state but
-    /// [`Regulate`].
+    /// What the PID or the balance follows, for the metrics. `None` in
+    /// every state but [`Regulate`].
     pub(crate) fn pid_input(&self) -> Option<PidInput> {
         let FanMachine::Regulate(Regulate { measured }) = self.machine else {
             return None;

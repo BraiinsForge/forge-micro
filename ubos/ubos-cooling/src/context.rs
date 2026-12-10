@@ -17,7 +17,7 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! The context of the fan states: the config, the PID and the duty.
+//! The context of the fan states: the config, the two laws and the duty.
 
 use ubos_config::{Config, CoolingConfig, FanMode, PidTarget, Source, Statistic};
 use ubos_core::units::FanPwm;
@@ -25,6 +25,7 @@ use ubos_logging::info;
 use ubos_thermal::PidTemperature;
 
 use crate::PidTuning;
+use crate::balance::HeatBalance;
 use crate::machine::Sample;
 use crate::pid::TempControl;
 
@@ -65,12 +66,13 @@ fn selection(target: PidTarget) -> (Source, Statistic) {
     (target.source, target.statistic)
 }
 
-/// What the fan states borrow to do their work: the config, the PID
-/// and the duty. Each write of the duty is a method here, so the states
+/// What the fan states borrow to do their work: the config, the PID,
+/// the heat balance and the duty. Each write of the duty is a method here, so the states
 /// name what they do to the fan and hold none of its parts.
 pub(crate) struct Context {
     config: CoolingConfig,
     control: TempControl,
+    balance: HeatBalance,
     /// Survives between steps: a control tick in auto raises it to the
     /// floor and otherwise leaves it.
     pwm: FanPwm,
@@ -88,6 +90,7 @@ impl Context {
         };
         Self {
             control: TempControl::from_config(&cooling, tuning),
+            balance: HeatBalance::from_config(&cooling),
             config: cooling,
             pwm,
         }
@@ -139,17 +142,23 @@ impl Context {
         self.pwm = FanPwm::FULL;
     }
 
-    /// Restart the input smoother and the derivative of the PID, which a
-    /// state does when it hands the fan to the PID. A stale value in
-    /// either would drive the fan on every tick until its smoother
-    /// caught up.
+    /// Restart what each law holds of its input, which a state does when
+    /// it hands the fan to the law of the mode: the input smoother and
+    /// the derivative of the PID, and the temperatures of the balance. A
+    /// stale value in the PID would drive the fan on every tick until its
+    /// smoother caught up.
     pub(crate) fn restart_input(&mut self) {
         self.control.forget_input();
+        self.balance.forget_input();
     }
 
-    /// Advance the PID by `sample` and take its output as the duty.
+    /// Advance the law of the mode by `sample` and take its output as the
+    /// duty.
     pub(crate) fn follow(&mut self, sample: Sample) {
-        self.pwm = self.control.update(sample.temp);
+        self.pwm = match self.config.mode {
+            FanMode::Balance => self.balance.update(sample.temp, self.pwm),
+            FanMode::Auto | FanMode::Fixed => self.control.update(sample.temp),
+        };
     }
 
     /// Whether the config holds the fan at the fixed duty.
@@ -176,6 +185,7 @@ impl Context {
         } else {
             self.control.set_target(new.target.temp);
         }
+        self.balance.reconfigure(new);
         log_cooling("cooling: updated", new);
         self.config = new.clone();
         if mode_changed {

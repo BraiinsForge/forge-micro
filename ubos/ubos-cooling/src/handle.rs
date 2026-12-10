@@ -39,7 +39,7 @@ pub struct FanState {
     /// The fastest fan at the last control tick, which is the only wake
     /// that samples the tach, so a thermal wake republishes that sample.
     pub rpm: FanRpm,
-    /// The kind of reading the PID follows. `None` under
+    /// The kind of reading the PID or the balance follows. `None` under
     /// [`ubos_config::FanMode::Fixed`], without a PID temperature and
     /// under the dangerous temperature flag.
     pub pid_source: Option<Source>,

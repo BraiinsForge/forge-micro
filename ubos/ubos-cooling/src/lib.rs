@@ -26,9 +26,10 @@
 //! whose fans sit behind a fan controller chip takes its driver from
 //! here: [`emc2302_1`] drives the EMC2302-1.
 //!
-//! The duty comes from the PID under `FanMode::Auto` and from the
+//! The duty comes from the PID under `FanMode::Auto`, from the heat
+//! balance of `balance.rs` under `FanMode::Balance`, and from the
 //! configured constant under `FanMode::Fixed`. The dangerous temperature
-//! flag is not part of that choice: it forces the fan to full in either
+//! flag is not part of that choice: it forces the fan to full in every
 //! mode while the rail is on. A reading with no measurement leaves the
 //! fan at the duty it has.
 //!
@@ -52,6 +53,7 @@
 #[cfg(test)]
 extern crate std;
 
+mod balance;
 mod context;
 mod control;
 pub mod emc2302_1;

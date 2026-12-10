@@ -1,0 +1,580 @@
+// Copyright (C) 2026  Braiins Systems s.r.o.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+//
+// Braiins Systems s.r.o. reserves the right to grant any party a license
+// to this program, or any part thereof, under any terms, and such a grant
+// shall be considered distinct from the grant above.
+
+//! The fan duty from the heat balance of the machine, in `f64` on
+//! `no_std`.
+//!
+//! One set of constants drives each machine. Each constant is a ratio or a
+//! count, and its doc gives its reason. The two scales in which machines
+//! differ are states of a filter, which learns them while the machine runs.
+//!
+//! # How it works, in simple terms
+//!
+//! Each second the law answers one question: which duty holds the board
+//! at the target? It needs three things for the answer.
+//!
+//! **A picture of the heat.** The heat goes one way. The power heats the
+//! board, the board gives its heat to the heatsink, and the fan blows the
+//! heat of the heatsink into the air. Heat moves only down a difference
+//! of temperature, as water runs only down a slope. The board thus stands
+//! above the heatsink, and the heatsink stands above the air. More power
+//! or a slower fan makes each difference larger.
+//!
+//! **Two numbers for one machine.** `inner` is how many degrees the board
+//! stands above its heatsink for each watt. `ratio` is how many degrees
+//! the heatsink stands above the air at full duty, as a part of that
+//! inner rise. With the two numbers the answer is plain arithmetic. An
+//! example with invented numbers: a board of 100 W with an `inner` of 0.2
+//! stands 20 degrees above its heatsink. A target of 65 C in air of 25 C
+//! gives 40 degrees in all, so 20 degrees stay for the heatsink above the
+//! air. With a `ratio` of 0.5 the fan at full duty holds the heatsink 10
+//! degrees above the air, so half of the full airflow holds it at 20.
+//! The fan curve then gives the duty for that airflow, which is 54
+//! percent.
+//!
+//! **A way to learn the two numbers.** Nobody gives them to the law, so a
+//! Kalman filter learns them while the machine runs. The filter holds
+//! four beliefs: the temperature of the board, the temperature of the
+//! heatsink, and the two numbers. Beside each belief it holds how sure it
+//! is of it. Each second it does three things:
+//!
+//! 1. It predicts. From its beliefs and from the power, the duty and the
+//!    air of that second, it computes the temperature that the sensor
+//!    will show. It also becomes a little less sure, because the picture
+//!    is not exact.
+//! 2. It compares. The difference between the reading of the sensor and
+//!    the prediction is its error.
+//! 3. It corrects. It divides the error among the four beliefs. A belief
+//!    that it is not sure of takes a large part, and a belief that it is
+//!    sure of takes a small part.
+//!
+//! After a boot the filter knows nothing of `inner`, so the first errors
+//! go to `inner` almost whole. The law thus learns the machine during the
+//! warm-up.
+//!
+//! **Why the board comes to the target.** When the board is hotter than
+//! the filter predicted, the correction makes `inner` larger. A larger
+//! `inner` asks for more airflow, so the fan turns faster. This continues
+//! until the prediction and the sensor agree, and they agree only at the
+//! target. The law thus needs no integral term.
+//!
+//! **Why the fan moves before the temperature does.** The power, the
+//! target and the air are in the arithmetic of the second paragraph. A
+//! change of one of them gives a new duty in the same second.
+//!
+//! Two things help to read the sections below. The sensor shows the board
+//! [`SENSOR_DELAY`] samples late, so the filter predicts and compares for
+//! that past moment, with the power and the duty of that moment. In the
+//! model, `d(board)/dt` is how fast the temperature of the board moves,
+//! in degrees for each sample, and [`BOARD_SAMPLES`] and [`SINK_SAMPLES`]
+//! are the samples that the board and the heatsink take to follow a
+//! change.
+//!
+//! # The model
+//!
+//! ```text
+//! BOARD_SAMPLES * d(board)/dt = inner * power - (board - sink)
+//! SINK_SAMPLES  * d(sink)/dt  = ratio * (board - sink) - airflow * (sink - ambient)
+//! temp = board, SENSOR_DELAY samples late
+//! ```
+//!
+//! `temp` is the PID temperature, which is the value the loop regulates.
+//! `board` is the part that the power heats and `sink` is the heatsink
+//! that the air cools, and no sensor reads the heatsink. Machines differ
+//! in two scales only, which [`Filter`] learns: `inner` is the rise from the heatsink
+//! to the board for each watt, and `ratio` is the rise from the air to
+//! the heatsink at full duty over that inner rise. The times are those of
+//! each machine, because a machine of more power has a heat capacity and
+//! a conductance that are larger by the same factor. The heat capacity of
+//! the board is thus `BOARD_SAMPLES / inner`, and it moves with what the
+//! filter learns.
+//!
+//! At a steady temperature the airflow that holds the target is then:
+//!
+//! ```text
+//! airflow = ratio * inner * power / (target - ambient - inner * power)
+//! ```
+//!
+//! # The fan curve
+//!
+//! [`airflow`] turns a duty into the part of the cooling at full duty
+//! that it buys. The speed of a PWM fan follows the duty in a line from
+//! its lowest duty to full, and below that duty the fan holds its lowest
+//! speed, so the curve is flat under [`LOWEST_DUTY`]. Above it the
+//! cooling follows the duty to the power of [`AIRFLOW_EXPONENT`]. The
+//! airflow is that of the duty that the law commanded.
+//!
+//! # The filter
+//!
+//! [`Filter`] is an extended Kalman filter of the model. Its state has
+//! four values, and its covariance is a matrix of four by four:
+//!
+//! | State | Holds | First value | First deviation |
+//! |---|---|---|---|
+//! | `BOARD` | the temperature of the board | the first reading | [`SENSOR_NOISE_C`] |
+//! | `SINK` | the temperature of the heatsink | the first reading | half of the rise of the board above the air |
+//! | `INNER` | the inner rise for each watt | zero | [`UNKNOWN`], which is large beside each value |
+//! | `RATIO` | the logarithm of the ratio | zero, so a ratio of one | [`RATIO_SPAN`], a factor of two |
+//!
+//! The sensor shows the board [`SENSOR_DELAY`] samples late. The filter
+//! thus keeps the inputs of that many samples, and each step runs on the
+//! oldest of them, where the reading is true. One sample is three steps:
+//!
+//! 1. [`Filter::predict`] moves the two temperatures by one step of the
+//!    model, and the covariance by the Jacobian of that step. It then adds
+//!    the noise of one sample: [`MODEL_ERROR_C`] to each temperature,
+//!    [`INNER_DRIFT`] to the inner rise, see [`Input::drifting`], and
+//!    [`RATIO_DRIFT`] to the ratio.
+//! 2. [`Filter::correct`] takes the reading of the board. The gain of each
+//!    state is its covariance with the board over the variance of the
+//!    difference, which is that of the board plus [`SENSOR_NOISE_C`]
+//!    squared. Each state moves by its gain times the difference.
+//! 3. [`Filter::bound`] keeps the inner rise at zero or above.
+//!
+//! The scales have no dynamics of their own. Only a correction moves
+//! them, and only as far as the covariance ties them to the board.
+//!
+//! The filter is an extended one: the Jacobian in the first step is the
+//! model as a straight line at the present estimate. The model is such a
+//! line in the two temperatures and in the inner rise. Only the ratio
+//! bends it, and what the line drops is a hundredth of [`MODEL_ERROR_C`]
+//! in one sample.
+//!
+//! # The feedback
+//!
+//! The duty comes from the two scales and the present power, by the
+//! formula of the first section. A change of the power, of the target or
+//! of the air thus moves the duty on the same sample.
+//!
+//! The inner rise is the one state that drifts fast. A temperature that
+//! the model cannot explain moves it, and the duty with it, until the
+//! temperature is at the target. One drifting state for one sensor is
+//! what brings a loop to its target with no offset, so the law has no
+//! other feedback and no margin on its estimate.
+//!
+//! [`Filter::airflow_for`] is the steady state of the model that
+//! [`Filter::predict`] steps. The two must stay one model: the filter
+//! stops where its prediction meets the sensor, and that is at the
+//! target only when the duty comes from the same equations.
+//!
+//! The ratio drifts a hundred times slower, because it belongs to the
+//! heatsink and the fan. A steady fan shows the filter nothing of it, so
+//! its variance stops at its first value.
+//!
+//! # What the filter cannot learn
+//!
+//! - At one duty the samples do not tell the inner rise from the rise
+//!   of the heatsink above the air. The first value of the ratio decides
+//!   the split until the fan moves.
+//! - [`BOARD_SAMPLES`], [`SINK_SAMPLES`], [`SENSOR_DELAY`] and
+//!   [`AIRFLOW_EXPONENT`] are constants. On a machine whose times or fan
+//!   curve differ, the scales that the filter learns at one target give a
+//!   duty that is some percent wrong at the next one. The inner rise then
+//!   corrects the duty by about one percent in a minute.
+//! - [`MODEL_ERROR_C`] is above [`SENSOR_NOISE_C`], so most of a fast
+//!   change that the model lacks goes into the two temperatures. A lower
+//!   value makes the scales follow faster, and it also makes a step of
+//!   the power in one sample look like a change of the machine.
+//! - The law reads no power, so it runs on [`UNIT_POWER`], and a change
+//!   of the load is then a change of the inner rise. The duty moves only
+//!   after the temperature does, by the drift of [`Input::drifting`].
+//! - The duty has steps of one percent. At a low duty one step can move a
+//!   board by more than a degree, so a steady temperature can stand that
+//!   far from the target.
+//!
+//! After a gap in the samples the filter takes its two temperatures
+//! again from the next reading and keeps its scales, see
+//! [`Filter::unseat`].
+
+use ubos_config::CoolingConfig;
+use ubos_core::units::{FanPwm, Temperature};
+
+/// The air temperature that the law takes, in degrees Celsius. An error
+/// in it moves the estimates of the conductance and of the inner rise,
+/// and the filter still brings the temperature to the target.
+const AMBIENT_C: f64 = 25.0;
+
+/// The lowest duty that changes the speed of a fan, in percent. A PWM fan
+/// holds its lowest speed below the lowest duty that its maker states,
+/// and 20 is the usual one.
+const LOWEST_DUTY: f64 = 20.0;
+
+/// The duty of a fan at full speed, in percent.
+const FULL_DUTY: f64 = 100.0;
+
+/// The power of the duty that the cooling follows, from runs of two
+/// machines that held each duty for four minutes. A fit of one of them to
+/// longer runs gives 1.8, and the inner rise takes the difference, see
+/// "What the filter cannot learn" in the module doc.
+const AIRFLOW_EXPONENT: f64 = 1.13;
+
+/// The cooling that a running fan buys at `percent` of duty.
+fn curve(percent: f64) -> f64 {
+    libm::pow(percent.max(LOWEST_DUTY), AIRFLOW_EXPONENT)
+}
+
+/// The part of the cooling at full duty that `duty` buys. A fan at a
+/// duty of zero stands still and moves no air.
+fn airflow(duty: FanPwm) -> f64 {
+    if duty.percent() == 0 {
+        return 0.0;
+    }
+    curve(f64::from(duty.percent())) / curve(FULL_DUTY)
+}
+
+/// The duty in percent that buys `airflow`, as [`airflow`] counts it. An
+/// airflow below the one of [`LOWEST_DUTY`] gives a duty below it, which
+/// the floor of the config then bounds.
+fn duty_for(airflow: f64) -> f64 {
+    libm::pow(airflow * curve(FULL_DUTY), 1.0 / AIRFLOW_EXPONENT)
+}
+
+// The times and the noise of the model are counted in samples, which
+// are those of thermal.
+const _: () = assert!(
+    ubos_thermal::SAMPLE_INTERVAL.as_millis() == 1000,
+    "The heat balance counts its times in samples of one second. Scale its times and its noise to the new sample interval of thermal."
+);
+
+/// The samples in which the board follows its heatsink and its power.
+/// The same runs as for [`AIRFLOW_EXPONENT`] give one value for both
+/// machines, and the heat capacity of a machine grows with its power.
+const BOARD_SAMPLES: f64 = 10.0;
+
+/// The samples in which the heatsink follows the air at full duty, from
+/// the same runs.
+const SINK_SAMPLES: f64 = 20.0;
+
+/// The samples before the sensor shows a change of the board, from the
+/// same runs.
+const SENSOR_DELAY: usize = 8;
+
+/// The deviation of the sensor from the model on one sample, in degrees.
+/// The filter uses it only in ratio to [`MODEL_ERROR_C`] and to the
+/// first deviations of the temperatures.
+const SENSOR_NOISE_C: f64 = 0.3;
+
+/// The deviation that the model adds to each temperature in one sample,
+/// in degrees. It is above [`SENSOR_NOISE_C`], so a fast change that the
+/// model lacks moves the temperatures of the filter and not its scales.
+const MODEL_ERROR_C: f64 = 0.5;
+
+/// The part of [`Input::drifting`] by which the inner rise can drift in
+/// one sample. It is the one state that takes what the model cannot
+/// explain, and one in a hundred lets it follow the power and the air in a
+/// minute.
+const INNER_DRIFT: f64 = 1e-2;
+
+/// The part of itself by which the ratio can drift in one sample. The
+/// ratio belongs to the heatsink and the fan, which change in days, and
+/// a drift near that of the inner rise lets it follow the same error.
+const RATIO_DRIFT: f64 = 1e-4;
+
+/// The first deviation of the logarithm of the ratio. The air rise at
+/// full duty is within a factor of two of the inner rise on a machine
+/// whose fan fits its power.
+const RATIO_SPAN: f64 = core::f64::consts::LN_2;
+
+/// The first variance of the inner rise for each watt. The filter starts
+/// with no value of it, so this is only large beside the square of any.
+const UNKNOWN: f64 = 1e6;
+
+/// How many deviations reach from the first guess of the heatsink, which
+/// is the temperature of the board, down to the air.
+const SINK_DEVIATIONS: f64 = 2.0;
+
+const STATES: usize = 4;
+/// The temperature of the board, in degrees Celsius.
+const BOARD: usize = 0;
+/// The temperature of the heatsink, in degrees Celsius.
+const SINK: usize = 1;
+/// The degrees from the heatsink to the board for each watt.
+const INNER: usize = 2;
+/// The logarithm of the rise from the air to the heatsink at full duty
+/// over the inner rise, so the ratio stays above zero.
+const RATIO: usize = 3;
+
+// `Filter::predict` solves the two temperatures as a pair and reads the
+// pair by these two indices.
+const _: () = assert!(BOARD == 0 && SINK == 1);
+
+type State = [f64; STATES];
+
+/// What drove the machine in one sample.
+#[derive(Clone, Copy)]
+struct Input {
+    power: f64,
+    airflow: f64,
+    ambient: f64,
+}
+
+impl Input {
+    /// The inner rise that drifts by [`INNER_DRIFT`] in this sample, with
+    /// the board at `board` degrees. The law reads no power, so a change
+    /// of the load hides in the inner rise, which heat that flows down
+    /// bounds by the rise of the board above the air.
+    fn drifting(self, inner: f64, board: f64) -> f64 {
+        inner.max((board - self.ambient) / self.power)
+    }
+}
+
+/// The extended Kalman filter of the model of the module doc.
+///
+/// It runs [`SENSOR_DELAY`] samples in the past, where the reading of
+/// the sensor is true, with the inputs of that time. The duty needs the
+/// two scales only, and they do not move in that time.
+#[derive(Clone, Copy)]
+struct Filter {
+    state: State,
+    covariance: [State; STATES],
+    /// The inputs that the sensor does not show yet, the oldest first.
+    past: [Input; SENSOR_DELAY],
+    /// How many of `past` are inputs of the machine.
+    held: usize,
+    /// Whether the temperatures of `state` are those of the machine. They
+    /// are not before the first reading and after a gap.
+    seated: bool,
+}
+
+impl Filter {
+    const fn new() -> Self {
+        let mut covariance = [[0.0; STATES]; STATES];
+        covariance[INNER][INNER] = UNKNOWN;
+        covariance[RATIO][RATIO] = RATIO_SPAN * RATIO_SPAN;
+        Self {
+            state: [0.0; STATES],
+            covariance,
+            past: [Input {
+                power: 0.0,
+                airflow: 0.0,
+                ambient: 0.0,
+            }; SENSOR_DELAY],
+            held: 0,
+            seated: false,
+        }
+    }
+
+    /// Drop the temperatures and the inputs, and keep the scales.
+    fn unseat(&mut self) {
+        self.held = 0;
+        self.seated = false;
+    }
+
+    /// Take the temperatures from one reading of the sensor. The board
+    /// is at the reading. A heatsink comes to its board in some samples
+    /// with no power, so it starts there, and it is not below the air.
+    fn seat(&mut self, temp: f64, ambient: f64) {
+        let gap = (temp - ambient).max(0.0) / SINK_DEVIATIONS;
+        let noise = SENSOR_NOISE_C * SENSOR_NOISE_C;
+        self.state[BOARD] = temp;
+        self.state[SINK] = temp;
+        for state in 0..STATES {
+            for temperature in [BOARD, SINK] {
+                self.covariance[state][temperature] = 0.0;
+                self.covariance[temperature][state] = 0.0;
+            }
+        }
+        self.covariance[BOARD][BOARD] = noise;
+        self.covariance[SINK][SINK] = gap * gap + noise;
+        self.seated = true;
+    }
+
+    /// Take one sample: the reading of the sensor and the input of the
+    /// machine in the same sample.
+    fn update(&mut self, temp: f64, input: Input) {
+        if self.held < SENSOR_DELAY {
+            self.past[self.held] = input;
+            self.held += 1;
+            return;
+        }
+        let shown = self.past[0];
+        self.past.rotate_left(1);
+        self.past[SENSOR_DELAY - 1] = input;
+        if !self.seated {
+            self.seat(temp, shown.ambient);
+            return;
+        }
+        self.predict(shown);
+        self.correct(temp);
+    }
+
+    /// Move the state and its covariance by one sample of the model.
+    ///
+    /// The step is the backward Euler one, which is stable for each value
+    /// of the scales: the two temperatures after the step solve two
+    /// lines, and each column of the Jacobian solves the same two.
+    fn predict(&mut self, input: Input) {
+        let [board, sink, inner, log_ratio] = self.state;
+        let link = libm::exp(log_ratio) / SINK_SAMPLES;
+        let air = input.airflow / SINK_SAMPLES;
+        let follow = 1.0 / BOARD_SAMPLES;
+        let determinant = (1.0 + follow) * (1.0 + link + air) - follow * link;
+        let solve = |first: f64, second: f64| {
+            [
+                (first * (1.0 + link + air) + follow * second) / determinant,
+                ((1.0 + follow) * second + link * first) / determinant,
+            ]
+        };
+        let next = solve(
+            board + follow * inner * input.power,
+            sink + air * input.ambient,
+        );
+        let columns = [
+            solve(1.0, 0.0),
+            solve(0.0, 1.0),
+            solve(follow * input.power, 0.0),
+            solve(0.0, link * (next[BOARD] - next[SINK])),
+        ];
+        self.state[BOARD] = next[BOARD];
+        self.state[SINK] = next[SINK];
+
+        // The scales stand still, so their rows of the Jacobian are those
+        // of the identity.
+        let mut moved = self.covariance;
+        for temperature in [BOARD, SINK] {
+            for column in 0..STATES {
+                moved[temperature][column] = (0..STATES)
+                    .map(|state| columns[state][temperature] * self.covariance[state][column])
+                    .sum();
+            }
+        }
+        let mut covariance = moved;
+        for row in 0..STATES {
+            for temperature in [BOARD, SINK] {
+                covariance[row][temperature] = (0..STATES)
+                    .map(|state| moved[row][state] * columns[state][temperature])
+                    .sum();
+            }
+        }
+        covariance[BOARD][BOARD] += MODEL_ERROR_C * MODEL_ERROR_C;
+        covariance[SINK][SINK] += MODEL_ERROR_C * MODEL_ERROR_C;
+        let drift = INNER_DRIFT * input.drifting(inner, next[BOARD]);
+        covariance[INNER][INNER] += drift * drift;
+        // A steady fan shows the filter nothing of the ratio, so its
+        // drift stops at the first variance.
+        covariance[RATIO][RATIO] =
+            (covariance[RATIO][RATIO] + RATIO_DRIFT * RATIO_DRIFT).min(RATIO_SPAN * RATIO_SPAN);
+        self.covariance = covariance;
+    }
+
+    /// Correct the state by a reading of the board.
+    fn correct(&mut self, temp: f64) {
+        let spread = self.covariance[BOARD][BOARD] + SENSOR_NOISE_C * SENSOR_NOISE_C;
+        let residual = temp - self.state[BOARD];
+        let seen = self.covariance[BOARD];
+        for row in 0..STATES {
+            let gain = seen[row] / spread;
+            self.state[row] += gain * residual;
+            for column in 0..STATES {
+                self.covariance[row][column] -= gain * seen[column];
+            }
+        }
+        self.bound();
+    }
+
+    /// Move a negative inner rise to zero, and each other state by what
+    /// the covariance ties to that move. Power cools no board, and a
+    /// cut of the inner rise alone leaves the other states to explain it.
+    fn bound(&mut self) {
+        let below = self.state[INNER];
+        let spread = self.covariance[INNER][INNER];
+        if below >= 0.0 || spread <= 0.0 {
+            return;
+        }
+        for row in 0..STATES {
+            self.state[row] -= self.covariance[row][INNER] / spread * below;
+        }
+        self.state[INNER] = 0.0;
+    }
+
+    /// The rise from the air to the heatsink at full duty for each watt.
+    fn air_rise(&self) -> f64 {
+        libm::exp(self.state[RATIO]) * self.state[INNER]
+    }
+
+    /// The airflow that holds the board at `rise` degrees above ambient
+    /// at `power`, or `None` when no airflow can.
+    fn airflow_for(&self, power: f64, rise: f64) -> Option<f64> {
+        let room = rise - self.state[INNER] * power;
+        (room > 0.0).then(|| (self.air_rise() * power / room).max(0.0))
+    }
+}
+
+/// The power that the model runs on. The law reads none, so the load of
+/// the machine counts as one unit of power.
+const UNIT_POWER: f64 = 1.0;
+
+/// The heat balance with a setpoint and the floor of the duty.
+pub(crate) struct HeatBalance {
+    target: Temperature,
+    min_fan_pwm: FanPwm,
+    filter: Filter,
+}
+
+impl HeatBalance {
+    pub(crate) fn from_config(config: &CoolingConfig) -> Self {
+        Self {
+            target: config.target.temp,
+            min_fan_pwm: FanPwm::from_percent(config.min_fan_pwm),
+            filter: Filter::new(),
+        }
+    }
+
+    /// Take the setpoint and the floor of `config`. The filter stays for
+    /// a new source of the temperature too: the scales of the old source
+    /// start the fan nearer its duty than a filter with none.
+    pub(crate) fn reconfigure(&mut self, config: &CoolingConfig) {
+        self.target = config.target.temp;
+        self.min_fan_pwm = FanPwm::from_percent(config.min_fan_pwm);
+    }
+
+    /// Mark a gap in the samples, so the filter takes its temperatures
+    /// again and keeps what it learned of the machine. A caller that
+    /// skipped samples uses it.
+    pub(crate) fn forget_input(&mut self) {
+        self.filter.unseat();
+    }
+
+    /// The next duty from the latest sample, where `duty` is the duty that
+    /// the fan ran at since the sample before. Called once for each sample
+    /// of thermal, because the filter counts its times in samples.
+    pub(crate) fn update(&mut self, temp: Temperature, duty: FanPwm) -> FanPwm {
+        self.filter.update(
+            temp.celsius_f64(),
+            Input {
+                power: UNIT_POWER,
+                airflow: airflow(duty),
+                ambient: AMBIENT_C,
+            },
+        );
+
+        // A filter with no inner rise has no duty to give, so the fan
+        // keeps the duty of the law before.
+        if self.filter.state[INNER] <= 0.0 {
+            return duty.max(self.min_fan_pwm);
+        }
+        let floor = f64::from(self.min_fan_pwm.percent());
+        let rise = self.target.celsius_f64() - AMBIENT_C;
+        let needed = self.filter.airflow_for(UNIT_POWER, rise);
+        let percent = needed.map_or(FULL_DUTY, duty_for).clamp(floor, FULL_DUTY);
+        // Clamped to the floor and 100 above, so the cast is safe.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        FanPwm::from_percent(libm::round(percent) as u8)
+    }
+}
