@@ -22,13 +22,59 @@
 //! # What is measured and what is not
 //!
 //! [`BENCH_MACHINE`] is fitted to recorded runs of one board, and its doc
-//! gives the error of its fit.
+//! gives the error of its fit. [`SMALL`], [`LATE`] and [`LARGE`] are
+//! invented, to stress the law with a slow heatsink, a late sensor and a
+//! large power.
 
 use ubos_core::units::FanPwm;
 
 use super::{LOWEST_DUTY, airflow, duty_for};
 use crate::context::AMBIENT;
 use crate::test_util::{self, Case, Machine};
+
+/// Invented: a board of some tens of watts whose heatsink is slow
+/// beside its board.
+const SMALL: Machine = Machine {
+    board_capacity: 40.0,
+    sink_capacity: 140.0,
+    link_conductance: 2.0,
+    full_conductance: 1.75,
+    lowest_duty: 25.0,
+    curve_exponent: 0.65,
+    ambient: 25.0,
+    sensor_step: 0.5,
+    sensor_lag: 5.0,
+    sensor_dead_time: 6,
+};
+/// Invented: a board of the same power with little heat capacity and a sensor
+/// that answers after a long time, which is the hardest one to hold
+/// without a swing of the fan.
+const LATE: Machine = Machine {
+    board_capacity: 5.0,
+    sink_capacity: 40.0,
+    link_conductance: 6.0,
+    full_conductance: 1.5,
+    lowest_duty: 25.0,
+    curve_exponent: 0.65,
+    ambient: 25.0,
+    sensor_step: 0.5,
+    sensor_lag: 15.0,
+    sensor_dead_time: 12,
+};
+/// Invented: a machine of some kilowatts.
+const LARGE: Machine = Machine {
+    board_capacity: 1500.0,
+    sink_capacity: 6000.0,
+    link_conductance: 300.0,
+    full_conductance: 160.0,
+    lowest_duty: 15.0,
+    curve_exponent: 0.65,
+    ambient: 25.0,
+    sensor_step: 1.0,
+    sensor_lag: 20.0,
+    sensor_dead_time: 8,
+};
+
 /// A bench board of 38 W, fitted to runs of it in which the balance
 /// held the fan through three boots and four steps of the target
 /// from 50 C to 80 C, from one sample for each second of the lab's
@@ -111,6 +157,16 @@ const BENCH: Case = Case {
     floor: FLOOR,
     overshoot: BENCH_OVERSHOOT_C,
 };
+
+/// The invented machines, each with a power that its fan can carry away
+/// at [`STRESS_TARGET`].
+const STRESS: [(Machine, f64); 3] = [(SMALL, 26.0), (LATE, 26.0), (LARGE, 3000.0)];
+
+const STRESS_TARGET: i32 = 65;
+
+/// How far above the target an invented machine can go, whose times are
+/// not those of the model, in degrees.
+const STRESS_OVERSHOOT_C: f64 = 5.0;
 
 /// The seconds in which the bench board comes to its target from cold.
 const WARM_UP_SECONDS: usize = 900;
@@ -258,6 +314,20 @@ fn wrong_ambient_still_settles_at_the_target() {
 #[test]
 fn fan_at_a_floor_of_zero_holds_the_target() {
     test_util::temperature_settles_at_the_target(Case { floor: 0, ..BENCH }, WARM_UP_SECONDS);
+}
+
+#[test]
+fn invented_machine_settles_with_no_runaway() {
+    for (machine, power) in STRESS {
+        test_util::invented_machine_settles_with_no_runaway(Case {
+            machine,
+            power,
+            target: STRESS_TARGET,
+            sensor: false,
+            floor: FLOOR,
+            overshoot: STRESS_OVERSHOOT_C,
+        });
+    }
 }
 
 #[test]

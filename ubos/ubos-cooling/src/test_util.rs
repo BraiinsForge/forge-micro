@@ -318,6 +318,10 @@ const TURNS: usize = 6;
 /// percent of duty moves a machine at a low duty by most of it.
 const SETTLED_C: f64 = 1.0;
 
+/// How far from the target a settled temp can stand on an invented
+/// machine, whose fan curve is not the one of the model, in degrees.
+const STRESS_SETTLED_C: f64 = 2.0;
+
 fn assert_settled(settled: &[Second], target: f64, within: f64) {
     assert!(
         hottest(settled) < target + within && coldest(settled) > target - within,
@@ -366,6 +370,24 @@ pub fn boot_holds_the_limit(
     );
     assert!(highest_duty(&boot[BOOT_JUDGED_AFTER..]) < 100);
     assert_settled(&boot[1200..], case.target(), SETTLED_C);
+}
+
+/// Judge a machine whose times and fan curve are not those of the model,
+/// by the wider limits of one.
+pub fn invented_machine_settles_with_no_runaway(case: Case) {
+    let mut run = case.cold();
+    let rise = case.run(&mut run, 1500, 1.0);
+    assert!(
+        hottest(&rise) < case.target() + case.overshoot,
+        "an invented machine of {} W rose to {}",
+        case.power,
+        hottest(&rise),
+    );
+    assert_settled(
+        &case.run(&mut run, 300, 1.0),
+        case.target(),
+        STRESS_SETTLED_C,
+    );
 }
 
 /// Judge the temperature after `warm_up` seconds from a cold machine.
