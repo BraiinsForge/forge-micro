@@ -186,6 +186,18 @@ impl Case {
         }
     }
 
+    /// The machine after it mined until a reboot, with a balance that
+    /// knows nothing. The sensor reads `board`, and the heatsink is below
+    /// it by the inner rise of the load before the reboot, because the
+    /// two have not met in the half minute that a reboot takes.
+    fn rebooted(self, board: f64, sink: f64) -> Run {
+        let mut run = self.cold();
+        run.heat = Heat { board, sink };
+        run.sensed = board;
+        run.past = core::iter::repeat_n(board, self.machine.sensor_dead_time).collect();
+        run
+    }
+
     fn run(self, run: &mut Run, seconds: usize, factor: f64) -> Vec<Second> {
         run.run(seconds, self.power * factor, Some(self.power * factor))
     }
@@ -280,6 +292,40 @@ fn assert_settled(settled: &[Second], target: f64, within: f64) {
         coldest(settled),
         hottest(settled),
     );
+}
+
+/// The seconds of a boot after which its temp is judged. A board that
+/// boots at its target stands above it before the law has a sample.
+const BOOT_JUDGED_AFTER: usize = 100;
+
+/// Judge one boot of `case` from a board at `board` degrees and a
+/// heatsink at `sink`, with a sensor that reads `offset` degrees above
+/// the board. `power_at` gives the power at a second and at a temperature
+/// of the board, and `seen_of` the reading of that power.
+pub fn boot_holds_the_limit(
+    case: Case,
+    board: f64,
+    sink: f64,
+    offset: f64,
+    power_at: impl Fn(usize, f64) -> f64,
+    mut seen_of: impl FnMut(usize, f64) -> f64,
+) {
+    let mut run = case.rebooted(board, sink);
+    run.sensed = board + offset;
+    let boot = (0..1500)
+        .map(|second| {
+            let power = power_at(second, run.heat.board);
+            let seen = seen_of(second, power);
+            run.run(1, power, Some(seen))[0]
+        })
+        .collect::<Vec<_>>();
+    assert!(
+        hottest(&boot[BOOT_JUDGED_AFTER..]) < case.target() + case.overshoot,
+        "a boot rose to {}",
+        hottest(&boot[BOOT_JUDGED_AFTER..]),
+    );
+    assert!(highest_duty(&boot[BOOT_JUDGED_AFTER..]) < 100);
+    assert_settled(&boot[1200..], case.target(), SETTLED_C);
 }
 
 /// Judge the temperature after `warm_up` seconds from a cold machine.

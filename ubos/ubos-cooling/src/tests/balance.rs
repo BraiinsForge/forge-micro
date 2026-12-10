@@ -51,8 +51,47 @@ const BENCH_MACHINE: Machine = Machine {
     sensor_dead_time: 7,
 };
 
+/// The seconds that the bench board draws its standby power after a boot.
+const BENCH_STANDBY_SECONDS: usize = 16;
+
+/// The seconds in which the bench board then ramps to its load.
+const BENCH_RAMP_SECONDS: usize = 50;
+
+/// The standby power of the bench board, in watts.
+const BENCH_STANDBY_W: f64 = 2.5;
+
+/// The part of its load that the bench board draws when its ramp starts.
+const BENCH_RAMP_START: f64 = 0.3;
+
 /// The load of the bench board at 60 C, in watts.
 const BENCH_LOAD_W: f64 = 38.45;
+
+/// The watts that the load of the bench board gains for each degree of
+/// its board, from 5400 samples under load.
+const BENCH_LOAD_SLOPE: f64 = 0.30;
+
+/// The power of [`BENCH_MACHINE`] at `second` after a boot, with its
+/// board at `board` degrees. A warm-up on the board differs from a step
+/// of power in these three ways, and each one moves what a law learns in
+/// its first minute.
+fn bench_power(second: usize, board: f64) -> f64 {
+    let load = BENCH_LOAD_W + BENCH_LOAD_SLOPE * (board - 60.0);
+    let Some(ramped) = second.checked_sub(BENCH_STANDBY_SECONDS) else {
+        return BENCH_STANDBY_W;
+    };
+    #[allow(clippy::cast_precision_loss)]
+    let part = (ramped as f64 / BENCH_RAMP_SECONDS as f64).min(1.0);
+    load * (BENCH_RAMP_START + (1.0 - BENCH_RAMP_START) * part)
+}
+
+/// The temperatures of the board and of the heatsink of the bench board
+/// when it boots after a reflash, from the inputs that its firmware
+/// logged.
+const BENCH_BOOT: (f64, f64) = (48.3, 38.6);
+
+/// The steps of the power reading of the bench board, in watts. Its
+/// supply gives a new reading each second sample.
+const BENCH_POWER_STEP: f64 = 1.05;
 
 /// The floor of the duty in the config of a new board, in percent.
 const FLOOR: u8 = 20;
@@ -84,6 +123,48 @@ fn temperature_settles_at_the_target() {
 #[test]
 fn settled_fan_does_not_swing() {
     test_util::settled_fan_does_not_swing(BENCH);
+}
+
+#[test]
+fn bench_board_holds_the_limit_from_each_boot() {
+    // The heatsink of a board that holds its target at its load. A reboot
+    // cools the heatsink, so no boot starts with a hotter one.
+    let settled = f64::from(BENCH.target) - BENCH.power / BENCH.machine.link_conductance;
+    for board in [30.0, 35.0, 40.0, 45.0, 50.0, 55.0, 60.0] {
+        for gap in [0.0, 5.0, 10.0] {
+            for offset in [0.0, 1.0] {
+                // No part of a board is below the air around it.
+                let sink = f64::clamp(board - gap, BENCH.machine.ambient, settled);
+                let mut held = 0.0;
+                test_util::boot_holds_the_limit(
+                    BENCH,
+                    board,
+                    sink,
+                    offset,
+                    bench_power,
+                    |second, power| {
+                        // The supply gives a new reading each second sample.
+                        if second % 2 == 0 {
+                            held = libm::round(power / BENCH_POWER_STEP) * BENCH_POWER_STEP;
+                        }
+                        held
+                    },
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn bench_board_holds_the_limit_from_the_boot_of_its_record() {
+    test_util::boot_holds_the_limit(
+        BENCH,
+        BENCH_BOOT.0,
+        BENCH_BOOT.1,
+        0.0,
+        bench_power,
+        |_, power| power,
+    );
 }
 
 #[test]
