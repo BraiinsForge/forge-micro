@@ -18,11 +18,18 @@
 # file of an earlier job, and the archive takes all of build/.
 # The app prints the path of the file as its last line, and the checksum
 # beside the file is the one `sha256sum -c` takes in its directory. The
-# archive name carries the commit; the pure build inside is always
-# version 1.
+# archive name carries the commit.
+#
+# The app names the file by the version of the tree, which it reads from
+# the release tags, so the job fetches the whole history and the tags.
+# The time in the version is the one that GitLab made the pipeline at, so
+# all files of one pipeline have one version.
 .firmware-file:
   stage: firmware
   needs: []
+  variables:
+    GIT_DEPTH: 0
+    GIT_FETCH_EXTRA_FLAGS: --prune --quiet --tags
   script:
     - rm -rf build
     - filepath=$(nix run --print-build-logs --option allow-unsafe-native-code-during-evaluation true ".#${CI_JOB_NAME}")
