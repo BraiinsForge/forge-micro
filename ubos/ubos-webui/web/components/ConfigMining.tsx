@@ -3,6 +3,7 @@ import type { TargetedEvent } from 'preact';
 import { saveConfig } from '../lib/api';
 import { fmtRange } from '../lib/format';
 import type { AsicBounds, AsicDefaults, MinerConfig, Range, Tuning } from '../lib/types';
+import Checkbox from './Checkbox';
 import Field from './Field';
 
 type TunerMode = 'Fixed' | 'Power';
@@ -50,6 +51,8 @@ export default function ConfigMining({ miner, bounds, defaults }: ConfigMiningPr
     fromMilli(power?.efficiency_mj_per_th ?? defaults.defaultEfficiencyMjPerTh),
   );
 
+  const [allowFailedChains, setAllowFailedChains] = useState(() => miner?.allow_failed_chains ?? false);
+
   const freq = scaled(bounds.frequencyKhz);
   const volt = scaled(bounds.voltageMv);
   const inputPower = scaled(bounds.inputPowerMw);
@@ -69,7 +72,7 @@ export default function ConfigMining({ miner, bounds, defaults }: ConfigMiningPr
           },
         }
       : { Fixed: { frequency_khz: milli(freqMhz), voltage_mv: milli(voltV) } };
-    return saveConfig({ miner: { tuning, allow_failed_chains: miner?.allow_failed_chains ?? false } }, event);
+    return saveConfig({ miner: { tuning, allow_failed_chains: allowFailedChains } }, event);
   };
 
   return (
@@ -154,6 +157,11 @@ export default function ConfigMining({ miner, bounds, defaults }: ConfigMiningPr
             />
           </>
         )}
+        <Checkbox
+          label="Mine with the present chains when a chain fails"
+          checked={allowFailedChains}
+          onInput={(e) => setAllowFailedChains(e.currentTarget.checked)}
+        />
       </div>
       <button type="submit">Save</button>
     </form>
