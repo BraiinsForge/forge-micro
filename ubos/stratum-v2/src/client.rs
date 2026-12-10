@@ -80,12 +80,6 @@ const PERMISSIVE_MAX_TARGET: [u8; 32] = [0xFF; 32];
 /// log them but don't gate on the values.
 const DEVICE_VENDOR: &str = "braiins";
 const DEVICE_HW_REV: &str = "rusty-boards";
-/// Hand-maintained firmware identity, intentionally decoupled from
-/// `CARGO_PKG_VERSION`: deriving it from the crate semver would churn
-/// the on-wire bytes and the golden transcript fixtures on every
-/// patch bump. Bump it deliberately when advertising a new firmware
-/// identity to pools.
-const DEVICE_FW_VER: &str = "0.1.0";
 const DEVICE_ID: &str = "";
 
 /// Initial `request_id` for `OpenStandardMiningChannel`. The pool
@@ -303,7 +297,8 @@ impl<R: Rng, C: secp256k1::Signing + secp256k1::Verification> MiningClient
             device: DeviceInfo {
                 vendor: Str0_255::try_from(DEVICE_VENDOR).map_err(|_| Error::Adapter)?,
                 hw_rev: Str0_255::try_from(DEVICE_HW_REV).map_err(|_| Error::Adapter)?,
-                fw_ver: Str0_255::try_from(DEVICE_FW_VER).map_err(|_| Error::Adapter)?,
+                fw_ver: Str0_255::try_from(self.config.firmware_version)
+                    .map_err(|_| Error::Adapter)?,
                 dev_id: Str0_255::try_from(DEVICE_ID).map_err(|_| Error::Adapter)?,
             },
         };

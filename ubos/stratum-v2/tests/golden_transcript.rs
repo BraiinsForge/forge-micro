@@ -229,7 +229,8 @@ impl Write for ReplayTransport {
 
 /// Build the `Sv2Config` used in all golden tests.
 fn golden_config() -> Sv2Config {
-    Sv2Config::new("test.worker", None).expect("BUG: worker name fits in 128 bytes")
+    // The transcripts hold this text, so a change here changes them.
+    Sv2Config::new("test.worker", None, "0.1.0").expect("BUG: worker name fits in 128 bytes")
 }
 
 // ── Generator ──────────────────────────────────────────────────────────────────

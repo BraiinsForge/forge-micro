@@ -191,7 +191,7 @@ async fn main() -> Result<()> {
         .with_context(|| format!("connect {pool}"))?;
     let mut transport = FromTokio::new(stream);
 
-    let config = Sv2Config::new(&user, pool_pubkey)
+    let config = Sv2Config::new(&user, pool_pubkey, "probe")
         .map_err(|err| anyhow!("user identity too long: {err:?}"))?;
     let mut client = StratumV2Client::new(&config, crypto_ctx(), ProbeRng);
     client

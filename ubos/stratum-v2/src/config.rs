@@ -52,6 +52,9 @@ pub struct UserTooLong;
 pub struct Sv2Config {
     pub(crate) user: String<MAX_USER_LEN>,
     pub(crate) pool_pubkey: Option<[u8; 32]>,
+    /// The firmware version that `SetupConnection` reports to the pool.
+    /// A pool logs it and does not act on it.
+    pub(crate) firmware_version: &'static str,
 }
 
 impl Sv2Config {
@@ -61,12 +64,17 @@ impl Sv2Config {
     ///
     /// Returns `Err(UserTooLong)` if `user` is longer than
     /// `MAX_USER_LEN` bytes.
-    pub fn new(user: &str, pool_pubkey: Option<[u8; 32]>) -> Result<Self, UserTooLong> {
+    pub fn new(
+        user: &str,
+        pool_pubkey: Option<[u8; 32]>,
+        firmware_version: &'static str,
+    ) -> Result<Self, UserTooLong> {
         let mut owned = String::new();
         owned.push_str(user).map_err(|_| UserTooLong)?;
         Ok(Self {
             user: owned,
             pool_pubkey,
+            firmware_version,
         })
     }
 }

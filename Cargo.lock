@@ -4414,6 +4414,7 @@ dependencies = [
  "ubos-api",
  "ubos-config",
  "ubos-cooling",
+ "ubos-core",
  "ubos-events",
  "ubos-http",
  "ubos-logging",

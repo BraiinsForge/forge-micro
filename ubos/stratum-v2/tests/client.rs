@@ -312,9 +312,13 @@ impl Write for ZeroWriteTransport {
 
 // ── Default config builder ────────────────────────────────────────────────────────
 
+/// The firmware version the test clients report. No test reads it back.
+const FIRMWARE_VERSION: &str = "2026.12";
+
 /// Build a default `Sv2Config` with `pool_pubkey = None` (`ValidateNothing`).
 fn default_config() -> Sv2Config {
-    Sv2Config::new("test.worker", None).expect("BUG: worker name fits in 128 bytes")
+    Sv2Config::new("test.worker", None, FIRMWARE_VERSION)
+        .expect("BUG: worker name fits in 128 bytes")
 }
 
 // ── Fake-pool session fixture ─────────────────────────────────────────────────────
@@ -1725,8 +1729,8 @@ async fn connect_against(
 async fn a_certificate_signed_by_the_configured_authority_connects() {
     let cert = make_server_cert();
     let authority: [u8; 32] = cert.authority_public_key.into();
-    let config =
-        Sv2Config::new("test.worker", Some(authority)).expect("BUG: worker name fits in 128 bytes");
+    let config = Sv2Config::new("test.worker", Some(authority), FIRMWARE_VERSION)
+        .expect("BUG: worker name fits in 128 bytes");
     assert_eq!(connect_against(&config, &cert).await, Ok(()));
 }
 
@@ -1737,7 +1741,7 @@ async fn a_certificate_signed_by_the_configured_authority_connects() {
 async fn a_certificate_signed_by_another_authority_fails_authentication() {
     let cert = make_server_cert();
     let other_authority: [u8; 32] = make_server_cert().authority_public_key.into();
-    let config = Sv2Config::new("test.worker", Some(other_authority))
+    let config = Sv2Config::new("test.worker", Some(other_authority), FIRMWARE_VERSION)
         .expect("BUG: worker name fits in 128 bytes");
     assert_eq!(
         connect_against(&config, &cert).await,

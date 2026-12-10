@@ -65,6 +65,7 @@ stratum-v2     = { workspace = true }
 ubos-api       = { workspace = true, default-features = false }
 ubos-config    = { workspace = true, default-features = false }
 ubos-cooling   = { workspace = true, default-features = false }
+ubos-core      = { workspace = true }
 ubos-events    = { workspace = true, default-features = false }
 ubos-http      = { workspace = true, default-features = false }
 ubos-manager   = { workspace = true, default-features = false }

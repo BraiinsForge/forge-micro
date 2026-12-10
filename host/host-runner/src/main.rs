@@ -459,8 +459,12 @@ async fn stratum_client_task(stack: Stack<'static>, config_handle: ubos_config::
                     .await
                 }
                 ubos_config::ProtocolKind::Sv2 { pool_pubkey } => {
-                    let sv2 = stratum_v2::Sv2Config::new(entry.user.as_str(), *pool_pubkey)
-                        .expect("BUG: PoolEntry.user matches Sv2Config buffer size");
+                    let sv2 = stratum_v2::Sv2Config::new(
+                        entry.user.as_str(),
+                        *pool_pubkey,
+                        ubos_core::build_id::build_id().as_str(),
+                    )
+                    .expect("BUG: PoolEntry.user matches Sv2Config buffer size");
                     let mut client =
                         stratum_v2::StratumV2Client::new(&sv2, secp_ctx, HostSv2Rng(SysRng));
                     run_stratum_session(
