@@ -23,8 +23,10 @@
 //! HIGH to release it. A chain of [`ModeResetPin`] also hashes with
 //! that line LOW, so the level alone tells that such a chain is in
 //! reset only while its mode line is HIGH. Methods are infallible: a failed
-//! toggle is unrecoverable from the caller, so it is logged internally
-//! and left for the next chip operation to surface.
+//! toggle is unrecoverable from the caller, so the trait returns no
+//! error and the next chip operation surfaces it. The two pin types
+//! here drop the error, because a GPIO write is infallible on every
+//! HAL this crate targets, and a backend over a bus logs it.
 //!
 //! The methods are `async` because some backends drive the line
 //! through an I2C I/O expander — the esp32s3 carrier's TCA9554 on
@@ -72,9 +74,6 @@ pub trait ResetPin {
 /// line is a plain push-pull pad wraps its HAL output in this type. A
 /// board with a mode line beside its reset line takes [`ModeResetPin`],
 /// and a board whose lines fit neither writes its own impl.
-///
-/// The pin writes are infallible on every HAL this crate targets, so a
-/// reported error is dropped, as the trait doc says.
 pub struct OutputResetPin<P: OutputPin> {
     pin: P,
 }
