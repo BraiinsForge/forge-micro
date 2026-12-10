@@ -297,6 +297,23 @@ fn highest_duty(seconds: &[Second]) -> u8 {
         .unwrap_or(0)
 }
 
+/// How many times the duty turned from a rise to a fall or back.
+fn reversals(seconds: &[Second]) -> usize {
+    let moves = seconds
+        .windows(2)
+        .map(|pair| i16::from(pair[1].duty.percent()) - i16::from(pair[0].duty.percent()))
+        .filter(|step| *step != 0)
+        .collect::<Vec<_>>();
+    moves
+        .windows(2)
+        .filter(|pair| (pair[0] > 0) != (pair[1] > 0))
+        .count()
+}
+
+/// The most turns of the duty in a transient and the settled time after
+/// it.
+const TURNS: usize = 6;
+
 /// How far from the target a settled temp can stand, in degrees. One
 /// percent of duty moves a machine at a low duty by most of it.
 const SETTLED_C: f64 = 1.0;
@@ -313,6 +330,9 @@ fn assert_settled(settled: &[Second], target: f64, within: f64) {
 /// The seconds of a boot after which its temp is judged. A board that
 /// boots at its target stands above it before the law has a sample.
 const BOOT_JUDGED_AFTER: usize = 100;
+
+/// The part of its load that an idle machine draws.
+const IDLE_PART: f64 = 0.05;
 
 /// Judge one boot of `case` from a board at `board` degrees and a
 /// heatsink at `sink`, with a sensor that reads `offset` degrees above
@@ -426,6 +446,46 @@ pub fn temperature_stays_under_the_limit_through_a_power_step(case: Case) {
         hottest(&transient),
     );
     assert_settled(&transient[600..], case.target(), SETTLED_C);
+}
+
+pub fn machine_with_no_power_reading_settles_at_the_target(case: Case) {
+    let mut run = case.cold();
+    let rise = run.run(1200, case.power, None);
+    assert!(hottest(&rise) < case.target() + case.overshoot);
+    assert_settled(&run.run(300, case.power, None), case.target(), SETTLED_C);
+}
+
+pub fn load_after_an_idle_hour_with_no_power_reading_stays_under_the_limit(case: Case) {
+    let mut run = case.cold();
+    run.run(3600, case.power * IDLE_PART, None);
+    let load = run.run(1500, case.power, None);
+    assert!(
+        hottest(&load) < case.target() + case.overshoot,
+        "{} W rose to {} after an idle hour",
+        case.power,
+        hottest(&load),
+    );
+}
+
+pub fn load_that_returns_after_the_power_reading_stops_stays_under_the_limit(case: Case) {
+    let mut run = case.cold();
+    case.run(&mut run, 1500, 1.0);
+    run.run(1500, case.power * 0.3, None);
+    let back = run.run(1500, case.power, None);
+    assert!(
+        hottest(&back) < case.target() + case.overshoot,
+        "{} W rose to {} when its load returned",
+        case.power,
+        hottest(&back),
+    );
+    assert_settled(&back[1200..], case.target(), SETTLED_C);
+}
+
+pub fn settled_fan_does_not_swing_with_no_power_reading(case: Case) {
+    let mut run = case.cold();
+    run.run(1500, case.power, None);
+    let settled = run.run(600, case.power, None);
+    assert!(reversals(&settled) <= TURNS);
 }
 
 pub fn temperature_stays_under_the_limit_after_a_rail_at_zero_watts(case: Case) {
