@@ -154,6 +154,54 @@ fn a_fractional_frequency_rounds_to_the_nearest_kilohertz() {
     );
 }
 
+#[test]
+fn powers_add_without_wrapping() {
+    assert_eq!(
+        Power::from_mw(1_500).saturating_add(Power::from_mw(2_000)),
+        Power::from_mw(3_500)
+    );
+    assert_eq!(
+        Power::from_mw(u32::MAX).saturating_add(Power::from_mw(1)),
+        Power::from_mw(u32::MAX)
+    );
+}
+
+#[test]
+fn powers_subtract_down_to_zero() {
+    assert_eq!(
+        Power::from_mw(3_500).saturating_sub(Power::from_mw(2_000)),
+        Power::from_mw(1_500)
+    );
+    assert_eq!(
+        Power::from_mw(2_000).saturating_sub(Power::from_mw(3_500)),
+        Power::from_mw(0)
+    );
+}
+
+#[test]
+fn frequencies_add_without_wrapping() {
+    assert_eq!(
+        Frequency::from_khz(400_000).saturating_add(Frequency::from_khz(60_000)),
+        Frequency::from_khz(460_000)
+    );
+    assert_eq!(
+        Frequency::from_khz(u32::MAX).saturating_add(Frequency::from_khz(1)),
+        Frequency::from_khz(u32::MAX)
+    );
+}
+
+#[test]
+fn frequencies_subtract_down_to_zero() {
+    assert_eq!(
+        Frequency::from_khz(460_000).saturating_sub(Frequency::from_khz(60_000)),
+        Frequency::from_khz(400_000)
+    );
+    assert_eq!(
+        Frequency::from_khz(60_000).saturating_sub(Frequency::from_khz(460_000)),
+        Frequency::from_khz(0)
+    );
+}
+
 // A unit with no reading is zero, which the API reports where a source
 // has not published yet.
 #[test]

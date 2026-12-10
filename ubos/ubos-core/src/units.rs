@@ -113,6 +113,18 @@ impl Frequency {
         self.0.saturating_mul(1000)
     }
 
+    #[must_use]
+    pub const fn saturating_add(self, other: Self) -> Self {
+        Self(self.0.saturating_add(other.0))
+    }
+
+    /// `self` less `other`, or zero when `other` is larger: a frequency is
+    /// never negative.
+    #[must_use]
+    pub const fn saturating_sub(self, other: Self) -> Self {
+        Self(self.0.saturating_sub(other.0))
+    }
+
     /// Round down to a multiple of `step` so the frequency fits a discrete clock grid.
     ///
     /// # Panics
@@ -271,6 +283,18 @@ impl Power {
     #[must_use]
     pub const fn mw(self) -> u32 {
         self.0
+    }
+
+    #[must_use]
+    pub const fn saturating_add(self, other: Self) -> Self {
+        Self(self.0.saturating_add(other.0))
+    }
+
+    /// `self` less `other`, or zero when `other` is larger: a power is
+    /// never negative.
+    #[must_use]
+    pub const fn saturating_sub(self, other: Self) -> Self {
+        Self(self.0.saturating_sub(other.0))
     }
 
     /// Convert to watts as `f64`, for a caller that computes in watts
