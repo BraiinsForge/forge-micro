@@ -85,6 +85,9 @@ pub enum ApiMiningState {
     /// Chips are held in reset because the temperature that the cooling
     /// PID follows is missing.
     NoTemperature,
+    /// Chips are held in reset because a chain failed and the config
+    /// does not allow a failed chain.
+    ChainFailed,
 }
 
 impl From<MiningState> for ApiMiningState {
@@ -95,6 +98,7 @@ impl From<MiningState> for ApiMiningState {
             MiningState::Running => Self::Running,
             MiningState::Stopped => Self::Stopped,
             MiningState::NoTemperature => Self::NoTemperature,
+            MiningState::ChainFailed => Self::ChainFailed,
         }
     }
 }

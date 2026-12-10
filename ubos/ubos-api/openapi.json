@@ -543,6 +543,11 @@
             "const": "noTemperature",
             "description": "Chips are held in reset because the temperature that the cooling\nPID follows is missing.",
             "type": "string"
+          },
+          {
+            "const": "chainFailed",
+            "description": "Chips are held in reset because a chain failed and the config\ndoes not allow a failed chain.",
+            "type": "string"
           }
         ]
       },

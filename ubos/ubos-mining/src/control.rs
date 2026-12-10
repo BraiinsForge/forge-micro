@@ -87,6 +87,10 @@ pub enum MiningState {
     /// PID follows is missing. A reading or the clear of the operator ends
     /// it.
     NoTemperature,
+    /// Chips are held in reset because a chain of the machine failed and
+    /// the config does not allow a failed chain. A start from the manager
+    /// ends it.
+    ChainFailed,
 }
 
 impl MiningState {
@@ -100,6 +104,7 @@ impl MiningState {
             Self::Running => "running",
             Self::Stopped => "stopped",
             Self::NoTemperature => "noTemperature",
+            Self::ChainFailed => "chainFailed",
         }
     }
 
@@ -108,17 +113,21 @@ impl MiningState {
     /// for.
     #[must_use]
     pub fn is_stopped(self) -> bool {
-        matches!(self, Self::Stopped | Self::NoTemperature)
+        matches!(
+            self,
+            Self::Stopped | Self::NoTemperature | Self::ChainFailed
+        )
     }
 
     /// Every state, in lifecycle order. The miner pushes one series
     /// per entry.
-    pub(crate) const ALL: [Self; 5] = [
+    pub(crate) const ALL: [Self; 6] = [
         Self::WaitingForPool,
         Self::Starting,
         Self::Running,
         Self::Stopped,
         Self::NoTemperature,
+        Self::ChainFailed,
     ];
 }
 
