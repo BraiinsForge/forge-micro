@@ -186,6 +186,11 @@ fn duty_holds_on_the_first_power_reading_under_load() {
 }
 
 #[test]
+fn balance_learns_the_conductance() {
+    test_util::balance_learns_the_conductance(BENCH);
+}
+
+#[test]
 fn target_step_settles_with_few_turns_of_the_fan() {
     test_util::target_step_settles_with_few_turns_of_the_fan(BENCH);
 }

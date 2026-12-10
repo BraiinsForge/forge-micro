@@ -334,6 +334,10 @@ const BOOT_JUDGED_AFTER: usize = 100;
 /// The part of its load that an idle machine draws.
 const IDLE_PART: f64 = 0.05;
 
+/// The factor within which the balance learns the air conductance of a
+/// machine whose fan curve is not the one of the model.
+const CONDUCTANCE_FACTOR: f64 = 2.0;
+
 /// Judge one boot of `case` from a board at `board` degrees and a
 /// heatsink at `sink`, with a sensor that reads `offset` degrees above
 /// the board. `power_at` gives the power at a second and at a temperature
@@ -530,6 +534,25 @@ pub fn duty_holds_on_the_first_power_reading_under_load(case: Case) {
     let seen = case.run(&mut run, 900, 1.0);
     assert_eq!(seen[0].duty, blind[blind.len() - 1].duty);
     assert!(hottest(&seen) < case.target() + case.overshoot);
+}
+
+pub fn balance_learns_the_conductance(case: Case) {
+    let mut run = case.cold();
+    let settled = case.run(&mut run, 1200, 1.0);
+    let duty = settled[settled.len() - 1].duty;
+    let learned = run
+        .balance
+        .conductance(duty)
+        .expect("the balance has a power")
+        .mw_per_celsius();
+    let real = case.machine.air_conductance(duty) * 1000.0;
+    // One duty does not tell the filter how the rise splits between
+    // its two scales, so the conductance is right within a factor.
+    assert!(
+        f64::from(learned) > real / CONDUCTANCE_FACTOR
+            && f64::from(learned) < real * CONDUCTANCE_FACTOR,
+        "the balance holds {learned} mW/C where the machine has {real}",
+    );
 }
 
 pub fn target_step_settles_with_few_turns_of_the_fan(case: Case) {
