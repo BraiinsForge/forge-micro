@@ -243,7 +243,9 @@ where
             match &event {
                 Either::First(reading) => {
                     let power = usable_power(psu_handle.current());
-                    cooling.on_reading(*reading, power, now).await
+                    cooling
+                        .on_reading(*reading, power, thermal_handle.ambient(), now)
+                        .await
                 }
                 Either::Second(()) => cooling.on_tick(now).await,
             }

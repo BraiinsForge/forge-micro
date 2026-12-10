@@ -41,7 +41,8 @@
 //! the filtered temperatures on each tick of a timer of its own. The API
 //! reads them through [`Handle::filtered`] and [`Handle::ambient`].
 //! Cooling subscribes to the one temperature that its PID follows,
-//! through [`Handle::subscribe_pid_temperature`].
+//! through [`Handle::subscribe_pid_temperature`], and reads
+//! [`Handle::ambient`] for its heat balance.
 //!
 //! The die of a chip and the reading of a hashboard sensor go into no
 //! filter when they arrive, because a chain reads each chip and the

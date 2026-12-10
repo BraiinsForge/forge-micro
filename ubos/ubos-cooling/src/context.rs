@@ -20,7 +20,7 @@
 //! The context of the fan states: the config, the two laws and the duty.
 
 use ubos_config::{Config, CoolingConfig, FanMode, PidTarget, Source, Statistic};
-use ubos_core::units::{FanPwm, Power};
+use ubos_core::units::{FanPwm, Power, Temperature};
 use ubos_logging::info;
 use ubos_thermal::PidTemperature;
 
@@ -66,28 +66,46 @@ fn selection(target: PidTarget) -> (Source, Statistic) {
     (target.source, target.statistic)
 }
 
-/// What the loop last read of the rail, which stands for a reading that
-/// a sample lacks.
+/// The air temperature that the loop takes for a board with no ambient
+/// sensor. An error in it moves what the heat balance learns of the
+/// machine, and the balance still brings the temperature to the target.
+pub(crate) const AMBIENT: Temperature = Temperature::from_celsius(25);
+
+/// What the loop last read of the rail and of the air, which stands for
+/// a reading that a sample lacks.
 pub(crate) struct Inputs {
     power: Option<Power>,
+    /// The air changes in hours, so the last reading stands for one that
+    /// left the window of thermal.
+    ambient: Option<Temperature>,
 }
 
 impl Inputs {
     pub(crate) const fn new() -> Self {
-        Self { power: None }
+        Self {
+            power: None,
+            ambient: None,
+        }
     }
 
-    /// The load of one sample, from the `power` that the loop read in it.
-    pub(crate) fn take(&mut self, power: Option<Power>) -> Load {
+    /// The load and the air of one sample, from the `power` and the
+    /// `ambient` that the loop read in it.
+    pub(crate) fn take(
+        &mut self,
+        power: Option<Power>,
+        ambient: Option<Temperature>,
+    ) -> (Load, Temperature) {
         // A supply with no power sensor reads zero on each sample, so a
         // zero is a measured power only after a power above it.
         let measured = power.filter(|power| self.power.is_some() || power.as_watts() > 0.0);
         self.power = measured.or(self.power);
-        match (measured, self.power) {
+        self.ambient = ambient.or(self.ambient);
+        let load = match (measured, self.power) {
             (Some(power), _) => Load::Measured(power),
             (None, Some(last)) => Load::Held(last),
             (None, None) => Load::Unknown,
-        }
+        };
+        (load, self.ambient.unwrap_or(AMBIENT))
     }
 }
 
@@ -182,9 +200,9 @@ impl Context {
     /// Advance the law of the mode by `sample` and take its output as the
     /// duty.
     pub(crate) fn follow(&mut self, sample: Sample) {
-        let load = self.inputs.take(sample.power);
+        let (load, ambient) = self.inputs.take(sample.power, sample.ambient);
         self.pwm = match self.config.mode {
-            FanMode::Balance => self.balance.update(sample.temp, load, self.pwm),
+            FanMode::Balance => self.balance.update(sample.temp, load, ambient, self.pwm),
             FanMode::Auto | FanMode::Fixed => self.control.update(sample.temp),
         };
     }

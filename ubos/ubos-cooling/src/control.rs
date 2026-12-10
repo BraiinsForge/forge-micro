@@ -90,19 +90,25 @@ impl Cooling {
     }
 
     /// Take a reading from thermal, with the power of the rail when the
-    /// supply has one that the balance can use. A reading of a target
+    /// supply has one that the balance can use, and with the air
+    /// temperature on a board that measures it. A reading of a target
     /// that the loop has left is no event, so no state can take its
     /// value: see [`Context::follows`].
     pub(crate) async fn on_reading(
         &mut self,
         reading: PidTemperature,
         power: Option<Power>,
+        ambient: Option<Temperature>,
         now: Instant,
     ) -> FanPwm {
         if !self.context.follows(reading) {
             return self.context.pwm();
         }
-        let sample = reading.temp.map(|temp| Sample { temp, power });
+        let sample = reading.temp.map(|temp| Sample {
+            temp,
+            power,
+            ambient,
+        });
         self.step(Event::Reading(sample), now).await
     }
 

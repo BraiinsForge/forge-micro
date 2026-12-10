@@ -206,11 +206,6 @@
 use ubos_config::CoolingConfig;
 use ubos_core::units::{FanPwm, Power, Temperature};
 
-/// The air temperature that the law takes, in degrees Celsius. An error
-/// in it moves the estimates of the conductance and of the inner rise,
-/// and the filter still brings the temperature to the target.
-const AMBIENT_C: f64 = 25.0;
-
 /// The lowest duty that changes the speed of a fan, in percent. A PWM fan
 /// holds its lowest speed below the lowest duty that its maker states,
 /// and 20 is the usual one.
@@ -587,7 +582,14 @@ impl HeatBalance {
     /// The next duty from the latest sample, where `duty` is the duty that
     /// the fan ran at since the sample before. Called once for each sample
     /// of thermal, because the filter counts its times in samples.
-    pub(crate) fn update(&mut self, temp: Temperature, load: Load, duty: FanPwm) -> FanPwm {
+    pub(crate) fn update(
+        &mut self,
+        temp: Temperature,
+        load: Load,
+        ambient: Temperature,
+        duty: FanPwm,
+    ) -> FanPwm {
+        let ambient = ambient.celsius_f64();
         let watts = load.watts();
         // The filter learned its inner rise for one unit of a load that
         // the supply did not read, so it starts again in watts.
@@ -602,7 +604,7 @@ impl HeatBalance {
                 power,
                 measured: matches!(load, Load::Measured(_)),
                 airflow: airflow(duty),
-                ambient: AMBIENT_C,
+                ambient,
             },
         );
 
@@ -612,7 +614,7 @@ impl HeatBalance {
             return duty.max(self.min_fan_pwm);
         }
         let floor = f64::from(self.min_fan_pwm.percent());
-        let rise = self.target.celsius_f64() - AMBIENT_C;
+        let rise = self.target.celsius_f64() - ambient;
         let needed = self.filter.airflow_for(power, rise);
         let percent = needed.map_or(FULL_DUTY, duty_for).clamp(floor, FULL_DUTY);
         // Clamped to the floor and 100 above, so the cast is safe.

@@ -51,6 +51,8 @@ pub(crate) struct Sample {
     /// The power of the rail, when the supply has one that the balance
     /// can use.
     pub(crate) power: Option<Power>,
+    /// The air temperature, on a board that measures it.
+    pub(crate) ambient: Option<Temperature>,
 }
 
 /// What one step of the machine answers. No state waits, so one poll
