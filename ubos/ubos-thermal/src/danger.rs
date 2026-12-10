@@ -111,14 +111,17 @@ pub(crate) struct Danger {
 }
 
 impl Danger {
-    /// A clear flag that publishes into `watch` and judges against
-    /// `limits`.
+    /// A clear flag that publishes into `watch`. No kind has a limit
+    /// until [`Self::set_limits`] gives it one.
     #[must_use]
-    pub(crate) const fn new(watch: &'static FlagWatch, limits: TemperatureDescriptor) -> Self {
+    pub(crate) const fn new(watch: &'static FlagWatch) -> Self {
         Self {
             is_set: false,
             watch,
-            limits,
+            limits: TemperatureDescriptor {
+                chip: None,
+                hashboard: None,
+            },
             exceeded: false,
             recent: HistoryBuf::new(),
         }
