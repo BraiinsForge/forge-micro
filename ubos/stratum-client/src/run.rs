@@ -45,7 +45,7 @@ use mining_protocol::{
     DriveEvent, Error, ExtensionFrame, JobId, MiningClient, MiningClientVisitor, MiningJob,
     SessionUpdate, Share, SubmitResult,
 };
-use ubos_logging::{info, warn};
+use ubos_logging::{debug, info, warn};
 
 /// Pool-index space of [`crate::metrics::PoolTable`]. A `u8` pool index
 /// fits it by construction, since the reachability bitmap holds one bit
@@ -337,7 +337,9 @@ impl MiningClientVisitor for SessionVisitor<'_> {
 
 /// Look up the outstanding work for `solution.assignment_id`, verify the
 /// originating `JobId` is still valid, and submit the share.
-/// Stale shares get dropped before they hit the wire.
+/// Stale shares get dropped before they hit the wire. One drop logs as
+/// debug, because a new job of the pool makes a solution stale on a miner
+/// that works correctly, and the count event of the slot tells of many.
 fn handle_solution<C: MiningClient>(
     client: &mut C,
     state: &mut StratumState,
@@ -346,7 +348,7 @@ fn handle_solution<C: MiningClient>(
     let outstanding = state.work_ring.lookup(solution.assignment_id);
     let Some(outstanding) = outstanding else {
         // Ring rotated past this assignment_id — pool would reject anyway.
-        warn!(
+        debug!(
             "stratum-client: pool {} solution drop, assignment_id={} not in ring",
             state.slot, solution.assignment_id,
         );
@@ -355,7 +357,7 @@ fn handle_solution<C: MiningClient>(
     };
     if !state.job_ring.is_valid(outstanding.job_id) {
         // clean_jobs invalidated the originating slot.
-        warn!(
+        debug!(
             "stratum-client: pool {} solution drop, job {} invalidated by clean_jobs",
             state.slot, outstanding.job_id.0,
         );
