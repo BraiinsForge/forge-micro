@@ -23,7 +23,7 @@
 use embassy_time::{Duration, Instant};
 use transitions::Machine;
 use ubos_config::{Config, CoolingConfig, PidTarget};
-use ubos_core::units::{FanPwm, Temperature};
+use ubos_core::units::{FanPwm, Power, Temperature};
 use ubos_thermal::PidTemperature;
 
 use crate::PidTuning;
@@ -89,14 +89,20 @@ impl Cooling {
         self.step(Event::Config(&updated.cooling), now).await;
     }
 
-    /// Take a reading from thermal. A reading of a target that the loop
-    /// has left is no event, so no state can take its value: see
-    /// [`Context::follows`].
-    pub(crate) async fn on_reading(&mut self, reading: PidTemperature, now: Instant) -> FanPwm {
+    /// Take a reading from thermal, with the power of the rail when the
+    /// supply has one that the balance can use. A reading of a target
+    /// that the loop has left is no event, so no state can take its
+    /// value: see [`Context::follows`].
+    pub(crate) async fn on_reading(
+        &mut self,
+        reading: PidTemperature,
+        power: Option<Power>,
+        now: Instant,
+    ) -> FanPwm {
         if !self.context.follows(reading) {
             return self.context.pwm();
         }
-        let sample = reading.temp.map(|temp| Sample { temp });
+        let sample = reading.temp.map(|temp| Sample { temp, power });
         self.step(Event::Reading(sample), now).await
     }
 

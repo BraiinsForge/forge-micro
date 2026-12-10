@@ -107,7 +107,7 @@ impl Driven {
     }
 
     fn on_reading(&mut self, reading: PidTemperature) -> FanPwm {
-        finish(self.cooling.on_reading(reading, self.now))
+        finish(self.cooling.on_reading(reading, None, self.now))
     }
 
     fn on_tick(&mut self) -> FanPwm {

@@ -24,7 +24,7 @@
 use embassy_time::{Duration, Instant};
 use transitions::{State, machine, successors};
 use ubos_config::{CoolingConfig, FanMode};
-use ubos_core::units::Temperature;
+use ubos_core::units::{Power, Temperature};
 use ubos_logging::info;
 
 use crate::context::{Change, Context};
@@ -43,11 +43,14 @@ pub(crate) enum Rail {
     Cut,
 }
 
-/// One temperature of the PID target, as a type that takes what the
-/// loop reads beside it.
+/// One temperature of the PID target, with what the loop read beside
+/// it.
 #[derive(Clone, Copy)]
 pub(crate) struct Sample {
     pub(crate) temp: Temperature,
+    /// The power of the rail, when the supply has one that the balance
+    /// can use.
+    pub(crate) power: Option<Power>,
 }
 
 /// What one step of the machine answers. No state waits, so one poll

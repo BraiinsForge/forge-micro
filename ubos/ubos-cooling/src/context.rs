@@ -20,12 +20,12 @@
 //! The context of the fan states: the config, the two laws and the duty.
 
 use ubos_config::{Config, CoolingConfig, FanMode, PidTarget, Source, Statistic};
-use ubos_core::units::FanPwm;
+use ubos_core::units::{FanPwm, Power};
 use ubos_logging::info;
 use ubos_thermal::PidTemperature;
 
 use crate::PidTuning;
-use crate::balance::HeatBalance;
+use crate::balance::{HeatBalance, Load};
 use crate::machine::Sample;
 use crate::pid::TempControl;
 
@@ -66,6 +66,31 @@ fn selection(target: PidTarget) -> (Source, Statistic) {
     (target.source, target.statistic)
 }
 
+/// What the loop last read of the rail, which stands for a reading that
+/// a sample lacks.
+pub(crate) struct Inputs {
+    power: Option<Power>,
+}
+
+impl Inputs {
+    pub(crate) const fn new() -> Self {
+        Self { power: None }
+    }
+
+    /// The load of one sample, from the `power` that the loop read in it.
+    pub(crate) fn take(&mut self, power: Option<Power>) -> Load {
+        // A supply with no power sensor reads zero on each sample, so a
+        // zero is a measured power only after a power above it.
+        let measured = power.filter(|power| self.power.is_some() || power.as_watts() > 0.0);
+        self.power = measured.or(self.power);
+        match (measured, self.power) {
+            (Some(power), _) => Load::Measured(power),
+            (None, Some(last)) => Load::Held(last),
+            (None, None) => Load::Unknown,
+        }
+    }
+}
+
 /// What the fan states borrow to do their work: the config, the PID,
 /// the heat balance and the duty. Each write of the duty is a method here, so the states
 /// name what they do to the fan and hold none of its parts.
@@ -73,6 +98,7 @@ pub(crate) struct Context {
     config: CoolingConfig,
     control: TempControl,
     balance: HeatBalance,
+    inputs: Inputs,
     /// Survives between steps: a control tick in auto raises it to the
     /// floor and otherwise leaves it.
     pwm: FanPwm,
@@ -91,6 +117,7 @@ impl Context {
         Self {
             control: TempControl::from_config(&cooling, tuning),
             balance: HeatBalance::from_config(&cooling),
+            inputs: Inputs::new(),
             config: cooling,
             pwm,
         }
@@ -155,8 +182,9 @@ impl Context {
     /// Advance the law of the mode by `sample` and take its output as the
     /// duty.
     pub(crate) fn follow(&mut self, sample: Sample) {
+        let load = self.inputs.take(sample.power);
         self.pwm = match self.config.mode {
-            FanMode::Balance => self.balance.update(sample.temp, self.pwm),
+            FanMode::Balance => self.balance.update(sample.temp, load, self.pwm),
             FanMode::Auto | FanMode::Fixed => self.control.update(sample.temp),
         };
     }

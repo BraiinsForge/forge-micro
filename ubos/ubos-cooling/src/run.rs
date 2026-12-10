@@ -23,12 +23,12 @@ use embassy_futures::select::{Either, select};
 use embassy_time::{Duration, Instant, Ticker, with_timeout};
 use ubos_config::Handle as ConfigHandle;
 use ubos_config::{Source, Statistic};
-use ubos_core::units::{FanPwm, FanRpm};
+use ubos_core::units::{FanPwm, FanRpm, Power};
 use ubos_logging::{Debug2Format, info, warn};
 use ubos_metrics::catalog::{STAT_LABEL, TYPE_LABEL};
 use ubos_metrics::metric;
 use ubos_metrics::value::Flag;
-use ubos_psu::Handle as PsuHandle;
+use ubos_psu::{Handle as PsuHandle, PsuReading};
 use ubos_thermal::Handle as ThermalHandle;
 
 use crate::context::log_cooling;
@@ -168,6 +168,15 @@ fn publish_pid(pid: Option<PidInput>) {
     }
 }
 
+/// The power of the hashboard rail that the balance can use: one that
+/// the supply measured in its last round. A round whose read failed
+/// carries the power of an earlier one under `sensor_fault`.
+fn usable_power(reading: Option<PsuReading>) -> Option<Power> {
+    reading
+        .filter(|reading| !reading.sensor_fault)
+        .map(|reading| reading.output_power)
+}
+
 /// What the PSU says of the rail, as a free function because the handle
 /// is a type of another crate. A board with no PSU task reads
 /// [`Rail::On`], so a board that nothing vouches for keeps its cooling.
@@ -232,7 +241,10 @@ where
             cooling.on_danger(now).await
         } else {
             match &event {
-                Either::First(reading) => cooling.on_reading(*reading, now).await,
+                Either::First(reading) => {
+                    let power = usable_power(psu_handle.current());
+                    cooling.on_reading(*reading, power, now).await
+                }
                 Either::Second(()) => cooling.on_tick(now).await,
             }
         };

@@ -33,7 +33,8 @@
 //! mode while the rail is on. A reading with no measurement leaves the
 //! fan at the duty it has.
 //!
-//! The task reads from the PSU handle whether the rail is cut. After a
+//! The task reads from the PSU handle whether the rail is cut, and the
+//! output power for the heat balance. After a
 //! cut that the PSU confirmed, the fan keeps its duty for `RAIL_OFF_HOLD`
 //! and then runs at the floor in either mode, until an enable starts.
 //! A rail cut under the dangerous temperature flag keeps full for that

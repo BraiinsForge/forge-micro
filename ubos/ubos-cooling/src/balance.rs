@@ -191,9 +191,10 @@
 //!   change that the model lacks goes into the two temperatures. A lower
 //!   value makes the scales follow faster, and it also makes a step of
 //!   the power in one sample look like a change of the machine.
-//! - The law reads no power, so it runs on [`UNIT_POWER`], and a change
-//!   of the load is then a change of the inner rise. The duty moves only
-//!   after the temperature does, by the drift of [`Input::drifting`].
+//! - Without a reading of the power the law runs on [`UNIT_POWER`] or on
+//!   the last power, and a change of the load is then a change of the
+//!   inner rise. The duty moves only after the temperature does, by the
+//!   drift of [`Input::drifting`].
 //! - The duty has steps of one percent. At a low duty one step can move a
 //!   board by more than a degree, so a steady temperature can stand that
 //!   far from the target.
@@ -203,7 +204,7 @@
 //! [`Filter::unseat`].
 
 use ubos_config::CoolingConfig;
-use ubos_core::units::{FanPwm, Temperature};
+use ubos_core::units::{FanPwm, Power, Temperature};
 
 /// The air temperature that the law takes, in degrees Celsius. An error
 /// in it moves the estimates of the conductance and of the inner rise,
@@ -320,16 +321,21 @@ type State = [f64; STATES];
 #[derive(Clone, Copy)]
 struct Input {
     power: f64,
+    /// Whether the supply measured `power` in this sample.
+    measured: bool,
     airflow: f64,
     ambient: f64,
 }
 
 impl Input {
     /// The inner rise that drifts by [`INNER_DRIFT`] in this sample, with
-    /// the board at `board` degrees. The law reads no power, so a change
-    /// of the load hides in the inner rise, which heat that flows down
-    /// bounds by the rise of the board above the air.
+    /// the board at `board` degrees. A power that the supply did not
+    /// measure hides a change of the load in the inner rise, which heat
+    /// that flows down bounds by the rise of the board above the air.
     fn drifting(self, inner: f64, board: f64) -> f64 {
+        if self.measured || self.power <= 0.0 {
+            return inner;
+        }
         inner.max((board - self.ambient) / self.power)
     }
 }
@@ -362,6 +368,7 @@ impl Filter {
             covariance,
             past: [Input {
                 power: 0.0,
+                measured: false,
                 airflow: 0.0,
                 ambient: 0.0,
             }; SENSOR_DELAY],
@@ -516,15 +523,40 @@ impl Filter {
     }
 }
 
-/// The power that the model runs on. The law reads none, so the load of
-/// the machine counts as one unit of power.
+/// The power that the model runs on before the supply gives one, so a
+/// supply that never gives one counts as one unit of power.
 const UNIT_POWER: f64 = 1.0;
+
+/// The power of the rail in one sample, as the loop knows it.
+#[derive(Clone, Copy)]
+pub(crate) enum Load {
+    /// The supply measured it in this sample.
+    Measured(Power),
+    /// The last power that the supply measured, which stands for a
+    /// reading that it stopped.
+    Held(Power),
+    /// The supply gave no power yet.
+    Unknown,
+}
+
+impl Load {
+    /// The watts of the rail, when the supply ever gave them.
+    fn watts(self) -> Option<f64> {
+        match self {
+            Self::Measured(power) | Self::Held(power) => Some(power.as_watts()),
+            Self::Unknown => None,
+        }
+    }
+}
 
 /// The heat balance with a setpoint and the floor of the duty.
 pub(crate) struct HeatBalance {
     target: Temperature,
     min_fan_pwm: FanPwm,
     filter: Filter,
+    /// Whether the filter counts the power in watts. Before the first
+    /// power of the supply it counts in [`UNIT_POWER`].
+    in_watts: bool,
 }
 
 impl HeatBalance {
@@ -533,6 +565,7 @@ impl HeatBalance {
             target: config.target.temp,
             min_fan_pwm: FanPwm::from_percent(config.min_fan_pwm),
             filter: Filter::new(),
+            in_watts: false,
         }
     }
 
@@ -554,11 +587,20 @@ impl HeatBalance {
     /// The next duty from the latest sample, where `duty` is the duty that
     /// the fan ran at since the sample before. Called once for each sample
     /// of thermal, because the filter counts its times in samples.
-    pub(crate) fn update(&mut self, temp: Temperature, duty: FanPwm) -> FanPwm {
+    pub(crate) fn update(&mut self, temp: Temperature, load: Load, duty: FanPwm) -> FanPwm {
+        let watts = load.watts();
+        // The filter learned its inner rise for one unit of a load that
+        // the supply did not read, so it starts again in watts.
+        if watts.is_some() && !self.in_watts {
+            self.filter = Filter::new();
+            self.in_watts = true;
+        }
+        let power = watts.unwrap_or(UNIT_POWER);
         self.filter.update(
             temp.celsius_f64(),
             Input {
-                power: UNIT_POWER,
+                power,
+                measured: matches!(load, Load::Measured(_)),
                 airflow: airflow(duty),
                 ambient: AMBIENT_C,
             },
@@ -571,7 +613,7 @@ impl HeatBalance {
         }
         let floor = f64::from(self.min_fan_pwm.percent());
         let rise = self.target.celsius_f64() - AMBIENT_C;
-        let needed = self.filter.airflow_for(UNIT_POWER, rise);
+        let needed = self.filter.airflow_for(power, rise);
         let percent = needed.map_or(FULL_DUTY, duty_for).clamp(floor, FULL_DUTY);
         // Clamped to the floor and 100 above, so the cast is safe.
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
