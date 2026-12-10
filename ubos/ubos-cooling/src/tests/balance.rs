@@ -24,7 +24,8 @@
 //! [`BENCH_MACHINE`] is fitted to recorded runs of one board, and its doc
 //! gives the error of its fit. [`SMALL`], [`LATE`] and [`LARGE`] are
 //! invented, to stress the law with a slow heatsink, a late sensor and a
-//! large power.
+//! large power. The module doc of `balance.rs` holds what the recorded
+//! runs showed.
 
 use ubos_core::units::FanPwm;
 

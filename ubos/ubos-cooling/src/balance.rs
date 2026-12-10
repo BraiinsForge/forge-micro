@@ -204,6 +204,118 @@
 //! After a gap in the samples the filter takes its two temperatures
 //! again from the next reading and keeps its scales, see
 //! [`Filter::unseat`].
+//!
+//! # The record of the law
+//!
+//! The sections below hold what the code cannot show: the bench runs
+//! behind the law, the questions that no run answered, the procedure to
+//! check a change, and the sources of the theory. Their numbers are bench
+//! data. The law holds none of them.
+//!
+//! # What the bench board showed
+//!
+//! A board of 38 W ran the law. A second machine ran it with the same code
+//! and the same constants, and its results are not in this tree.
+//!
+//! | Machine | Case | Furthest from the target | At the target |
+//! |---|---|---|---|
+//! | 38 W | Boots from 35 C, 51 C and 53.5 C to 60 C | 2.5 C above, each time | within 0.5 C after 11 minutes |
+//! | 38 W | Target 60 C to 65 C | 2.5 C above | after 10 minutes |
+//! | 38 W | Target 65 C to 50 C | 1.0 C below | within 0.5 C after 11 minutes |
+//! | 38 W | Target 50 C to 80 C | 2.5 C above, and not at its peak | not after 13 minutes, when the run stopped |
+//! | 38 W | Target 80 C to 65 C | 0.5 C below | within 0.5 C after 7 minutes |
+//!
+//! - In each case the fan moved on the sample of the config write, before
+//!   the temperature moved. It moved in one direction and then came back
+//!   slowly, so the fan and the temperature did not swing.
+//! - The PID ran one boot of the board of 38 W. It also went 2.5 C above
+//!   the target, and its fan went to 53 percent before it came back to 43.
+//!
+//! A replay of the boots of the board of 38 W through the filter shows why
+//! a warm-up goes above the target:
+//!
+//! - The filter learns the inner rise in the first minute, but the ratio
+//!   moves for six minutes. The duty follows the ratio, so the fan is some
+//!   percent too low when the board passes the target.
+//! - The filter puts most of a temperature that the model does not explain
+//!   into its two temperatures, and little into the scales. The duty thus
+//!   corrects an error by one percent in a minute.
+//! - At a duty near 30 percent, one percent of duty moves this board by
+//!   1 C to 2 C, so a duty that is too low costs more degrees at a hot
+//!   target.
+//!
+//! A board does not boot cold at its load. It boots warm, it draws a
+//! standby power, and then its power ramps and grows with its temperature.
+//!
+//! One run with a law on the fan proves little, on the board and in the
+//! simulator. Two boots of the board of 38 W with one law peaked at the
+//! target and 6.5 C above it. The simulated board moves by 3 C when its
+//! sensor starts one degree higher. Judge a law over several boots from
+//! different temperatures.
+//!
+//! # What the simulator holds
+//!
+//! The tests of this module run the law on simulated machines, and the
+//! module doc of `test_util.rs` describes the simulator.
+//!
+//! - One of the machines is fitted to recorded runs of the board of 38 W.
+//!   The fit is not unique: other heat capacities give nearly the same
+//!   error, but each fit has the same fan curve.
+//! - The fitted board of 38 W starts as its board starts.
+//! - At a fixed duty of 20 percent the board of 38 W passes its dangerous
+//!   temperature, on the bench and in the fit.
+//! - Three machines are invented, and no board stands behind their
+//!   numbers.
+//!
+//! # What no run answered
+//!
+//! - No board ran a step of the power, or a PSU with no power reading.
+//!   Only the simulator ran a change of the load that the PSU does not
+//!   show.
+//! - The exponent of the fan curve is from runs that held each duty for
+//!   four minutes. The later fit of the board of 38 W gives 1.8 where the
+//!   law holds 1.13.
+//! - The conductance that the law exports was half of the real value on
+//!   the simulated board of 38 W.
+//! - A simulated board of 38 W with two times the heat capacity goes
+//!   8.4 C above the target.
+//! - Nobody measured the margin that the step to 80 C needs below a
+//!   dangerous limit.
+//!
+//! # How to check a change of the law
+//!
+//! A simulator can pass a law that fails on a board.
+//!
+//! 1. Run the tests of `ubos-cooling`.
+//! 2. Replay the recorded inputs of the board through the new law.
+//! 3. Compare its duty with the duty that held the target.
+//! 4. Run the new law on a board, through several boots from different
+//!    temperatures.
+//!
+//! A record with a different law on its fan does not show the warm-up of
+//! the new law. Only a run on the board does.
+//!
+//! # The theory
+//!
+//! - One state that integrates the error of the model for each sensor
+//!   brings a loop to its target with no offset, and an estimator cannot
+//!   tell more of them apart: Pannocchia and Bemporad, "Combined design of
+//!   disturbance model and observer for offset-free model predictive
+//!   control", 2007.
+//! - A learned parameter can be that state: Krupa, Zanon and Bemporad,
+//!   "Learning disturbance models for offset-free reference tracking",
+//!   2023.
+//! - A thermal network can hold its parameters in the state of a Kalman
+//!   filter, with a noise far below that of a disturbance: Radecki and
+//!   Hencey, "Online model estimation for predictive thermal control of
+//!   buildings", 2015.
+//! - With a known delay of the sensor, the best gain of a linear filter
+//!   does not depend on the delay: Cao, Cowan and Freudenberg, "Optimal
+//!   estimation with sensor delay", 2022.
+//!
+//! No source learns a thermal resistance that follows the fan speed with a
+//! closed loop on the fan, and none covers the first temperature of a
+//! heatsink that no sensor reads.
 
 use ubos_config::CoolingConfig;
 use ubos_core::units::{FanPwm, Power, Temperature, ThermalConductance};
