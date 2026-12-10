@@ -20,11 +20,12 @@
 //! The context of the fan states: the config, the PID and the duty.
 
 use ubos_config::{Config, CoolingConfig, FanMode, PidTarget, Source, Statistic};
-use ubos_core::units::{FanPwm, Temperature};
+use ubos_core::units::FanPwm;
 use ubos_logging::info;
 use ubos_thermal::PidTemperature;
 
 use crate::PidTuning;
+use crate::machine::Sample;
 use crate::pid::TempControl;
 
 /// The configured percent flows straight through, so a fixed 0 stops
@@ -146,9 +147,9 @@ impl Context {
         self.control.forget_input();
     }
 
-    /// Advance the PID by `temp` and take its output as the duty.
-    pub(crate) fn follow(&mut self, temp: Temperature) {
-        self.pwm = self.control.update(temp);
+    /// Advance the PID by `sample` and take its output as the duty.
+    pub(crate) fn follow(&mut self, sample: Sample) {
+        self.pwm = self.control.update(sample.temp);
     }
 
     /// Whether the config holds the fan at the fixed duty.

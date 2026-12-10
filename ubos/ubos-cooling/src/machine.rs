@@ -43,6 +43,13 @@ pub(crate) enum Rail {
     Cut,
 }
 
+/// One temperature of the PID target, as a type that takes what the
+/// loop reads beside it.
+#[derive(Clone, Copy)]
+pub(crate) struct Sample {
+    pub(crate) temp: Temperature,
+}
+
 /// What one step of the machine answers. No state waits, so one poll
 /// finishes a step.
 #[derive(Clone, Copy)]
@@ -53,7 +60,7 @@ pub(crate) enum Event<'a> {
     /// A reading of the target that the loop follows arrived from
     /// thermal. A reading without a temperature means that no reading of
     /// the target's kind is inside the window of the thermal filter.
-    Reading(Option<Temperature>),
+    Reading(Option<Sample>),
     /// The rail at this wake. Each wake brings it, so a state takes the
     /// rail it already stands for as no change.
     Rail(Rail),
@@ -260,15 +267,17 @@ impl FanMachine {
 
 impl Regulate {
     /// Hand the fan to the PID from another state.
-    fn enter(context: &mut Context, temp: Temperature) -> Self {
+    fn enter(context: &mut Context, sample: Sample) -> Self {
         context.restart_input();
-        Self::follow(context, temp)
+        Self::follow(context, sample)
     }
 
-    /// Advance the PID by `temp`.
-    fn follow(context: &mut Context, temp: Temperature) -> Self {
-        context.follow(temp);
-        Self { measured: temp }
+    /// Advance the PID by `sample`.
+    fn follow(context: &mut Context, sample: Sample) -> Self {
+        context.follow(sample);
+        Self {
+            measured: sample.temp,
+        }
     }
 }
 
@@ -321,8 +330,8 @@ impl<'a> State<Step<'a>> for NoMeasurement {
             Event::Danger => return NoMeasurementNext::Danger(Dangerous::enter(step.context)),
             Event::Rail(Rail::Cut) => return NoMeasurementNext::Cut(Hold::enter(step.now)),
             Event::Rail(Rail::On) | Event::Reading(None) => {}
-            Event::Reading(Some(temp)) => {
-                return NoMeasurementNext::Measure(Regulate::enter(step.context, temp));
+            Event::Reading(Some(sample)) => {
+                return NoMeasurementNext::Measure(Regulate::enter(step.context, sample));
             }
         }
         NoMeasurementNext::Stay(self)
@@ -344,8 +353,8 @@ impl<'a> State<Step<'a>> for Regulate {
             Event::Rail(Rail::Cut) => return RegulateNext::Cut(Hold::enter(step.now)),
             Event::Rail(Rail::On) => {}
             Event::Reading(None) => return RegulateNext::Lose(NoMeasurement),
-            Event::Reading(Some(temp)) => {
-                return RegulateNext::Follow(Self::follow(step.context, temp));
+            Event::Reading(Some(sample)) => {
+                return RegulateNext::Follow(Self::follow(step.context, sample));
             }
         }
         RegulateNext::Follow(self)
@@ -379,8 +388,8 @@ impl<'a> State<Step<'a>> for Dangerous {
     /// The state stands in both modes, so it reads the mode of the config
     /// to choose the state that a reading leads to.
     async fn run(self, step: &mut Step<'a>) -> DangerousNext {
-        let temp = match step.event {
-            Event::Reading(temp) => temp,
+        let sample = match step.event {
+            Event::Reading(sample) => sample,
             Event::Rail(Rail::Cut) => return DangerousNext::Cut(Hold::enter(step.now)),
             Event::Tick | Event::Danger | Event::Rail(Rail::On) => {
                 return DangerousNext::Stay(self);
@@ -390,14 +399,14 @@ impl<'a> State<Step<'a>> for Dangerous {
                 return DangerousNext::Stay(self);
             }
         };
-        match (step.context.config().mode, temp) {
+        match (step.context.config().mode, sample) {
             (FanMode::Fixed, _) => {
                 step.context.take_fixed_duty();
                 DangerousNext::Fix(Fixed)
             }
             (FanMode::Auto | FanMode::Balance, None) => DangerousNext::Blind(NoMeasurement),
-            (FanMode::Auto | FanMode::Balance, Some(temp)) => {
-                DangerousNext::Recover(Regulate::enter(step.context, temp))
+            (FanMode::Auto | FanMode::Balance, Some(sample)) => {
+                DangerousNext::Recover(Regulate::enter(step.context, sample))
             }
         }
     }

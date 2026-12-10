@@ -28,7 +28,7 @@ use ubos_thermal::PidTemperature;
 
 use crate::PidTuning;
 use crate::context::Context;
-use crate::machine::{Event, FanMachine, Rail, Regulate, Step};
+use crate::machine::{Event, FanMachine, Rail, Regulate, Sample, Step};
 
 #[cfg(test)]
 #[path = "tests/decide.rs"]
@@ -96,7 +96,8 @@ impl Cooling {
         if !self.context.follows(reading) {
             return self.context.pwm();
         }
-        self.step(Event::Reading(reading.temp), now).await
+        let sample = reading.temp.map(|temp| Sample { temp });
+        self.step(Event::Reading(sample), now).await
     }
 
     /// Take the rail at this wake, as [`Event::Rail`] describes.
