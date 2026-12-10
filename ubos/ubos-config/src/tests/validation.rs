@@ -94,6 +94,7 @@ fn valid_tuning() -> Tuning {
 fn valid_miner() -> MinerConfig {
     MinerConfig {
         tuning: valid_tuning(),
+        allow_failed_chains: false,
     }
 }
 
@@ -634,7 +635,7 @@ fn miner_roundtrip_via_from_config() {
 
 #[test]
 fn miner_fixed_json_shape_deserializes() {
-    let json = r#"{"miner":{"tuning":{"Fixed":{"frequency_khz":525000,"voltage_mv":0}}}}"#;
+    let json = r#"{"miner":{"tuning":{"Fixed":{"frequency_khz":525000,"voltage_mv":0}},"allow_failed_chains":false}}"#;
     let (update, _) =
         serde_json_core::de::from_str::<ConfigUpdate>(json).expect("deserialize succeeds");
     assert_eq!(update.miner, Some(valid_miner()));
@@ -642,8 +643,7 @@ fn miner_fixed_json_shape_deserializes() {
 
 #[test]
 fn miner_power_json_shape_deserializes() {
-    let json =
-        r#"{"miner":{"tuning":{"Power":{"input_power_mw":44000,"efficiency_mj_per_th":40000}}}}"#;
+    let json = r#"{"miner":{"tuning":{"Power":{"input_power_mw":44000,"efficiency_mj_per_th":40000}},"allow_failed_chains":false}}"#;
     let (update, _) =
         serde_json_core::de::from_str::<ConfigUpdate>(json).expect("deserialize succeeds");
     assert_eq!(
@@ -655,6 +655,7 @@ fn miner_power_json_shape_deserializes() {
                     core::num::NonZeroU32::new(40_000).expect("nonzero")
                 ),
             }),
+            allow_failed_chains: false,
         })
     );
     assert!(
@@ -732,6 +733,7 @@ fn tuning_not_offered_is_rejected() {
                 core::num::NonZeroU32::new(40_000).expect("nonzero"),
             ),
         }),
+        allow_failed_chains: false,
     });
     assert_eq!(
         update.validate(&default_config(), &FIXED_ONLY, &THERMAL_BOUNDS),

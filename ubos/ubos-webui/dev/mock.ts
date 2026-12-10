@@ -144,7 +144,7 @@ const CONFIG = {
     fixed_fan_pwm: 60,
     min_fan_pwm: 20,
   },
-  miner: { tuning: { Fixed: { frequency_khz: 500000, voltage_mv: 1200 } } },
+  miner: { tuning: { Fixed: { frequency_khz: 500000, voltage_mv: 1200 } }, allow_failed_chains: false },
   api: { username: 'admin', password: '' },
   network: { mode: 'Dhcp', hostname: '', address: [192, 168, 1, 50], prefix_len: 24, gateway: [192, 168, 1, 1], dns: [] },
 };

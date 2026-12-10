@@ -490,7 +490,10 @@ rusty_fork_test! {
             );
             let (mut subscription, publish) = test_config();
             publish(ubos_config::Config {
-                miner: ubos_config::MinerConfig { tuning: power },
+                miner: ubos_config::MinerConfig {
+                    tuning: power,
+                    allow_failed_chains: false,
+                },
                 ..crate::fixture::default_config()
             });
             let stopped = Cell::new(false);
@@ -810,6 +813,7 @@ rusty_fork_test! {
                             core::num::NonZeroU32::MIN,
                         ),
                     }),
+                    allow_failed_chains: false,
                 },
                 ..crate::fixture::default_config()
             });
@@ -1154,7 +1158,10 @@ rusty_fork_test! {
             let tuning = ubos_config::Tuning::Power(target);
             let (mut subscription, publish) = test_config();
             publish(ubos_config::Config {
-                miner: ubos_config::MinerConfig { tuning },
+                miner: ubos_config::MinerConfig {
+                    tuning,
+                    allow_failed_chains: false,
+                },
                 ..crate::fixture::default_config()
             });
             let state = MinerState::Step(Step {
@@ -1231,6 +1238,7 @@ fn fixed_config(frequency: Frequency, voltage: Voltage) -> ubos_config::Config {
                 frequency,
                 voltage,
             }),
+            allow_failed_chains: false,
         },
         ..crate::fixture::default_config()
     }

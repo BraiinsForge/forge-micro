@@ -220,7 +220,10 @@ fn load_clamps_stored_tuning_and_keeps_the_rest() {
     assert_eq!(
         loaded,
         Config {
-            miner: MinerConfig { tuning: clamped },
+            miner: MinerConfig {
+                tuning: clamped,
+                ..stored.miner
+            },
             ..stored
         }
     );
@@ -244,7 +247,10 @@ fn load_replaces_unoffered_tuning_and_keeps_the_rest() {
     assert_eq!(
         loaded,
         Config {
-            miner: MinerConfig { tuning: default },
+            miner: MinerConfig {
+                tuning: default,
+                ..stored.miner
+            },
             ..stored
         }
     );

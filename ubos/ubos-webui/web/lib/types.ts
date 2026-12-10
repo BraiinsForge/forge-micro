@@ -210,6 +210,8 @@ export interface Tuning {
 
 export interface MinerConfig {
   tuning: Tuning;
+  /** Mine with the chains that are present when another chain failed. */
+  allow_failed_chains: boolean;
 }
 
 export interface ApiCredentials {

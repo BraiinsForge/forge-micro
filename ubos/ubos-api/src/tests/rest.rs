@@ -266,7 +266,7 @@ fn filled<const N: usize>() -> heapless::String<N> {
 /// Pinned exactly, so a field addition that still fits the buffer is
 /// noticed here. The probe carries the `fee` entry whatever the build's
 /// switch, so the pin holds in both states.
-const WORST_CASE_BODY_LEN: usize = 2585;
+const WORST_CASE_BODY_LEN: usize = 2613;
 
 #[test]
 fn config_response_body_fits_in_buffer() {
@@ -336,6 +336,8 @@ fn config_response_body_fits_in_buffer() {
                 input_power: Power::from_mw(u32::MAX),
                 efficiency: Efficiency::from_mj_per_th(core::num::NonZeroU32::MAX),
             }),
+            // The longer of the two words.
+            allow_failed_chains: false,
         }),
         api: Some(ubos_config::ApiConfig {
             username: filled(),

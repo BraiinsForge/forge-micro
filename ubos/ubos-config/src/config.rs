@@ -73,6 +73,7 @@ impl Config {
             },
             miner: MinerConfig {
                 tuning: default_tuning.tuning(defaults),
+                allow_failed_chains: false,
             },
             api: ApiConfig::default(),
             network: NetworkConfig::default(),

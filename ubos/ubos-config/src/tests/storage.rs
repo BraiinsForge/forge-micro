@@ -105,15 +105,15 @@ fn corrupted_payload_returns_corrupt() {
 /// factory defaults; setting any override shifts the encoded payload.
 // Schema hash for ubos_config::Config as of this commit.
 // Update this when Config's shape changes.
-const EXPECTED_HASH: [u8; 8] = [99, 227, 82, 38, 83, 136, 203, 88];
+const EXPECTED_HASH: [u8; 8] = [66, 200, 42, 92, 108, 101, 11, 228];
 
 // Postcard encoding of default_config() with the schema-hash prefix.
-// 101 bytes total: 8-byte hash + 91-byte pre-network payload + 2-byte
+// 102 bytes total: 8-byte hash + 92-byte pre-network payload + 2-byte
 // network section.
 // Update this when Config's default values or shape changes.
 const EXPECTED_BLOB: &[u8] = &[
-    99, 227, 82, 38, 83, 136, 203, 88, // schema hash
-    1,  // pool: heapless::Vec<PoolEntry, 3> (length=1)
+    66, 200, 42, 92, 108, 101, 11, 228, // schema hash
+    1,   // pool: heapless::Vec<PoolEntry, 3> (length=1)
     19, 115, 116, 114, 97, 116, 117, 109, 46, 98, 114, 97, 105, 105, 110, 115, 46, 99, 111,
     109, // pool[0].host = "stratum.braiins.com" (len 19)
     133, 26, // pool[0].port = 3333 (varint)
@@ -135,6 +135,7 @@ const EXPECTED_BLOB: &[u8] = &[
     0,  // miner.tuning = Fixed (variant 0)
     200, 133, 32, // miner.tuning.Fixed.frequency_khz = 525000 (varint)
     248, 10, // miner.tuning.Fixed.voltage_mv = 1400 (varint)
+    0,  // miner.allow_failed_chains = false
     4, 114, 111, 111, 116, // api.username = "root"
     4, 114, 111, 111, 116, // api.password = "root"
     0,   // network.mode tag = 0 (Dhcp)
@@ -213,6 +214,7 @@ fn widest_record_fills_the_buffer() {
                 input_power: Power::from_mw(u32::MAX),
                 efficiency: Efficiency::from_mj_per_th(NonZeroU32::MAX),
             }),
+            allow_failed_chains: true,
         },
         api: ApiConfig {
             username: filled(),
@@ -231,10 +233,11 @@ fn widest_record_fills_the_buffer() {
 
     let mut buffer = [0u8; 2 * LOAD_BUFFER_SIZE];
     let length = encode_blob(&widest, &mut buffer).expect("BUG: the probe holds any record");
-    // The buffer also loads the widest record of version 1, which holds 39
+    // The buffer also loads the widest record of version 1, which holds 38
     // more bytes: a sample interval and two smoothers of up to 5 bytes
-    // each, and three gains of 8.
-    assert_eq!(length + 39, LOAD_BUFFER_SIZE);
+    // each and three gains of 8, less the byte of the switch for a failed
+    // chain.
+    assert_eq!(length + 38, LOAD_BUFFER_SIZE);
 }
 
 #[test]

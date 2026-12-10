@@ -69,7 +69,7 @@ export default function ConfigMining({ miner, bounds, defaults }: ConfigMiningPr
           },
         }
       : { Fixed: { frequency_khz: milli(freqMhz), voltage_mv: milli(voltV) } };
-    return saveConfig({ miner: { tuning } }, event);
+    return saveConfig({ miner: { tuning, allow_failed_chains: miner?.allow_failed_chains ?? false } }, event);
   };
 
   return (

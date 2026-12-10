@@ -277,6 +277,7 @@ rusty_fork_test! {
         let new = Config {
             miner: MinerConfig {
                 tuning: Tuning::Power(OTHER_TARGET),
+                allow_failed_chains: false,
             },
             ..default_config()
         };

@@ -356,10 +356,11 @@ const VERSION_2_RECORD: &[u8] = &[
     0,   // network.hostname = ""
 ];
 
-/// A record of version 3: the same config without the unread PID fields.
+/// A record of version 3: the same config without the unread PID fields,
+/// and with the switch for a failed chain, which is off.
 const VERSION_3_RECORD: &[u8] = &[
-    99, 227, 82, 38, 83, 136, 203, 88, // schema hash of version 3
-    1,  // pool: length 1
+    66, 200, 42, 92, 108, 101, 11, 228, // schema hash of version 3
+    1,   // pool: length 1
     19, 115, 116, 114, 97, 116, 117, 109, 46, 98, 114, 97, 105, 105, 110, 115, 46, 99, 111,
     109, // pool[0].host = "stratum.braiins.com"
     133, 26, // pool[0].port = 3333
@@ -381,6 +382,7 @@ const VERSION_3_RECORD: &[u8] = &[
     0,  // miner.tuning = Fixed
     200, 133, 32, // miner.tuning.Fixed.frequency_khz = 525000
     248, 10, // miner.tuning.Fixed.voltage_mv = 1400
+    0,  // miner.allow_failed_chains = false
     4, 114, 111, 111, 116, // api.username = "root"
     4, 114, 111, 111, 116, // api.password = "root"
     0,   // network.mode = Dhcp
@@ -501,6 +503,22 @@ fn live_config_converts_down_to_version_2_and_up_again() {
     assert_eq!(
         (VERSIONS[1].upgrade)(&buffer[8..length], &DEFAULTS),
         Some(config)
+    );
+}
+
+// Version 2 holds no switch for a failed chain, so a switch that is on
+// goes down as the same record and comes up off.
+#[test]
+fn switch_for_a_failed_chain_converts_down_to_version_2_and_up_off() {
+    let mut config = fixture_config();
+    config.miner.allow_failed_chains = true;
+    let mut buffer = [0u8; LOAD_BUFFER_SIZE];
+    let length =
+        (VERSIONS[1].downgrade)(&config, &DEFAULTS, &mut buffer).expect("BUG: the record fits");
+    assert_eq!(buffer[..length], *VERSION_2_RECORD);
+    assert_eq!(
+        (VERSIONS[1].upgrade)(&buffer[8..length], &DEFAULTS),
+        Some(fixture_config())
     );
 }
 

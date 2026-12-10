@@ -1028,15 +1028,20 @@
         "type": "object"
       },
       "MinerConfig": {
-        "description": "Miner-level tuning configuration.",
+        "description": "Miner-level configuration.",
         "properties": {
+          "allow_failed_chains": {
+            "description": "Whether the machine mines with the chains that are present when\nanother chain failed. Off, one failed chain stops the machine.",
+            "type": "boolean"
+          },
           "tuning": {
             "$ref": "#/components/schemas/Tuning",
             "description": "Tuner variant and target selected for the next bring-up."
           }
         },
         "required": [
-          "tuning"
+          "tuning",
+          "allow_failed_chains"
         ],
         "type": "object"
       },

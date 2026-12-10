@@ -44,7 +44,7 @@ pub struct Config {
 }
 
 impl Versioned for Config {
-    const HASH: [u8; 8] = [0x63, 0xE3, 0x52, 0x26, 0x53, 0x88, 0xCB, 0x58];
+    const HASH: [u8; 8] = [0x42, 0xC8, 0x2A, 0x5C, 0x6C, 0x65, 0x0B, 0xE4];
 }
 
 const _: () = assert!(
@@ -78,6 +78,7 @@ impl Step for v2::Config {
     /// the PID section. An absent limit takes the limit of the board,
     /// because version 2 has no limit that is off: it holds no limit only
     /// for a kind that the machine did not read when it stored the record.
+    /// The switch for a failed chain is off.
     fn up(self, defaults: &HashboardDefaults) -> Config {
         let v2::Config {
             pool,
@@ -102,7 +103,7 @@ impl Step for v2::Config {
                 fixed_fan_pwm: cooling.fixed_fan_pwm,
                 min_fan_pwm: cooling.pid.min_fan_pwm,
             },
-            miner,
+            miner: miner.into(),
             api,
             network,
         }
@@ -113,6 +114,7 @@ impl Step for v2::Config {
     /// then replaces both limits. The hashboard limit, the cooldown and
     /// the setpoint are lowered to what version 2 accepts, because a
     /// firmware that refuses the record boots on its defaults.
+    /// The switch for a failed chain is dropped.
     fn down(next: &Config, defaults: &HashboardDefaults) -> Self {
         let Config {
             pool,
@@ -164,7 +166,7 @@ impl Step for v2::Config {
                     input_smoother_half_decay_secs: VERSION_2_INPUT_SMOOTHER_HALF_DECAY_SECS,
                 },
             },
-            miner,
+            miner: miner.into(),
             api,
             network,
         }
