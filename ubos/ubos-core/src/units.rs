@@ -275,6 +275,8 @@ impl postcard_schema::Schema for Power {
 }
 
 impl Power {
+    pub const ZERO: Self = Self(0);
+
     #[must_use]
     pub const fn from_mw(mw: u32) -> Self {
         Self(mw)
