@@ -361,3 +361,12 @@ fn a_hashrate_displays_in_hashes_or_gigahashes() {
     assert_eq!(shown(1_509_999_999), "1.50 GH/s");
     assert_eq!(shown(450_070_000_000), "450.07 GH/s");
 }
+
+#[test]
+fn a_power_scales_by_a_ratio_and_stops_at_its_bounds() {
+    assert_eq!(Power::from_mw(1_000) * 0.25, Power::from_mw(250));
+    assert_eq!(Power::from_mw(10) * 0.26, Power::from_mw(3));
+    assert_eq!(Power::from_mw(1_000) * -1.0, Power::ZERO);
+    assert_eq!(Power::from_mw(1_000) * f64::NAN, Power::ZERO);
+    assert_eq!(Power::from_mw(u32::MAX) * 2.0, Power::from_mw(u32::MAX));
+}

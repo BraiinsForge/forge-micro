@@ -317,6 +317,17 @@ impl Power {
     }
 }
 
+/// A power times a ratio, rounded to the nearest milliwatt. A negative or
+/// not-a-number ratio gives zero, and a product past the range gives the
+/// largest value.
+impl core::ops::Mul<f64> for Power {
+    type Output = Self;
+
+    fn mul(self, ratio: f64) -> Self {
+        Self::from_watts_f64(self.as_watts() * ratio)
+    }
+}
+
 /// Electrical current in milliamps. PSU and shunt sensors report it, and
 /// a driver programs its limits with it.
 #[repr(transparent)]
