@@ -141,6 +141,11 @@ fn duty_moves_on_the_sample_of_a_power_step() {
 }
 
 #[test]
+fn duty_follows_the_scales_on_the_first_sample_after_a_gap() {
+    test_util::duty_follows_the_scales_on_the_first_sample_after_a_gap(BENCH);
+}
+
+#[test]
 fn temperature_stays_under_the_limit_through_a_power_step() {
     test_util::temperature_stays_under_the_limit_through_a_power_step(BENCH);
 }
@@ -178,6 +183,11 @@ fn load_after_an_idle_start_at_zero_watts_stays_under_the_limit() {
 #[test]
 fn duty_holds_on_the_first_power_reading_under_load() {
     test_util::duty_holds_on_the_first_power_reading_under_load(BENCH);
+}
+
+#[test]
+fn target_step_settles_with_few_turns_of_the_fan() {
+    test_util::target_step_settles_with_few_turns_of_the_fan(BENCH);
 }
 
 #[test]

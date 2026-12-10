@@ -46,7 +46,7 @@ use ubos_config::{CoolingConfig, FanMode, PidTarget, Source, Statistic};
 use ubos_core::units::{FanPwm, Power, Temperature};
 
 use crate::balance::HeatBalance;
-use crate::context::Inputs;
+use crate::context::{AMBIENT, Inputs};
 
 /// The thermal model of one machine: the board that holds the sensor, the
 /// heatsink that the air cools, the fan and the sensor. Its fan curve is
@@ -435,6 +435,16 @@ pub fn duty_moves_on_the_sample_of_a_power_step(case: Case) {
     assert!(after[0].temp - last.temp < 1.0);
 }
 
+pub fn duty_follows_the_scales_on_the_first_sample_after_a_gap(case: Case) {
+    let mut run = case.cold();
+    let before = case.run(&mut run, 1200, 1.0);
+    let settled = before[before.len() - 1].duty;
+    run.balance.forget_input();
+    run.duty = FanPwm::from_percent(case.floor);
+    let after = case.run(&mut run, 1, 1.0);
+    assert_eq!(after[0].duty, settled);
+}
+
 pub fn temperature_stays_under_the_limit_through_a_power_step(case: Case) {
     let mut run = case.cold();
     case.run(&mut run, 1200, 1.0);
@@ -522,6 +532,25 @@ pub fn duty_holds_on_the_first_power_reading_under_load(case: Case) {
     assert!(hottest(&seen) < case.target() + case.overshoot);
 }
 
+pub fn target_step_settles_with_few_turns_of_the_fan(case: Case) {
+    let mut run = case.cold();
+    case.run(&mut run, 1500, 1.0);
+    let lower = Case {
+        target: case.target - 5,
+        ..case
+    };
+    run.balance.reconfigure(&lower.config());
+    let step = case.run(&mut run, 900, 1.0);
+    assert!(
+        reversals(&step) <= TURNS,
+        "the duty of {} W turned {} times",
+        case.power,
+        reversals(&step),
+    );
+    assert!(coldest(&step) > case.target() - 5.0 - case.overshoot);
+    assert_settled(&step[600..], case.target() - 5.0, SETTLED_C);
+}
+
 pub fn settled_fan_does_not_swing(case: Case) {
     let mut run = case.cold();
     case.run(&mut run, 1500, 1.0);
@@ -545,4 +574,14 @@ pub fn duty_does_not_jump_when_the_power_reading_stops(case: Case) {
     let duty = before[before.len() - 1].duty;
     let blind = run.run(1, case.power, None);
     assert_eq!(blind[0].duty, duty);
+}
+
+pub fn duty_holds_when_the_ambient_reading_stops(case: Case) {
+    let case = case.in_air(AMBIENT.celsius_f64() + 20.0);
+    let mut run = case.cold();
+    let before = case.run(&mut run, 1500, 1.0);
+    run.air = None;
+    let blind = case.run(&mut run, 90, 1.0);
+    assert_eq!(blind[0].duty, before[before.len() - 1].duty);
+    assert!(hottest(&blind) < case.target() + SETTLED_C);
 }
