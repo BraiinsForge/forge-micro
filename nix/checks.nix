@@ -1096,4 +1096,6 @@ hostClippyChecks
   host-runner-run = pkgs.callPackage ../pkgs/host-runner-run { };
   elf-symbol = elfSymbol;
   stamp-id = pkgs.callPackage ../pkgs/stamp-id { };
+  tree-version = pkgs.callPackage ../pkgs/tree-version { };
+  tree-version-test = pkgs.callPackage ../pkgs/tree-version/test.nix { };
 }
