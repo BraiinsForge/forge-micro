@@ -382,3 +382,12 @@ fn the_gap_of_two_powers_has_no_sign() {
         Power::from_mw(4)
     );
 }
+
+#[test]
+fn a_power_moves_a_share_of_the_way_to_another() {
+    let (low, high) = (Power::from_mw(1_000), Power::from_mw(2_000));
+    assert_eq!(low.moved_toward(high, 0.25), Power::from_mw(1_250));
+    assert_eq!(high.moved_toward(low, 0.25), Power::from_mw(1_750));
+    assert_eq!(low.moved_toward(high, 1.0), high);
+    assert_eq!(low.moved_toward(high, 0.0), low);
+}

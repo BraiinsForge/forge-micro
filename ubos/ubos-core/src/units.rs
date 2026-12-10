@@ -305,6 +305,13 @@ impl Power {
         Self(self.0.abs_diff(other.0))
     }
 
+    /// `self` moved `share` of the way to `to`, rounded to the nearest
+    /// milliwatt.
+    #[must_use]
+    pub fn moved_toward(self, to: Self, share: f64) -> Self {
+        Self::from_watts_f64(self.as_watts() + share * (to.as_watts() - self.as_watts()))
+    }
+
     /// Convert to watts as `f64`, for a caller that computes in watts
     /// rather than in integer milliwatts.
     #[must_use]
