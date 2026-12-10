@@ -296,10 +296,8 @@ impl<T> MinerState<T> {
             | Self::AwaitTemperature(_)
             | Self::StartWork(_) => MiningState::Starting,
             Self::Step(_) | Self::Settle(_) => MiningState::Running,
-            Self::Stopped(stopped) if stopped.awaits_temperature() => MiningState::NoTemperature,
-            Self::Choose(_) | Self::Recover(_) | Self::NoTuner(_) | Self::Stopped(_) => {
-                MiningState::Stopped
-            }
+            Self::Stopped(stopped) => stopped.mining_state(),
+            Self::Choose(_) | Self::Recover(_) | Self::NoTuner(_) => MiningState::Stopped,
         }
     }
 }

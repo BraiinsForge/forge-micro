@@ -462,33 +462,54 @@ where
 /// flag, and after a stop for a missing temperature a clear missing PID
 /// temperature flag or a start.
 pub(super) struct Stopped {
-    /// Whether the manager still owes a start. The flag of thermal is read
-    /// where it is kept, so the manager cannot start a machine it holds.
-    awaits_start: bool,
-    /// Whether the missing PID temperature flag still holds the machine.
-    /// Only a stop for that flag waits for it, because on a board whose
-    /// chips measure the temperature the flag is set whenever the rail is
-    /// off. Such a board gets no reading while it is stopped, so a start
-    /// ends this hold too.
-    awaits_temperature: bool,
+    holds: Holds,
+}
+
+/// What holds the machine with the rail off. The dangerous temperature
+/// flag is read where thermal keeps it, so the manager cannot start a
+/// machine that the flag holds.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Holds {
+    /// The manager owes a start.
+    start: bool,
+    /// The missing PID temperature flag holds the machine. Only a stop
+    /// for that flag waits for it, because on a board whose chips measure
+    /// the temperature the flag is set whenever the rail is off. Such a
+    /// board gets no reading while it is stopped, so a start ends this
+    /// hold too.
+    temperature: bool,
+}
+
+impl Holds {
+    const NONE: Self = Self {
+        start: false,
+        temperature: false,
+    };
+
+    /// The lifecycle status of a machine that these hold.
+    const fn mining_state(self) -> MiningState {
+        if self.temperature {
+            return MiningState::NoTemperature;
+        }
+        MiningState::Stopped
+    }
 }
 
 impl Stopped {
     /// The state after a stop from the manager or after a park.
     pub(super) const fn until_start() -> Self {
         Self {
-            awaits_start: true,
-            awaits_temperature: false,
+            holds: Holds {
+                start: true,
+                ..Holds::NONE
+            },
         }
     }
 
     /// The state after the dangerous temperature flag was set, with no
     /// stop from the manager.
     pub(super) const fn while_dangerous() -> Self {
-        Self {
-            awaits_start: false,
-            awaits_temperature: false,
-        }
+        Self { holds: Holds::NONE }
     }
 
     /// The state after the temperature that the cooling PID follows was
@@ -496,13 +517,16 @@ impl Stopped {
     /// that leads here reports it with [`report_no_temperature`].
     pub(super) const fn while_no_temperature() -> Self {
         Self {
-            awaits_start: false,
-            awaits_temperature: true,
+            holds: Holds {
+                temperature: true,
+                ..Holds::NONE
+            },
         }
     }
 
-    pub(super) const fn awaits_temperature(&self) -> bool {
-        self.awaits_temperature
+    /// The lifecycle status of this stop.
+    pub(super) const fn mining_state(&self) -> MiningState {
+        self.holds.mining_state()
     }
 }
 
@@ -526,34 +550,26 @@ where
     async fn run(self, context: &mut Context<'_, T, P, CHAINS>) -> StoppedNext {
         info!("mining: rail down; awaiting start");
         let thermal = context.miner.thermal;
-        let mut awaits_start = self.awaits_start;
-        let mut awaits_temperature = self.awaits_temperature;
-        while awaits_start || awaits_temperature || thermal.is_dangerous() {
-            let held_for_temperature = awaits_temperature;
+        let mut holds = self.holds;
+        while holds != Holds::NONE || thermal.is_dangerous() {
+            let reported = holds.mining_state();
             match select3(
                 context.miner.mining.next_message(),
                 or_never(thermal.is_dangerous().then(|| danger_cleared(thermal))),
-                or_never(awaits_temperature.then(|| temperature_present(thermal))),
+                or_never(holds.temperature.then(|| temperature_present(thermal))),
             )
             .await
             {
-                Either3::First(Message::Stop) => awaits_start = true,
-                Either3::First(Message::Start) => {
-                    awaits_start = false;
-                    awaits_temperature = false;
-                }
+                Either3::First(Message::Stop) => holds.start = true,
+                Either3::First(Message::Start) => holds = Holds::NONE,
                 Either3::Second(()) => {}
-                Either3::Third(()) => awaits_temperature = false,
+                Either3::Third(()) => holds.temperature = false,
             }
-            // What still holds the machine is the manager or the dangerous
-            // flag, and the status says so.
-            let released = held_for_temperature && !awaits_temperature;
-            if released && (awaits_start || thermal.is_dangerous()) {
-                context
-                    .miner
-                    .mining
-                    .publish_state(MiningState::Stopped)
-                    .await;
+            // The status follows what still holds the machine.
+            let state = holds.mining_state();
+            let held = holds != Holds::NONE || thermal.is_dangerous();
+            if held && state != reported {
+                context.miner.mining.publish_state(state).await;
             }
         }
         info!("mining: started; restarting bring-up");
