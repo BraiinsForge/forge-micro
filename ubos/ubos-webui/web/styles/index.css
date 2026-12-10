@@ -970,6 +970,17 @@ main > * {
   color: var(--mute);
 }
 
+/* A value the form refuses to save. As in Carbon, the input takes a
+   red outline and the reason stands where the description was. */
+.fld.bad input {
+  outline: 2px solid var(--red);
+  outline-offset: -2px;
+}
+
+.fld.bad .fldDesc {
+  color: var(--red);
+}
+
 /* Text and control wrappers default to the stacked layout: plain block
    flow, one on top of the other, exactly like the bare .fldLabel + input
    this replaces. .fldRows below overrides both to lay a field out as a

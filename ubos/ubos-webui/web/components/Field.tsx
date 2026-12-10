@@ -17,6 +17,8 @@ export interface FieldProps {
   unit?: ComponentChildren;
   /** Dims the row as one the form's current mode does not read; `.fld.off` says why. */
   off?: boolean;
+  /** Why the value cannot be saved. It shows in place of `desc` and marks the input invalid. */
+  error?: string;
   class?: string;
 }
 
@@ -35,6 +37,7 @@ export default function Field({
   maxlength,
   unit,
   off,
+  error,
   class: extra,
 }: FieldProps) {
   const isPassword = type === 'password';
@@ -49,10 +52,10 @@ export default function Field({
         : { type: 'text' };
 
   return (
-    <label class={'fld' + (off ? ' off' : '') + (extra ? ' ' + extra : '')}>
+    <label class={'fld' + (off ? ' off' : '') + (error ? ' bad' : '') + (extra ? ' ' + extra : '')}>
       <span class="fldText">
         <span class="fldLabel">{label}</span>
-        {desc ? <span class="fldDesc">{desc}</span> : null}
+        {error || desc ? <span class="fldDesc">{error || desc}</span> : null}
       </span>
       <span class={'fldCtl' + (unit ? ' hasUnit' : '') + (isPassword ? ' hasPw' : '')}>
         <input
@@ -66,6 +69,7 @@ export default function Field({
           max={max}
           step={step}
           maxlength={maxlength}
+          aria-invalid={error ? true : undefined}
         />
         {isPassword ? (
           <button
