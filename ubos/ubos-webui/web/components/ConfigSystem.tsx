@@ -10,6 +10,15 @@ import Section from './Section';
 
 const OTA_MAX_DEFAULT = 952 * 1024;
 
+// `ApiConfig` in `ubos-config` holds each credential in 32 bytes and
+// refuses a longer one as invalid JSON, which names neither field.
+const CREDENTIAL_MAX_LEN = 32;
+
+function credentialError(value: string): string | undefined {
+  if (value.length <= CREDENTIAL_MAX_LEN) return undefined;
+  return `Must be ${CREDENTIAL_MAX_LEN} characters or fewer (currently ${value.length})`;
+}
+
 // Read the API's {message} from an error response, falling back to the
 // given default when the body is absent or not JSON.
 async function detailFromResponse(response: Response, fallback: string): Promise<string> {
@@ -29,8 +38,20 @@ export default function ConfigSystem({ api, boardNotice }: ConfigSystemProps) {
   const [sysUser, setSysUser] = useState(() => (api && api.username) || '');
   const [sysPass, setSysPass] = useState('');
 
-  const saveCreds = (event: TargetedEvent<HTMLFormElement, SubmitEvent>) =>
+  // The limit is checked on the value and not set as `maxlength`,
+  // because a browser silently cuts a pasted value to `maxlength` and
+  // lets an autofilled one through whole.
+  const userError = credentialError(sysUser);
+  const passError = credentialError(sysPass);
+
+  // The field already shows the reason, so a refused save says nothing more.
+  const saveCreds = (event: TargetedEvent<HTMLFormElement, SubmitEvent>) => {
+    if (userError || passError) {
+      event.preventDefault();
+      return;
+    }
     saveConfig({ api: { username: sysUser, password: sysPass } }, event);
+  };
 
   const dash = useDash();
   const ota = dash.info?.ota;
@@ -216,14 +237,16 @@ export default function ConfigSystem({ api, boardNotice }: ConfigSystemProps) {
               value={sysUser}
               onInput={(e) => setSysUser(e.currentTarget.value)}
               type="text"
-              maxlength={32}
+              desc={`${CREDENTIAL_MAX_LEN} characters or fewer`}
+              error={userError}
             />
             <Field
               label="Password"
               value={sysPass}
               onInput={(e) => setSysPass(e.currentTarget.value)}
               type="password"
-              maxlength={32}
+              desc={`${CREDENTIAL_MAX_LEN} characters or fewer`}
+              error={passError}
               placeholder="leave blank to keep current"
             />
         </div>
