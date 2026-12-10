@@ -60,22 +60,30 @@ ubos_mdns::declare_service!(
 );
 
 /// Whether the board is stopped and the reason it gives, for both info
-/// bodies. `dangerous` is the flag of thermal and `unreadable` is the
-/// hold of mining while the temperature of the PID kind is missing. The
-/// hold comes from mining and not from the flag of thermal, because that
-/// flag is also set on a good board with its rail off. The two lead
-/// every reason the manager holds, because the manager holds neither,
-/// and a board reads the same on either route.
+/// bodies. `dangerous` is the flag of thermal and `mining` is the state
+/// of mining, which holds the rail off by itself while the temperature of
+/// the PID kind is missing and after a chain failed. The missing
+/// temperature comes from mining and not from the flag of thermal,
+/// because that flag is also set on a good board with its rail off. The
+/// flag and the holds of mining lead every reason the manager holds,
+/// because the manager holds none of them, and a board reads the same on
+/// either route. A failed chain leads only the stop of the operator,
+/// because a start ends both and ends no other reason of the manager.
 pub(crate) fn stop_state(
     dangerous: bool,
-    unreadable: bool,
+    mining: Option<ubos_mining::MiningState>,
     reasons: ubos_manager::StopReasons,
 ) -> (bool, Option<ApiStopReason>) {
     if dangerous {
         return (true, Some(ApiStopReason::DangerousTemperature));
     }
-    if unreadable {
-        return (true, Some(ApiStopReason::TemperatureUnreadable));
+    let start_ends_the_mask = reasons
+        .clear(ubos_manager::StopReason::UserRequest)
+        .is_empty();
+    match mining.and_then(ApiStopReason::of_mining) {
+        Some(ApiStopReason::ChainFailed) if !start_ends_the_mask => {}
+        Some(reason) => return (true, Some(reason)),
+        None => {}
     }
     (
         !reasons.is_empty(),
@@ -225,12 +233,12 @@ impl RestApiService {
         let chain_readings = self.thermal.chains();
         let fan = self.cooling.current();
         let psu_reading = self.psu.current();
+        let mining_state = self.mining.state();
         let (stopped, stop_reason) = stop_state(
             self.thermal.is_dangerous(),
-            self.mining.state() == Some(ubos_mining::MiningState::NoTemperature),
+            mining_state,
             self.manager.stop_reasons(),
         );
-        let mining_state = self.mining.state();
         let ota = crate::ota::ota_info().map(|info| {
             ApiInfoOta::new(
                 info,

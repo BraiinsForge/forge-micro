@@ -594,7 +594,7 @@ impl RestApiService {
         let mining_state = self.mining.state();
         let (stopped, stop_reason) = crate::rest::stop_state(
             self.thermal.is_dangerous(),
-            mining_state == Some(ubos_mining::MiningState::NoTemperature),
+            mining_state,
             self.manager.stop_reasons(),
         );
 
@@ -809,7 +809,9 @@ impl RestApiService {
     /// own stop, so a start while the dangerous temperature flag is set, or
     /// while mining holds the rail off for a missing temperature, answers 409
     /// rather than acking a stop that stands; see "The overheat stop" and "The
-    /// missing temperature stop" in `docs/MINING.md`.
+    /// missing temperature stop" in `docs/MINING.md`. A stop for a failed
+    /// chain gets its start, because a start is what ends it; see "The
+    /// failed chain stop" there.
     async fn handle_start<T, const N: usize>(
         &self,
         connection: &mut Connection<'_, T, N>,

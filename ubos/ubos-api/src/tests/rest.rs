@@ -562,22 +562,55 @@ fn ota_chunk_ack_schema_marks_next_optional() {
 fn the_temperature_reasons_lead_the_stop_state_of_both_info_bodies() {
     let held = ubos_manager::StopReasons::default().assert(ubos_manager::StopReason::UserRequest);
     assert_eq!(
-        crate::rest::stop_state(true, true, held),
+        crate::rest::stop_state(true, Some(MiningState::NoTemperature), held),
         (true, Some(ApiStopReason::DangerousTemperature))
     );
     assert_eq!(
-        crate::rest::stop_state(false, true, held),
+        crate::rest::stop_state(false, Some(MiningState::NoTemperature), held),
         (true, Some(ApiStopReason::TemperatureUnreadable))
+    );
+}
+
+#[test]
+fn a_failed_chain_leads_the_stop_of_the_operator() {
+    let held = ubos_manager::StopReasons::default().assert(ubos_manager::StopReason::UserRequest);
+    assert_eq!(
+        crate::rest::stop_state(false, Some(MiningState::ChainFailed), held),
+        (true, Some(ApiStopReason::ChainFailed))
+    );
+    assert_eq!(
+        crate::rest::stop_state(
+            false,
+            Some(MiningState::ChainFailed),
+            ubos_manager::StopReasons::default()
+        ),
+        (true, Some(ApiStopReason::ChainFailed))
+    );
+}
+
+// A start does not end a firmware update, so the update is the reason
+// and the web UI offers no start.
+#[test]
+fn a_firmware_update_leads_a_failed_chain() {
+    let updating = ubos_manager::StopReasons::default()
+        .assert(ubos_manager::StopReason::UserRequest)
+        .assert(ubos_manager::StopReason::OtaUpdate);
+    assert_eq!(
+        crate::rest::stop_state(false, Some(MiningState::ChainFailed), updating),
+        (true, Some(ApiStopReason::OtaUpdate))
     );
 }
 
 #[test]
 fn no_temperature_reason_leaves_the_stop_state_to_the_manager() {
     let none = ubos_manager::StopReasons::default();
-    assert_eq!(crate::rest::stop_state(false, false, none), (false, None));
+    assert_eq!(
+        crate::rest::stop_state(false, Some(MiningState::Running), none),
+        (false, None)
+    );
     let held = none.assert(ubos_manager::StopReason::UserRequest);
     assert_eq!(
-        crate::rest::stop_state(false, false, held),
+        crate::rest::stop_state(false, Some(MiningState::Stopped), held),
         (true, Some(ApiStopReason::UserRequest))
     );
 }

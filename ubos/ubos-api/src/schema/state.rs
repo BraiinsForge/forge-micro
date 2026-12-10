@@ -119,6 +119,24 @@ pub enum ApiStopReason {
     /// Mining holds the rail off because the temperature that the
     /// cooling PID follows is missing.
     TemperatureUnreadable,
+    /// Mining holds the rail off because a chain failed and the config
+    /// does not allow a failed chain. A start ends it.
+    ChainFailed,
+}
+
+impl ApiStopReason {
+    /// The reason of a stop that mining holds by itself, with no reason
+    /// in the mask of the manager.
+    pub(crate) fn of_mining(state: MiningState) -> Option<Self> {
+        match state {
+            MiningState::NoTemperature => Some(Self::TemperatureUnreadable),
+            MiningState::ChainFailed => Some(Self::ChainFailed),
+            MiningState::WaitingForPool
+            | MiningState::Starting
+            | MiningState::Running
+            | MiningState::Stopped => None,
+        }
+    }
 }
 
 impl From<StopReason> for ApiStopReason {

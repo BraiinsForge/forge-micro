@@ -593,6 +593,11 @@
             "const": "temperatureUnreadable",
             "description": "Mining holds the rail off because the temperature that the\ncooling PID follows is missing.",
             "type": "string"
+          },
+          {
+            "const": "chainFailed",
+            "description": "Mining holds the rail off because a chain failed and the config\ndoes not allow a failed chain. A start ends it.",
+            "type": "string"
           }
         ]
       },
