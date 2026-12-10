@@ -417,8 +417,11 @@ to receive work.
 `miner_state{state="noTemperature"}` reads 1 while the miner holds the
 rail off because the PID temperature is missing. See "The missing
 temperature stop" in `docs/MINING.md`.
-OTA waits for the `Stopped` state or the `NoTemperature` state of the
-miner, independent of this metric.
+`miner_state{state="chainFailed"}` reads 1 while the miner holds the
+rail off because a chain failed. See "The failed chain stop" in
+`docs/MINING.md`.
+OTA waits for the `Stopped` state, the `NoTemperature` state or the
+`ChainFailed` state of the miner, independent of this metric.
 
 ## Board temperature
 

@@ -179,6 +179,11 @@ section.
 `{"Fixed":{"frequency_khz":525000,"voltage_mv":1400}}`. A power target
 is `{"Power":{"input_power_mw":44000,"efficiency_mj_per_th":40000}}`.
 
+`miner.allow_failed_chains` is a boolean, and a `miner` object must
+hold it. If it is `true`, the machine mines without a chain that the
+bring-up did not find present. If it is `false`, one failed chain
+stops the machine. See "The failed chain stop" in `docs/MINING.md`.
+
 `cooling.target` is one object:
 
 ```json

@@ -464,6 +464,8 @@ tuning-policy envelope, not a chip limit.
 
 The miner owns hardware initialization and applies each plan.
 It parks absent or faulted chains and supplies readings only for present chains.
+An absent or faulted chain stops the machine, unless `miner.allow_failed_chains` is on: `docs/MINING.md`, "The failed chain stop".
+The rest of this paragraph is for a machine that mines with that field on.
 Before a policy reads a power target, the miner scales the target to the chains that are present.
 A machine with 2 of 3 chains thus plans for two thirds of the configured input power.
 `GET /api/info` serves the scaled target as `power_target_mw`.

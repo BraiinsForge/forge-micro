@@ -170,8 +170,9 @@ holds it.
   at once.
 - **`StopReasons` records intent; `MiningState` records lifecycle status.**
   The manager publishes the stop mask before the miner completes a stop.
-  OTA sends `OtaBegin` to the manager and then waits for `Stopped` or
-  `NoTemperature` through `ubos_mining::Handle::wait_stopped`.
+  OTA sends `OtaBegin` to the manager and then waits for `Stopped`,
+  `NoTemperature` or `ChainFailed` through
+  `ubos_mining::Handle::wait_stopped`.
   The OTA engine separately parks all serial workers before flash writes.
 - **Hardware settings stay with their owners.** Chain statistics expose
   each serial actor's confirmed frequency. The PSU exposes the shared

@@ -165,6 +165,55 @@ The manager holds no stop reason for this stop. The API reports it as
 bare `POST /api/system/start` during the stop is refused with 409, as
 during the overheat stop.
 
+### The failed chain stop
+
+A chain of the machine fails when the bring-up does not find it
+present. An empty connector is a failed chain too, because it answers
+with zero chips as a dead hashboard does.
+
+`ubos-mining` then cuts the rail, stops, and reports
+`MiningState::ChainFailed`. It records the event `chain_failed` for
+each failed chain. The `ChainFailure` in the snapshot of the chain
+holds the cause.
+
+The rustdoc of `ubos-mining` holds the rules, in `ubos/ubos-mining/src/`:
+
+| Rule | Item | File |
+|------|------|------|
+| Which chain is a failed chain | `chain::Handle::has_failed` | `chain/handle.rs` |
+| What the miner does after a bring-up | `BringUp` | `miner/states.rs` |
+| What the miner does when the config changes during a run | `Step` | `miner/states.rs` |
+| What ends the stop | `Stopped::while_chain_failed` | `miner/states.rs` |
+
+The stop does not end by itself. A start from the manager ends it,
+and the miner then starts a new bring-up. The manager sends that start
+for `POST /api/system/start` from the operator. It also sends one when
+its last stop reason clears, for example after a firmware update that
+did not complete. The manager holds no stop reason for this stop. The
+API reports it as `chainFailed`, behind `dangerousTemperature` and in
+front of `UserRequest`. Each other reason of the manager is reported in
+front of it, because a start does not end that reason.
+
+The stop reads only the result of the bring-up. A serial line that
+reports its end gets no stop of its own, and that is a decision. The
+serial port of a board has no end: a hashboard that fails during a run
+becomes silent, and the firmware cannot tell a lost line from a dead
+hashboard. A stop for the end of a line would thus run on no board.
+The task of the chain still records `ChainFailure::LineLost` in the
+snapshot of the chain, and the miner does not read it.
+
+A bring-up that finds no chain is a different case. It keeps the
+budget of `BRING_UP_CYCLES` and then parks the machine, so a machine
+with one chain behaves the same with the stop and without it.
+
+The config field `miner.allow_failed_chains` turns the stop off for a
+chain that the bring-up did not find present. The machine then mines
+with the chains that are present. The field is off in a new config and
+in a stored config that converts up. The miner reads the field after
+each bring-up and at each step of the tuner. It does not read the
+field while it is stopped, so a stop that already holds the machine
+still needs a start.
+
 The mining command channel carries `Message::Stop` and `Message::Start`.
 The active miner ignores redundant Start messages.
 After Stop, the miner waits for Start or `Handle::shutdown`, and for the
@@ -196,6 +245,7 @@ The files are in `ubos/ubos-mining/src/`:
 | The transitions that cut the rail | `MinerState::powers_rail` and `MinerState::cuts_rail_on_entry` | `miner/machine.rs` |
 | The lifecycle status that the API reads | `MinerState::mining_state` | `miner/machine.rs` |
 | What ends a stop | `Stopped` | `miner/states.rs` |
+| The stop for a failed chain | `BringUp` and `Step` | `miner/states.rs` |
 | The budget of failed plans | `PLAN_FAILURE_BUDGET` | `miner/states.rs` |
 | The budget of bring-up cycles that find no chain | `BRING_UP_CYCLES` | `miner.rs` |
 | The loss of the pool | `PoolWatch` | `miner/pool.rs` |
@@ -253,7 +303,8 @@ The rustdoc of `ubos-mining` holds the rules, in `ubos/ubos-mining/src/`:
 | The wait between two attempts | `RETRY_SETTLE` | `chain/handle.rs` |
 
 Only a bring-up where no chain becomes present cuts the rail and starts
-another cycle. One absent or faulted chain does not stop the others.
+another cycle. One absent or faulted chain stops the machine, unless
+the config allows a failed chain. See "The failed chain stop".
 
 The temperature read is part of the budget because the first die of a
 chain is what starts that chain in the thermal task, which reads no
@@ -274,11 +325,13 @@ missing temperature stop".
 
 ### Tolerance ends at bring-up
 
-That tolerance is a property of enumeration and of nothing after it. A
+The config field `miner.allow_failed_chains` lets the machine mine
+without a chain that the bring-up did not find present. That tolerance
+is a property of enumeration and of nothing after it. A
 chain is written as `Present`, `Absent` or `Faulted` only by the
 bring-up loop and by the rail cut, so once the machine is mining there
 is no path that moves a chain out of the ramp. Two runtime faults
-therefore take the whole machine down:
+therefore take the whole machine down, with the field on or off:
 
 - **A chain that reported a die and goes silent.** The thermal task
   takes no dies while such a chain is silent for its budget. The chip
