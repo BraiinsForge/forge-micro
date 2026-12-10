@@ -121,6 +121,21 @@ fn temperature_settles_at_the_target() {
 }
 
 #[test]
+fn first_warm_up_stays_under_the_limit_at_each_power_and_in_each_air() {
+    test_util::first_warm_up_stays_under_the_limit_at_each_power_and_in_each_air(BENCH);
+}
+
+#[test]
+fn warm_up_after_a_rail_cut_does_not_pass_the_limit() {
+    test_util::warm_up_after_a_rail_cut_does_not_pass_the_limit(BENCH);
+}
+
+#[test]
+fn switch_to_the_balance_under_load_stays_under_the_limit() {
+    test_util::switch_to_the_balance_under_load_stays_under_the_limit(BENCH);
+}
+
+#[test]
 fn settled_fan_does_not_swing() {
     test_util::settled_fan_does_not_swing(BENCH);
 }

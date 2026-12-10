@@ -78,6 +78,12 @@ pub struct Machine {
 }
 
 impl Machine {
+    /// The temperature of the board that the fan at full duty holds at
+    /// `power`, in degrees Celsius.
+    fn coldest_at(self, power: f64) -> f64 {
+        self.ambient + power / self.link_conductance + power / self.full_conductance
+    }
+
     /// The conductance from the heatsink to the air at `duty`, in watts
     /// for each degree.
     fn air_conductance(self, duty: FanPwm) -> f64 {
@@ -256,6 +262,16 @@ impl Run {
             })
             .collect()
     }
+
+    /// Stand for `seconds` with the rail cut, as the states of the fan
+    /// hold it: the fan runs at the floor, and the balance gets no sample.
+    fn rest(&mut self, seconds: usize) {
+        self.duty = FanPwm::from_percent(self.case.floor);
+        for _ in 0..seconds {
+            self.heat(0.0);
+        }
+        self.balance.forget_input();
+    }
 }
 
 fn hottest(seconds: &[Second]) -> f64 {
@@ -333,6 +349,56 @@ pub fn temperature_settles_at_the_target(case: Case, warm_up: usize) {
     let mut run = case.cold();
     case.run(&mut run, warm_up, 1.0);
     assert_settled(&case.run(&mut run, 300, 1.0), case.target(), SETTLED_C);
+}
+
+pub fn first_warm_up_stays_under_the_limit_at_each_power_and_in_each_air(case: Case) {
+    for ambient in [5.0, case.machine.ambient, 40.0] {
+        for factor in [0.6, 1.0, 1.25] {
+            let case = case.in_air(ambient);
+            let rise = case.run(&mut case.cold(), 1200, factor);
+            if case.machine.coldest_at(case.power * factor) > case.target() {
+                // No duty holds the target, so the law gives all.
+                assert_eq!(rise[rise.len() - 1].duty, FanPwm::FULL);
+                continue;
+            }
+            assert!(
+                hottest(&rise) < case.target() + case.overshoot,
+                "{} W in air of {ambient} C rose to {}",
+                case.power * factor,
+                hottest(&rise),
+            );
+        }
+    }
+}
+
+pub fn warm_up_after_a_rail_cut_does_not_pass_the_limit(case: Case) {
+    let mut run = case.cold();
+    case.run(&mut run, 1200, 1.0);
+    run.rest(240);
+    let rise = case.run(&mut run, 900, 1.0);
+    assert!(
+        hottest(&rise) < case.target() + case.overshoot,
+        "{} W rose to {} after the cut",
+        case.power,
+        hottest(&rise),
+    );
+    assert_settled(&rise[600..], case.target(), SETTLED_C);
+}
+
+pub fn switch_to_the_balance_under_load_stays_under_the_limit(case: Case) {
+    let mut run = case.cold();
+    case.run(&mut run, 1500, 1.0);
+    // The fan keeps the duty of the law before, and the balance of a
+    // new mode starts with no scale.
+    run.balance = HeatBalance::from_config(&case.config());
+    let switched = case.run(&mut run, 900, 1.0);
+    assert!(
+        hottest(&switched) < case.target() + case.overshoot,
+        "{} W rose to {} after the switch",
+        case.power,
+        hottest(&switched),
+    );
+    assert_settled(&switched[600..], case.target(), SETTLED_C);
 }
 
 pub fn settled_fan_does_not_swing(case: Case) {
