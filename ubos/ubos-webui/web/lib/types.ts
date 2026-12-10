@@ -94,12 +94,14 @@ export interface Temperature {
 export type StopReason =
   | 'dangerousTemperature'
   | 'temperatureUnreadable'
+  | 'chainFailed'
   | 'otaUpdate'
   | 'userRequest';
 
 export const STOP_LABEL: Record<StopReason, string> = {
   dangerousTemperature: 'Stopped - Overheating',
   temperatureUnreadable: 'Stopped - No temperature reading',
+  chainFailed: 'Stopped - Chain failed',
   otaUpdate: 'Stopped - Updating',
   userRequest: 'Stopped - User',
 };
@@ -113,7 +115,8 @@ export type MiningState =
   | 'starting'
   | 'running'
   | 'stopped'
-  | 'noTemperature';
+  | 'noTemperature'
+  | 'chainFailed';
 
 export const MINING_STATE_LABEL: Record<MiningState, string> = {
   waitingForPool: 'Waiting for pool',
@@ -121,18 +124,20 @@ export const MINING_STATE_LABEL: Record<MiningState, string> = {
   running: 'Running',
   stopped: 'Stopped',
   noTemperature: 'Stopped - No temperature reading',
+  chainFailed: 'Stopped - Chain failed',
 };
 
 // The status class each state renders with. Waiting for a pool and
 // bring-up are warnings rather than stops: the board is up and the
-// chips are not hashing yet. A stop for a missing temperature is a
-// warning too, because the operator did not ask for it.
+// chips are not hashing yet. A stop for a missing temperature or for a
+// failed chain is a warning too, because the operator did not ask for it.
 export const MINING_STATE_CLASS: Record<MiningState, string> = {
   waitingForPool: 'warn',
   starting: 'warn',
   running: 'running',
   stopped: 'stopped',
   noTemperature: 'warn',
+  chainFailed: 'warn',
 };
 
 // A pool's stratum protocol, a single-key tagged union in the JSON. The

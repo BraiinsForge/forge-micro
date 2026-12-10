@@ -19,7 +19,7 @@ let tick = 0;
 let authed = true;
 
 // The stop states `info()` cycles through, `null` (running) included.
-const STOP_CYCLE: Array<StopReason | null> = [null, 'dangerousTemperature', 'temperatureUnreadable'];
+const STOP_CYCLE: Array<StopReason | null> = [null, 'dangerousTemperature', 'temperatureUnreadable', 'chainFailed'];
 
 // A plausible /api/info body with light jitter so the chart animates.
 function info() {
@@ -64,10 +64,11 @@ function info() {
 }
 
 // The lifecycle state the board reports beside `stopReason`. Only the
-// missing temperature stop has a state of its own.
+// stops that mining holds by itself have a state of their own.
 function miningStateOf(stopReason: StopReason | null): MiningState {
   if (stopReason === null) return 'running';
-  return stopReason === 'temperatureUnreadable' ? 'noTemperature' : 'stopped';
+  if (stopReason === 'temperatureUnreadable') return 'noTemperature';
+  return stopReason === 'chainFailed' ? 'chainFailed' : 'stopped';
 }
 
 // Cycles the stop so the thermal clear control and the
