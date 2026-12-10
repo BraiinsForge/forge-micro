@@ -246,6 +246,7 @@ whichever slot runs it, so a query reads the same on every board.
 | `pool_shares{pool,type="rejected"}` | work of the submits the pool rejected |
 | `pool_difficulty{pool}` | difficulty of the target the pool sent |
 | `pool_reconnects{pool}` | connection attempts after the first |
+| `pool_stale_solutions{pool}` | solutions dropped as stale before a submit |
 
 The first series is the one the scheduler feeds back, so it is the
 split the board delivered. The others are the pool's view of the

@@ -569,11 +569,11 @@ A board runs one stratum session for each configured pool slot. Every
 series here carries the slot in a label, `pool="0"`, `pool="1"`, and
 more.
 
-The session of a slot pushes six series. It pushes them at each
+The session of a slot pushes seven series. It pushes them at each
 reconnect attempt, after each pool message that moved a counter, and
 every 2 s while the slot has a pool, through connect and backoff too.
 A slot that has never had a pool in the config has no session, so it
-has none of these six series. A slot whose pool is removed keeps
+has none of these seven series. A slot whose pool is removed keeps
 pushing its last counts every 2 s, and its difficulty as `0`.
 
 - `pool_submits{pool=...,type="accepted"}` — submits that the pool
@@ -594,6 +594,9 @@ pushing its last counts every 2 s, and its difficulty as `0`.
   until the first target, and again from the end of each session until
   the first target of the next session.
 - `pool_reconnects{pool=...}` — reconnect attempts.
+- `pool_stale_solutions{pool=...}` — solutions that the session dropped
+  as stale and did not submit. A drop reaches the series at the next
+  push, 2 s at the latest.
 
 The actor of each chain pushes one more series, and no stratum session
 writes it:

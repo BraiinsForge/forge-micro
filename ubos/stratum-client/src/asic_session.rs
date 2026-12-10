@@ -178,6 +178,9 @@ impl<const N: usize, const CHAINS: usize> PoolHandle<'_, N, CHAINS> {
         metric!("pool_reconnects", Count(u64::from(snapshot.reconnects)))
             .label(POOL_LABEL, self.slot)
             .try_push();
+        metric!("pool_stale_solutions", Count(snapshot.solutions_stale))
+            .label(POOL_LABEL, self.slot)
+            .try_push();
         Some(snapshot)
     }
 
