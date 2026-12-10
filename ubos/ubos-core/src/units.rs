@@ -299,6 +299,12 @@ impl Power {
         Self(self.0.saturating_sub(other.0))
     }
 
+    /// The gap between `self` and `other`, whichever is larger.
+    #[must_use]
+    pub const fn abs_diff(self, other: Self) -> Self {
+        Self(self.0.abs_diff(other.0))
+    }
+
     /// Convert to watts as `f64`, for a caller that computes in watts
     /// rather than in integer milliwatts.
     #[must_use]

@@ -370,3 +370,15 @@ fn a_power_scales_by_a_ratio_and_stops_at_its_bounds() {
     assert_eq!(Power::from_mw(1_000) * f64::NAN, Power::ZERO);
     assert_eq!(Power::from_mw(u32::MAX) * 2.0, Power::from_mw(u32::MAX));
 }
+
+#[test]
+fn the_gap_of_two_powers_has_no_sign() {
+    assert_eq!(
+        Power::from_mw(7).abs_diff(Power::from_mw(3)),
+        Power::from_mw(4)
+    );
+    assert_eq!(
+        Power::from_mw(3).abs_diff(Power::from_mw(7)),
+        Power::from_mw(4)
+    );
+}
