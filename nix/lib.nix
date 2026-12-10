@@ -21,16 +21,11 @@
 # `CC_<target>` env-var name cc-rs expects, the ARM cross-CC attrset
 # every ARM crane derivation carries, the xtensa cross-build env of the
 # esp devshell and of the Xtensa unit plans, the dashboard dist path every
-# derivation compiling ubos-webui sets, and the build id the images set,
-# because the sandbox has no .git for the build script to read, with the
-# OTA version and the file stem that go with it. The
-# gates and the dev shells leave the build id unset: a gate stamped with
-# the commit would rebuild on every commit, and a dev build stamps
-# itself from its checkout. Defined once here so the copies in checks.nix
-# and the image modules cannot drift apart.
+# derivation compiling ubos-webui sets, and the builder of the output
+# rows of an image. Defined once here so the copies in checks.nix and
+# the image modules cannot drift apart.
 {
   pkgs,
-  buildIdEnv,
   webuiDist,
   espToolchain,
   xtensaEspToolchain,
@@ -84,26 +79,52 @@ rec {
     "${ccVar target}" = "${pkgs.gcc-arm-embedded}/bin/arm-none-eabi-gcc";
   };
 
-  inherit buildIdEnv;
-  buildId =
-    buildIdEnv.UBOS_BUILD_COMMIT
-    + (if buildIdEnv.UBOS_BUILD_DIRTY == "" then "" else "-dirty")
-    + "-"
-    + buildIdEnv.UBOS_BUILD_STAMP;
-
-  # The OTA version an image reports. A pure build gives 1, because the
-  # sandbox strips the caller's environment; pass --impure to propagate
-  # UBOS_FW_VERSION.
-  fwVersion =
+  # One output row of nix/images.nix: the file of the extension `ext`
+  # that the shell lines `cut` make from the ELF "$elf" at "$file". The
+  # package cuts it from the unstamped ELF and runs `guard` on it, and
+  # the copy app cuts it again from a copy that holds the version,
+  # because a nix build cannot read the tags that make the version.
+  mkRow =
+    {
+      name,
+      ext,
+      # The label the copy app prints.
+      what,
+      # The path of the unstamped ELF.
+      elf,
+      cut,
+      runtimeInputs ? [ ],
+      # The shell lines that check the file at the shell word `file`.
+      guard ? _file: "",
+    }:
     let
-      v = builtins.getEnv "UBOS_FW_VERSION";
+      pack = pkgs.writeShellApplication {
+        name = "${name}-${ext}-pack";
+        inherit runtimeInputs;
+        text = ''
+          elf="$1"
+          file="$2"
+        ''
+        + cut;
+      };
+      file = ''"$out/${name}.${ext}"'';
     in
-    if v == "" then "1" else v;
-
-  # The name of a shipped file without its extension: the board, the OTA
-  # version, and the build id the image reports, so a file and the board
-  # running it show the same id.
-  stem = name: "${name}-v${fwVersion}-${buildId}";
+    {
+      inherit
+        name
+        ext
+        what
+        elf
+        ;
+      pack = pkgs.lib.getExe pack;
+      drv = pkgs.runCommand "${name}-${ext}" { } (
+        ''
+          mkdir -p "$out"
+          ${pkgs.lib.getExe pack} ${elf} ${file}
+        ''
+        + guard file
+      );
+    };
 
   # Points ubos-webui's build.rs at the hermetic Rsbuild output so the
   # crate check never runs `npm` in the offline sandbox. build.rs reads

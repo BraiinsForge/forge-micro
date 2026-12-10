@@ -82,7 +82,7 @@ let
   # config; see nix/fee.nix.
   fee = import ./fee.nix;
   feeEnv = name: fee.envFor (firmwareDir + "/${name}");
-  inherit (helpers) buildIdEnv fwVersion stem;
+  inherit (helpers) mkRow;
 
   # The release build of one board, with the ELF at `bin/<name>`.
   # Cargo plans from the flake root, so the per-crate .cargo/config.toml
@@ -103,48 +103,54 @@ let
     units.boardPlan {
       inherit name target workspaceEnv;
       fee = feeEnv name;
-      env = buildIdEnv // {
-        UBOS_FW_VERSION = fwVersion;
-      };
     };
 
-  # Production ARM firmware image: the board's release ELF objcopied into
-  # $out, with the build-<name> guards run on the artifact that ships.
-  # The guard proves the worker stayed out.
-  mkArmImage =
-    {
-      name,
-      plan,
-    }:
-    pkgs.runCommand "${name}-image" { nativeBuildInputs = [ pkgs.gcc-arm-embedded ]; } (
-      ''
-        mkdir -p "$out"
-        arm-none-eabi-objcopy -O binary ${plan}/bin/${name} "$out/${stem name}.bin"
-      ''
-      + guards.imageGuard {
-        inherit name;
-        bin = ''"$out/${stem name}.bin"'';
-        maxBytes = guards.slotMaxBytes;
-      }
-    );
-
-  # The ELF the image is cut from, under the stem of the image. The
-  # `defmt` log of a board decodes only against the ELF of its own build.
+  # The ELF of a board, kept beside its image because the `defmt` log of
+  # a board decodes only against the ELF of its own build.
   mkElf =
     {
       name,
-      plan,
+      elf,
     }:
-    pkgs.runCommand "${name}-elf" { } (
-      ''
-        mkdir -p "$out"
-        cp ${plan}/bin/${name} "$out/${stem name}.elf"
-      ''
-      + guards.imageGuard {
-        inherit name;
-        bin = ''"$out/${stem name}.elf"'';
-      }
-    );
+    mkRow {
+      inherit name elf;
+      ext = "elf";
+      what = "ELF";
+      cut = ''
+        install -m644 "$elf" "$file"
+      '';
+      guard =
+        file:
+        guards.imageGuard {
+          inherit name;
+          bin = file;
+        };
+    };
+
+  # Production ARM firmware image: the ELF of the board objcopied, with
+  # the build-<name> guards run on the artifact that ships. The guard
+  # proves the worker stayed out.
+  mkArmImage =
+    {
+      name,
+      elf,
+    }:
+    mkRow {
+      inherit name elf;
+      ext = "bin";
+      what = "image";
+      runtimeInputs = [ pkgs.gcc-arm-embedded ];
+      cut = ''
+        arm-none-eabi-objcopy -O binary "$elf" "$file"
+      '';
+      guard =
+        file:
+        guards.imageGuard {
+          inherit name;
+          bin = file;
+          maxBytes = guards.slotMaxBytes;
+        };
+    };
 
   # Bootloader ELF builder. The bootloader occupies flash offset
   # 0x10000000 and carries the image-def the bootrom validates. The
@@ -161,29 +167,38 @@ let
       cp ${bootloaders.units.boardPlan { inherit name target; }}/bin/${name} "$out/boot.elf"
     '';
 
-  # Build a combined BOOTSEL UF2 image from a raw app binary and a
-  # bootloader ELF. The bootloader covers offset 0x10000000, the
-  # offset-0 region the bootrom validates; the app binary is placed at
-  # 0x10021000, the ACTIVE partition. picotool combines the two
-  # single-region UF2 files into one transfer that spans both flash
-  # regions, because the bootrom reboots once a transfer is complete
-  # and would never write a second one.
+  # A combined BOOTSEL UF2 image of the ELF of a board and a bootloader
+  # ELF. The bootloader covers offset 0x10000000, the offset-0 region
+  # the bootrom validates; the app binary is placed at 0x10021000, the
+  # ACTIVE partition. picotool combines the two single-region UF2 files
+  # into one transfer that spans both flash regions, because the bootrom
+  # reboots once a transfer is complete and would never write a second
+  # one.
   mkCombinedUf2 =
     {
       name,
-      appBin,
+      elf,
       bootElf,
       family,
     }:
-    pkgs.runCommand "${name}-uf2" { nativeBuildInputs = [ pkgs.picotool ]; } ''
-      mkdir -p "$out"
-      out_uf2="$out/${stem name}.uf2"
-      picotool uf2 convert ${bootElf}/boot.elf boot.uf2
-      picotool uf2 convert ${appBin} -t bin app.uf2 -o 0x10021000 --family ${family}
-      picotool uf2 combine boot.uf2 app.uf2 "$out_uf2"
-      echo "${name} combined UF2 (bootloader + app v${fwVersion}):"
-      picotool info "$out_uf2" || true
-    '';
+    mkRow {
+      inherit name elf;
+      ext = "uf2";
+      what = "UF2";
+      runtimeInputs = [
+        pkgs.gcc-arm-embedded
+        pkgs.picotool
+      ];
+      cut = ''
+        work="$(mktemp -d)"
+        arm-none-eabi-objcopy -O binary "$elf" "$work/app.bin"
+        picotool uf2 convert ${bootElf}/boot.elf "$work/boot.uf2"
+        picotool uf2 convert "$work/app.bin" -t bin "$work/app.uf2" \
+          -o 0x10021000 --family ${family}
+        picotool uf2 combine "$work/boot.uf2" "$work/app.uf2" "$file"
+        rm -r "$work"
+      '';
+    };
 
   # The output rows of one RP board; see `outputs` in nix/images.nix. The
   # image and the ELF need the board to be a member, and the UF2 needs its
@@ -197,38 +212,20 @@ let
       workspaceEnv ? { },
     }:
     let
-      plan = mkPlan { inherit name target workspaceEnv; };
-      image = mkArmImage { inherit name plan; };
-      uf2 = mkCombinedUf2 {
-        inherit name family;
-        appBin = "${image}/${stem name}.bin";
-        bootElf = mkBootloaderElf {
-          name = bootloader;
-          inherit target;
-        };
-      };
+      elf = "${mkPlan { inherit name target workspaceEnv; }}/bin/${name}";
     in
     lib.optionalAttrs (hasCrate name) (
       {
-        "${name}-image" = {
-          drv = image;
-          inherit name;
-          ext = "bin";
-          what = "image";
-        };
-        "${name}-elf" = {
-          drv = mkElf { inherit name plan; };
-          inherit name;
-          ext = "elf";
-          what = "ELF";
-        };
+        "${name}-image" = mkArmImage { inherit name elf; };
+        "${name}-elf" = mkElf { inherit name elf; };
       }
       // lib.optionalAttrs (builtins.elem bootloader bootloaders.members) {
-        "${name}-uf2" = {
-          drv = uf2;
-          inherit name;
-          ext = "uf2";
-          what = "UF2";
+        "${name}-uf2" = mkCombinedUf2 {
+          inherit name elf family;
+          bootElf = mkBootloaderElf {
+            name = bootloader;
+            inherit target;
+          };
         };
       }
     );

@@ -18,64 +18,74 @@
 # shall be considered distinct from the grant above.
 
 # The packages of the output rows of every board, the `nix run` apps
-# that copy them into the repo's build/ directory, and the check that
-# holds the CI jobs to the rows.
+# that write them with the version of the tree into the repo's build/
+# directory, and the check that holds the CI jobs to the rows.
 #
-# Build with a version number:
-#   UBOS_FW_VERSION=42 nix build --impure .#rp2350-image
-# This produces result/rp2350-v42-<build id>.bin.
-#
-#   UBOS_FW_VERSION=42 nix build --impure .#rp2350-uf2
-# This produces result/rp2350-v42-<build id>.uf2.
-#
-#   UBOS_FW_VERSION=42 nix build --impure .#firmware-files
-# This produces every file of every board in result/, with SHA256SUMS.
-#
-# A build with no --impure has version 1; see `fwVersion` in nix/lib.nix.
+# `nix run .#rp2350-image` writes `build/ubos-rp2350-<version>.bin`, and
+# the board that runs it reports the same version. `nix run
+# .#firmware-files` writes every file of every board, with SHA256SUMS.
+# A package holds the file of the unstamped build, which reports
+# `unstamped`.
 {
   pkgs,
-  helpers,
-  # The output rows of every board, by output key: each is the
-  # derivation that holds one file, with the board name, extension and
-  # label its copy app prints.
+  # Which brand each board ships, from nix/brands.nix.
+  brands,
+  # The output rows of every board, by output key, each made by `mkRow`
+  # in nix/lib.nix.
   outputs,
 }:
 let
   inherit (pkgs) lib;
-  inherit (helpers) fwVersion;
+
+  treeVersion = pkgs.callPackage ../pkgs/tree-version { };
+  stampId = pkgs.callPackage ../pkgs/stamp-id { };
+
+  # The shell lines that set the directory "$dest" in build/, the
+  # version "$version" of the tree, and a directory "$work" that is
+  # removed at the exit. They run in the checkout, outside nix, because
+  # only there git has the tags that make the version.
+  prologue = ''
+    set -euo pipefail
+    root="$(${pkgs.git}/bin/git rev-parse --show-toplevel)"
+    dest="$root/build"
+    mkdir -p "$dest"
+    version="$(${lib.getExe treeVersion})"
+    work="$(mktemp -d)"
+    trap 'rm -rf "$work"' EXIT
+  '';
+
+  # The shell lines that write the file of `row` to "$file" in "$dest",
+  # cut from a copy of its ELF that holds "$version". The cut tools print
+  # to stderr, so the last line on stdout stays the path of the file.
+  writeRow = row: ''
+    elf="$work/${row.name}-${row.ext}.elf"
+    install -m644 ${row.elf} "$elf"
+    ${lib.getExe stampId} "$elf" "$version"
+    file="$dest/${baseNameOf (brands.dirFor row.name)}-${row.name}-$version.${row.ext}"
+    ${row.pack} "$elf" "$file" >&2
+  '';
 
   # The name `sha256sum -c` is given in the directory of the files.
   sumsFile = "SHA256SUMS";
 
-  # Copy the one file of an output row into the repo's build/ directory
+  # Write the one file of an output row into the repo's build/ directory
   # and print the absolute path of the written file as the last stdout
   # line, so the artifact survives `nix run` without dangling
   # /nix/store symlinks.
-  mkCopyApp =
-    {
-      name,
-      drv,
-      ext,
-      what,
-    }:
-    {
-      type = "app";
-      program = toString (
-        pkgs.writeShellScript "${name}-${ext}-to-build" ''
-          set -euo pipefail
-          root="$(${pkgs.git}/bin/git rev-parse --show-toplevel)"
-          dest="$root/build"
-          mkdir -p "$dest"
-          # The package $out holds exactly one <name>-v<N>-<build id>.${ext}.
-          src_file="$(echo ${drv}/*.${ext})"
-          name="$(basename "$src_file")"
-          install -m644 "$src_file" "$dest/$name"
-          echo "${name} ${what} v${fwVersion} written to:" >&2
-          echo "$dest/$name"
+  mkCopyApp = row: {
+    type = "app";
+    program = toString (
+      pkgs.writeShellScript "${row.name}-${row.ext}-to-build" (
+        prologue
+        + writeRow row
+        + ''
+          echo "${row.name} ${row.what} $version written to:" >&2
+          echo "$file"
         ''
-      );
-      meta.description = "Copy the ${name} ${what} into the repo build/ directory";
-    };
+      )
+    );
+    meta.description = "Write the ${row.name} ${row.what} into the repo build/ directory";
+  };
 
   # Every file of `outputs` in one directory, with the checksums a
   # download is checked against. The files are links, so the package
@@ -92,23 +102,32 @@ let
       sha256sum "''${files[@]}" > ${sumsFile}
     '';
 
-  # Copy every file of `firmwareFiles` into the repo's build/ directory
-  # and print that directory as the last stdout line. `install` reads
-  # through the links, so build/ holds files.
-  mkFirmwareFilesApp = firmwareFiles: {
+  # Write every file of `outputs` into the repo's build/ directory with
+  # one version, with the checksums a download is checked against, and
+  # print that directory as the last stdout line.
+  mkFirmwareFilesApp = outputs: {
     type = "app";
     program = toString (
-      pkgs.writeShellScript "firmware-files-to-build" ''
-        set -euo pipefail
-        root="$(${pkgs.git}/bin/git rev-parse --show-toplevel)"
-        dest="$root/build"
-        mkdir -p "$dest"
-        install -m644 ${firmwareFiles}/* "$dest/"
-        echo "firmware files v${fwVersion} written to:" >&2
-        echo "$dest"
-      ''
+      pkgs.writeShellScript "firmware-files-to-build" (
+        prologue
+        + ''
+          files=()
+        ''
+        + lib.concatMapStrings (
+          row:
+          writeRow row
+          + ''
+            files+=("$(basename "$file")")
+          ''
+        ) (lib.attrValues outputs)
+        + ''
+          (cd "$dest" && sha256sum "''${files[@]}" > ${sumsFile})
+          echo "firmware files $version written to:" >&2
+          echo "$dest"
+        ''
+      )
     );
-    meta.description = "Copy every firmware file and ${sumsFile} into the repo build/ directory";
+    meta.description = "Write every firmware file and ${sumsFile} into the repo build/ directory";
   };
 
   # Fail when the jobs of the CI file `jobs` are not the rows of
@@ -157,7 +176,7 @@ in
   apps =
     lib.mapAttrs (_: mkCopyApp) outputs
     // lib.optionalAttrs hasRows {
-      firmware-files = mkFirmwareFilesApp firmwareFiles;
+      firmware-files = mkFirmwareFilesApp outputs;
     };
 
   jobsCheck = mkJobsCheck outputs;

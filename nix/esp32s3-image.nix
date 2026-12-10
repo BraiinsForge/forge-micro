@@ -19,8 +19,7 @@
 
 # The production image and the ELF of the esp32s3, as the output rows
 # nix/images.nix takes. The board is planned as its checks plan it, in
-# nix/units.nix, with what an image alone carries: the build id and
-# the firmware version.
+# nix/units.nix, so the image is cut from the ELF that the checks build.
 {
   pkgs,
   units,
@@ -34,7 +33,7 @@
 }:
 let
   inherit (pkgs) lib;
-  inherit (helpers) buildIdEnv fwVersion stem;
+  inherit (helpers) mkRow;
 
   name = "esp32s3";
   fee = import ./fee.nix;
@@ -45,50 +44,40 @@ let
     inherit name;
     target = espTarget;
     fee = fee.envFor (../firmware + "/${name}");
-    env = buildIdEnv // {
-      UBOS_FW_VERSION = fwVersion;
-    };
   };
-
-  # espflash converts the linked ELF into the esp-idf app-image format
-  # the OTA endpoint writes into an ota_N slot. The size guard uses the
-  # app-slot budget, which is what the REST handler enforces on the
-  # upload for this board.
-  image = pkgs.runCommand "${name}-image" { nativeBuildInputs = [ pkgs.espflash ]; } (
-    ''
-      mkdir -p "$out"
-      # espflash reads/writes a user cache dir; keep it in the sandbox.
-      export HOME="$TMPDIR"
-      espflash save-image --chip esp32s3 --flash-size 8mb \
-        ${plan}/bin/${name} \
-        "$out/${stem name}.bin"
-    ''
-    + guards.imageGuard {
-      inherit name;
-      bin = ''"$out/${stem name}.bin"'';
-      maxBytes = guards.esp32s3SlotBytes;
-      budgetLabel = "OTA app slot";
-    }
-  );
-
-  # The ELF the image is made from, under the stem of the image; see
-  # `mkElf` in nix/rp-image.nix.
-  elf = pkgs.runCommand "${name}-elf" { } ''
-    mkdir -p "$out"
-    cp ${plan}/bin/${name} "$out/${stem name}.elf"
-  '';
+  elf = "${plan}/bin/${name}";
 in
 lib.optionalAttrs (builtins.elem name members) {
-  "${name}-image" = {
-    drv = image;
-    inherit name;
+  # espflash converts the ELF into the esp-idf app-image format the OTA
+  # endpoint writes into an ota_N slot, and its checksum covers the
+  # stamped bytes. The size guard uses the app-slot budget, which is
+  # what the REST handler enforces on the upload for this board.
+  "${name}-image" = mkRow {
+    inherit name elf;
     ext = "bin";
     what = "image";
+    runtimeInputs = [ pkgs.espflash ];
+    # espflash writes a user cache directory, and neither the sandbox
+    # nor a stamp may write in the home of the user.
+    cut = ''
+      HOME="$(mktemp -d)" espflash save-image --chip esp32s3 \
+        --flash-size 8mb "$elf" "$file"
+    '';
+    guard =
+      file:
+      guards.imageGuard {
+        inherit name;
+        bin = file;
+        maxBytes = guards.esp32s3SlotBytes;
+        budgetLabel = "OTA app slot";
+      };
   };
-  "${name}-elf" = {
-    drv = elf;
-    inherit name;
+  "${name}-elf" = mkRow {
+    inherit name elf;
     ext = "elf";
     what = "ELF";
+    cut = ''
+      install -m644 "$elf" "$file"
+    '';
   };
 }

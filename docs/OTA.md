@@ -299,10 +299,23 @@ The application crate (`firmware/hashnode`) has a single build variant.
 `ACTIVE` region. The same binary is used for both probe-rs flashing and OTA
 delivery.
 
-Version stamping: the build reads `UBOS_FW_VERSION` from the environment at
-compile time. When the variable is absent, `FIRMWARE_VERSION` defaults to `1`.
-The parse is done at compile time by a `const fn` so the value is baked into
-the binary.
+The version: the build does not hold the version of the image. The ELF
+has the symbol `UBOS_BUILD_ID` of 48 bytes, and a step after the build
+writes the version in it with `stamp-id`. `tree-version` makes the
+version from the annotated release tags of the checkout. A clean
+checkout of a release tag gets the tag, such as `2026.12`,
+`2026.12.rc.1`, `2026.12.1` or `2026.12.1.rc.1`. Any other checkout
+gets `<tag>.<yymmddHHMMSS>.<commit>[.dirty]`, with the UTC time of the
+stamp and the first 7 digits of the commit. In CI the time is the time
+that GitLab made the pipeline at, so all files of one pipeline have one
+version. A tree with no release tag gets the tag `999.99`.
+
+A nix build cannot read the tags, so the stamp runs outside nix. The
+cargo runner stamps the ELF before a flash, so the version names the
+checkout at the flash and not at the build. The `nix run` apps of
+`nix/images.nix` stamp a copy of the ELF and cut the file from it. A
+package holds the unstamped build, which reports `unstamped`. The
+`build` field of `/api/info` holds the version.
 
 Slot-size gate: the flake's RP board build derivations, `build-hashnode`
 among them, each run `arm-none-eabi-objcopy -O binary` on the release ELF and

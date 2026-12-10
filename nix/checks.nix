@@ -99,9 +99,7 @@ let
   # Host-side clippy: one row per check, one plan per row. `tests` is off
   # for crates whose tests do not build on the host feature set, or link
   # only under the features their test row names. `fee` is on unless the
-  # row says `fee.off`. No gate takes the build id: it changes with every
-  # commit, and a gate stamped with it would rebuild on every commit for
-  # an id nothing reads. Only the image modules carry it.
+  # row says `fee.off`.
   mkHostClippy =
     name: row:
     pkgs.linkFarmFromDrvs name (units.unitsOf (units.hostPlan ({ fee = fee.on; } // row)) row.crate);
