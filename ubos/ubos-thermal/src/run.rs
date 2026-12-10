@@ -16,7 +16,8 @@
 // Braiins Systems s.r.o. reserves the right to grant any party a license
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
-//! The loop of the thermal task.
+//! The thermal task and [`Thermal`], the type that holds its state. Each
+//! step of the loop is a method of it.
 
 use embassy_futures::select::{Either3, select3};
 use embassy_futures::yield_now;
@@ -43,7 +44,7 @@ mod tests;
 /// when the loop yields.
 const INPUT_BATCH: usize = 16;
 
-/// The time between two ticks of the loop of [`run`], and between two
+/// The time between two ticks of [`Thermal::run`], and between two
 /// samples of a source. The operator cannot change it, so every task that
 /// waits on a tick of thermal states its wait from this one value.
 pub const SAMPLE_INTERVAL: Duration = Duration::from_secs(1);
@@ -51,7 +52,7 @@ pub const SAMPLE_INTERVAL: Duration = Duration::from_secs(1);
 /// The state of the thermal task, and the runner that it reads its input
 /// and publishes through. The runner is borrowed mutably, so one task at
 /// a time runs.
-struct Thermal<'a> {
+pub struct Thermal<'a> {
     runner: &'a mut Runner,
     config: ConfigHandle,
     temperatures: Temperatures,
@@ -64,7 +65,8 @@ impl<'a> Thermal<'a> {
     /// The task over `runner`, which reads its limits from `config` when
     /// it runs. It reads the clock, so the first summary of the chains is
     /// due from this call and not from the start of the loop.
-    fn new(runner: &'a mut Runner, config: ConfigHandle) -> Self {
+    #[must_use]
+    pub fn new(runner: &'a mut Runner, config: ConfigHandle) -> Self {
         let watches = runner.watches();
         Self {
             runner,
@@ -145,8 +147,15 @@ impl<'a> Thermal<'a> {
         self.temperatures.end_sample();
     }
 
-    /// Run the loop of the task.
-    async fn run(&mut self) -> ! {
+    /// Run the thermal task: take each reading that a producer submits
+    /// when it arrives, and on each tick take the dies of the chains,
+    /// publish the filtered temperatures and judge the two flags. A tick
+    /// that follows a rail cut drops the dies first, see
+    /// [`Handle::forget_chains`](crate::Handle::forget_chains). It never
+    /// returns. The tick is a timer of this task at [`SAMPLE_INTERVAL`],
+    /// so a board whose sources all fall silent still publishes that it
+    /// has no reading.
+    pub async fn run(mut self) -> ! {
         let mut subscription = self.config.subscribe();
         let current = self.config.current().await;
         self.danger.set_limits(current.thermal.dangerous);
@@ -183,20 +192,7 @@ impl<'a> Thermal<'a> {
     }
 }
 
-/// Run the thermal task: take each reading that a producer submits when
-/// it arrives, and on each tick take the dies of the chains, publish the
-/// filtered temperatures and judge the two flags. A tick that follows a
-/// rail cut drops the dies first, see
-/// [`Handle::forget_chains`](crate::Handle::forget_chains). It
-/// never returns. The tick is a timer of this task at
-/// [`SAMPLE_INTERVAL`], so a board whose sources all fall silent
-/// still publishes that it has no reading.
-/// `runner` is borrowed mutably, so one task at a time runs.
-pub async fn run(runner: &mut Runner, config_handle: ConfigHandle) -> ! {
-    Thermal::new(runner, config_handle).run().await
-}
-
-/// Task shell around [`run`].
+/// Task shell around [`Thermal::run`].
 #[macro_export]
 macro_rules! thermal_task {
     () => {
@@ -205,7 +201,9 @@ macro_rules! thermal_task {
             mut runner: ubos_thermal::Runner,
             config_handle: ubos_config::Handle,
         ) -> ! {
-            ubos_thermal::run(&mut runner, config_handle).await
+            ubos_thermal::Thermal::new(&mut runner, config_handle)
+                .run()
+                .await
         }
     };
 }

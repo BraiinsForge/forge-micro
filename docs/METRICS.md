@@ -430,9 +430,9 @@ Code: `ubos/ubos-thermal/src/metrics.rs`,
 The series in this section carry a temperature. One more is the
 temperature the cooling PID follows, under "Cooling and fans".
 
-Each kind of reading has a series name of its own, and `ubos_thermal::run`
-writes the series of every reading. If the channel is full, a write
-drops that sample.
+Each kind of reading has a series name of its own, and
+`ubos_thermal::Thermal::run` writes the series of every reading. If the
+channel is full, a write drops that sample.
 
 A board gives `ubos_temperature::run` one `ReadingSource`, which is a pair
 of sources when the board has two. The task of `ubos-temperature` samples

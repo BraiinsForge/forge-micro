@@ -26,6 +26,10 @@
 //! machine while the dangerous flag is set, see "The overheat stop" in
 //! `docs/MINING.md`.
 //!
+//! [`Thermal`] holds the state of the task and borrows the [`Runner`] of
+//! the subsystem. A board makes one in its thermal task and calls
+//! [`Thermal::run`], see [`thermal_task!`].
+//!
 //! The missing flag is set while the kind that the cooling PID follows
 //! has no reading inside the window of its filter, see `missing`.
 //!
@@ -79,7 +83,7 @@ mod temps;
 pub use chain_readings::ChainReadings;
 pub use handle::{FlagSubscription, Handle, PidTemperatureSubscription, Runner};
 pub use reading::{Reading, TempSource};
-pub use run::{SAMPLE_INTERVAL, run};
+pub use run::{SAMPLE_INTERVAL, Thermal};
 pub use sample::TempSample;
 pub use stats::TempStats;
 pub use temps::PidTemperature;

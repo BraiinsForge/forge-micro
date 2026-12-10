@@ -50,8 +50,8 @@ rusty_fork_test! {
         let driver = MockDriver::get();
         driver.reset();
 
-        // `run` and `run_cooling` wait for the config that this task
-        // publishes on its first poll.
+        // `Thermal::run` and `run_cooling` wait for the config that this
+        // task publishes on its first poll.
         let mut config_task = pin!(run_config(&rig, &mut runners.config));
         drive!(config_task);
 

@@ -26,7 +26,7 @@
 //! number of times to let the resulting chain of awaits settle before the
 //! commanded PWM is asserted through the fan handle.
 //!
-//! A reading comes from the real `run` over a sensor that submits
+//! A reading comes from the real thermal task over a sensor that submits
 //! it once, and a config change from the real config task over a file store,
 //! so the loop is driven by what the firmware runs. Each test takes the
 //! handles as a board does and runs in a process of its own.
@@ -46,7 +46,7 @@ use ubos_config::{
 use ubos_core::index::HashboardIndex;
 use ubos_core::units::{FanPwm, FanRpm, Temperature};
 use ubos_metrics::metric;
-use ubos_thermal::{Handle as ThermalHandle, Runner as ThermalRunner, SAMPLE_INTERVAL, run};
+use ubos_thermal::{Handle as ThermalHandle, Runner as ThermalRunner, SAMPLE_INTERVAL};
 use ubos_thermal::{Reading as TempReading, TempSource};
 
 use crate::{FanOutput, Handle, Runner, TachReader};
@@ -182,7 +182,7 @@ pub(crate) fn settle<F: Future>(future: &mut Pin<&mut F>) {
     }
 }
 
-/// Publish `reading` through a `run` that starts now and takes one
+/// Publish `reading` through a thermal task that starts now and takes one
 /// sample, with `reading` submitted as a source does, and let one sample
 /// interval pass on the mock clock.
 ///
@@ -197,7 +197,7 @@ pub(crate) fn publish_reading(
     if let Some(reading) = reading {
         rig.thermal.submit(reading);
     }
-    let mut thermal = pin!(run(&mut thermal.runner, rig.config));
+    let mut thermal = pin!(ubos_thermal::Thermal::new(&mut thermal.runner, rig.config).run());
     settle(&mut thermal);
     driver.advance(SAMPLE_INTERVAL);
     let mut cx = Context::from_waker(Waker::noop());

@@ -55,8 +55,8 @@ static DROPPED: AtomicU32 = AtomicU32::new(0);
 static DROPPED_HOTTEST: Dropped = Dropped::new();
 
 /// The readings that every producer hands to thermal, through
-/// [`Handle::submit`], in the order they arrive. The loop of [`run`](crate::run) is
-/// the only reader.
+/// [`Handle::submit`], in the order they arrive. The loop of
+/// [`Thermal::run`](crate::Thermal::run) is the only reader.
 static INPUT: Channel<CSMutex, Reading, INPUT_DEPTH> = Channel::new();
 
 /// How many readings wait in the input channel, for a test of the loop
@@ -102,9 +102,9 @@ pub struct Handle(());
 /// it to a second.
 pub struct Runner(());
 
-/// What the loop of [`run`](crate::run) does to the statics. These are
-/// methods of the runner because its holder is the one reader of the
-/// input and the one writer of the watches.
+/// What the loop of [`Thermal::run`](crate::Thermal::run) does to the
+/// statics. These are methods of the runner because its holder is the
+/// one reader of the input and the one writer of the watches.
 #[allow(clippy::unused_self)]
 impl Runner {
     /// The watches that the loop publishes into.

@@ -311,7 +311,9 @@ async fn thermal_task(
     mut thermal_runner: ubos_thermal::Runner,
     config_handle: ubos_config::Handle,
 ) -> ! {
-    ubos_thermal::run(&mut thermal_runner, config_handle).await
+    ubos_thermal::Thermal::new(&mut thermal_runner, config_handle)
+        .run()
+        .await
 }
 
 #[embassy_executor::task]

@@ -17,12 +17,12 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! Integration tests for [`super::run`], driven against
+//! Integration tests for [`Thermal::run`], driven against
 //! `embassy_time::MockDriver` the same way `ubos-cooling`'s `run_cooling`
 //! tests drive that loop.
 //!
-//! `run` never returns, so it is polled manually rather than run
-//! under an executor: each phase moves the mock clock by one tick, then
+//! [`Thermal::run`] never returns, so it is polled manually rather than
+//! run under an executor: each phase moves the mock clock by one tick, then
 //! polls the task until it parks, so the chain of awaits one tick
 //! triggers has settled before the published values are asserted.
 
@@ -43,7 +43,7 @@ use ubos_config::{
 use ubos_core::index::{ChipAddress, HashboardIndex};
 use ubos_core::units::{Frequency, Temperature, Voltage};
 
-use super::{Reading, SAMPLE_INTERVAL, TempSource, run};
+use super::{Reading, SAMPLE_INTERVAL, TempSource, Thermal};
 use crate::danger::DANGER_READINGS;
 use crate::handle::{INPUT_DEPTH, input_len};
 use crate::test_support::{DEFAULTS, clock, default_config};
@@ -94,8 +94,8 @@ static INFO: MiningInfo = ubos_config::mining_info(
 static THERMAL_INFO: ThermalInfo = ubos_config::thermal_info(true, true);
 
 /// The real config task over an empty store, which publishes the defaults
-/// on its first poll. `run` waits for that publish before it reads
-/// its config.
+/// on its first poll. `Thermal::run` waits for that publish before it
+/// reads its config.
 fn run_config<'a>(
     store: &StoreDir,
     runner: &'a mut ConfigRunner,
@@ -189,7 +189,7 @@ rusty_fork_test! {
         let store = StoreDir::new();
         let mut config_task = pin!(run_config(&store, &mut config_runner));
         settle(&mut config_task);
-        let mut thermal = pin!(run(&mut thermal_runner, config));
+        let mut thermal = pin!(Thermal::new(&mut thermal_runner, config).run());
         prime(&mut thermal);
         for _ in 0..32 {
             thermal_handle.submit(ambient_reading(25));
@@ -210,7 +210,7 @@ rusty_fork_test! {
         let store = StoreDir::new();
         let mut config_task = pin!(run_config(&store, &mut config_runner));
         settle(&mut config_task);
-        let mut thermal = pin!(run(&mut thermal_runner, config));
+        let mut thermal = pin!(Thermal::new(&mut thermal_runner, config).run());
         prime(&mut thermal);
         thermal_handle.submit(chip_reading(70));
         tick(&mut thermal);
@@ -235,7 +235,7 @@ rusty_fork_test! {
         let store = StoreDir::new();
         let mut config_task = pin!(run_config(&store, &mut config_runner));
         settle(&mut config_task);
-        let mut thermal = pin!(run(&mut thermal_runner, config));
+        let mut thermal = pin!(Thermal::new(&mut thermal_runner, config).run());
         prime(&mut thermal);
         assert_eq!(thermal_handle.ambient(), None);
         thermal_handle.submit(ambient_reading(25));
@@ -252,7 +252,7 @@ rusty_fork_test! {
         let store = StoreDir::new();
         let mut config_task = pin!(run_config(&store, &mut config_runner));
         settle(&mut config_task);
-        let mut thermal = pin!(run(&mut thermal_runner, config));
+        let mut thermal = pin!(Thermal::new(&mut thermal_runner, config).run());
         prime(&mut thermal);
         let hashboard = || {
             let sample = thermal_handle.filtered()?;
@@ -279,7 +279,7 @@ rusty_fork_test! {
         let store = StoreDir::new();
         let mut config_task = pin!(run_config(&store, &mut config_runner));
         settle(&mut config_task);
-        let mut thermal = pin!(run(&mut thermal_runner, config));
+        let mut thermal = pin!(Thermal::new(&mut thermal_runner, config).run());
         prime(&mut thermal);
         thermal_handle.submit(hashboard_reading(70));
         tick(&mut thermal);
@@ -305,7 +305,7 @@ rusty_fork_test! {
         let store = StoreDir::new();
         let mut config_task = pin!(run_config(&store, &mut config_runner));
         settle(&mut config_task);
-        let mut thermal = pin!(run(&mut thermal_runner, config));
+        let mut thermal = pin!(Thermal::new(&mut thermal_runner, config).run());
         prime(&mut thermal);
         // A producer submits more readings than the channel holds and
         // never waits: the ones past the depth are dropped.
@@ -330,7 +330,7 @@ rusty_fork_test! {
         let store = StoreDir::new();
         let mut config_task = pin!(run_config(&store, &mut config_runner));
         settle(&mut config_task);
-        let mut thermal = pin!(run(&mut thermal_runner, config));
+        let mut thermal = pin!(Thermal::new(&mut thermal_runner, config).run());
         prime(&mut thermal);
         let waiting = 2 * super::INPUT_BATCH + 8;
         for _ in 0..waiting {
@@ -351,7 +351,7 @@ rusty_fork_test! {
         let store = StoreDir::new();
         let mut config_task = pin!(run_config(&store, &mut config_runner));
         settle(&mut config_task);
-        let mut thermal = pin!(run(&mut thermal_runner, config));
+        let mut thermal = pin!(Thermal::new(&mut thermal_runner, config).run());
         prime(&mut thermal);
         for _ in 0..5 {
             thermal_handle.submit(chip_reading(70));
@@ -374,7 +374,7 @@ rusty_fork_test! {
         let store = StoreDir::new();
         let mut config_task = pin!(run_config(&store, &mut config_runner));
         settle(&mut config_task);
-        let mut thermal = pin!(run(&mut thermal_runner, config));
+        let mut thermal = pin!(Thermal::new(&mut thermal_runner, config).run());
         let mut pid = thermal_handle.subscribe_pid_temperature();
         prime(&mut thermal);
         // The default config judges no chip, so the test gives it a limit.
@@ -426,7 +426,7 @@ rusty_fork_test! {
         let store = StoreDir::new();
         let mut config_task = pin!(run_config(&store, &mut config_runner));
         settle(&mut config_task);
-        let mut thermal = pin!(run(&mut thermal_runner, config));
+        let mut thermal = pin!(Thermal::new(&mut thermal_runner, config).run());
         prime(&mut thermal);
         assert!(!thermal_handle.is_dangerous(), "the flag starts clear");
         submit_dangerous(thermal_handle, hashboard_reading(200));
@@ -458,7 +458,7 @@ rusty_fork_test! {
         let store = StoreDir::new();
         let mut config_task = pin!(run_config(&store, &mut config_runner));
         settle(&mut config_task);
-        let mut thermal = pin!(run(&mut thermal_runner, config));
+        let mut thermal = pin!(Thermal::new(&mut thermal_runner, config).run());
         prime(&mut thermal);
         submit_dangerous(thermal_handle, hashboard_reading(200));
         tick(&mut thermal);
@@ -479,7 +479,7 @@ rusty_fork_test! {
         let store = StoreDir::new();
         let mut config_task = pin!(run_config(&store, &mut config_runner));
         settle(&mut config_task);
-        let mut thermal = pin!(run(&mut thermal_runner, config));
+        let mut thermal = pin!(Thermal::new(&mut thermal_runner, config).run());
         prime(&mut thermal);
         let limit = Temperature::from_celsius(90);
         let mut judged = default_config();
@@ -509,7 +509,7 @@ rusty_fork_test! {
         let store = StoreDir::new();
         let mut config_task = pin!(run_config(&store, &mut config_runner));
         settle(&mut config_task);
-        let mut thermal = pin!(run(&mut thermal_runner, config));
+        let mut thermal = pin!(Thermal::new(&mut thermal_runner, config).run());
         prime(&mut thermal);
         thermal_handle.submit(die_reading(HashboardIndex(0), 0, 68));
         thermal_handle.submit(die_reading(HashboardIndex(0), 1, 61));
@@ -540,7 +540,7 @@ rusty_fork_test! {
         let store = StoreDir::new();
         let mut config_task = pin!(run_config(&store, &mut config_runner));
         settle(&mut config_task);
-        let mut thermal = pin!(run(&mut thermal_runner, config));
+        let mut thermal = pin!(Thermal::new(&mut thermal_runner, config).run());
         prime(&mut thermal);
         thermal_handle.submit(chip_reading(70));
         tick(&mut thermal);
@@ -568,7 +568,7 @@ rusty_fork_test! {
         let store = StoreDir::new();
         let mut config_task = pin!(run_config(&store, &mut config_runner));
         settle(&mut config_task);
-        let mut thermal = pin!(run(&mut thermal_runner, config));
+        let mut thermal = pin!(Thermal::new(&mut thermal_runner, config).run());
         prime(&mut thermal);
         // The tick is due before the die arrives, so the loop takes the
         // tick first.
@@ -592,7 +592,7 @@ rusty_fork_test! {
         let store = StoreDir::new();
         let mut config_task = pin!(run_config(&store, &mut config_runner));
         settle(&mut config_task);
-        let mut thermal = pin!(run(&mut thermal_runner, config));
+        let mut thermal = pin!(Thermal::new(&mut thermal_runner, config).run());
         prime(&mut thermal);
         assert!(thermal_handle.is_missing_pid(), "the flag starts set");
         // The default target follows the hashboard.
@@ -617,7 +617,7 @@ rusty_fork_test! {
         let store = StoreDir::new();
         let mut config_task = pin!(run_config(&store, &mut config_runner));
         settle(&mut config_task);
-        let mut thermal = pin!(run(&mut thermal_runner, config));
+        let mut thermal = pin!(Thermal::new(&mut thermal_runner, config).run());
         prime(&mut thermal);
         // The PID follows the hashboard, which reads nothing, and the die
         // of a chip is at its limit.
@@ -648,7 +648,7 @@ rusty_fork_test! {
         let store = StoreDir::new();
         let mut config_task = pin!(run_config(&store, &mut config_runner));
         settle(&mut config_task);
-        let mut thermal = pin!(run(&mut thermal_runner, config));
+        let mut thermal = pin!(Thermal::new(&mut thermal_runner, config).run());
         prime(&mut thermal);
         let mut flag = thermal_handle.subscribe_dangerous();
         assert_eq!(flag.try_changed(), Some(false), "the first publish");
@@ -681,7 +681,7 @@ rusty_fork_test! {
         let store = StoreDir::new();
         let mut config_task = pin!(run_config(&store, &mut config_runner));
         settle(&mut config_task);
-        let mut thermal = pin!(run(&mut thermal_runner, config));
+        let mut thermal = pin!(Thermal::new(&mut thermal_runner, config).run());
         prime(&mut thermal);
         thermal_handle.submit(hashboard_reading(WARM));
         settle(&mut thermal);
