@@ -37,9 +37,9 @@ use crate::run::POOL_INDEX_SPACE;
 /// Period of the counter pushes from the pool session task.
 pub(crate) const PUSH_PERIOD: Duration = Duration::from_secs(2);
 
-/// Period of the events that tell how many shares, jobs and solutions a
-/// pool cost. A pool that rejects each share writes one record each
-/// period, where one record for each share would fill the ring.
+/// Period of the events that tell how many shares and jobs a pool cost.
+/// A pool that rejects each share writes one record each period, where
+/// one record for each share would fill the ring.
 pub(crate) const COUNT_EVENT_PERIOD: Duration = Duration::from_secs(60);
 
 #[cfg(test)]
@@ -174,6 +174,22 @@ pub struct PoolMetricsSnapshot {
 /// Pushes of the counters in one period of the count events.
 const COUNT_EVENT_PUSHES: u64 = COUNT_EVENT_PERIOD.as_secs() / PUSH_PERIOD.as_secs();
 
+/// Pushes of the counters in one block of the stale solutions, which is
+/// half a period. [`CountsTold::record_stale`] judges two blocks
+/// together, so the solutions it judges came within one period.
+const STALE_BLOCK_PUSHES: u64 = COUNT_EVENT_PUSHES / 2;
+
+// The end of a period must end a block too, because the caller asks for
+// the period only at the end of a block.
+const _: () =
+    assert!(STALE_BLOCK_PUSHES > 0 && COUNT_EVENT_PUSHES.is_multiple_of(STALE_BLOCK_PUSHES));
+
+/// Stale solutions in two blocks next to each other that make an event.
+/// A pool cleans its jobs at each new block of the chain, so a miner
+/// that works correctly drops one now and then, and fewer than this many
+/// show no fault.
+const STALE_SOLUTIONS_EVENT_MIN: u32 = 10;
+
 /// What the count events of a pool slot already told, so each period
 /// tells only what came after. The session task of the slot holds it
 /// across its sessions, so a session shorter than a period still counts.
@@ -182,23 +198,31 @@ pub struct CountsTold {
     shares_rejected: u64,
     jobs_dropped: u64,
     solutions_stale: u64,
+    /// Stale solutions of the block before the running one, or zero when
+    /// an event already told them.
+    stale_block_before: u32,
+    /// Pushes since the last end of a period.
     pushes: u64,
 }
 
 impl CountsTold {
-    /// Count one push of the counters. True once for each
-    /// [`COUNT_EVENT_PERIOD`], when the caller records.
-    pub(crate) fn push_is_period_end(&mut self) -> bool {
-        self.pushes += 1;
-        if self.pushes < COUNT_EVENT_PUSHES {
-            return false;
-        }
-        self.pushes = 0;
-        true
+    /// Count one push of the counters. True at the end of each block of
+    /// the stale solutions, when the caller calls
+    /// [`record_stale`](Self::record_stale).
+    pub(crate) fn push_is_block_end(&mut self) -> bool {
+        self.pushes = self.pushes % COUNT_EVENT_PUSHES + 1;
+        self.pushes.is_multiple_of(STALE_BLOCK_PUSHES)
     }
 
-    /// Record one event for each count that grew since the last call. A
-    /// count of zero records nothing.
+    /// True when the last push ended a [`COUNT_EVENT_PERIOD`], when the
+    /// caller calls [`record`](Self::record).
+    pub(crate) fn is_period_end(&self) -> bool {
+        self.pushes == COUNT_EVENT_PUSHES
+    }
+
+    /// Record one event for each count of rejected shares and dropped
+    /// jobs that grew since the last call. A count of zero records
+    /// nothing.
     pub(crate) fn record(&mut self, pool: u8, now: &PoolMetricsSnapshot) {
         tell(
             &mut self.shares_rejected,
@@ -212,24 +236,41 @@ impl CountsTold {
             pool,
             crate::events::pool_jobs_dropped,
         );
-        tell(
-            &mut self.solutions_stale,
-            now.solutions_stale,
-            pool,
-            crate::events::pool_stale_solutions,
-        );
+    }
+
+    /// Record the stale solutions of the block that ends now and of the
+    /// block before it as one event, when they are at least
+    /// [`STALE_SOLUTIONS_EVENT_MIN`] together, because a burst that
+    /// crosses the edge of a block can be below the minimum in each of
+    /// them. An event tells both blocks, so the next call judges its
+    /// block alone, and the solutions of a sum below the minimum are told
+    /// by the `pool_stale_solutions` series alone.
+    pub(crate) fn record_stale(&mut self, pool: u8, now: &PoolMetricsSnapshot) {
+        let block = growth(&mut self.solutions_stale, now.solutions_stale);
+        let both = block.saturating_add(self.stale_block_before);
+        if both >= STALE_SOLUTIONS_EVENT_MIN {
+            crate::events::pool_stale_solutions(pool, both);
+            self.stale_block_before = 0;
+        } else {
+            self.stale_block_before = block;
+        }
     }
 }
 
-/// Record `event` with the growth of a counter since `told`, which then
-/// moves to `now`. No growth records nothing, and a growth past what an
-/// event argument holds saturates.
+/// Record `event` with the growth of a counter since `told`, see
+/// [`growth`]. No growth records nothing.
 fn tell(told: &mut u64, now: u64, pool: u8, event: fn(u8, u32)) {
-    let growth = now.saturating_sub(*told);
-    *told = now;
+    let growth = growth(told, now);
     if growth > 0 {
-        event(pool, u32::try_from(growth).unwrap_or(u32::MAX));
+        event(pool, growth);
     }
+}
+
+/// The growth of a counter since `told`, which then moves to `now`. A
+/// growth past what an event argument holds saturates.
+fn growth(told: &mut u64, now: u64) -> u32 {
+    let growth = now.saturating_sub(core::mem::replace(told, now));
+    u32::try_from(growth).unwrap_or(u32::MAX)
 }
 
 /// Every pool slot's counters, indexed by pool index; see

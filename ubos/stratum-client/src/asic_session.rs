@@ -189,9 +189,10 @@ impl<const N: usize, const CHAINS: usize> PoolHandle<'_, N, CHAINS> {
     /// beside the whole session, connect and backoff included, because a
     /// pool that never answers never reaches the session loop.
     ///
-    /// It also records the counts of rejected shares, dropped jobs and
-    /// stale solutions every
-    /// [`COUNT_EVENT_PERIOD`](crate::metrics::COUNT_EVENT_PERIOD). The
+    /// It also records the counts of rejected shares and dropped jobs
+    /// every [`COUNT_EVENT_PERIOD`](crate::metrics::COUNT_EVENT_PERIOD),
+    /// and judges the stale solutions twice in each, see
+    /// `CountsTold::record_stale`. The
     /// caller drops this future with each session, so `told` is the
     /// caller's and carries the period over a reconnect.
     pub async fn push_counters_periodically(&self, told: &mut CountsTold) -> ! {
@@ -200,10 +201,13 @@ impl<const N: usize, const CHAINS: usize> PoolHandle<'_, N, CHAINS> {
         loop {
             ticker.next().await;
             self.push_counters();
-            if told.push_is_period_end()
+            if told.push_is_block_end()
                 && let (Some(pool), Some(now)) = (pool, self.counters())
             {
-                told.record(pool, &now);
+                told.record_stale(pool, &now);
+                if told.is_period_end() {
+                    told.record(pool, &now);
+                }
             }
         }
     }

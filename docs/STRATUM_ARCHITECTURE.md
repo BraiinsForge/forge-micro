@@ -208,6 +208,25 @@ ASIC                              HOST                                 STRATUM
                                 └────────────────────────────────┘
 ```
 
+A drop at either gate writes one debug line and counts as one stale
+solution of the pool slot. A pool cleans its jobs at each new block of
+the chain, so a miner that works correctly drops a solution now and
+then, and one drop is no warning. Many drops in a short time show a
+fault, and `CountsTold::record_stale` in `metrics.rs` is the warning
+for them:
+
+- The session counts the drops in blocks of half a
+  `COUNT_EVENT_PERIOD`.
+- At the end of each block it adds the count of the block before.
+- A sum of `STALE_SOLUTIONS_EVENT_MIN` or more records one
+  `pool_stale_solutions` event with that sum.
+- After an event the next block is judged alone, so no drop is
+  reported twice.
+
+Two blocks are judged together because a burst does not keep to the
+edges of a block. Drops that are spread over three blocks can stay
+below the minimum in each pair.
+
 The ring depths encode the intended history windows:
 
 - `JobRing<2>` rotates: current + the job that just rotated out.
