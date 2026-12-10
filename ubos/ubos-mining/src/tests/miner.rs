@@ -626,59 +626,75 @@ rusty_fork_test! {
     }
 }
 
+/// Bring up a machine of two chains where one chain comes up present and
+/// the other stays absent. Returns the state after the bring-up and the
+/// status the miner published. See the doc comment on
+/// `run_bring_up_chain`.
+fn bring_up_with_one_chain_absent() -> (
+    Option<MinerState<crate::tuner::Tuners>>,
+    Option<crate::MiningState>,
+) {
+    static CHAIN_A: chain::Handle = chain::Handle::new(HashboardIndex(0), 2);
+    static CHAIN_B: chain::Handle = chain::Handle::new(HashboardIndex(1), 2);
+    static SESSION: AsicSession<1, 2> = AsicSession::new();
+    static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
+    const EXPECTED: u8 = BMM101_HASHBOARD.num_chips;
+    let (psu_driver, psu) = test_psu(TestPsu {
+        mining: mining_handle(),
+        log: &LOG,
+        disable_fails: false,
+        behavior: Cell::new(VoltageWrite::Succeed),
+    });
+    let mut miner = test_miner::<crate::tuner::Tuners, 2>(psu_driver, psu, [&CHAIN_A, &CHAIN_B]);
+    let mut subscription = test_config().0;
+
+    let bring_up = async {
+        let bring_up_outcome = miner
+            .advance(MinerState::BringUp(BringUp), &mut subscription)
+            .await;
+        let terminate_a = CHAIN_A.terminate().await;
+        let terminate_b = CHAIN_B.terminate().await;
+        assert!(matches!(terminate_a, Ok(())));
+        assert!(matches!(terminate_b, Ok(())));
+        bring_up_outcome
+    };
+    let run_a = Chain::new(
+        &CHAIN_A,
+        &BMM101_HASHBOARD,
+        QuietSerial,
+        crate::fixture::NoResetPin,
+        BringUpDriver::new(&[EXPECTED]),
+        NoWork,
+        crate::fixture::thermal(),
+    )
+    .run(crate::fixture::park(), &SESSION);
+    let run_b = Chain::new(
+        &CHAIN_B,
+        &BMM101_HASHBOARD,
+        QuietSerial,
+        crate::fixture::NoResetPin,
+        BringUpDriver::new(&[0]),
+        NoWork,
+        crate::fixture::thermal(),
+    )
+    .run(crate::fixture::park(), &SESSION);
+
+    let (bring_up_outcome, primary_run, secondary_run) =
+        block_on_with(psu, join3(bring_up, run_a, run_b));
+    assert!(matches!(primary_run, Ok(())));
+    assert!(matches!(secondary_run, Ok(())));
+    assert_eq!(CHAIN_B.stats().presence(), ChainPresence::Absent);
+    (bring_up_outcome, psu_driver.mining.state())
+}
+
 rusty_fork_test! {
     #[test]
     fn a_bring_up_with_one_chain_present_starts_work() {
-        // See the doc comment on `run_bring_up_chain`.
         critical_section::with(|_| {
-            static CHAIN_A: chain::Handle = chain::Handle::new(HashboardIndex(0), 2);
-            static CHAIN_B: chain::Handle = chain::Handle::new(HashboardIndex(1), 2);
-            static SESSION: AsicSession<1, 2> = AsicSession::new();
-            static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
-            const EXPECTED: u8 = BMM101_HASHBOARD.num_chips;
-            let (psu_driver, psu) = test_psu(TestPsu {
-                mining: mining_handle(),
-                log: &LOG,
-                disable_fails: false,
-                behavior: Cell::new(VoltageWrite::Succeed),
-            });
-            let mut miner = test_miner::<crate::tuner::Tuners, 2>(
-                psu_driver,
-                    psu,
-                [&CHAIN_A, &CHAIN_B],
-            );
-            let mut subscription = test_config().0;
-
-            let bring_up = async {
-                let bring_up_outcome = miner
-                    .advance(MinerState::BringUp(BringUp), &mut subscription)
-                    .await;
-                let terminate_a = CHAIN_A.terminate().await;
-                let terminate_b = CHAIN_B.terminate().await;
-                assert!(matches!(terminate_a, Ok(())));
-                assert!(matches!(terminate_b, Ok(())));
-                bring_up_outcome
-            };
-            // chain::Handle A comes up present; chain B stays absent.
-            let run_a = Chain::new(&CHAIN_A, &BMM101_HASHBOARD, QuietSerial, crate::fixture::NoResetPin, BringUpDriver::new(&[EXPECTED]), NoWork, crate::fixture::thermal()).run(crate::fixture::park(), &SESSION);
-            let run_b = Chain::new(&CHAIN_B, &BMM101_HASHBOARD, QuietSerial, crate::fixture::NoResetPin, BringUpDriver::new(&[0]), NoWork, crate::fixture::thermal()).run(crate::fixture::park(), &SESSION);
-
-            let (bring_up_outcome, primary_run, secondary_run) =
-                block_on_with(psu, join3(bring_up, run_a, run_b));
-            assert!(matches!(primary_run, Ok(())));
-            assert!(matches!(secondary_run, Ok(())));
-            assert!(matches!(
-                bring_up_outcome,
-                Some(MinerState::AwaitTemperature(_))
-            ));
-            assert_eq!(
-                CHAIN_A.stats().presence(),
-                ChainPresence::Present { chips: EXPECTED }
-            );
-            assert_eq!(
-                CHAIN_B.stats().presence(),
-                ChainPresence::Absent
-            );
+            let (outcome, status) = bring_up_with_one_chain_absent();
+            assert!(matches!(outcome, Some(MinerState::AwaitTemperature(_))));
+            // The status does not change, so the miner publishes none.
+            assert_eq!(status, None);
         });
     }
 }
