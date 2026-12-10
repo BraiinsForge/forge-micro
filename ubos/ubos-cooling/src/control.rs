@@ -28,7 +28,7 @@ use ubos_thermal::PidTemperature;
 
 use crate::PidTuning;
 use crate::context::Context;
-use crate::machine::{Event, FanMachine, Pid, Rail, Step};
+use crate::machine::{Event, FanMachine, Rail, Regulate, Step};
 
 #[cfg(test)]
 #[path = "tests/decide.rs"]
@@ -73,9 +73,9 @@ impl Cooling {
     }
 
     /// What the PID follows, for the metrics. `None` in every state but
-    /// [`Pid`].
+    /// [`Regulate`].
     pub(crate) fn pid_input(&self) -> Option<PidInput> {
-        let FanMachine::Pid(Pid { measured }) = self.machine else {
+        let FanMachine::Regulate(Regulate { measured }) = self.machine else {
             return None;
         };
         Some(PidInput {

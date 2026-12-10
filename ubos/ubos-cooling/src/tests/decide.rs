@@ -34,7 +34,9 @@ use ubos_machine::PidTuning;
 
 use super::CONTROL_INTERVAL;
 use super::{Cooling, PidInput};
-use crate::machine::{Dangerous, FanMachine, Fixed, Hold, Idle, NoMeasurement, Pid, RAIL_OFF_HOLD};
+use crate::machine::{
+    Dangerous, FanMachine, Fixed, Hold, Idle, NoMeasurement, RAIL_OFF_HOLD, Regulate,
+};
 use crate::tests_harness::default_config;
 use ubos_thermal::PidTemperature;
 
@@ -169,7 +171,10 @@ fn auto_starts_at_the_floor_and_a_temperature_hands_the_fan_to_the_pid() {
     // A cool temperature leaves the PID at its floor.
     let step = cooling.on_reading(followed(&cooling, Some(COOL)));
     assert_eq!(step, floor(&config));
-    assert_eq!(cooling.state(), FanMachine::Pid(Pid { measured: COOL }));
+    assert_eq!(
+        cooling.state(),
+        FanMachine::Regulate(Regulate { measured: COOL })
+    );
 }
 
 #[test]
@@ -198,7 +203,10 @@ fn no_pid_temperature_keeps_the_duty_until_one_arrives() {
 
     // The next temperature leaves the state.
     cooling.on_reading(followed(&cooling, Some(COOL)));
-    assert_eq!(cooling.state(), FanMachine::Pid(Pid { measured: COOL }));
+    assert_eq!(
+        cooling.state(),
+        FanMachine::Regulate(Regulate { measured: COOL })
+    );
 }
 
 #[test]
@@ -238,7 +246,10 @@ fn a_temperature_after_the_dangerous_flag_returns_the_fan_to_the_pid() {
     let mut cooling = Driven::new(&default_config(), PidTuning::FACTORY);
     cooling.on_danger();
     cooling.on_reading(followed(&cooling, Some(COOL)));
-    assert_eq!(cooling.state(), FanMachine::Pid(Pid { measured: COOL }));
+    assert_eq!(
+        cooling.state(),
+        FanMachine::Regulate(Regulate { measured: COOL })
+    );
 }
 
 #[test]
@@ -431,7 +442,10 @@ fn a_new_setpoint_reaches_the_pid_input_at_once() {
     config.cooling.target.temp = Temperature::from_celsius(70);
     cooling.reconfigure(&config);
     cooling.on_tick();
-    assert_eq!(cooling.state(), FanMachine::Pid(Pid { measured: COOL }));
+    assert_eq!(
+        cooling.state(),
+        FanMachine::Regulate(Regulate { measured: COOL })
+    );
     assert_eq!(
         cooling
             .pid_input()
@@ -775,5 +789,8 @@ fn a_rail_that_comes_on_under_the_dangerous_flag_ends_in_dangerous() {
     assert_eq!(cooling.state(), FanMachine::Dangerous(Dangerous));
 
     cooling.on_reading(followed(&cooling, Some(COOL)));
-    assert_eq!(cooling.state(), FanMachine::Pid(Pid { measured: COOL }));
+    assert_eq!(
+        cooling.state(),
+        FanMachine::Regulate(Regulate { measured: COOL })
+    );
 }

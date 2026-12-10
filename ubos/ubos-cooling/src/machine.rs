@@ -87,7 +87,7 @@ pub(crate) struct NoMeasurement;
 
 /// Auto mode with the PID on the fan.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Pid {
+pub(crate) struct Regulate {
     /// The temperature of the last PID step, for the metrics.
     pub(crate) measured: Temperature,
 }
@@ -134,7 +134,7 @@ successors! {
         /// A step that brings no temperature of the target.
         Stay(NoMeasurement),
         /// A temperature of the target arrived.
-        Measure(Pid),
+        Measure(Regulate),
         /// The config changed to fixed mode.
         Fix(Fixed),
         /// The dangerous temperature flag is set.
@@ -145,10 +145,10 @@ successors! {
 }
 
 successors! {
-    /// What [`Pid`] may lead to.
-    pub(crate) enum PidNext {
+    /// What [`Regulate`] may lead to.
+    pub(crate) enum RegulateNext {
         /// A step that leaves the PID on the fan.
-        Follow(Pid),
+        Follow(Regulate),
         /// A reading of the target without a temperature.
         Lose(NoMeasurement),
         /// The config changed the kind or the statistic of the target,
@@ -187,7 +187,7 @@ successors! {
         /// change and a flag that stays set are too.
         Stay(Dangerous),
         /// A temperature of the target arrived in auto mode.
-        Recover(Pid),
+        Recover(Regulate),
         /// A reading of the target without a temperature, in auto mode.
         Blind(NoMeasurement),
         /// A reading of the target in fixed mode.
@@ -239,7 +239,7 @@ machine! {
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub(crate) enum FanMachine {
         NoMeasurement(NoMeasurement),
-        Pid(Pid),
+        Regulate(Regulate),
         Fixed(Fixed),
         Dangerous(Dangerous),
         Hold(Hold),
@@ -258,7 +258,7 @@ impl FanMachine {
     }
 }
 
-impl Pid {
+impl Regulate {
     /// Hand the fan to the PID from another state.
     fn enter(context: &mut Context, temp: Temperature) -> Self {
         context.restart_input();
@@ -320,33 +320,33 @@ impl<'a> State<Step<'a>> for NoMeasurement {
             Event::Rail(Rail::Cut) => return NoMeasurementNext::Cut(Hold::enter(step.now)),
             Event::Rail(Rail::On) | Event::Reading(None) => {}
             Event::Reading(Some(temp)) => {
-                return NoMeasurementNext::Measure(Pid::enter(step.context, temp));
+                return NoMeasurementNext::Measure(Regulate::enter(step.context, temp));
             }
         }
         NoMeasurementNext::Stay(self)
     }
 }
 
-impl<'a> State<Step<'a>> for Pid {
-    type Next = PidNext;
+impl<'a> State<Step<'a>> for Regulate {
+    type Next = RegulateNext;
 
-    async fn run(self, step: &mut Step<'a>) -> PidNext {
+    async fn run(self, step: &mut Step<'a>) -> RegulateNext {
         match step.event {
             Event::Config(new) => match step.context.take_config(new) {
-                Change::Mode => return PidNext::Fix(Fixed),
-                Change::Target => return PidNext::Replace(NoMeasurement),
+                Change::Mode => return RegulateNext::Fix(Fixed),
+                Change::Target => return RegulateNext::Replace(NoMeasurement),
                 Change::Neither => {}
             },
             Event::Tick => step.context.raise_to_floor(),
-            Event::Danger => return PidNext::Danger(Dangerous::enter(step.context)),
-            Event::Rail(Rail::Cut) => return PidNext::Cut(Hold::enter(step.now)),
+            Event::Danger => return RegulateNext::Danger(Dangerous::enter(step.context)),
+            Event::Rail(Rail::Cut) => return RegulateNext::Cut(Hold::enter(step.now)),
             Event::Rail(Rail::On) => {}
-            Event::Reading(None) => return PidNext::Lose(NoMeasurement),
+            Event::Reading(None) => return RegulateNext::Lose(NoMeasurement),
             Event::Reading(Some(temp)) => {
-                return PidNext::Follow(Self::follow(step.context, temp));
+                return RegulateNext::Follow(Self::follow(step.context, temp));
             }
         }
-        PidNext::Follow(self)
+        RegulateNext::Follow(self)
     }
 }
 
@@ -394,7 +394,9 @@ impl<'a> State<Step<'a>> for Dangerous {
                 DangerousNext::Fix(Fixed)
             }
             (FanMode::Auto, None) => DangerousNext::Blind(NoMeasurement),
-            (FanMode::Auto, Some(temp)) => DangerousNext::Recover(Pid::enter(step.context, temp)),
+            (FanMode::Auto, Some(temp)) => {
+                DangerousNext::Recover(Regulate::enter(step.context, temp))
+            }
         }
     }
 }
