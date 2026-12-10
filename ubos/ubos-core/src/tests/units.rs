@@ -366,6 +366,9 @@ fn a_hashrate_displays_in_hashes_or_gigahashes() {
 fn a_power_scales_by_a_ratio_and_stops_at_its_bounds() {
     assert_eq!(Power::from_mw(1_000) * 0.25, Power::from_mw(250));
     assert_eq!(Power::from_mw(10) * 0.26, Power::from_mw(3));
+    // An exact half rounds up, at any size of the power.
+    assert_eq!(Power::from_mw(10) * 0.25, Power::from_mw(3));
+    assert_eq!(Power::from_mw(1_005) * 0.5, Power::from_mw(503));
     assert_eq!(Power::from_mw(1_000) * -1.0, Power::ZERO);
     assert_eq!(Power::from_mw(1_000) * f64::NAN, Power::ZERO);
     assert_eq!(Power::from_mw(u32::MAX) * 2.0, Power::from_mw(u32::MAX));
@@ -385,9 +388,24 @@ fn the_gap_of_two_powers_has_no_sign() {
 
 #[test]
 fn a_power_moves_a_share_of_the_way_to_another() {
-    let (low, high) = (Power::from_mw(1_000), Power::from_mw(2_000));
-    assert_eq!(low.moved_toward(high, 0.25), Power::from_mw(1_250));
-    assert_eq!(high.moved_toward(low, 0.25), Power::from_mw(1_750));
-    assert_eq!(low.moved_toward(high, 1.0), high);
-    assert_eq!(low.moved_toward(high, 0.0), low);
+    let (lower_power, higher_power) = (Power::from_mw(1_000), Power::from_mw(2_000));
+    assert_eq!(
+        lower_power.moved_toward(higher_power, 0.25),
+        Power::from_mw(1_250)
+    );
+    assert_eq!(
+        higher_power.moved_toward(lower_power, 0.25),
+        Power::from_mw(1_750)
+    );
+    assert_eq!(lower_power.moved_toward(higher_power, 1.0), higher_power);
+    assert_eq!(lower_power.moved_toward(higher_power, 0.0), lower_power);
+    assert_eq!(higher_power.moved_toward(lower_power, -0.5), higher_power);
+    assert_eq!(
+        higher_power.moved_toward(lower_power, f64::NAN),
+        higher_power
+    );
+    assert_eq!(
+        lower_power.moved_toward(higher_power, 1.5),
+        Power::from_mw(2_500)
+    );
 }

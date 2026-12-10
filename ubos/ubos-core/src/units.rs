@@ -305,11 +305,22 @@ impl Power {
         Self(self.0.abs_diff(other.0))
     }
 
-    /// `self` moved `share` of the way to `to`, rounded to the nearest
-    /// milliwatt.
+    /// `self` moved `share` of the way to `target`, from either side: a
+    /// `share` of 0.25 covers a quarter of the gap. It is one step of a
+    /// running average, and one step of a ramp toward a target.
+    ///
+    /// A power has no sign, so the gap is itself a power, and the side
+    /// `target` is on decides whether the share of it is added or
+    /// subtracted. A `share` that is negative or not a number moves
+    /// nothing, and a `share` above 1 passes `target`.
     #[must_use]
-    pub fn moved_toward(self, to: Self, share: f64) -> Self {
-        Self::from_watts_f64(self.as_watts() + share * (to.as_watts() - self.as_watts()))
+    pub fn moved_toward(self, target: Self, share: f64) -> Self {
+        let step = self.abs_diff(target) * share;
+        if target >= self {
+            self.saturating_add(step)
+        } else {
+            self.saturating_sub(step)
+        }
     }
 
     /// Convert to watts as `f64`, for a caller that computes in watts
@@ -322,22 +333,33 @@ impl Power {
     /// Construct from fractional watts, for a model that computes in
     /// them, rounded to the nearest milliwatt. A negative or not-a-number
     /// value gives zero, and one past the range gives the largest value.
-    // A float to integer cast saturates, which is the behaviour stated above.
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     #[must_use]
     pub fn from_watts_f64(watts: f64) -> Self {
-        Self((watts * 1000.0 + 0.5) as u32)
+        Self::from_milliwatts_f64(watts * 1000.0)
+    }
+
+    /// Fractional milliwatts rounded to the nearest whole one, with a
+    /// half rounded up. It is the one place a float becomes a power, so
+    /// every conversion and every product rounds and saturates alike.
+    // A float to integer cast saturates, and it gives zero for a value
+    // that is not a number.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    fn from_milliwatts_f64(milliwatts: f64) -> Self {
+        Self((milliwatts + 0.5) as u32)
     }
 }
 
 /// A power times a ratio, rounded to the nearest milliwatt. A negative or
 /// not-a-number ratio gives zero, and a product past the range gives the
 /// largest value.
+///
+/// The product is taken in milliwatts, the unit the power is stored in,
+/// so the only rounding is the one that ends it.
 impl core::ops::Mul<f64> for Power {
     type Output = Self;
 
     fn mul(self, ratio: f64) -> Self {
-        Self::from_watts_f64(self.as_watts() * ratio)
+        Self::from_milliwatts_f64(f64::from(self.0) * ratio)
     }
 }
 
