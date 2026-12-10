@@ -208,6 +208,10 @@
 use ubos_config::CoolingConfig;
 use ubos_core::units::{FanPwm, Power, Temperature, ThermalConductance};
 
+#[cfg(test)]
+#[path = "tests/balance.rs"]
+mod tests;
+
 /// The lowest duty that changes the speed of a fan, in percent. A PWM fan
 /// holds its lowest speed below the lowest duty that its maker states,
 /// and 20 is the usual one.
