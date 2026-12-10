@@ -136,8 +136,38 @@ fn switch_to_the_balance_under_load_stays_under_the_limit() {
 }
 
 #[test]
+fn duty_moves_on_the_sample_of_a_power_step() {
+    test_util::duty_moves_on_the_sample_of_a_power_step(BENCH);
+}
+
+#[test]
+fn temperature_stays_under_the_limit_through_a_power_step() {
+    test_util::temperature_stays_under_the_limit_through_a_power_step(BENCH);
+}
+
+#[test]
+fn temperature_stays_under_the_limit_after_a_rail_at_zero_watts() {
+    test_util::temperature_stays_under_the_limit_after_a_rail_at_zero_watts(BENCH);
+}
+
+#[test]
+fn load_after_an_idle_start_at_zero_watts_stays_under_the_limit() {
+    test_util::load_after_an_idle_start_at_zero_watts_stays_under_the_limit(BENCH);
+}
+
+#[test]
+fn duty_holds_on_the_first_power_reading_under_load() {
+    test_util::duty_holds_on_the_first_power_reading_under_load(BENCH);
+}
+
+#[test]
 fn settled_fan_does_not_swing() {
     test_util::settled_fan_does_not_swing(BENCH);
+}
+
+#[test]
+fn duty_does_not_jump_when_the_power_reading_stops() {
+    test_util::duty_does_not_jump_when_the_power_reading_stops(BENCH);
 }
 
 #[test]

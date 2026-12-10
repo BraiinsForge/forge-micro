@@ -401,6 +401,67 @@ pub fn switch_to_the_balance_under_load_stays_under_the_limit(case: Case) {
     assert_settled(&switched[600..], case.target(), SETTLED_C);
 }
 
+pub fn duty_moves_on_the_sample_of_a_power_step(case: Case) {
+    let mut run = case.cold();
+    let before = case.run(&mut run, 1200, 1.0);
+    let last = before[before.len() - 1];
+    let after = case.run(&mut run, 1, 1.2);
+    assert!(
+        after[0].duty > last.duty,
+        "the duty stayed at {:?} on a power step of {} W",
+        last.duty,
+        case.power,
+    );
+    assert!(after[0].temp - last.temp < 1.0);
+}
+
+pub fn temperature_stays_under_the_limit_through_a_power_step(case: Case) {
+    let mut run = case.cold();
+    case.run(&mut run, 1200, 1.0);
+    let transient = case.run(&mut run, 900, 1.2);
+    assert!(
+        hottest(&transient) < case.target() + case.overshoot,
+        "{} W rose to {} after the step",
+        case.power,
+        hottest(&transient),
+    );
+    assert_settled(&transient[600..], case.target(), SETTLED_C);
+}
+
+pub fn temperature_stays_under_the_limit_after_a_rail_at_zero_watts(case: Case) {
+    let mut run = case.cold();
+    case.run(&mut run, 1500, 1.0);
+    run.run(600, 0.0, Some(0.0));
+    let back = case.run(&mut run, 1500, 1.0);
+    assert!(
+        hottest(&back) < case.target() + case.overshoot,
+        "{} W rose to {} after the rail stood at zero watts",
+        case.power,
+        hottest(&back),
+    );
+}
+
+pub fn load_after_an_idle_start_at_zero_watts_stays_under_the_limit(case: Case) {
+    let mut run = case.cold();
+    run.run(1800, 0.0, Some(0.0));
+    let load = case.run(&mut run, 1500, 1.0);
+    assert!(
+        hottest(&load) < case.target() + case.overshoot,
+        "{} W rose to {} after an idle start at zero watts",
+        case.power,
+        hottest(&load),
+    );
+    assert_settled(&load[1200..], case.target(), SETTLED_C);
+}
+
+pub fn duty_holds_on_the_first_power_reading_under_load(case: Case) {
+    let mut run = case.cold();
+    let blind = run.run(1500, case.power, None);
+    let seen = case.run(&mut run, 900, 1.0);
+    assert_eq!(seen[0].duty, blind[blind.len() - 1].duty);
+    assert!(hottest(&seen) < case.target() + case.overshoot);
+}
+
 pub fn settled_fan_does_not_swing(case: Case) {
     let mut run = case.cold();
     case.run(&mut run, 1500, 1.0);
@@ -416,4 +477,12 @@ pub fn settled_fan_does_not_swing(case: Case) {
         case.power,
         highest_duty(&settled),
     );
+}
+
+pub fn duty_does_not_jump_when_the_power_reading_stops(case: Case) {
+    let mut run = case.cold();
+    let before = case.run(&mut run, 1200, 1.0);
+    let duty = before[before.len() - 1].duty;
+    let blind = run.run(1, case.power, None);
+    assert_eq!(blind[0].duty, duty);
 }
