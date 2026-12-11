@@ -57,15 +57,18 @@ Then per touched subsystem:
 
 The general rule behind the table: `docs/` is indexed by subsystem, so a
 diff touching subsystem X reads the doc named for X when one exists.
+A route can also name a markdown file that stands next to its crate and
+that a module of the crate includes; such a file governs like a doc
+under `docs/`.
 A module's API shape lives in that crate's `//!` docs; read them when
 the diff changes that module's public surface. The pause contract and
 its message vocabulary live in `ubos-manager`'s crate docs.
 
 ## Normative and historical
 
-Every doc under `docs/` is normative, except `docs/plan/`: a plan is a
-record of intent, never law, and a mismatch between a plan and the
-code is not a finding.
+Every doc under `docs/` and every routed file next to a crate is
+normative, except `docs/plan/`: a plan is a record of intent, never
+law, and a mismatch between a plan and the code is not a finding.
 
 ## What to hunt
 
