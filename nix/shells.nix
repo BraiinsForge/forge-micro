@@ -31,9 +31,12 @@
 # to the whole set this file returns rather than per shell, so a shell
 # added to that set cannot miss it. That guarantee stops at this file:
 # a consuming repo that hosts shells of its own wraps them itself, and
-# `helpers.withWebuiDist` is exported for that. The dist
+# `helpers.withShellTools` is exported for that. The dist
 # depends on the frontend sources alone, so its store path moves only
 # when they do and a dirty Rust tree rebuilds nothing on its account.
+#
+# Every shell here also carries `tuicr`, for a review of a diff in the
+# terminal. It is applied to the whole set too, by the same wrapper.
 #
 # These shells flash over a probe attached to the machine they run on.
 # `probe-rs-runner` takes the probe from `--probe`, or from
@@ -76,8 +79,9 @@ let
   setupNetwork = pkgs.callPackage ../pkgs/setup-network { };
   hostRunnerRun = pkgs.callPackage ../pkgs/host-runner-run { };
 in
-# The hermetic dashboard build, on every shell; see the header.
-pkgs.lib.mapAttrs (_: helpers.withWebuiDist) {
+# The hermetic dashboard build and `tuicr`, on every shell; see the
+# header.
+pkgs.lib.mapAttrs (_: helpers.withShellTools) {
   arm = pkgs.mkShell (
     {
       buildInputs = with pkgs; [

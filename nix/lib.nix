@@ -117,6 +117,19 @@ rec {
   # wraps them with this.
   withWebuiDist = shell: shell.overrideAttrs (_: webuiDistEnv);
 
+  # `tuicr` on an interactive shell, for a review of a diff in the
+  # terminal. Written here for the reason `withWebuiDist` is.
+  withTuicr =
+    shell:
+    shell.overrideAttrs (old: {
+      nativeBuildInputs = (old.nativeBuildInputs or [ ]) ++ [ pkgs.tuicr ];
+    });
+
+  # Everything every interactive shell carries, as one wrapper. Both
+  # flakes of the pair wrap their shells with it, so an addition here
+  # reaches each of them.
+  withShellTools = shell: withTuicr (withWebuiDist shell);
+
   # Xtensa cross-build env every esp32s3 crane derivation carries:
   # rust-src for -Z build-std, the espressif cross-gcc for the
   # secp256k1-sys C build script, and -mlongcalls so its memset/memcpy
