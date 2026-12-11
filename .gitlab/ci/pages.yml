@@ -1,0 +1,46 @@
+# The pages stage: one job that publishes the site of `.#docs` with
+# GitLab Pages. The default branch publishes the site at the root. A
+# merge request publishes a preview under a prefix that holds its
+# number, and GitLab deletes the preview after 7 days. The environment
+# gives the merge request a link to its preview, and it stops after
+# the same 7 days, so no environment outlives its preview. A pipeline
+# of the default branch starts the environment of the site again.
+#
+# The Pages host of this server asks for no login, and it has an
+# address on the internal network alone, so that network is the limit
+# of who reads the site and each preview. The first rule keeps a
+# pipeline of any other host from publishing, because the reach of
+# that host is not known.
+#
+# The site holds links between its directories, and `cp -r` keeps them
+# as links, so no crate is in the archive twice.
+pages:
+  stage: pages
+  variables:
+    PAGES_PREFIX: ""
+    PAGES_EXPIRE: never
+  script:
+    - rm -rf public
+    - site=$(nix build --no-link --print-out-paths --print-build-logs --option allow-unsafe-native-code-during-evaluation true .#docs)
+    - cp -r --no-preserve=mode "$site" public
+  pages:
+    path_prefix: "$PAGES_PREFIX"
+    expire_in: "$PAGES_EXPIRE"
+  environment:
+    name: "docs/$CI_COMMIT_REF_SLUG"
+    url: $CI_PAGES_URL
+    auto_stop_in: 7 days
+  artifacts:
+    paths:
+      - public
+    # Pages keeps its own copy of the site, so the artifact is for a
+    # reader of the job alone.
+    expire_in: 7 days
+  rules:
+    - if: $CI_SERVER_HOST != "gitlab.ii.zone"
+      when: never
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      variables:
+        PAGES_PREFIX: "mr-$CI_MERGE_REQUEST_IID"
+        PAGES_EXPIRE: 7 days

@@ -3,6 +3,7 @@ stages:
   - clippy # per-crate clippy/check
   - check # tests, firmware release builds, static gates
   - firmware # one kept file per job
+  - pages # the site of the docs
 
 default:
   # A gitlab-runner backed by dedicated remote nix builders, so the
@@ -17,3 +18,4 @@ include:
   - local: .gitlab/ci/lint.yml
   - local: .gitlab/ci/check.yml
   - local: .gitlab/ci/firmware.yml
+  - local: .gitlab/ci/pages.yml
