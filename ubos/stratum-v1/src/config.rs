@@ -23,7 +23,7 @@
 use heapless::String;
 
 /// Maximum byte length of the worker name field. Matches
-/// [`ubos_config::PoolEntry::user`] so a `PoolEntry` always fits.
+/// `ubos_config::PoolEntry::user` so a `PoolEntry` always fits.
 pub const MAX_USER_LEN: usize = 128;
 
 /// Maximum byte length of the password field. Matches the V1
@@ -41,7 +41,7 @@ pub enum FieldTooLong {
 
 /// Pool credentials for a Stratum V1 session. Owned strings so the
 /// config carries no borrow on its source; callers can construct it
-/// from a [`ubos_config::PoolEntry`] each reconnect attempt.
+/// from a `ubos_config::PoolEntry` each reconnect attempt.
 pub struct Sv1Config {
     pub user: String<MAX_USER_LEN>,
     pub password: String<MAX_PASS_LEN>,

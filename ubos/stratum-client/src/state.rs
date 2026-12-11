@@ -163,7 +163,7 @@ impl StratumState {
     }
 
     /// Build state for the given pool slot. `slot` is clamped to the
-    /// last valid index if it does not fit [`POOL_INDEX_SPACE`].
+    /// last valid index if it does not fit `POOL_INDEX_SPACE`.
     #[must_use]
     pub fn new(slot: usize) -> Self {
         debug_assert!(

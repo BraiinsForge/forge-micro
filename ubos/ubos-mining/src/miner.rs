@@ -481,7 +481,7 @@ where
 /// Task shell that runs the [`Miner`], over the board's types, because a
 /// task cannot be generic.
 ///
-/// [`Miner::run`] returns only when [`Handle::shutdown`] fires, which on bare
+/// [`Miner::run`] returns only when [`Handle::shutdown`](crate::Handle::shutdown) fires, which on bare
 /// metal never happens. The shell parks afterwards for the same reason
 /// `ubos_mining::chain_task` does.
 ///

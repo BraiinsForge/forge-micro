@@ -139,7 +139,7 @@ pub struct SessionState {
     /// `extranonce_2` size assigned by the pool. Stamped into every
     /// `MiningJob::extranonce_2_size`.
     pub extranonce_2_size: u8,
-    /// Latest target advertised by the pool; see [`PERMISSIVE_TARGET`]
+    /// Latest target advertised by the pool; see `PERMISSIVE_TARGET`
     /// for the initial value.
     pub target: [u8; 32],
     /// In-flight JSON-RPC requests keyed by wire `id`; also owns id

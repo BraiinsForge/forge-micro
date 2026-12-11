@@ -185,12 +185,12 @@ impl<const N: usize, const CHAINS: usize> PoolHandle<'_, N, CHAINS> {
     }
 
     /// Push the slot's counters every
-    /// [`PUSH_PERIOD`](crate::metrics::PUSH_PERIOD), forever. It runs
+    /// `PUSH_PERIOD`, forever. It runs
     /// beside the whole session, connect and backoff included, because a
     /// pool that never answers never reaches the session loop.
     ///
     /// It also records the counts of rejected shares and dropped jobs
-    /// every [`COUNT_EVENT_PERIOD`](crate::metrics::COUNT_EVENT_PERIOD),
+    /// every `COUNT_EVENT_PERIOD`,
     /// and judges the stale solutions twice in each, see
     /// `CountsTold::record_stale`. The
     /// caller drops this future with each session, so `told` is the

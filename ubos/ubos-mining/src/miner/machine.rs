@@ -49,7 +49,7 @@ where
     T: MachineTuner<CHAINS>,
     P: Copy + 'static,
 {
-    /// Drive the mining state machine from [`Choose`] until
+    /// Drive the mining state machine from `Choose` until
     /// [`Handle::shutdown`](crate::Handle::shutdown) fires, which on bare metal is
     /// never. The cut before the first state means each board begins
     /// bring-up from a known-off supply, whatever the previous boot left

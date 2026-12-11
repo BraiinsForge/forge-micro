@@ -209,7 +209,7 @@ impl ChainStats {
         self.dropped_shares.swap(0, Ordering::Relaxed)
     }
 
-    /// See [`HashrateEstimator::hashrate`].
+    /// See `HashrateEstimator::hashrate`.
     #[must_use]
     pub fn hashrate(&self) -> Hashrate {
         self.hashrate.hashrate()
@@ -295,7 +295,7 @@ impl ChainStats {
         ChainFailure::from_word(self.failure.load(Ordering::Relaxed))
     }
 
-    /// See [`HashrateEstimator::stop`].
+    /// See `HashrateEstimator::stop`.
     pub fn stop_hashrate(&self) {
         self.hashrate.stop();
     }

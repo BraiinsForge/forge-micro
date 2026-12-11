@@ -123,7 +123,7 @@ impl Park {
 
     /// Re-wakes every serial worker for a park that is already requested.
     ///
-    /// Sends on [`Self::wake`] without touching [`Self::requested`], so a
+    /// Sends on `Self::wake` without touching `Self::requested`, so a
     /// requester polling for the ack can retry a cross-core wake that was lost
     /// while core 1 sat in `wfe` with interrupts briefly disabled. Calling
     /// [`Self::request`] again instead would leave an increment behind
@@ -140,14 +140,14 @@ impl Park {
     /// A flash writer must check this before waiting on [`Self::is_parked`]:
     /// when it returns `false` there is no worker to park, and no chip-UART
     /// interrupt armed on any core either, so the write is safe to run
-    /// unparked. See [`Self::live`].
+    /// unparked. See `Self::live`.
     #[must_use]
     pub fn has_workers(&self) -> bool {
         self.live.load(Ordering::Acquire) > 0
     }
 
     /// Returns `true` while every live chain's serial worker is spinning in
-    /// the park loop. [`Self::parked`] is read before [`Self::live`], so an
+    /// the park loop. `Self::parked` is read before `Self::live`, so an
     /// actor that exits between the two loads can only make this stricter,
     /// never report a live unparked actor as parked.
     #[must_use]

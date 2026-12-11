@@ -60,7 +60,7 @@ impl Sv2Config {
     /// # Errors
     ///
     /// Returns `Err(UserTooLong)` if `user` is longer than
-    /// [`MAX_USER_LEN`] bytes.
+    /// `MAX_USER_LEN` bytes.
     pub fn new(user: &str, pool_pubkey: Option<[u8; 32]>) -> Result<Self, UserTooLong> {
         let mut owned = String::new();
         owned.push_str(user).map_err(|_| UserTooLong)?;

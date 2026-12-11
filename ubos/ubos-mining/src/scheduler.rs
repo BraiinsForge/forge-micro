@@ -297,7 +297,7 @@ impl<const N: usize> Scheduler<N> for FeeScheduler<N> {
 }
 
 /// Maps a configured pool list to the `[u32; MAX_POOL_SLOTS]` shape
-/// [`crate::chain::Handle::set_pool_weights`] takes: each entry's
+/// `crate::chain::Handle::set_pool_weights` takes: each entry's
 /// weight lands in its slot index, and slots beyond the list stay
 /// zero. A pure helper so the mapping is unit-testable independently
 /// of the watcher's task loop.
@@ -320,7 +320,7 @@ pub fn pool_weights(pool: &[ubos_config::PoolEntry]) -> [u32; crate::consts::MAX
 /// reach every chain at boot rather than waiting for a later config
 /// edit.
 ///
-/// [`crate::chain::Handle::set_pool_weights`] publishes rather than
+/// `crate::chain::Handle::set_pool_weights` publishes rather than
 /// sending a command, so this loop never waits on an actor: a chain
 /// part-way through a bring-up holds its caller mutex for seconds, and a
 /// watcher blocked on the first chain would leave the rest of them on

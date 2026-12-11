@@ -104,7 +104,7 @@ const CONNECTED_HOLD: Duration = Duration::from_secs(60);
 /// through, so a chip that never finishes a sweep never searches past
 /// one period's coverage.
 ///
-/// See [`crate::state::StratumState::publish_work`] for the offset
+/// See `crate::state::StratumState::publish_work` for the offset
 /// math.
 ///
 /// `extension` is the protocol riding the session beside the mining
