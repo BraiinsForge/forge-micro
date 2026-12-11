@@ -210,6 +210,11 @@ rec {
   # and `nativeBuildInputs`. `sites` names the sites of other trees, each
   # with its `rows` and its built `site`, which the front page links
   # beside the universes.
+  #
+  # A universe documents its own rows alone, and rustdoc writes a link
+  # into another crate only when the directory of that crate exists. So
+  # each universe gets a link to the pages and to the sources of every
+  # crate that another universe or another site documents.
   mkSite =
     {
       src,
@@ -219,10 +224,21 @@ rec {
     }:
     let
       rowsOf = name: lib.filter (row: row.universe == name) rows;
+      # The universe that documents each crate, from the top of the site.
+      homesIn =
+        prefix: siteRows:
+        lib.listToAttrs (
+          map (row: lib.nameValuePair (libName row.crate) "${prefix}${row.universe}") siteRows
+        );
+      homes = lib.concatMapAttrs (name: other: homesIn "${name}/" other.rows) sites // homesIn "" rows;
+      foreignOf = name: removeAttrs homes (map (row: libName row.crate) (rowsOf name));
       docsOf =
         name: u:
         let
           docRows = rowsOf name;
+          foreignDirs = lib.concatMapStringsSep " " (crate: "${outDir}/${crate}") (
+            lib.attrNames (foreignOf name)
+          );
           isHost = name == hostUniverse;
           outDir = if isHost then "target/doc" else "target/${name}/doc";
           targetFlags = lib.optionalString (!isHost) "--target ${name}";
@@ -249,8 +265,17 @@ rec {
               export CARGO_TARGET_DIR="$PWD/target"
               # Rustdoc links a crate of another row only when the directory
               # of that crate exists, so each one exists before the first row.
-              mkdir -p ${lib.concatMapStringsSep " " (row: "${outDir}/${libName row.crate}") docRows}
+              mkdir -p ${
+                lib.concatMapStringsSep " " (row: "${outDir}/${libName row.crate}") docRows
+              } ${foreignDirs}
               ${run}
+              ${lib.optionalString (foreignDirs != "") ''
+                # The site puts a link in the place of each of these.
+                rmdir ${foreignDirs} || {
+                  echo "A crate of this universe wrote into the directory of a crate that another universe documents." >&2
+                  exit 1
+                }
+              ''}
             '';
             installPhaseCommand = ''
               cp -r ${outDir} "$out"
@@ -298,6 +323,12 @@ rec {
         lib.mapAttrsToList (name: drv: ''
           cp -r --no-preserve=mode ${drv} "$out/${name}"
           cp ${cratesOf name} "$out/${name}/index.html"
+          ${lib.concatStringsSep "\n" (
+            lib.mapAttrsToList (crate: home: ''
+              ln -s "../${home}/${crate}" "$out/${name}/${crate}"
+              ln -s "../../${home}/src/${crate}" "$out/${name}/src/${crate}"
+            '') (foreignOf name)
+          )}
         '') parts
       )}
     '';
