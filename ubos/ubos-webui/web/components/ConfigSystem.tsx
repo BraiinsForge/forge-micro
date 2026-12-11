@@ -14,7 +14,12 @@ const OTA_MAX_DEFAULT = 952 * 1024;
 // refuses a longer one as invalid JSON, which names neither field.
 const CREDENTIAL_MAX_LEN = 32;
 
+// `ApiConfig::validate` accepts only printable ASCII, space excluded.
+// The check runs before the length, so `length` counts bytes.
+const CREDENTIAL_CHARS = /^[!-~]*$/;
+
 function credentialError(value: string): string | undefined {
+  if (!CREDENTIAL_CHARS.test(value)) return 'Use only letters, digits and symbols, without spaces';
   if (value.length <= CREDENTIAL_MAX_LEN) return undefined;
   return `Must be ${CREDENTIAL_MAX_LEN} characters or fewer (currently ${value.length})`;
 }
