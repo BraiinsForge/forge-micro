@@ -52,6 +52,96 @@ let
   armV6 = "thumbv6m-none-eabi";
   xtensa = "xtensa-esp32s3-none-elf";
 
+  crateNames = siteRows: lib.naturalSort (map (row: libName row.crate) siteRows);
+
+  # The theme of a reader who chose none. `docs/site.css` and
+  # `docs/theme.js` have the same default for the pages of `htmlPage`.
+  defaultTheme = "dark";
+
+  # The files that each page of `htmlPage` loads from the top of its site.
+  pageFiles = [
+    ./docs/site.css
+    ./docs/theme.js
+  ];
+
+  # A page in the shell of `docs/page.html`. `root` is the path from the
+  # page to the top of its site, and `nav` is the links of its header.
+  htmlPage =
+    {
+      title,
+      body,
+      root ? "",
+      nav ? "",
+    }:
+    pkgs.writeText "index.html" (
+      builtins.replaceStrings
+        [
+          "@title@"
+          "@root@"
+          "@nav@"
+          "@body@"
+        ]
+        [
+          (lib.escapeXML title)
+          root
+          nav
+          body
+        ]
+        (builtins.readFile ./docs/page.html)
+    );
+
+  linkList = links: ''
+    <ul class="links">
+    ${lib.concatMapStringsSep "\n" (
+      link: ''<li><a href="${lib.escapeXML link.href}">${lib.escapeXML link.text}</a></li>''
+    ) links}
+    </ul>'';
+
+  # The links to `crates` from a page that has `dir` before each of them.
+  crateLinks =
+    dir: crates:
+    linkList (
+      map (crate: {
+        href = "${dir}${crate}/index.html";
+        text = crate;
+      }) crates
+    );
+
+  # Each universe of `siteRows` with its crates, and its directory under
+  # `prefix`.
+  targetsIn =
+    prefix: siteRows:
+    lib.mapAttrsToList (universe: universeRows: {
+      name = universe;
+      dir = "${prefix}${universe}";
+      crates = crateNames universeRows;
+    }) (lib.groupBy (row: row.universe) siteRows);
+
+  # The page comes from the doc table, so a new target or a new guide
+  # gets its link with no other change. A group is a `title` over the
+  # `targets` of one tree.
+  frontPage =
+    { groups, sections }:
+    htmlPage {
+      title = "Documentation";
+      body = ''
+        ${lib.concatMapStringsSep "\n" (section: ''
+          <section>
+          <h2>${lib.escapeXML section.title}</h2>
+          ${linkList section.links}
+          </section>'') sections}
+        ${lib.concatMapStringsSep "\n" (group: ''
+          <section>
+          <h2>${lib.escapeXML group.title}</h2>
+          ${lib.concatMapStringsSep "\n" (target: ''
+            <div class="target">
+            <h3><a href="${target.dir}/index.html">${target.name}</a></h3>
+            ${crateLinks "${target.dir}/" target.crates}
+            </div>'') group.targets}
+          </section>'') groups}
+      '';
+    };
+
   lycheeEnv = {
     nativeBuildInputs = [ pkgs.lychee ];
     # Lychee builds its HTTP client at the start, also when offline,
@@ -208,8 +298,9 @@ rec {
   # links the crates of each. `universes` maps a target, or
   # `hostUniverse`, to `craneLib`, `cargoArgs`, `cargoVendorDir`, `env`
   # and `nativeBuildInputs`. `sites` names the sites of other trees, each
-  # with its `rows` and its built `site`, which the front page links
-  # beside the universes.
+  # with its `rows`, its `sections` and its built `site`, which the
+  # front page links beside the universes. A section is a `title` over
+  # `links`, each an `href` and its `text`, and `guidesOf` makes one.
   #
   # A universe documents its own rows alone, and rustdoc writes a link
   # into another crate only when the directory of that crate exists. So
@@ -221,6 +312,7 @@ rec {
       rows,
       universes,
       sites ? { },
+      sections ? [ ],
     }:
     let
       rowsOf = name: lib.filter (row: row.universe == name) rows;
@@ -260,7 +352,7 @@ rec {
             pnameSuffix = "-${name}";
             cargoArtifacts = null;
             doInstallCargoArtifacts = false;
-            RUSTDOCFLAGS = "-D warnings";
+            RUSTDOCFLAGS = "-D warnings --default-theme ${defaultTheme}";
             buildPhaseCargoCommand = ''
               export CARGO_TARGET_DIR="$PWD/target"
               # Rustdoc links a crate of another row only when the directory
@@ -287,20 +379,33 @@ rec {
         );
       built = lib.filterAttrs (name: _: rowsOf name != [ ]) universes;
       parts = lib.mapAttrs docsOf built;
-      page =
-        title: items:
-        pkgs.writeText "index.html" ''
-          <!doctype html>
-          <meta charset="utf-8">
-          <title>${title}</title>
-          <h1>${title}</h1>
-          <ul>
-          ${lib.concatMapStringsSep "\n" (item: ''<li><a href="${item}/index.html">${item}</a></li>'') items}
-          </ul>
-        '';
       # Rustdoc of stable writes no page that lists the crates, and its
       # own pages link to one.
-      cratesOf = name: page name (lib.naturalSort (map (row: libName row.crate) (rowsOf name)));
+      cratesOf =
+        name:
+        htmlPage {
+          title = name;
+          root = "../";
+          nav = ''<a href="../index.html">All targets</a>'';
+          body = ''
+            <section>
+            ${crateLinks "" (crateNames (rowsOf name))}
+            </section>
+          '';
+        };
+      front = frontPage {
+        groups = [
+          {
+            title = "Crates";
+            targets = targetsIn "" rows;
+          }
+        ]
+        ++ lib.mapAttrsToList (name: other: {
+          title = "Crates of the ${name} tree";
+          targets = targetsIn "${name}/" other.rows;
+        }) sites;
+        sections = sections ++ lib.concatMap (other: other.sections) (lib.attrValues sites);
+      };
       # A row of a universe that is not built would leave its crate out
       # of the site while `rowsCheck` counts the crate as covered.
       strays = map (row: row.crate) (lib.filter (row: !(universes ? ${row.universe})) rows);
@@ -315,7 +420,8 @@ rec {
     ) "A site and a universe have the same name: ${lib.concatStringsSep " " clashes}";
     pkgs.runCommand "ubos-docs" { } ''
       mkdir -p "$out"
-      cp ${page "Crates" (lib.attrNames sites ++ lib.attrNames built)} "$out/index.html"
+      cp ${front} "$out/index.html"
+      ${lib.concatMapStringsSep "\n" (file: ''cp ${file} "$out/${baseNameOf file}"'') pageFiles}
       ${lib.concatStringsSep "\n" (
         lib.mapAttrsToList (name: other: ''cp -r ${other.site} "$out/${name}"'') sites
       )}
@@ -332,6 +438,31 @@ rec {
         '') parts
       )}
     '';
+
+  # A section of guides for the front page: the markdown files of `dir`,
+  # each a link under `base`, the address that shows `dir`.
+  guidesOf =
+    {
+      title,
+      base,
+      dir,
+    }:
+    {
+      inherit title;
+      links =
+        map
+          (file: {
+            href = "${base}/${file}";
+            text = file;
+          })
+          (
+            lib.naturalSort (
+              lib.attrNames (
+                lib.filterAttrs (name: type: type == "regular" && lib.hasSuffix ".md" name) (builtins.readDir dir)
+              )
+            )
+          );
+    };
 
   # A universe of an ARM target, which builds the C of `secp256k1-sys`
   # with the arm-none-eabi gcc.
@@ -363,12 +494,19 @@ rec {
         boardEnv = name: webuiEnv name // fee.envFor (root + "/firmware/${name}");
       });
       arm = armUniverse { inherit craneLib helpers; };
+      sections = [
+        (guidesOf {
+          title = "Guides across crates";
+          base = "https://gitlab.ii.zone/bos/ubos/ubos-main/-/blob/master/docs";
+          dir = root + "/docs";
+        })
+      ];
     in
     {
-      inherit rows;
+      inherit rows sections;
       site = mkSite {
         src = srcFor (map (row: row.crate) rows);
-        inherit rows;
+        inherit rows sections;
         universes = lib.genAttrs [ armV8 armV6 ] arm // {
           ${hostUniverse} = {
             inherit craneLib;

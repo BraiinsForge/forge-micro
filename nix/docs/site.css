@@ -1,0 +1,137 @@
+/*
+ * Copyright (C) 2026  Braiins Systems s.r.o.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ *
+ * Braiins Systems s.r.o. reserves the right to grant any party a license
+ * to this program, or any part thereof, under any terms, and such a grant
+ * shall be considered distinct from the grant above.
+ */
+/* The style of the pages that nix/docs.nix writes. The dark colors are
+   the base, so a browser with no script shows the dark page. */
+
+:root {
+  color-scheme: dark;
+  --page: #14161a;
+  --panel: #1c1f25;
+  --line: #2c313a;
+  --text: #dde1e7;
+  --link: #6cb0ff;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --page: #f6f7f9;
+  --panel: #ffffff;
+  --line: #d9dde3;
+  --text: #1c2026;
+  --link: #0b5cc4;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--text);
+  font: 16px/1.5 system-ui, sans-serif;
+}
+
+header,
+main {
+  max-width: 76rem;
+  margin: 0 auto;
+  padding: 0 1rem;
+}
+
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  padding-top: 1.5rem;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--line);
+}
+
+h1 {
+  margin: 0;
+  font-size: 1.6rem;
+  overflow-wrap: anywhere;
+}
+
+nav {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+button {
+  padding: 0.3rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+section {
+  margin: 2rem 0;
+}
+
+h2 {
+  margin: 0 0 0.75rem;
+  font-size: 1.2rem;
+}
+
+h3 {
+  margin: 0 0 0.5rem;
+  font: 600 0.95rem ui-monospace, monospace;
+  overflow-wrap: anywhere;
+}
+
+a {
+  color: var(--link);
+  text-decoration: none;
+}
+
+a:hover,
+a:focus-visible {
+  text-decoration: underline;
+}
+
+.target {
+  margin-bottom: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.links {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  columns: 15rem;
+  column-gap: 1.5rem;
+}
+
+.links li {
+  break-inside: avoid;
+  overflow-wrap: anywhere;
+}
