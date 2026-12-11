@@ -51,6 +51,13 @@ let
   armV8 = "thumbv8m.main-none-eabihf";
   armV6 = "thumbv6m-none-eabi";
   xtensa = "xtensa-esp32s3-none-elf";
+
+  lycheeEnv = {
+    nativeBuildInputs = [ pkgs.lychee ];
+    # Lychee builds its HTTP client at the start, also when offline,
+    # and the client refuses to start with no certificate store.
+    SSL_CERT_FILE = "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
+  };
 in
 rec {
   inherit hostUniverse armV8;
@@ -335,17 +342,51 @@ rec {
       };
     };
 
-  # The doc checks of one tree: the site builds with no warning and
-  # every member has a row. Both flakes of the pair take them from here,
-  # so the two trees are gated alike.
+  # The link check over the markdown of `root`, offline, so it reads the
+  # links between files and no URL. `exclude` names the trees under
+  # `root` that another flake checks. It reads no page of the site, so a
+  # change of markdown alone builds no docs.
+  linksCheck =
+    { root, exclude }:
+    pkgs.runCommand "links" lycheeEnv ''
+      # The HTML of `root` is the templates of the dashboard, and the
+      # instruction files are in hidden directories.
+      lychee --offline --no-progress --hidden --extensions md \
+        ${
+          # Lychee reads an excluded path as a pattern over the whole
+          # path, so each one is anchored at `root`.
+          lib.concatMapStringsSep " " (
+            path: "--exclude-path ${lib.escapeShellArg "^${lib.escapeRegex "${root}/${path}/"}"}"
+          ) exclude
+        } \
+        ${root}
+      touch "$out"
+    '';
+
+  # The same check over the pages of `site`.
+  siteLinksCheck =
+    site:
+    pkgs.runCommand "doc-links" lycheeEnv ''
+      lychee --offline --no-progress ${site}
+      touch "$out"
+    '';
+
+  # The doc checks of one tree: the site builds with no warning, every
+  # member has a row, and no link of the markdown or of the site is
+  # broken. Both flakes of the pair take them from here, so the two
+  # trees are gated alike.
   checks =
     {
+      root,
       members,
       rows,
       site,
+      exclude,
     }:
     {
       doc = site;
       doc-rows = rowsCheck { inherit members rows; };
+      links = linksCheck { inherit root exclude; };
+      doc-links = siteLinksCheck site;
     };
 }

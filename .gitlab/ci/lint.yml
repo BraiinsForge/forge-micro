@@ -37,12 +37,16 @@ format:
 # *referenced* path disappearing rather than on the file that names it
 # changing, so no list of changed paths selects it correctly; running
 # it always is cheaper than maintaining that list and being wrong.
+#
+# `links` runs here for the same reason: it fails when the target of a
+# markdown link disappears, and that target can be a file of any kind.
 instructions:
   stage: lint
   script:
     - nix build --no-link --print-build-logs --option allow-unsafe-native-code-during-evaluation true
       .#checks.x86_64-linux.claude-md-limit
       .#checks.x86_64-linux.instruction-paths
+      .#checks.x86_64-linux.links
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"

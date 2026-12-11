@@ -332,8 +332,10 @@
             }
             # The doc checks; see `checks` in nix/docs.nix.
             // docs.checks {
+              root = ./.;
               inherit members;
               inherit (openDocs) rows site;
+              exclude = [ "micro-sv2" ];
             }
             # The CI jobs against the output rows; see nix/images.nix.
             // {
