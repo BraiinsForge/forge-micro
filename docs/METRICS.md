@@ -437,9 +437,13 @@ Each kind of reading has a series name of its own, and
 `ubos_thermal::Thermal::run` writes the series of every reading. If the
 channel is full, a write drops that sample.
 
-A board gives `ubos_temperature::run` one `ReadingSource`, which is a pair
-of sources when the board has two. The task of `ubos-temperature` samples
-the source at its start and on each `ubos_thermal::SAMPLE_INTERVAL`.
+The module doc of `ubos/ubos-temperature/src/source.rs` says how the
+task of `ubos-temperature` samples the source of a board, and the doc
+of the pair of sources in that file says how a board with two is
+sampled. The module doc of `ubos/ubos-temperature/src/array.rs` says
+which sensors a `SensorArray` samples, and the module doc of
+`ubos/ubos-temperature/src/temp_sensor.rs` says how each sensor submits
+its readings.
 Every producer submits through
 `ubos_thermal::Handle::submit`, and thermal writes the series of a
 reading when it takes it. How thermal filters the readings and reduces
@@ -449,16 +453,16 @@ hottest and the mean die of each chain as
 `chain_hottest_chip_temperature_celsius{hashboard="0"}` and
 `chain_mean_chip_temperature_celsius{hashboard="0"}`.
 
-- `ubos_temperature::SensorArray` submits the readings of its
-  sensors on every sample.
+The other producers submit their readings as follows:
+
 - The actor of a chain submits the reading of a chip at the moment
-  its driver returns it, through the same `submit`. No producer waits for
+  its driver returns it. No producer waits for
   thermal. If the input channel of thermal is
   full, that reading is dropped, and the chip submits again on its next
   turn.
 - The PSU task reads the sensor of a supply that has one, and submits
   each reading as `TempSource::Psu`, which is
-  `psu_temperature_celsius`, through the same `submit`.
+  `psu_temperature_celsius`.
 - A board that measures the air around it names a source for that
   sensor. The source submits the reading of `TempSource::Ambient`, which
   is `ambient_temperature_celsius`. The reading is for the operator and
@@ -469,9 +473,6 @@ hottest and the mean die of each chain as
 
 The sources measure different hardware. Under load a control board is
 tens of degrees cooler than a hashboard, and the air is cooler again.
-
-The task of `ubos-temperature` samples every source on each sample, also when the hashboard rail is down. See
-"The overheat stop" in `docs/MINING.md`.
 
 No series marks a held value. A read that returns nothing writes
 nothing, so the series keeps the last written value until its TTL
@@ -515,10 +516,10 @@ on each sample:
 | `temperature_sensor_down{id="0x48"}` | 1 from when the sensor has given no reading for `OUTAGE_AFTER` until it has read again for as long, 0 otherwise |
 
 `id` is the I2C address of the sensor in hex. An event shows the same
-address in decimal. The sensor records the event
-`sensor_down` when the second series becomes 1 and `sensor_restored`
-when it becomes 0 again. A read that fails now and then raises the
-count and records no event.
+address in decimal. The sensor records the event `sensor_down` when
+the second series becomes 1 and `sensor_restored` when it becomes 0
+again. The module doc of `ubos/ubos-temperature/src/temp_sensor.rs`
+says which reads record no event.
 
 The sensor of a PSU has neither series, because the PSU task reads it
 and it is no `TempSensor`. The events `psu_temperature_lost` and
