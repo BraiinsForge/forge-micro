@@ -230,15 +230,23 @@ listed in the root workspace's `[workspace].exclude`. The root workspace
 consumes it as an ordinary path dependency, `ii-sv2 = { path =
 "micro-sv2/ii-sv2" }`, rather than as a member.
 
-## `docs/` — long-form documentation
+## Where a fact lives
 
-Cross-crate architecture notes, hardware references, and this
-structure document. Rustdoc is the primary documentation: a fact about
-one crate lives in that crate's `//!` docs, and a fact about one board
-lives in that board's crate or in [BOARDS.md](BOARDS.md). Plans live
-in `docs/plan/` and are deleted when their work lands. `README.md` and
-`CLAUDE.md` stay at the workspace root because they are entry points
-for humans and agents respectively.
+A fact has one home. Rustdoc is the primary documentation, and `docs/`
+holds only what rustdoc cannot hold.
+
+| Fact | Home |
+|---|---|
+| the API, the invariants, the wire format or the register map of one crate | `///` and `//!` in that crate |
+| a long design text of one crate | a markdown file next to the crate, which a module includes |
+| the architecture across crates | markdown in `docs/`, with the "code wins" header |
+| a fact of one board | the `//!` of the firmware crate, with its README included |
+| a hardware reference, a runbook, a ledger, a provenance record, a plan or an investigation record | markdown in `docs/` |
+| a fact of the build or of the gate | a nix comment |
+
+A plan is in `docs/plan/`, and the commit that lands its work deletes
+it. `README.md` and `CLAUDE.md` stay at the workspace root, because
+they are the entry points for humans and for agents.
 
 ## Conventions
 
