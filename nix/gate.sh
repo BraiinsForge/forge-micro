@@ -256,10 +256,16 @@ eval_tree() {
 # names. `builtins.attrNames` forces the attribute set and leaves
 # every value a thunk, so a shell that does not evaluate passed
 # this and was still found by the developer who entered it.
+#
+# Every system is forced, not the one of this host. A shell of another
+# system has no runner that enters it, and its derivation evaluates on
+# any host.
 eval_shells() {
   local tree=$1
-  nix eval "path:$tree#devShells.$nix_system" "${unsafe_eval[@]}" \
-    --apply 'shells: builtins.mapAttrs (_: shell: shell.drvPath) shells' \
+  nix eval "path:$tree#devShells" "${unsafe_eval[@]}" \
+    --apply 'systems:
+      builtins.mapAttrs (_: shells:
+        builtins.mapAttrs (_: shell: shell.drvPath) shells) systems' \
     > /dev/null
 }
 
