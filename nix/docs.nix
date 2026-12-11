@@ -237,6 +237,9 @@ rec {
             RUSTDOCFLAGS = "-D warnings";
             buildPhaseCargoCommand = ''
               export CARGO_TARGET_DIR="$PWD/target"
+              # Rustdoc links a crate of another row only when the directory
+              # of that crate exists, so each one exists before the first row.
+              mkdir -p ${lib.concatMapStringsSep " " (row: "${outDir}/${libName row.crate}") docRows}
               ${run}
             '';
             installPhaseCommand = ''
