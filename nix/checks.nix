@@ -855,7 +855,10 @@ hostClippyChecks
       # an attribute above it on a file that grows one.
       headLines = 25;
       grant = "GNU General Public License as published by";
-      reservation = "reserves the right to grant any party a license";
+      # The whole sentence, so a block that ends before its last line
+      # fails. It spans three lines of the block, which the join below
+      # makes one.
+      reservation = "reserves the right to grant any party a license to this program, or any part thereof, under any terms, and such a grant shall be considered distinct from the grant above.";
       names =
         lib.concatMapStringsSep " -o " (e: "-name '*.${e}'") extensions
         + lib.concatMapStrings (p: " -o -path '${p}'") paths;
@@ -872,7 +875,7 @@ hostClippyChecks
             # Strip the comment leader of every language in the list,
             # then join the lines, so one grep answers for all of them.
             top=$(head -n ${toString headLines} "$f" \
-              | sed 's|^[[:space:]]*\(//\|#\|/\*\|\*\|<!--\|-->\)*[[:space:]]*||' \
+              | sed 's,^[[:space:]]*\(//\|#\|/\*\|\*\|<!--\|-->\)*[[:space:]]*,,' \
               | tr '\n' ' ')
             note=
             printf '%s' "$top" | grep -qF ${lib.escapeShellArg grant} \
