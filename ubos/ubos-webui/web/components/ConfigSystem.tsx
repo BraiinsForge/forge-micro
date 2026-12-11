@@ -41,7 +41,9 @@ export default function ConfigSystem({ api, boardNotice }: ConfigSystemProps) {
   // The limit is checked on the value and not set as `maxlength`,
   // because a browser silently cuts a pasted value to `maxlength` and
   // lets an autofilled one through whole.
-  const userError = credentialError(sysUser);
+  // An empty password keeps the stored one, so only the username must
+  // not be empty.
+  const userError = sysUser ? credentialError(sysUser) : 'Must not be empty';
   const passError = credentialError(sysPass);
 
   // The field already shows the reason, so a refused save says nothing more.
