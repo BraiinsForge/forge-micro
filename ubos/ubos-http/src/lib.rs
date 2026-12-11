@@ -44,6 +44,7 @@ pub use edge_http::Method;
 // Named through `$crate::` by the pool macros, so a board that expands
 // them declares none of these dependencies itself.
 pub use edge_nal_embassy::{Tcp, TcpAccept, TcpBuffers};
+#[doc(no_inline)]
 pub use embassy_time::Duration;
 pub use request::{RequestParts, extract_request_parts};
 pub use requests::RequestCounter;
@@ -54,5 +55,6 @@ pub use response::{
 };
 pub use router::PrefixRouter;
 pub use serve::{Service, bind_tcp, serve_worker, split_work_buffer};
+#[doc(no_inline)]
 pub use static_cell::{ConstStaticCell, StaticCell};
 pub use status::{Status, StatusMessage};
