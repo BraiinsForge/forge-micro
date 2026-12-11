@@ -41,7 +41,7 @@ const PAYLOAD_LEN: usize = 38;
 pub enum PubkeyError {
     /// Not a valid base58 string.
     BadBase58,
-    /// Decoded payload is not [`PAYLOAD_LEN`] bytes.
+    /// Decoded payload is not `PAYLOAD_LEN` bytes.
     BadLength,
     /// Version prefix is not [`SV2_PUBKEY_PREFIX`].
     BadPrefix,

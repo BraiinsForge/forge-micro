@@ -69,8 +69,8 @@ pub fn open_board_build_id() {
 /// of the whole checkout and the UTC time this script last ran,
 /// `<hash>[-dirty]-<yymmddHHMMSS>`. The tip is the superproject's when the
 /// tree is a submodule of one, because that commit names every source the
-/// build used. [`BUILD_COMMIT_ENV`] and [`BUILD_STAMP_ENV`] replace the two
-/// parts and must be set together, and [`BUILD_DIRTY_ENV`] replaces the
+/// build used. `BUILD_COMMIT_ENV` and `BUILD_STAMP_ENV` replace the two
+/// parts and must be set together, and `BUILD_DIRTY_ENV` replaces the
 /// dirty marker.
 ///
 /// Cargo re-runs a build script only for the inputs it names, so `sources`
@@ -80,7 +80,7 @@ pub fn open_board_build_id() {
 ///
 /// # Panics
 ///
-/// When only one of [`BUILD_COMMIT_ENV`] and [`BUILD_STAMP_ENV`] is set,
+/// When only one of `BUILD_COMMIT_ENV` and `BUILD_STAMP_ENV` is set,
 /// or when either holds more than 12 bytes.
 pub fn build_id<P: AsRef<Path>>(sources: &[P]) {
     for var in [BUILD_COMMIT_ENV, BUILD_DIRTY_ENV, BUILD_STAMP_ENV] {

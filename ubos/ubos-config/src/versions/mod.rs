@@ -231,7 +231,7 @@ pub(crate) fn older_version(hash: [u8; 8], versions: &[Version]) -> Option<&Vers
 ///
 /// A header may have room for only part of the hash, so the header
 /// format chooses how many bytes it carries, down to this many. A test
-/// holds the versions in [`VERSIONS`] apart in this many bytes, so a
+/// holds the versions in `VERSIONS` apart in this many bytes, so a
 /// prefix of any allowed length names one version.
 pub const MIN_SCHEMA_PREFIX_LEN: usize = 4;
 

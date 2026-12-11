@@ -45,7 +45,7 @@ pub fn request_reboot() {
 }
 
 /// Suspend until [`request_reboot`] has been called, then wait out
-/// [`REBOOT_FLUSH_DELAY`]. The caller then performs the MCU reset and
+/// `REBOOT_FLUSH_DELAY`. The caller then performs the MCU reset and
 /// never returns.
 pub async fn wait_for_reboot_request() {
     REBOOT_REQUESTED.wait().await;

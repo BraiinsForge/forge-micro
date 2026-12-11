@@ -204,7 +204,7 @@ impl Handle {
     ///
     /// # Panics
     ///
-    /// Panics if more tasks wait than [`FIRST_PUBLISH_WAITERS`] allows.
+    /// Panics if more tasks wait than `FIRST_PUBLISH_WAITERS` allows.
     pub async fn current(&self) -> Config {
         if let Some(config) = STATE_WATCH.try_get() {
             return config;
@@ -287,7 +287,7 @@ impl Handle {
     /// Downgrade the config for the image that an OTA staged, and wait
     /// until the config task has stored the record that the image reads.
     /// Returns `false` when the task is busy or does not answer within
-    /// [`DOWNGRADE_TIMEOUT`].
+    /// `DOWNGRADE_TIMEOUT`.
     ///
     /// The task stores nothing after the downgrade, so the caller reboots
     /// into the image next. The message goes out without an await,
@@ -323,7 +323,7 @@ impl Handle {
         Some(PENDING_STATUS.is_static.load(Ordering::Relaxed))
     }
 
-    /// Subscription to the update generation; see [`GenerationWatch`].
+    /// Subscription to the update generation; see `GenerationWatch`.
     ///
     /// # Panics
     ///

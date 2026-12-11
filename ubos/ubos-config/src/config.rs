@@ -94,7 +94,7 @@ impl Config {
     /// the machine measures and stays below its dangerous temperature
     /// while that limit is on.
     /// Stored blobs pass through serde and can carry out-of-range or
-    /// non-finite floats in those fields; [`crate::load::load_initial`]
+    /// non-finite floats in those fields; `crate::load::load_initial`
     /// calls this after [`crate::decode_blob`] so a corrupted blob falls
     /// back to defaults instead of feeding consumers values that bypass
     /// per-update validation.

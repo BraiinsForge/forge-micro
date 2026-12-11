@@ -80,7 +80,7 @@ fn present<'de, D: serde::Deserializer<'de>>(
     serde::Deserialize::deserialize(deserializer)
 }
 
-/// The schema of the bytes stored, which are those of [`ThermalConfigJson`].
+/// The schema of the bytes stored, which are those of `ThermalConfigJson`.
 impl postcard_schema::Schema for ThermalConfig {
     const SCHEMA: &'static postcard_schema::schema::NamedType = ThermalConfigJson::SCHEMA;
 }
