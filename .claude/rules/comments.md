@@ -29,9 +29,18 @@ next edit must keep. Everything else is deleted.
   function carries no doc comment: a reason inside one demotes to a
   plain `//` comment in place, a restatement is deleted outright. A
   comment above a line that reads the same without it is deleted.
-- **Two sentences.** A reason that needs more is written as the bound
-  it protects plus the fact behind it, and the rest is cut. A module doc
-  that needs more is usually carrying what belongs in `docs/`.
+  A public item of a library crate must have a doc, so its doc states
+  a fact the name does not: the unit, the range, the owner.
+- **Two sentences.** The limit binds a `//` comment and the doc of one
+  item. A reason that needs more is written as the bound it protects
+  plus the fact behind it, and the rest is cut. A `//!` block and a
+  markdown file that a module includes have no limit.
+- **Summary line, then sections.** An item doc opens with one summary
+  line. `# Errors`, `# Panics` and `# Safety` follow it where they
+  apply, and the two sentences are counted outside them.
+- **An example compiles.** An example that cannot run on the host is
+  `no_run`. `ignore` is never used, because nothing compiles an
+  `ignore` block.
 
 Form: proper sentences, no parenthetical asides, no size claims. Doc
 comments describe behavior, never lineage.
