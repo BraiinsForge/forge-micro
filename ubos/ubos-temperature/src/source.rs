@@ -23,9 +23,9 @@
 //! reads once and submits every reading it took through the handle of
 //! `ubos-thermal`, and a
 //! read that fails submits nothing. The task of [`run`] samples the source
-//! at its start and on each [`SAMPLE_INTERVAL`]. This crate decides
-//! nothing about a reading, so a board with nothing to measure submits
-//! nothing.
+//! at its start and on each [`SAMPLE_INTERVAL`], whatever the state of
+//! the hashboard rail. This crate decides nothing about a reading, so a
+//! board with nothing to measure submits nothing.
 
 use embassy_time::{Instant, Timer};
 use ubos_core::take_once::TakeOnce;
