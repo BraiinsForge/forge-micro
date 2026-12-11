@@ -238,7 +238,17 @@
           # The doc table and the site built from it; see nix/docs.nix.
           docs = import ./nix/docs.nix { inherit pkgs; };
           openDocs = docs.openSite {
-            inherit srcFor craneLib webuiHostEnv;
+            root = ./.;
+            inherit
+              srcFor
+              craneLib
+              espCraneLib
+              espCargoVendorDir
+              xtensaEspToolchain
+              helpers
+              webuiEnv
+              webuiHostEnv
+              ;
           };
 
           # The output rows of the RP boards; see nix/rp-image.nix.

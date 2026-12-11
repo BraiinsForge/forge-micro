@@ -35,7 +35,8 @@ let
   rowFlags =
     row:
     lib.concatStringsSep " " (
-      lib.optional (row.noDefaultFeatures or false) "--no-default-features"
+      lib.optional (row.privateItems or false) "--document-private-items"
+      ++ lib.optional (row.noDefaultFeatures or false) "--no-default-features"
       ++ lib.optional (row ? features) "--features ${lib.concatStringsSep "," row.features}"
     );
 
@@ -47,17 +48,23 @@ let
 
   # A universe has the name of its target, and the host has this one.
   hostUniverse = "host";
+  armV8 = "thumbv8m.main-none-eabihf";
+  armV6 = "thumbv6m-none-eabi";
+  xtensa = "xtensa-esp32s3-none-elf";
 in
 rec {
-  inherit hostUniverse;
+  inherit hostUniverse armV8;
 
-  # The kinds of row, each one run of `cargo doc`. A row names its
-  # `crate` and its `universe`, and takes `env`, the environment the
-  # build reads, `features` and `noDefaultFeatures`.
+  # The three kinds of row, each one run of `cargo doc`. A row names
+  # its `crate` and its `universe`, and takes `dir`, the directory the
+  # run starts in, `env`, the environment the build reads, `features`,
+  # `noDefaultFeatures`, `privateItems`, which shows the private items,
+  # and `spec`, which names the package where its name is ambiguous.
   #
-  # `hostEnv` is what the host builds of the tree read.
+  # `hostEnv` is what the host builds of the tree read, and `boardEnv`
+  # gives the environment of one board.
   rowKinds =
-    { hostEnv }:
+    { hostEnv, boardEnv }:
     {
       # The fee is on, as in every other host gate; see nix/fee.nix.
       host = crate: {
@@ -65,11 +72,28 @@ rec {
         inherit crate;
         env = hostEnv // fee.on;
       };
+      # A firmware binary runs in the directory of its crate, so cargo
+      # reads the config of the board, and it shows its private items,
+      # because nothing else documents it.
+      board = universe: crate: {
+        inherit universe crate;
+        dir = "firmware/${crate}";
+        env = boardEnv crate;
+        privateItems = true;
+      };
+      library = universe: crate: {
+        inherit universe crate;
+        env = fee.on;
+      };
     };
 
   # The rows of the open tree, from the kinds of `rowKinds`.
   openRows =
-    { host }:
+    {
+      host,
+      board,
+      library,
+    }:
     map host [
       "ubos-ota"
       "ubos-led"
@@ -107,6 +131,25 @@ rec {
       "ubos-manager"
       "host-runner"
     ]
+    ++ map (board armV8) [
+      "forge-axe"
+      "bmm-pico"
+      "rp2350"
+      "hashnode"
+      "rp2350-bootloader"
+    ]
+    ++ map (board armV6) [
+      "rp2040"
+      "rp2040-bootloader"
+    ]
+    ++ map (library armV8) [
+      "rp235x-sha256"
+      "ubos-firmware"
+    ]
+    ++ map (library xtensa) [
+      "esp32s3-tsens"
+      "ubos-esp32"
+    ]
     ++ [
       (host "ubos-core" // { features = [ "schema" ]; })
       (host "ubos-api" // { features = [ "schema" ]; })
@@ -121,12 +164,26 @@ rec {
         }
       )
       (host "ubos-events" // { features = [ "std" ]; })
+      # The rp235xa half, which is the half the site documents.
+      (
+        library armV8 "ubos-rp"
+        // {
+          features = [
+            "rp235x"
+            "embassy-rp/rp235xa"
+            "embassy-rp/imagedef-none"
+          ];
+        }
+      )
+      (library armV8 "rp-bootloader" // { features = [ "embassy-rp/rp235xa" ]; })
+      # The firmware crate shares its name with the PAC crate.
+      (board xtensa "esp32s3" // { spec = "esp32s3@0.1.0"; })
     ];
 
   # The site: one directory for each universe, and a front page that
   # links the crates of each. `universes` maps a target, or
-  # `hostUniverse`, to `craneLib`, `cargoArgs`, `env` and
-  # `nativeBuildInputs`.
+  # `hostUniverse`, to `craneLib`, `cargoArgs`, `cargoVendorDir`, `env`
+  # and `nativeBuildInputs`.
   mkSite =
     {
       src,
@@ -148,7 +205,7 @@ rec {
                 lib.mapAttrsToList (k: v: "export ${k}=${lib.escapeShellArg v}") (row.env or { })
               )}
               cd ${row.dir or "."}
-              cargo doc --no-deps -p ${row.crate} ${targetFlags} ${u.cargoArgs or ""} ${rowFlags row}
+              cargo doc --no-deps -p ${row.spec or row.crate} ${targetFlags} ${u.cargoArgs or ""} ${rowFlags row}
             )
           '') docRows;
         in
@@ -171,6 +228,7 @@ rec {
             '';
           }
           // lib.optionalAttrs (u ? env) u.env
+          // lib.optionalAttrs (u ? cargoVendorDir) { inherit (u) cargoVendorDir; }
           // lib.optionalAttrs (u ? nativeBuildInputs) { inherit (u) nativeBuildInputs; }
         );
       built = lib.filterAttrs (name: _: rowsOf name != [ ]) universes;
@@ -201,26 +259,53 @@ rec {
       )}
     '';
 
-  # The rows and the site of the open tree. Both flakes of the pair call
-  # it, so the open site has one recipe.
+  # A universe of an ARM target, which builds the C of `secp256k1-sys`
+  # with the arm-none-eabi gcc.
+  armUniverse =
+    { craneLib, helpers }:
+    target: {
+      inherit craneLib;
+      env = helpers.armCc target;
+      nativeBuildInputs = [ pkgs.gcc-arm-embedded ];
+    };
+
+  # The rows and the site of the open tree, from the tree at `root`.
+  # Both flakes of the pair call it, so the open site has one recipe.
   openSite =
     {
+      root,
       srcFor,
       craneLib,
+      espCraneLib,
+      espCargoVendorDir,
+      xtensaEspToolchain,
+      helpers,
+      webuiEnv,
       webuiHostEnv,
     }:
     let
       rows = openRows (rowKinds {
         hostEnv = webuiHostEnv;
+        boardEnv = name: webuiEnv name // fee.envFor (root + "/firmware/${name}");
       });
+      arm = armUniverse { inherit craneLib helpers; };
     in
     {
       inherit rows;
       site = mkSite {
         src = srcFor (map (row: row.crate) rows);
         inherit rows;
-        universes.${hostUniverse} = {
-          inherit craneLib;
+        universes = lib.genAttrs [ armV8 armV6 ] arm // {
+          ${hostUniverse} = {
+            inherit craneLib;
+          };
+          ${xtensa} = {
+            craneLib = espCraneLib;
+            cargoArgs = "-Z build-std=core";
+            cargoVendorDir = espCargoVendorDir;
+            env = helpers.espCrossEnv // helpers.espRustflags;
+            nativeBuildInputs = [ xtensaEspToolchain ];
+          };
         };
       };
     };
