@@ -113,14 +113,14 @@ pub const THERMAL_INFO: ubos_config::ThermalInfo = BOARD.thermal_info();
 pub const FEE_POOL: ubos_config::FeePool = ubos_config::fee::BRAIINS_POOL.with_overrides();
 
 /// Distinct series this board's exposition map holds; see
-/// [`ubos_metrics::metrics::MetricsStatics`] for what the number buys and what
+/// `ubos_metrics::metrics::MetricsStatics` for what the number buys and what
 /// it must be.
 pub const MAX_METRICS: usize = 64;
 
 pub const METRICS_RESPONSE_BYTES: usize = MAX_METRICS * ubos_metrics::metrics::METRIC_LINE_BYTES;
 
 /// Pushes the metrics channel holds until the ingest task runs; see
-/// [`ubos_metrics::metrics::MetricsStatics`] for what a push costs.
+/// `ubos_metrics::metrics::MetricsStatics` for what a push costs.
 pub const METRICS_CHANNEL_DEPTH: usize = 32;
 
 impl Board {

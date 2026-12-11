@@ -34,11 +34,11 @@
 //! than on the stack because each flash op already needs `esp-storage`'s 4 KiB
 //! sector buffer on the stack.
 //!
-//! Core 1 runs the ubos-mining serial worker; the [`OtaEngine`](ubos_ota::OtaEngine)
+//! Core 1 runs the ubos-mining serial worker; the [`OtaEngine`]
 //! parks it before any flash access, polling [`EspBackend::park_poll_delay`]
 //! between park-ack checks.
 //!
-//! [`activate`]: ubos_ota::OtaBackend::activate
+//! [`activate`]: EspBackend::activate
 
 use core::cell::RefCell;
 
@@ -71,7 +71,7 @@ pub type EspFlashMutex =
 /// Implements [`embedded_storage::nor_flash::NorFlash`] for the config store,
 /// which reaches it through `ubos_config::SyncFlash`, by locking the mutex for
 /// the span of each operation. The OTA writer takes the driver itself through
-/// [`EspSharedFlash::with_driver`], because [`OtaUpdater`] accepts no other
+/// `EspSharedFlash::with_driver`, because [`OtaUpdater`] accepts no other
 /// type.
 #[derive(Clone, Copy)]
 pub struct EspSharedFlash {

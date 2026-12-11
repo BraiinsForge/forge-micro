@@ -36,7 +36,7 @@
 /// Drives the embassy-net stack. Takes the board's `embassy-net` driver
 /// type; the `Runner` around it is the same on every board.
 ///
-/// This shell and [`ethernet_task`] call `embassy_net::Runner::run`
+/// This shell and [`ethernet_task`](crate::ethernet_task) call `embassy_net::Runner::run`
 /// directly, so no `ubos` crate owns either of them.
 #[macro_export]
 macro_rules! net_task {

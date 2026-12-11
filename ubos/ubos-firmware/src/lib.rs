@@ -53,7 +53,7 @@ pub use stratum_client::{NoExtension, SessionExtension};
 /// Re-exported for the same reason: `serve_all` names the merged
 /// listener's port, buffer sizes and timeouts through this path.
 pub use ubos_http::consts as http_consts;
-/// Re-exported for the same reason: [`serve_all`](crate::serve_all) expands
+/// Re-exported for the same reason: [`serve_all`] expands
 /// to uses of all three, so a board serves both listeners without naming
 /// `ubos-http` in its own manifest.
 pub use ubos_http::{PrefixRouter, http_worker_task, serve_http_pool};

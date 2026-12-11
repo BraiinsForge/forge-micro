@@ -23,7 +23,7 @@
 //! [`BlockingFirmwareUpdater`]. The updater writes the incoming image into the
 //! DFU partition and flips the bootloader state partition's magic; the RP
 //! bootloader performs the active/DFU swap on the next boot. The backend is
-//! wrapped in an [`OtaEngine`](ubos_ota::OtaEngine), constructed once at boot,
+//! wrapped in an [`OtaEngine`], constructed once at boot,
 //! registered with [`ubos_api::register_ota_target`], and then driven through
 //! the REST handler's `dyn OtaTarget` reference.
 //!
@@ -38,7 +38,7 @@
 //! over 15 s when core 1's executor is mid-`AtomicU64` seqlock (the
 //! `portable-atomic` fallback disables interrupts, blocking the
 //! `SIO_IRQ_FIFO` pause handshake), tripping the watchdog before the write
-//! completes. The [`OtaEngine`](ubos_ota::OtaEngine) parks core 1 before the
+//! completes. The [`OtaEngine`] parks core 1 before the
 //! first flash access and holds the park across the whole upload, polling
 //! [`RpBackend::park_poll_delay`] between park-ack checks.
 //!
@@ -110,7 +110,7 @@ const PARK_RESIGNAL_SPINS: u32 = 0xFFFF;
 /// makes it mask its RX interrupt (see `BaudRate::set_rx_irq_enabled`), so no
 /// interrupt pends to wake the pause.
 ///
-/// A park that does not ack within [`MAX_PARK_SPINS`] gives up and returns
+/// A park that does not ack within `MAX_PARK_SPINS` gives up and returns
 /// [`flash::Error::Other`], so the caller sees a failed write instead of the
 /// board rebooting under it — running the operation unparked is the exact
 /// hardfault this guard exists to prevent.
@@ -312,7 +312,7 @@ fn build_updater<'a, const FLASH_SIZE: usize>(
 /// Holds the shared flash mutex and a scratch buffer for the STATE partition.
 /// The [`BlockingFirmwareUpdater`] is rebuilt for each operation: it owns only
 /// the partition handles and the scratch buffer, both cheap to reconstruct,
-/// and the DFU write offset is tracked by the [`OtaEngine`](ubos_ota::OtaEngine)
+/// and the DFU write offset is tracked by the [`OtaEngine`]
 /// rather than inside the updater so a fresh updater never re-erases an
 /// already-written sector.
 ///

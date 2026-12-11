@@ -65,7 +65,7 @@
 /// merged listener worth testing.
 ///
 /// It also spawns the credential-sync task, so a board that invokes this
-/// must invoke [`sync_credentials_task!`](crate::sync_credentials_task)
+/// must invoke [`sync_credentials_task!`](ubos_api::sync_credentials_task)
 /// too.
 ///
 /// The exposition map, its render buffer and the ingestion task are items
