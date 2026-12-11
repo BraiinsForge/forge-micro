@@ -94,293 +94,294 @@
       # below.
       probeRs = import ./nix/probe-rs.nix { };
       probeRsOverlay = probeRs.overlay;
+
+      perSystem =
+        system:
+        let
+          overlays = [
+            (import rust-overlay)
+            probeRsOverlay
+          ];
+          pkgs = import nixpkgs {
+            inherit system overlays;
+          };
+
+          # Rust toolchains and the crane instances built on them; see
+          # nix/toolchains.nix for the per-universe rationale.
+          toolchains = import ./nix/toolchains.nix {
+            inherit
+              pkgs
+              nixpkgs
+              system
+              crane
+              ;
+          };
+          inherit (toolchains)
+            bmmCc
+            rustVersion
+            craneLib
+            bmmCraneLib
+            ;
+
+          # ESP32-S3 build universe for the esp32s3 board: the Xtensa
+          # toolchain, its crane instance, and the second-stage
+          # bootloader. See nix/esp.nix.
+          esp = import ./nix/esp.nix {
+            inherit pkgs system rustVersion;
+            inherit (inputs) crane nixpkgs-esp-dev;
+          };
+          inherit (esp)
+            espToolchain
+            espCraneLib
+            espCargoVendorDir
+            xtensaEspToolchain
+            esp32s3Bootloader
+            ;
+
+          # Pinned upstream crates with local patch files applied; the
+          # workspace `[patch]` table resolves them at patches/<crate>.
+          # See nix/patched-crates.nix.
+          patchedCrates = import ./nix/patched-crates.nix { inherit pkgs; };
+
+          # Cleaned source trees for the crane builds. See nix/source.nix.
+          sources = import ./nix/source.nix {
+            inherit pkgs craneLib patchedCrates;
+          };
+          inherit (sources) src srcFor crateGraph;
+
+          # Workspace package names present in this tree, from crate-graph.
+          # The checks and images modules gate every firmware crate on its
+          # membership, so a tree carrying a subset of the boards evaluates
+          # with those gates absent instead of dangling on missing sources.
+          members = sources.crateGraph.members;
+
+          # Slot-size and pool-worker guard text, rendered from one
+          # function so the per-board copies cannot drift apart, and the
+          # slot budgets the guards hold an image to. See nix/guards.nix.
+          guards = import ./nix/guards.nix { };
+
+          # Which brand each board ships; see nix/brands.nix. Both trees
+          # of the pair read this table, and the internal repository
+          # passes the submodule prefix so no brand directory is
+          # duplicated.
+          brands = import ./nix/brands.nix {
+            inherit (pkgs) lib;
+            root = ./.;
+          };
+
+          # The gate that holds a board's cargo brand declaration and the
+          # table above together. Shared with the internal repository, the
+          # same way board-parity is. See nix/brand-gates.nix.
+          brandGates = import ./nix/brand-gates.nix {
+            inherit (pkgs) lib;
+            inherit pkgs brands;
+            root = ./.;
+          };
+
+          # The board-skeleton parity gate, emitted per tree. Both repos of
+          # the pair import this module, so the shared task names have one
+          # copy. See nix/board-parity.nix.
+          boardParity = import ./nix/board-parity.nix { inherit pkgs; };
+
+          # Hermetic Preact/Rsbuild dashboard build for ubos-webui,
+          # threaded through nix/lib.nix into the checks as
+          # UBOS_WEBUI_DIST. See nix/webui.nix.
+          webuiDist = pkgs.callPackage ./nix/webui.nix { };
+
+          # Cross-CC and webui build-env helpers shared by the checks,
+          # images, and shells modules. See nix/lib.nix.
+          helpers = import ./nix/lib.nix {
+            inherit
+              pkgs
+              buildIdEnv
+              webuiDist
+              espToolchain
+              xtensaEspToolchain
+              patchedCrates
+              ;
+          };
+
+          # The build-script environment of ubos-webui: the hermetic dist
+          # and the brand, the one a board ships or the default for a host
+          # build. Every site that compiles ubos-webui goes through one of
+          # these, so a new site cannot forget the brand.
+          webuiEnv = name: helpers.webuiDistEnv // brands.envFor name;
+          webuiHostEnv = helpers.webuiDistEnv // brands.defaultEnv;
+
+          units = import ./nix/units.nix {
+            inherit (toolchains) hostRustToolchain rustToolchain;
+            inherit
+              pkgs
+              nixpkgs
+              rostnix
+              src
+              webuiEnv
+              webuiHostEnv
+              ;
+          };
+
+          deps = import ./nix/deps.nix {
+            inherit (sources) patchedCratesOverlay;
+            inherit
+              src
+              helpers
+              bmmCraneLib
+              espCraneLib
+              espCargoVendorDir
+              xtensaEspToolchain
+              bmmCc
+              ;
+          };
+
+          inherit (guards) slotMaxKiB slotMaxBytes esp32s3SlotBytes;
+
+          # The output rows of the RP boards; see nix/rp-image.nix.
+          rpImage = import ./nix/rp-image.nix {
+            inherit
+              pkgs
+              units
+              guards
+              helpers
+              members
+              ;
+          };
+
+          # The output rows of the esp32s3; see nix/esp32s3-image.nix.
+          esp32s3Image = import ./nix/esp32s3-image.nix {
+            inherit
+              pkgs
+              srcFor
+              espCraneLib
+              espCargoVendorDir
+              xtensaEspToolchain
+              guards
+              helpers
+              brands
+              members
+              ;
+          };
+
+          # The packages and the `nix run` copy apps of every board; see
+          # nix/images.nix for the UBOS_FW_VERSION usage.
+          images = import ./nix/images.nix {
+            inherit pkgs helpers;
+            outputs = rpImage.outputs // esp32s3Image;
+          };
+
+        in
+        {
+          # Per-crate gates and static guards; see nix/checks.nix for the
+          # tables and generators. Each firmware crate is checked under
+          # its default feature set only.
+          checks =
+            import ./nix/checks.nix {
+              inherit (sources) patchedCratesOverlay;
+              inherit
+                units
+                webuiEnv
+                webuiHostEnv
+                pkgs
+                src
+                srcFor
+                deps
+                craneLib
+                bmmCraneLib
+                espCraneLib
+                bmmCc
+                espToolchain
+                xtensaEspToolchain
+                espCargoVendorDir
+                esp32s3Bootloader
+                guards
+                boardParity
+                helpers
+                rustVersion
+                slotMaxKiB
+                slotMaxBytes
+                brandGates
+                brands
+                esp32s3SlotBytes
+                members
+                crateGraph
+                ;
+            }
+            # Vendored micro-sv2 is its own workspace the root crane build does
+            # not cover, so gate it by re-exporting its flake's checks. The
+            # clippy- prefix routes to ci-clippy; micro-sv2-formatting is named
+            # in nix/ci.nix's ci-format set; the rest fall into ci-check.
+            // {
+              "clippy-micro-sv2" = micro-sv2.checks.${system}.clippy;
+              "micro-sv2-test" = micro-sv2.checks.${system}.test;
+              "micro-sv2-formatting" = micro-sv2.checks.${system}.formatting;
+            }
+            # The CI jobs against the output rows; see nix/images.nix.
+            // {
+              firmware-jobs = images.jobsCheck ./.gitlab/ci/firmware.yml;
+            };
+
+          # Interactive development shells; see nix/shells.nix.
+          devShells = import ./nix/shells.nix {
+            inherit
+              pkgs
+              toolchains
+              helpers
+              esp
+              ;
+          };
+
+          # Production firmware images and combined BOOTSEL UF2 images;
+          # see nix/images.nix for the UBOS_FW_VERSION build instructions.
+          packages =
+            images.packages
+            // {
+              # GC-root anchor for the armv5tel-musl gcc for the BMM
+              # miniminer, which cache.nixos.org does not carry.
+              # `nix build .#cross-toolchains` pins the whole closure so
+              # nix-collect-garbage keeps it. The Xtensa pair is anchored
+              # with it: both are release tarballs no binary cache carries.
+              # The rust toolchains substitute from the rust-overlay cache
+              # and need no anchor.
+              cross-toolchains = pkgs.linkFarm "ubos-cross-toolchains" {
+                bmm-cc = bmmCc;
+                esp-rust = espToolchain;
+                esp-cc = xtensaEspToolchain;
+              };
+
+              # The esp32s3 second-stage bootloader; see nix/esp.nix.
+              esp32s3-bootloader = esp32s3Bootloader;
+            }
+            # The CI stage groups partitioning `checks`; see nix/ci.nix.
+            // import ./nix/ci.nix {
+              inherit pkgs;
+              checks = self.checks.${system};
+            };
+
+          # Copy apps: `nix run .#<image>` writes the built image or UF2
+          # into the repo's build/ directory. See nix/images.nix.
+          #
+          # `nix run .#gate` is the deterministic gate: every check of
+          # this tree, and of any submodule carrying a flake, in one
+          # observable run. See nix/gate.nix. It discovers what to gate
+          # from the checkout, so the same command serves this repo
+          # standalone and a checkout that nests it.
+          #
+          # `nix run .#gitlint` lints the branch commits of every tree
+          # the same way, each against its own review base. See
+          # nix/gitlint.nix.
+          apps = images.apps // {
+            gate = import ./nix/gate.nix { inherit pkgs system; };
+            gitlint = import ./nix/gitlint.nix { inherit pkgs; };
+          };
+
+          # `nix fmt` entry point, matching the nixfmt check in
+          # nix/checks.nix.
+          formatter = pkgs.nixfmt;
+        };
     in
     # x86_64-linux only: the esp-rs Xtensa toolchain and the espressif
     # cross-gcc are prebuilt x86_64 tarballs, so the per-system checks
     # and shells cannot work elsewhere.
-    (flake-utils.lib.eachSystem [ "x86_64-linux" ] (
-      system:
-      let
-        overlays = [
-          (import rust-overlay)
-          probeRsOverlay
-        ];
-        pkgs = import nixpkgs {
-          inherit system overlays;
-        };
-
-        # Rust toolchains and the crane instances built on them; see
-        # nix/toolchains.nix for the per-universe rationale.
-        toolchains = import ./nix/toolchains.nix {
-          inherit
-            pkgs
-            nixpkgs
-            system
-            crane
-            ;
-        };
-        inherit (toolchains)
-          bmmCc
-          rustVersion
-          craneLib
-          bmmCraneLib
-          ;
-
-        # ESP32-S3 build universe for the esp32s3 board: the Xtensa
-        # toolchain, its crane instance, and the second-stage
-        # bootloader. See nix/esp.nix.
-        esp = import ./nix/esp.nix {
-          inherit pkgs system rustVersion;
-          inherit (inputs) crane nixpkgs-esp-dev;
-        };
-        inherit (esp)
-          espToolchain
-          espCraneLib
-          espCargoVendorDir
-          xtensaEspToolchain
-          esp32s3Bootloader
-          ;
-
-        # Pinned upstream crates with local patch files applied; the
-        # workspace `[patch]` table resolves them at patches/<crate>.
-        # See nix/patched-crates.nix.
-        patchedCrates = import ./nix/patched-crates.nix { inherit pkgs; };
-
-        # Cleaned source trees for the crane builds. See nix/source.nix.
-        sources = import ./nix/source.nix {
-          inherit pkgs craneLib patchedCrates;
-        };
-        inherit (sources) src srcFor crateGraph;
-
-        # Workspace package names present in this tree, from crate-graph.
-        # The checks and images modules gate every firmware crate on its
-        # membership, so a tree carrying a subset of the boards evaluates
-        # with those gates absent instead of dangling on missing sources.
-        members = sources.crateGraph.members;
-
-        # Slot-size and pool-worker guard text, rendered from one
-        # function so the per-board copies cannot drift apart, and the
-        # slot budgets the guards hold an image to. See nix/guards.nix.
-        guards = import ./nix/guards.nix { };
-
-        # Which brand each board ships; see nix/brands.nix. Both trees
-        # of the pair read this table, and the internal repository
-        # passes the submodule prefix so no brand directory is
-        # duplicated.
-        brands = import ./nix/brands.nix {
-          inherit (pkgs) lib;
-          root = ./.;
-        };
-
-        # The gate that holds a board's cargo brand declaration and the
-        # table above together. Shared with the internal repository, the
-        # same way board-parity is. See nix/brand-gates.nix.
-        brandGates = import ./nix/brand-gates.nix {
-          inherit (pkgs) lib;
-          inherit pkgs brands;
-          root = ./.;
-        };
-
-        # The board-skeleton parity gate, emitted per tree. Both repos of
-        # the pair import this module, so the shared task names have one
-        # copy. See nix/board-parity.nix.
-        boardParity = import ./nix/board-parity.nix { inherit pkgs; };
-
-        # Hermetic Preact/Rsbuild dashboard build for ubos-webui,
-        # threaded through nix/lib.nix into the checks as
-        # UBOS_WEBUI_DIST. See nix/webui.nix.
-        webuiDist = pkgs.callPackage ./nix/webui.nix { };
-
-        # Cross-CC and webui build-env helpers shared by the checks,
-        # images, and shells modules. See nix/lib.nix.
-        helpers = import ./nix/lib.nix {
-          inherit
-            pkgs
-            buildIdEnv
-            webuiDist
-            espToolchain
-            xtensaEspToolchain
-            patchedCrates
-            ;
-        };
-
-        # The build-script environment of ubos-webui: the hermetic dist
-        # and the brand, the one a board ships or the default for a host
-        # build. Every site that compiles ubos-webui goes through one of
-        # these, so a new site cannot forget the brand.
-        webuiEnv = name: helpers.webuiDistEnv // brands.envFor name;
-        webuiHostEnv = helpers.webuiDistEnv // brands.defaultEnv;
-
-        units = import ./nix/units.nix {
-          inherit (toolchains) hostRustToolchain rustToolchain;
-          inherit
-            pkgs
-            nixpkgs
-            rostnix
-            src
-            webuiEnv
-            webuiHostEnv
-            ;
-        };
-
-        deps = import ./nix/deps.nix {
-          inherit (sources) patchedCratesOverlay;
-          inherit
-            src
-            helpers
-            bmmCraneLib
-            espCraneLib
-            espCargoVendorDir
-            xtensaEspToolchain
-            bmmCc
-            ;
-        };
-
-        inherit (guards) slotMaxKiB slotMaxBytes esp32s3SlotBytes;
-
-        # The output rows of the RP boards; see nix/rp-image.nix.
-        rpImage = import ./nix/rp-image.nix {
-          inherit
-            pkgs
-            units
-            guards
-            helpers
-            members
-            ;
-        };
-
-        # The output rows of the esp32s3; see nix/esp32s3-image.nix.
-        esp32s3Image = import ./nix/esp32s3-image.nix {
-          inherit
-            pkgs
-            srcFor
-            espCraneLib
-            espCargoVendorDir
-            xtensaEspToolchain
-            guards
-            helpers
-            brands
-            members
-            ;
-        };
-
-        # The packages and the `nix run` copy apps of every board; see
-        # nix/images.nix for the UBOS_FW_VERSION usage.
-        images = import ./nix/images.nix {
-          inherit pkgs helpers;
-          outputs = rpImage.outputs // esp32s3Image;
-        };
-
-      in
-      {
-        # Per-crate gates and static guards; see nix/checks.nix for the
-        # tables and generators. Each firmware crate is checked under
-        # its default feature set only.
-        checks =
-          import ./nix/checks.nix {
-            inherit (sources) patchedCratesOverlay;
-            inherit
-              units
-              webuiEnv
-              webuiHostEnv
-              pkgs
-              src
-              srcFor
-              deps
-              craneLib
-              bmmCraneLib
-              espCraneLib
-              bmmCc
-              espToolchain
-              xtensaEspToolchain
-              espCargoVendorDir
-              esp32s3Bootloader
-              guards
-              boardParity
-              helpers
-              rustVersion
-              slotMaxKiB
-              slotMaxBytes
-              brandGates
-              brands
-              esp32s3SlotBytes
-              members
-              crateGraph
-              ;
-          }
-          # Vendored micro-sv2 is its own workspace the root crane build does
-          # not cover, so gate it by re-exporting its flake's checks. The
-          # clippy- prefix routes to ci-clippy; micro-sv2-formatting is named
-          # in nix/ci.nix's ci-format set; the rest fall into ci-check.
-          // {
-            "clippy-micro-sv2" = micro-sv2.checks.${system}.clippy;
-            "micro-sv2-test" = micro-sv2.checks.${system}.test;
-            "micro-sv2-formatting" = micro-sv2.checks.${system}.formatting;
-          }
-          # The CI jobs against the output rows; see nix/images.nix.
-          // {
-            firmware-jobs = images.jobsCheck ./.gitlab/ci/firmware.yml;
-          };
-
-        # Interactive development shells; see nix/shells.nix.
-        devShells = import ./nix/shells.nix {
-          inherit
-            pkgs
-            toolchains
-            helpers
-            esp
-            ;
-        };
-
-        # Production firmware images and combined BOOTSEL UF2 images;
-        # see nix/images.nix for the UBOS_FW_VERSION build instructions.
-        packages =
-          images.packages
-          // {
-            # GC-root anchor for the armv5tel-musl gcc for the BMM
-            # miniminer, which cache.nixos.org does not carry.
-            # `nix build .#cross-toolchains` pins the whole closure so
-            # nix-collect-garbage keeps it. The Xtensa pair is anchored
-            # with it: both are release tarballs no binary cache carries.
-            # The rust toolchains substitute from the rust-overlay cache
-            # and need no anchor.
-            cross-toolchains = pkgs.linkFarm "ubos-cross-toolchains" {
-              bmm-cc = bmmCc;
-              esp-rust = espToolchain;
-              esp-cc = xtensaEspToolchain;
-            };
-
-            # The esp32s3 second-stage bootloader; see nix/esp.nix.
-            esp32s3-bootloader = esp32s3Bootloader;
-          }
-          # The CI stage groups partitioning `checks`; see nix/ci.nix.
-          // import ./nix/ci.nix {
-            inherit pkgs;
-            checks = self.checks.${system};
-          };
-
-        # Copy apps: `nix run .#<image>` writes the built image or UF2
-        # into the repo's build/ directory. See nix/images.nix.
-        #
-        # `nix run .#gate` is the deterministic gate: every check of
-        # this tree, and of any submodule carrying a flake, in one
-        # observable run. See nix/gate.nix. It discovers what to gate
-        # from the checkout, so the same command serves this repo
-        # standalone and a checkout that nests it.
-        #
-        # `nix run .#gitlint` lints the branch commits of every tree
-        # the same way, each against its own review base. See
-        # nix/gitlint.nix.
-        apps = images.apps // {
-          gate = import ./nix/gate.nix { inherit pkgs system; };
-          gitlint = import ./nix/gitlint.nix { inherit pkgs; };
-        };
-
-        # `nix fmt` entry point, matching the nixfmt check in
-        # nix/checks.nix.
-        formatter = pkgs.nixfmt;
-      }
-    ))
+    flake-utils.lib.eachSystem [ "x86_64-linux" ] perSystem
     // {
       # Reusable wiring for a downstream repo that consumes this one as
       # a flake input and builds a workspace of its own against these
