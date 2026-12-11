@@ -330,6 +330,11 @@
               "micro-sv2-test" = micro-sv2.checks.${system}.test;
               "micro-sv2-formatting" = micro-sv2.checks.${system}.formatting;
             }
+            # The doc checks; see `checks` in nix/docs.nix.
+            // docs.checks {
+              inherit members;
+              inherit (openDocs) rows;
+            }
             # The CI jobs against the output rows; see nix/images.nix.
             // {
               firmware-jobs = images.jobsCheck ./.gitlab/ci/firmware.yml;

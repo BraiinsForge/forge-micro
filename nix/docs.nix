@@ -180,6 +180,23 @@ rec {
       (board xtensa "esp32s3" // { spec = "esp32s3@0.1.0"; })
     ];
 
+  # The check that every member has a row, so a new crate cannot stay
+  # out of the site. It is a derivation, so a missing row fails this one
+  # check and the others still evaluate.
+  rowsCheck =
+    { members, rows }:
+    let
+      covered = map (row: row.crate) rows;
+      missing = lib.subtractLists covered members;
+    in
+    pkgs.runCommand "doc-rows" { } ''
+      ${lib.optionalString (missing != [ ]) ''
+        echo "no doc row for: ${lib.concatStringsSep " " missing}" >&2
+        exit 1
+      ''}
+      touch "$out"
+    '';
+
   # The site: one directory for each universe, and a front page that
   # links the crates of each. `universes` maps a target, or
   # `hostUniverse`, to `craneLib`, `cargoArgs`, `cargoVendorDir`, `env`
@@ -308,5 +325,16 @@ rec {
           };
         };
       };
+    };
+
+  # The doc checks of one tree: every member has a row. Both flakes of
+  # the pair take them from here, so the two trees are gated alike.
+  checks =
+    {
+      members,
+      rows,
+    }:
+    {
+      doc-rows = rowsCheck { inherit members rows; };
     };
 }
