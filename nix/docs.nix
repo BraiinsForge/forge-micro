@@ -207,12 +207,15 @@ rec {
   # The site: one directory for each universe, and a front page that
   # links the crates of each. `universes` maps a target, or
   # `hostUniverse`, to `craneLib`, `cargoArgs`, `cargoVendorDir`, `env`
-  # and `nativeBuildInputs`.
+  # and `nativeBuildInputs`. `sites` names the sites of other trees, each
+  # with its `rows` and its built `site`, which the front page links
+  # beside the universes.
   mkSite =
     {
       src,
       rows,
       universes,
+      sites ? { },
     }:
     let
       rowsOf = name: lib.filter (row: row.universe == name) rows;
@@ -276,13 +279,21 @@ rec {
       # A row of a universe that is not built would leave its crate out
       # of the site while `rowsCheck` counts the crate as covered.
       strays = map (row: row.crate) (lib.filter (row: !(universes ? ${row.universe})) rows);
+      clashes = lib.intersectLists (lib.attrNames sites) (lib.attrNames built);
     in
     assert lib.assertMsg (
       strays == [ ]
     ) "These doc rows name a universe that the site does not have: ${lib.concatStringsSep " " strays}";
+    # Each one is a directory at the top of the site.
+    assert lib.assertMsg (
+      clashes == [ ]
+    ) "A site and a universe have the same name: ${lib.concatStringsSep " " clashes}";
     pkgs.runCommand "ubos-docs" { } ''
       mkdir -p "$out"
-      cp ${page "Crates" (lib.attrNames built)} "$out/index.html"
+      cp ${page "Crates" (lib.attrNames sites ++ lib.attrNames built)} "$out/index.html"
+      ${lib.concatStringsSep "\n" (
+        lib.mapAttrsToList (name: other: ''cp -r ${other.site} "$out/${name}"'') sites
+      )}
       ${lib.concatStringsSep "\n" (
         lib.mapAttrsToList (name: drv: ''
           cp -r --no-preserve=mode ${drv} "$out/${name}"
