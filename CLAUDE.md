@@ -73,12 +73,12 @@ in `docs/` or in a path-scoped `.claude/rules/` file instead.
 
 ## Documentation
 
-Rustdoc and nix comments are the primary documentation. A fact about
-one crate lives in that crate's `//!` or `///` docs; a fact about one
-board lives in that board's crate or in `docs/BOARDS.md`. `docs/` holds
-only cross-crate architecture with a code-wins banner, hardware
-references, and runbooks. Plans live in `docs/plan/` and are deleted
-when their work lands.
+Rustdoc and nix comments are the primary documentation, and a fact has
+one home: the table "Where a fact lives" in `docs/STRUCTURE.md`. A crate
+fact lives in that crate's `//!` or `///` docs, and a long text of one
+crate in a markdown file beside it that a module includes. `docs/` holds
+only what spans crates or is no fact of the code. Plans live in
+`docs/plan/` and are deleted when their work lands.
 
 ## Licensing
 
