@@ -56,11 +56,8 @@
 //! A stop depends on the dies too. A rail cut ends the dies of every
 //! chain, so a board whose chips are its thermometer becomes silent when
 //! it stops. That silence is no fault, because a stopped board has
-//! nothing powered. `ubos-mining` therefore reads the missing readings
-//! as a fault only in `StartWork`, `Step` and `Settle`, after
-//! `AwaitTemperature` saw a reading. The stop that follows ends the
-//! readings of such a board, so it does not end by itself. See "The
-//! missing temperature stop" in [`crate::miner`].
+//! nothing powered. See "The missing temperature stop" in
+//! [`crate::miner`] for when it is one.
 //!
 //! ## Tolerance ends at bring-up
 //!
@@ -80,8 +77,7 @@
 //!   because an unread die is the greater risk. A chain that never
 //!   reported a die is not watched.
 //!
-//!   The stop stays until the operator clears it. See "The missing
-//!   temperature stop" in [`crate::miner`].
+//!   See "The missing temperature stop" in [`crate::miner`].
 //! - **A present chain that refuses a ramp step.** The plan executor
 //!   reports the first error, so the miner cuts the rail and retries the
 //!   whole bring-up. A persistent frequency-command failure therefore

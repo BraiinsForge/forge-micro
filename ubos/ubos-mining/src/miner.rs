@@ -52,8 +52,7 @@
 //! | The budget of failed plans | `PLAN_FAILURE_BUDGET` | `miner/states.rs` |
 //! | The budget of bring-up cycles that find no chain | `BRING_UP_CYCLES` | `miner.rs` |
 //! | The loss of the pool | `PoolWatch` | `miner/pool.rs` |
-//! | The wait for the first temperature of a run | `AwaitTemperature` | `miner/states.rs` |
-//! | The states that stop when the temperature is lost | `MinerState::watches_temperature` | `miner/machine.rs` |
+//! | The stop for a missing temperature | The module doc | `miner/temperature.rs` |
 //!
 //! # Stop/start edges via `ubos-manager`
 //!
@@ -109,9 +108,7 @@
 //!
 //! | Rule | Item | File |
 //! |------|------|------|
-//! | The wait for the first temperature of a run | `AwaitTemperature` | `ubos/ubos-mining/src/miner/states.rs` |
-//! | The states that stop when the flag becomes set | `MinerState::watches_temperature` | `ubos/ubos-mining/src/miner/machine.rs` |
-//! | What ends the stop | `Stopped` | `ubos/ubos-mining/src/miner/states.rs` |
+//! | When the miner watches the flag, how long it waits and what it does | The module doc | `ubos/ubos-mining/src/miner/temperature.rs` |
 //! | The dies that thermal drops on a rail cut | `Handle::forget_chains` | `ubos/ubos-thermal/src/handle.rs` |
 //! | What the fan does without a PID temperature | `NoMeasurement` | `ubos/ubos-cooling/src/machine.rs` |
 //! | What the fan does while the stop holds the rail off | `Hold`, `Idle` | `ubos/ubos-cooling/src/machine.rs` |
