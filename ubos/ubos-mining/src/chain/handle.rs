@@ -432,6 +432,13 @@ impl Handle {
         self.stats.presence().is_present()
     }
 
+    /// True for a chain the machine counts as failed, which is one the
+    /// last bring-up did not find present. An empty connector counts,
+    /// because it answers with zero chips as a dead hashboard does.
+    pub(crate) fn has_failed(&self) -> bool {
+        !self.is_present()
+    }
+
     /// Reset, enumerate and configure this chain, retrying to the
     /// budget, and publish the presence the attempts settled on.
     ///

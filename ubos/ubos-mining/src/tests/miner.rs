@@ -627,10 +627,12 @@ rusty_fork_test! {
 }
 
 /// Bring up a machine of two chains where one chain comes up present and
-/// the other stays absent. Returns the state after the bring-up and the
-/// status the miner published. See the doc comment on
-/// `run_bring_up_chain`.
-fn bring_up_with_one_chain_absent() -> (
+/// the other stays absent, with the config that allows a failed chain or
+/// not. Returns the state after the bring-up and the status the miner
+/// published. See the doc comment on `run_bring_up_chain`.
+fn bring_up_with_one_chain_absent(
+    allow_failed_chains: bool,
+) -> (
     Option<MinerState<crate::tuner::Tuners>>,
     Option<crate::MiningState>,
 ) {
@@ -646,7 +648,15 @@ fn bring_up_with_one_chain_absent() -> (
         behavior: Cell::new(VoltageWrite::Succeed),
     });
     let mut miner = test_miner::<crate::tuner::Tuners, 2>(psu_driver, psu, [&CHAIN_A, &CHAIN_B]);
-    let mut subscription = test_config().0;
+    let (mut subscription, publish) = test_config();
+    let default = crate::fixture::default_config();
+    publish(ubos_config::Config {
+        miner: ubos_config::MinerConfig {
+            allow_failed_chains,
+            ..default.miner
+        },
+        ..default
+    });
 
     let bring_up = async {
         let bring_up_outcome = miner
@@ -689,9 +699,23 @@ fn bring_up_with_one_chain_absent() -> (
 
 rusty_fork_test! {
     #[test]
-    fn a_bring_up_with_one_chain_present_starts_work() {
+    fn a_bring_up_with_one_chain_absent_stops_the_machine() {
+        ubos_events::test_util::install();
         critical_section::with(|_| {
-            let (outcome, status) = bring_up_with_one_chain_absent();
+            let (outcome, status) = bring_up_with_one_chain_absent(false);
+            assert!(matches!(outcome, Some(MinerState::Stopped(_))));
+            assert_eq!(status, Some(crate::MiningState::ChainFailed));
+        });
+        assert!(
+            ubos_events::test_util::codes_after(0)
+                .contains(&ubos_events::const_fnv1a("chain_failed"))
+        );
+    }
+
+    #[test]
+    fn a_bring_up_with_one_chain_present_starts_work_when_the_config_allows_it() {
+        critical_section::with(|_| {
+            let (outcome, status) = bring_up_with_one_chain_absent(true);
             assert!(matches!(outcome, Some(MinerState::AwaitTemperature(_))));
             // The status does not change, so the miner publishes none.
             assert_eq!(status, None);

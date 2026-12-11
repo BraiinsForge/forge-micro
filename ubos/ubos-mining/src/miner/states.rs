@@ -174,7 +174,12 @@ where
 pub(super) struct BringUp;
 
 successors! {
-    pub(super) enum BringUpNext { Present(AwaitTemperature), Retry(Recover), Park(Stopped) }
+    pub(super) enum BringUpNext {
+        Present(AwaitTemperature),
+        Retry(Recover),
+        Park(Stopped),
+        ChainFailed(Stopped),
+    }
 }
 
 impl<T, P, const CHAINS: usize> State<Context<'_, T, P, CHAINS>> for BringUp
@@ -184,17 +189,27 @@ where
 {
     type Next = BringUpNext;
 
-    /// Only a bring-up where no chain comes up present cuts the rail; one
-    /// chain's verdict is [`crate::chain::Handle::bring_up`]'s. Such a bring-up
-    /// counts against `BRING_UP_CYCLES`, and a spent budget parks the
-    /// machine in [`Stopped`], which waits for the start the manager sends
-    /// for a Start that finds nothing stopped.
+    /// One chain's verdict is [`crate::chain::Handle::bring_up`]'s. A
+    /// bring-up where no chain comes up present counts against
+    /// `BRING_UP_CYCLES` whatever the config says, and a spent budget
+    /// parks the machine in [`Stopped`], which waits for the start the
+    /// manager sends for a Start that finds nothing stopped.
+    ///
+    /// A bring-up with a present chain and a failed one leads to
+    /// [`Stopped`] too, unless the config allows a failed chain.
     async fn run(self, context: &mut Context<'_, T, P, CHAINS>) -> BringUpNext {
         let miner = &mut *context.miner;
         let expected = miner.board().num_chips;
         join_array(miner.chains.map(|chain| chain.bring_up(expected))).await;
         if miner.chains.iter().any(|chain| chain.is_present()) {
             miner.empty_cycles = 0;
+            // Read after the bring-up, which takes seconds, so a switch
+            // the operator moved during it decides this stop.
+            if !context.config.get().await.miner.allow_failed_chains
+                && let Some(stopped) = miner.failed_chain_stop()
+            {
+                return BringUpNext::ChainFailed(stopped);
+            }
             let present = miner.chains.iter().filter(|c| c.is_present()).count();
             crate::events::bring_up_completed(
                 u8::try_from(present).unwrap_or(u8::MAX),
@@ -312,7 +327,12 @@ pub(super) struct Step<T> {
 }
 
 successors! {
-    pub(super) enum StepNext<T> { Superseded(Choose), Faulted(Recover), Applied(Settle<T>) }
+    pub(super) enum StepNext<T> {
+        Superseded(Choose),
+        ChainFailed(Stopped),
+        Faulted(Recover),
+        Applied(Settle<T>),
+    }
 }
 
 impl<T, P, const CHAINS: usize> State<Context<'_, T, P, CHAINS>> for Step<T>
@@ -326,6 +346,10 @@ where
     /// before another plan, so an algorithm change takes effect when the
     /// plan before it is complete. A failed plan is planned again at the
     /// next step, from the settings the hardware confirmed.
+    ///
+    /// A failed chain leads to [`Stopped`] before another plan, unless the
+    /// config read at this step allows one, so a switch that the operator
+    /// turns off stops a machine that mines without a chain.
     async fn run(self, context: &mut Context<'_, T, P, CHAINS>) -> StepNext<T> {
         let mut run = self.run;
         let snapshot = context.config.get().await;
@@ -333,6 +357,11 @@ where
             return StepNext::Superseded(Choose);
         }
         let miner = &mut *context.miner;
+        if !snapshot.miner.allow_failed_chains
+            && let Some(stopped) = miner.failed_chain_stop()
+        {
+            return StepNext::ChainFailed(stopped);
+        }
         let readings = miner.readings(snapshot.thermal.dangerous.chip);
         let tuning = miner.scaled_tuning(snapshot.miner.tuning, &readings);
         let plan = run.tuner.step(&tuning, &readings, &(miner.read_platform)());
@@ -458,9 +487,9 @@ where
 }
 
 /// Hold the rail off until nothing holds the machine: a start, after a
-/// stop from the manager or after a park, a clear dangerous temperature
-/// flag, and after a stop for a missing temperature a clear missing PID
-/// temperature flag or a start.
+/// stop from the manager, after a park or after a failed chain, a clear
+/// dangerous temperature flag, and after a stop for a missing temperature
+/// a clear missing PID temperature flag or a start.
 pub(super) struct Stopped {
     holds: Holds,
 }
@@ -478,18 +507,26 @@ struct Holds {
     /// board gets no reading while it is stopped, so a start ends this
     /// hold too.
     temperature: bool,
+    /// A failed chain stopped the machine. Only a start ends this hold,
+    /// because a bring-up that the machine repeats by itself finds the
+    /// same chain.
+    chain: bool,
 }
 
 impl Holds {
     const NONE: Self = Self {
         start: false,
         temperature: false,
+        chain: false,
     };
 
     /// The lifecycle status of a machine that these hold.
     const fn mining_state(self) -> MiningState {
         if self.temperature {
             return MiningState::NoTemperature;
+        }
+        if self.chain {
+            return MiningState::ChainFailed;
         }
         MiningState::Stopped
     }
@@ -501,6 +538,17 @@ impl Stopped {
         Self {
             holds: Holds {
                 start: true,
+                ..Holds::NONE
+            },
+        }
+    }
+
+    /// The state after a chain failed and the config allows none.
+    /// `Miner::failed_chain_stop` builds it and reports it.
+    pub(super) const fn while_chain_failed() -> Self {
+        Self {
+            holds: Holds {
+                chain: true,
                 ..Holds::NONE
             },
         }

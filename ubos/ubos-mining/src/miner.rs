@@ -21,7 +21,9 @@
 //!
 //! Bring-up holds the chains in reset with the rail off until the
 //! scheduler would dispatch work, then configures every chain concurrently
-//! and parks absent or faulted connectors. A run in which the scheduler
+//! and parks absent or faulted connectors. A chain that the bring-up
+//! leaves absent or faulted stops the machine until a start, unless
+//! `miner.allow_failed_chains` is on. A run in which the scheduler
 //! would dispatch nothing for `POOL_LOSS_GRACE` cuts the rail and waits for
 //! a pool again.
 //!
@@ -52,7 +54,7 @@ use embassy_time::{Duration, Instant, with_timeout};
 use ubos_config::{PowerTarget, Tuning};
 use ubos_cooling::FanDemand;
 use ubos_core::units::{Frequency, Power, Temperature, Voltage};
-use ubos_logging::{Debug2Format, warn};
+use ubos_logging::{Debug2Format, error, warn};
 use ubos_machine::{HashboardDescriptor, MachineDescriptor};
 use ubos_metrics::metric;
 use ubos_metrics::value::Count;
@@ -304,6 +306,20 @@ where
             chain.publish_presence().await;
         }
         self.thermal.forget_chains();
+    }
+
+    /// The stop for a failed chain, or `None` when no chain failed. It
+    /// records an event for each chain that failed, so the transition
+    /// that takes the stop needs no report of its own.
+    fn failed_chain_stop(&self) -> Option<states::Stopped> {
+        let mut any = false;
+        for chain in self.chains.iter().filter(|chain| chain.has_failed()) {
+            let index = chain.index().0;
+            error!("mining: chain {} failed; rail cut until start", index);
+            crate::events::chain_failed(index);
+            any = true;
+        }
+        any.then(states::Stopped::while_chain_failed)
     }
 
     /// Set the open-core rail and start work only on configured chains.

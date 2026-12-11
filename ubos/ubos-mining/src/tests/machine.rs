@@ -747,6 +747,7 @@ rusty_fork_test! {
                 disable_fails: false,
             });
             let mut miner = test_miner(psu_driver, psu, [&CHAIN]);
+            CHAIN.stats().set_presence(ChainPresence::Present { chips: 4 });
             let voltage = Voltage::from_mv(1150);
             seed_voltage(psu_driver, psu, Voltage::from_mv(1000));
             let delay = Duration::from_millis(500);
@@ -841,6 +842,7 @@ rusty_fork_test! {
                 disable_fails: false,
             });
             let mut miner = test_miner(psu_driver, psu, [&CHAIN]);
+            CHAIN.stats().set_presence(ChainPresence::Present { chips: 4 });
             let voltage = Voltage::from_mv(1100);
             seed_voltage(psu_driver, psu, Voltage::from_mv(1000));
             let state = MinerState::Step(Step {
@@ -897,6 +899,7 @@ rusty_fork_test! {
                 disable_fails: false,
             });
             let mut miner = test_miner(psu_driver, psu, [&CHAIN]);
+            CHAIN.stats().set_presence(ChainPresence::Present { chips: 4 });
             seed_voltage(psu_driver, psu, Voltage::from_mv(1000));
             let state = MinerState::Step(Step {
                 run: run(OnePlanTuner(Plan {
@@ -1160,7 +1163,7 @@ rusty_fork_test! {
             publish(ubos_config::Config {
                 miner: ubos_config::MinerConfig {
                     tuning,
-                    allow_failed_chains: false,
+                    allow_failed_chains: true,
                 },
                 ..crate::fixture::default_config()
             });
@@ -1201,6 +1204,141 @@ rusty_fork_test! {
             ubos_events::test_util::codes_after(0),
             [ubos_events::const_fnv1a("tuner_power_target_scaled")]
         );
+    }
+}
+
+/// A miner of three chains at a tuner step, where the chain in the middle
+/// is absent and the config allows a failed chain or not. Returns the
+/// state after the step with the status the miner published and whether
+/// the step cut the rail.
+fn step_with_a_failed_chain(
+    allow_failed_chains: bool,
+) -> (
+    Option<MinerState<RecordingTuner>>,
+    Option<MiningState>,
+    bool,
+) {
+    static A: chain::Handle = chain::Handle::new(HashboardIndex(0), 3);
+    static FAILED: chain::Handle = chain::Handle::new(HashboardIndex(1), 3);
+    static B: chain::Handle = chain::Handle::new(HashboardIndex(2), 3);
+    static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
+    let (psu_driver, psu) = test_psu(TestPsu {
+        mining: mining_handle(),
+        log: &LOG,
+        disable_fails: false,
+        behavior: Cell::new(VoltageWrite::Succeed),
+    });
+    let present = ChainPresence::Present {
+        chips: BMM101_HASHBOARD.num_chips,
+    };
+    A.stats().set_presence(present);
+    FAILED.stats().set_presence(ChainPresence::Absent);
+    B.stats().set_presence(present);
+    seed_voltage(psu_driver, psu, BMM101_HASHBOARD.max_rail_voltage());
+    let mut miner = test_miner(psu_driver, psu, [&A, &FAILED, &B]);
+    let (mut subscription, publish) = test_config();
+    let default = crate::fixture::default_config();
+    publish(ubos_config::Config {
+        miner: ubos_config::MinerConfig {
+            allow_failed_chains,
+            ..default.miner
+        },
+        ..default
+    });
+    let state = MinerState::Step(Step {
+        run: run(RecordingTuner),
+    });
+    let next = block_on_with(psu, miner.advance(state, &mut subscription));
+    let cut = LOG.lock(|log| log.borrow().contains(&Write::Disable));
+    (next, psu_driver.mining.state(), cut)
+}
+
+rusty_fork_test! {
+    #[test]
+    fn two_of_three_chains_present_stop_the_machine() {
+        ubos_events::test_util::install();
+        critical_section::with(|_| {
+            let (next, status, cut) = step_with_a_failed_chain(false);
+            assert!(matches!(next, Some(MinerState::Stopped(_))));
+            assert_eq!(status, Some(MiningState::ChainFailed));
+            assert!(cut);
+        });
+        assert_eq!(
+            ubos_events::test_util::codes_after(0),
+            [ubos_events::const_fnv1a("chain_failed")]
+        );
+    }
+
+    #[test]
+    fn two_of_three_chains_present_mine_when_the_config_allows_it() {
+        critical_section::with(|_| {
+            let (next, status, cut) = step_with_a_failed_chain(true);
+            assert!(matches!(next, Some(MinerState::Settle(_))));
+            // The status does not change, so the miner publishes none.
+            assert_eq!(status, None);
+            assert!(!cut);
+        });
+    }
+
+    #[test]
+    fn a_start_ends_the_stop_for_a_failed_chain() {
+        use core::future::Future;
+        use core::task::{Context, Poll, Waker};
+        critical_section::with(|_| {
+            static CHAIN: chain::Handle = chain::Handle::new(HashboardIndex(0), 1);
+            static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
+            let (psu_driver, psu) = test_psu(TestPsu {
+                mining: mining_handle(),
+                log: &LOG,
+                disable_fails: false,
+                behavior: Cell::new(VoltageWrite::Succeed),
+            });
+            let mut miner = test_miner::<OnePlanTuner, 1>(psu_driver, psu, [&CHAIN]);
+            let mut subscription = test_config().0;
+            let stopped = MinerState::Stopped(Stopped::while_chain_failed());
+            assert_eq!(stopped.mining_state(), MiningState::ChainFailed);
+            let mut held = core::pin::pin!(miner.advance(stopped, &mut subscription));
+            let mut context = Context::from_waker(Waker::noop());
+            assert!(held.as_mut().poll(&mut context).is_pending());
+            assert!(crate::control::COMMAND_CHANNEL.try_send(Message::Start).is_ok());
+            assert!(matches!(
+                held.as_mut().poll(&mut context),
+                Poll::Ready(Some(MinerState::Choose(_)))
+            ));
+        });
+    }
+
+    #[test]
+    fn a_start_under_the_dangerous_flag_ends_the_report_of_a_failed_chain() {
+        use core::future::Future;
+        use core::task::{Context, Poll, Waker};
+        critical_section::with(|_| {
+            static CHAIN: chain::Handle = chain::Handle::new(HashboardIndex(0), 1);
+            static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
+            let (psu_driver, psu) = test_psu(TestPsu {
+                mining: mining_handle(),
+                log: &LOG,
+                disable_fails: false,
+                behavior: Cell::new(VoltageWrite::Succeed),
+            });
+            let mut miner = test_miner::<OnePlanTuner, 1>(psu_driver, psu, [&CHAIN]);
+            let mut subscription = test_config().0;
+            let thermal = thermal_runner();
+            thermal.publish_dangerous(true);
+            let stopped = MinerState::Stopped(Stopped::while_chain_failed());
+            assert_eq!(stopped.mining_state(), MiningState::ChainFailed);
+            let mut held = core::pin::pin!(miner.advance(stopped, &mut subscription));
+            let mut context = Context::from_waker(Waker::noop());
+            assert!(held.as_mut().poll(&mut context).is_pending());
+            assert!(crate::control::COMMAND_CHANNEL.try_send(Message::Start).is_ok());
+            assert!(held.as_mut().poll(&mut context).is_pending());
+            assert_eq!(psu_driver.mining.state(), Some(MiningState::Stopped));
+            thermal.publish_dangerous(false);
+            assert!(matches!(
+                held.as_mut().poll(&mut context),
+                Poll::Ready(Some(MinerState::Choose(_)))
+            ));
+        });
     }
 }
 

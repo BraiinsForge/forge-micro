@@ -133,7 +133,8 @@ pub(crate) enum Edge {
     /// The last reason cleared, so mining restarts.
     Start,
     /// A `Start` found nothing stopped. It still reaches mining, for a
-    /// miner that parked itself after a bring-up found no chain.
+    /// miner that stopped itself after a bring-up found no chain or
+    /// after a chain failed.
     Wake,
     /// Mining stays stopped, and one more reason holds it.
     Added(StopReason),
