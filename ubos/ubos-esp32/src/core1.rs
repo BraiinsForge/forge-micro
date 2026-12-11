@@ -29,7 +29,7 @@
 /// `run_with_callbacks` with [`IdleAccounting`](crate::IdleAccounting)`::<1>`,
 /// so core 1's idle ticks reach the cpu-load metric.
 ///
-/// ```ignore
+/// ```text
 /// ubos_esp32::spawn_miner_core1!(
 ///     cpu_ctrl = hw.cpu_ctrl,
 ///     sw_interrupt = hw.scheduler_interrupt1,

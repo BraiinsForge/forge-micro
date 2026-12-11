@@ -303,7 +303,7 @@ pub fn split_work_buffer<const N: usize>(
 ///
 /// # Example
 ///
-/// ```ignore
+/// ```text
 /// // In the board crate:
 /// ubos_http::http_worker_task!(
 ///     metrics_worker_task,

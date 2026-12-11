@@ -32,7 +32,7 @@
 /// `run_cortex_m_executor::<1, _>` accumulates idle ticks for the busy-ratio
 /// metric, and a board with a hand-managed executor passes its own.
 ///
-/// ```ignore
+/// ```text
 /// ubos_rp::spawn_miner_core1!(
 ///     core1 = hw.core1,
 ///     stack = CORE1_STACK,

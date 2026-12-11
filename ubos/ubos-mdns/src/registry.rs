@@ -47,11 +47,12 @@ pub struct ServiceEntry {
 ///
 /// # Example
 ///
-/// ```rust,ignore
-/// use ubos_http::consts::Http;
+/// ```rust
+/// const HTTP_PORT: u16 = 80;
+///
 /// ubos_mdns::declare_service!(pub HTTP_API_SERVICE = ubos_mdns::ServiceEntry {
 ///     service: "_http",
-///     port: Http::PORT,
+///     port: HTTP_PORT,
 ///     txt_keys: &["path"],
 ///     txt_values: &["/"],
 /// });

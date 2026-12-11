@@ -32,7 +32,7 @@
 /// pool sizes stay where the rest of the board's shape is, in
 /// `$machine.control_board`.
 ///
-/// ```ignore
+/// ```text
 /// ubos_firmware::serve_all!(
 ///     config::MACHINE.control_board.http_pool_sizes,
 ///     &config::MINING_INFO,

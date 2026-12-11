@@ -640,7 +640,7 @@ hostClippyChecks
         CARGO_PROFILE = "";
         # No default features, because the default `defmt` of ubos-metrics
         # reaches crates of this set that have no defmt of their own.
-        cargoExtraArgs = "-p ubos-tuner -p ubos-events -p ubos-metrics -p transitions --no-default-features --features ubos-events/std";
+        cargoExtraArgs = "-p ubos-tuner -p ubos-events -p ubos-metrics -p ubos-mdns -p transitions --no-default-features --features ubos-events/std";
       };
     in
     craneLib.cargoDocTest (
@@ -650,6 +650,7 @@ hostClippyChecks
           "ubos-tuner"
           "ubos-events"
           "ubos-metrics"
+          "ubos-mdns"
           "transitions"
         ];
         # See `checkBag` in nix/deps.nix for why the overlay follows the

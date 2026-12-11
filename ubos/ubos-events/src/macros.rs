@@ -174,7 +174,7 @@ macro_rules! __log_sev {
 ///
 /// # Syntax
 ///
-/// ```rust,ignore
+/// ```rust
 /// ubos_events::events! {
 ///     fn_name(arg0: u16, arg1: u32) warn  = "format string {} {}",
 ///     fn_name2()                    error = "no-arg format",

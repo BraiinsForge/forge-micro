@@ -106,24 +106,27 @@
 //!
 //! An argument that is a cause names a type that [`cause!`] declared:
 //!
-//! ```rust,ignore
+//! ```rust
 //! ubos_events::cause! {
 //!     pub enum OtaCause { Verify = "verify", Image = "image", Hardware = "hardware" }
 //! }
 //! ubos_events::events! {
 //!     ota_failed(cause: OtaCause) error = "Update failed: {}",
 //! }
+//! # fn main() {
 //! events::ota_failed(OtaCause::Verify);
+//! # }
 //! ```
 //!
 //! Firmware owns the backing [`RetainedRing`] and initialises the ring once at
 //! boot. Retained RAM, a `.uninit` section on cortex-m or RTC fast RAM on
 //! esp32s3, lets the ring survive a warm reset:
 //!
-//! ```rust,ignore
+//! ```rust
+//! # fn wall_clock_secs() -> u64 { 0 }
 //! static mut BACKING: ubos_events::RetainedRing<128> = ubos_events::RetainedRing::new();
 //! // Safety: called once at boot before any task is spawned.
-//! ubos_events::init(unsafe { &mut *core::ptr::addr_of_mut!(BACKING) }, ubos_net::wall_clock_secs);
+//! ubos_events::init(unsafe { &mut *core::ptr::addr_of_mut!(BACKING) }, wall_clock_secs);
 //! ```
 //!
 //! # HTTP routes
