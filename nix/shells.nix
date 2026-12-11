@@ -78,53 +78,77 @@ let
   rp2350BootloaderRunner = pkgs.callPackage ../pkgs/rp2350-bootloader-runner { };
   setupNetwork = pkgs.callPackage ../pkgs/setup-network { };
   hostRunnerRun = pkgs.callPackage ../pkgs/host-runner-run { };
+
+  # The shells that exist on Linux alone. Both flakes of the pair take
+  # the shells of a system from the set this file returns, so a Mac has
+  # each shell that is not named here.
+  linuxOnly = [
+    "esp"
+    "host"
+    "bmm"
+  ];
+  absent = pkgs.lib.optionals (!pkgs.stdenv.hostPlatform.isLinux) linuxOnly;
+
+  # The line of each shell in the greeting of `default`, which prints
+  # the lines of the shells this system has.
+  shellLines = {
+    arm = "nix develop .#arm   — ARM boards (RP2040, RP2350)";
+    bmm = "nix develop .#bmm   — host-runner, BMM/miniminer cross";
+    esp = "nix develop .#esp   — ESP32-S3 board";
+    host = "nix develop .#host  — host-runner, native";
+  };
+
+  # The hermetic dashboard build and `tuicr`, on every shell of this
+  # system; see the header.
+  forThisSystem = shells: pkgs.lib.mapAttrs (_: helpers.withShellTools) (removeAttrs shells absent);
 in
-# The hermetic dashboard build and `tuicr`, on every shell; see the
-# header.
-pkgs.lib.mapAttrs (_: helpers.withShellTools) {
+forThisSystem {
   arm = pkgs.mkShell (
     {
-      buildInputs = with pkgs; [
-        rustToolchain
-        cargo-binutils
-        cargo-bloat
-        probe-rs-tools
-        probe-rs-runner
-        pkg-config
-        libudev-zero
-        picocom
-        usbutils
-        # Cross C compiler for crates with C sources, for example
-        # secp256k1-sys via the unconditional ii-sv2 dep.
-        # Each rustc target needs a `CC_<target>` env var, merged in
-        # below via helpers.armCc; cc-rs' fallback to host `gcc` does
-        # not work for thumb targets.
-        gcc-arm-embedded
-        # ubos-webui's Rsbuild/Preact dev loop (`npm run dev`). Not for
-        # build.rs: every shell hands it the hermetic dist, see the
-        # header.
-        nodejs_26
-        # Byte-exact A/B size measurement of the ubos-webui pages; the
-        # crate's build.rs embeds Zopfli-gzipped bytes, so the CLI must
-        # match the encoder to make the crate CLAUDE.md numbers honest.
-        zopfli
-        # Unused-dependency lint, matching the cargo-shear check.
-        cargo-shear
-        # Licence, duplicate-version and source lint, matching the
-        # cargo-deny check.
-        cargo-deny
-        # Builds combined BOOTSEL UF2 images from app and bootloader.
-        picotool
-        # Automatic fixup commits for the documented fixup workflow.
-        git-absorb
-        # The cargo runner of each bootloader crate. Each names its own
-        # chip, so there is one per crate.
-        rp2040BootloaderRunner
-        rp2350BootloaderRunner
-        # The shared cargo runner the other ARM boards' .cargo/config.toml
-        # point their `runner` at.
-        probeRsBoardRunner
-      ];
+      buildInputs =
+        with pkgs;
+        [
+          rustToolchain
+          cargo-binutils
+          cargo-bloat
+          probe-rs-tools
+          probe-rs-runner
+          pkg-config
+          picocom
+          usbutils
+          # Cross C compiler for crates with C sources, for example
+          # secp256k1-sys via the unconditional ii-sv2 dep.
+          # Each rustc target needs a `CC_<target>` env var, merged in
+          # below via helpers.armCc; cc-rs' fallback to host `gcc` does
+          # not work for thumb targets.
+          gcc-arm-embedded
+          # ubos-webui's Rsbuild/Preact dev loop (`npm run dev`). Not for
+          # build.rs: every shell hands it the hermetic dist, see the
+          # header.
+          nodejs_26
+          # Byte-exact A/B size measurement of the ubos-webui pages; the
+          # crate's build.rs embeds Zopfli-gzipped bytes, so the CLI must
+          # match the encoder to make the crate CLAUDE.md numbers honest.
+          zopfli
+          # Unused-dependency lint, matching the cargo-shear check.
+          cargo-shear
+          # Licence, duplicate-version and source lint, matching the
+          # cargo-deny check.
+          cargo-deny
+          # Builds combined BOOTSEL UF2 images from app and bootloader.
+          picotool
+          # Automatic fixup commits for the documented fixup workflow.
+          git-absorb
+          # The cargo runner of each bootloader crate. Each names its own
+          # chip, so there is one per crate.
+          rp2040BootloaderRunner
+          rp2350BootloaderRunner
+          # The shared cargo runner the other ARM boards' .cargo/config.toml
+          # point their `runner` at.
+          probeRsBoardRunner
+        ]
+        # macOS has no udev, and a probe needs none there.
+        ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.libudev-zero ];
 
       RUST_ANALYZER_SERVER_PATH = "${rustToolchain}/bin/rust-analyzer";
 
@@ -140,7 +164,7 @@ pkgs.lib.mapAttrs (_: helpers.withShellTools) {
         echo ""
         echo "Inspect binary size: cargo size --release -- -A"
         echo ""
-        echo "For ESP32-S3 board: nix develop .#esp"
+        echo "For ESP32-S3 board, on Linux: nix develop .#esp"
       '';
     }
     // helpers.armCc "thumbv6m-none-eabi"
@@ -255,10 +279,9 @@ pkgs.lib.mapAttrs (_: helpers.withShellTools) {
     shellHook = ''
       echo "Available development shells:"
       echo ""
-      echo "  nix develop .#arm   — ARM boards (RP2040, RP2350)"
-      echo "  nix develop .#esp   — ESP32-S3 board"
-      echo "  nix develop .#host  — host-runner, native"
-      echo "  nix develop .#bmm   — host-runner, BMM/miniminer cross"
+      ${pkgs.lib.concatMapStrings (line: ''
+        echo "  ${line}"
+      '') (builtins.attrValues (removeAttrs shellLines absent))}
       echo ""
       echo "This default shell provides picocom and usbutils."
     '';

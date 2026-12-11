@@ -377,11 +377,20 @@
           # nix/checks.nix.
           formatter = pkgs.nixfmt;
         };
+
+      # What a Mac gets: the shells nix/shells.nix gives that system, and
+      # the formatter and the commit lint a commit made there needs. The
+      # other outputs of `perSystem` stay on Linux: the Xtensa toolchains
+      # are x86_64-linux tarballs, and the runners that gate are Linux.
+      mac = perSystem "aarch64-darwin";
     in
-    # x86_64-linux only: the esp-rs Xtensa toolchain and the espressif
-    # cross-gcc are prebuilt x86_64 tarballs, so the per-system checks
-    # and shells cannot work elsewhere.
-    flake-utils.lib.eachSystem [ "x86_64-linux" ] perSystem
+    nixpkgs.lib.recursiveUpdate (flake-utils.lib.eachSystem [ "x86_64-linux" ] perSystem) {
+      devShells.aarch64-darwin = mac.devShells;
+      formatter.aarch64-darwin = mac.formatter;
+      apps.aarch64-darwin = {
+        inherit (mac.apps) gitlint;
+      };
+    }
     // {
       # Reusable wiring for a downstream repo that consumes this one as
       # a flake input and builds a workspace of its own against these
