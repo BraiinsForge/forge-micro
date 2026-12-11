@@ -183,7 +183,7 @@ pub struct NetState {
     /// Board MAC, or `None` until [`Publisher::set_mac`] runs at boot.
     pub mac: Option<[u8; 6]>,
     /// Seconds to add to the monotonic clock to reach Unix time, or `None`
-    /// until NTP first syncs. Written by [`sync_ntp`] via
+    /// until NTP first syncs. Written by `sync_ntp` via
     /// [`Publisher::set_ntp_offset`].
     pub ntp_offset: Option<u64>,
 }
@@ -328,7 +328,7 @@ impl Publisher {
     /// whatever unique id the chip offers.
     ///
     /// A chip whose id read failed passes `None`. The address then derives
-    /// from [`crate::mac::NO_CHIP_ID`], so it is stable and the same on
+    /// from `crate::mac::NO_CHIP_ID`, so it is stable and the same on
     /// every such board, and `mac_fallback` records that.
     #[must_use]
     pub fn publish_mac(&self, mac_family: u8, chip_id: Option<impl AsRef<[u8]>>) -> [u8; 6] {
@@ -351,7 +351,7 @@ impl Publisher {
     /// Publish the NTP epoch offset after a successful sync, leaving the
     /// IPv4 and MAC fields untouched.
     ///
-    /// Records `ntp_synced` for a sync that [`crate::ntp::sync_is_news`]
+    /// Records `ntp_synced` for a sync that `crate::ntp::sync_is_news`
     /// names, with the compare under the Watch mutex as in
     /// [`Self::set_ipv4`]. The record comes after the store, so it takes a
     /// wall time.

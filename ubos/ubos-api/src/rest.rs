@@ -568,7 +568,7 @@ const AUTH_COUNT_PERIOD: Duration = Duration::from_secs(60);
 /// strings across the await, not the `Config` snapshot.
 ///
 /// It also records the failed logins and headers each
-/// [`AUTH_COUNT_PERIOD`]. Every product that serves a login runs this
+/// `AUTH_COUNT_PERIOD`. Every product that serves a login runs this
 /// task, and `ubos-auth` has no task of its own.
 pub async fn run_sync_credentials(config: ubos_config::Handle) -> ! {
     let mut subscription = config.subscribe();

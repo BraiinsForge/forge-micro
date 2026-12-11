@@ -235,13 +235,13 @@ fn build_service<'a>(
 /// as `board=<board_name>` and `mcu=<mcu_name>`.
 ///
 /// Each iteration reads the stack's current IPv4 config afresh and waits
-/// [`RETRY_DELAY_SECS`] when there is no lease or the responder returns
+/// `RETRY_DELAY_SECS` when there is no lease or the responder returns
 /// an error, so a DHCP renewal that changes the address is picked up on
 /// the next restart and needs no reboot.
 ///
 /// # Panics
 ///
-/// Panics if `services.len()` exceeds [`MAX_SERVICES`]. Callers wire
+/// Panics if `services.len()` exceeds `MAX_SERVICES`. Callers wire
 /// `services` from a `static` slice fixed at firmware link time, so that
 /// is a firmware bug and not a runtime input.
 pub async fn run_mdns(

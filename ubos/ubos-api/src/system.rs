@@ -21,9 +21,9 @@
 //! `RestApiService::handle`. The routes are the `Route` variants;
 //! the surface is documented in `docs/REST_API.md`.
 //!
-//! `route` reads every path of the service off [`ROUTES`]. It answers both
-//! OTA endpoints with an [`Upload`] and the routes of the dashboard with a
-//! [`Dashboard`], and `rest.rs` serves those itself: an upload streams its
+//! `route` reads every path of the service off `ROUTES`. It answers both
+//! OTA endpoints with an `Upload` and the routes of the dashboard with a
+//! `Dashboard`, and `rest.rs` serves those itself: an upload streams its
 //! body straight from the connection, and a dashboard body has a buffer of
 //! its own. A known path with the wrong method answers 405.
 //!

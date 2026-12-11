@@ -126,7 +126,7 @@ where
 }
 
 /// Start a response with `headers` and write `body` after them; see
-/// [`write_pieces`] for a HEAD request.
+/// `write_pieces` for a HEAD request.
 ///
 /// # Errors
 ///

@@ -43,7 +43,7 @@ const EXPORT_TTL: Duration = Metrics::ttl_of(EXPORT_INTERVAL);
 /// The requests that the workers of one listener served since boot.
 ///
 /// A pool has one counter, shared by its workers. The first worker to
-/// call [`RequestCounter::claim_export`] exports it.
+/// call `RequestCounter::claim_export` exports it.
 pub struct RequestCounter {
     port: u16,
     count: AtomicU32,

@@ -28,7 +28,7 @@
 //! [`SharedFlash`] resolves this by holding the one driver in a `'static`
 //! [`Mutex`] of a [`RefCell`] and exposing a `Copy` handle that implements the
 //! synchronous [`embedded_storage`] `NorFlash` traits. The config backend
-//! takes this handle through [`ubos_config::SyncFlash`]; the OTA target takes
+//! takes this handle through `ubos_config::SyncFlash`; the OTA target takes
 //! another. The mutex is locked only for the span of one synchronous flash
 //! operation, never across an `await`. The [`CriticalSectionRawMutex`] makes
 //! the handle sound against both another core and interrupt context.
