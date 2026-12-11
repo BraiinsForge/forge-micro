@@ -235,6 +235,12 @@
 
           inherit (guards) slotMaxKiB slotMaxBytes esp32s3SlotBytes;
 
+          # The doc table and the site built from it; see nix/docs.nix.
+          docs = import ./nix/docs.nix { inherit pkgs; };
+          openDocs = docs.openSite {
+            inherit srcFor craneLib webuiHostEnv;
+          };
+
           # The output rows of the RP boards; see nix/rp-image.nix.
           rpImage = import ./nix/rp-image.nix {
             inherit
@@ -349,6 +355,8 @@
 
               # The esp32s3 second-stage bootloader; see nix/esp.nix.
               esp32s3-bootloader = esp32s3Bootloader;
+
+              docs = openDocs.site;
             }
             # The CI stage groups partitioning `checks`; see nix/ci.nix.
             // import ./nix/ci.nix {
