@@ -19,6 +19,31 @@
 
 //! The miner's view of what thermal publishes: the dangerous temperature
 //! flag and the missing PID temperature flag.
+//!
+//! The missing PID temperature flag is a fault only when it stays set
+//! through the wait for the first reading of a run, or becomes set after
+//! that wait, and this is the rule of the miner for it:
+//!
+//! - **When the miner watches.** A run reads the flag from
+//!   [`AwaitTemperature`] on, because on a board whose chips measure the
+//!   temperature the flag is set while the rail is off. After the wait,
+//!   [`StartWork`], [`Step`] and [`Settle`] watch the flag, which
+//!   [`MinerState::watches_temperature`] names.
+//! - **How long the miner waits.** After bring-up, [`AwaitTemperature`]
+//!   waits [`FIRST_READING_GRACE`] for the first reading. After that wait
+//!   a set flag stops the miner as [`Miner::race`] says.
+//! - **What the miner does.** It cuts the rail, enters [`Stopped`] and
+//!   reports [`MiningState::NoTemperature`]. [`Stopped`] says what ends
+//!   the stop.
+//!
+//! [`AwaitTemperature`]: super::states::AwaitTemperature
+//! [`StartWork`]: super::states::StartWork
+//! [`Step`]: super::states::Step
+//! [`Settle`]: super::states::Settle
+//! [`Stopped`]: super::states::Stopped
+//! [`MinerState::watches_temperature`]: super::machine::MinerState::watches_temperature
+//! [`Miner::race`]: super::Miner::race
+//! [`MiningState::NoTemperature`]: crate::control::MiningState::NoTemperature
 
 use core::future::{Future, pending};
 

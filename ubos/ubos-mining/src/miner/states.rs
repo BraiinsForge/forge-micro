@@ -247,12 +247,9 @@ where
 
     /// The wait stands here because the chips of a board whose chips
     /// measure the temperature answer only after [`BringUp`], and they hash
-    /// only after [`StartWork`]. A missing PID temperature flag that
-    /// stays set for [`FIRST_READING_GRACE`] leads to [`Stopped`], so a
-    /// sensor that does not answer cannot leave the board powered with no
-    /// reading.
-    /// Thermal drops the dies of every chain on a rail cut, so no die
-    /// from before the cut ends this wait.
+    /// only after [`StartWork`]. A missing PID temperature flag that stays
+    /// set through the wait leads to [`Stopped`], by the rule in
+    /// [`super::temperature`].
     async fn run(self, context: &mut Context<'_, T, P, CHAINS>) -> AwaitTemperatureNext {
         let thermal = context.miner.thermal;
         if with_timeout(FIRST_READING_GRACE, temperature_present(thermal))

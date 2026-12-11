@@ -280,8 +280,7 @@ impl<T> MinerState<T> {
     }
 
     /// Whether the loss of the temperature that the cooling PID follows
-    /// stops this state. [`AwaitTemperature`] saw the flag clear for these
-    /// states, and before it the flag says only that the rail was off.
+    /// stops this state. See [`super::temperature`] for the rule.
     pub(super) fn watches_temperature(&self) -> bool {
         matches!(self, Self::StartWork(_) | Self::Step(_) | Self::Settle(_))
     }
