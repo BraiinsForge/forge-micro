@@ -114,7 +114,7 @@ impl StopReasons {
     }
 
     /// The highest-priority active reason, or `None` when the mask is
-    /// empty. The order is [`PRIORITY`]. The overheat stop is
+    /// empty. The order is `PRIORITY`. The overheat stop is
     /// the flag of `ubos-thermal`, and the API reports it in front of every
     /// reason in this mask.
     #[must_use]

@@ -209,7 +209,7 @@ impl HashboardDescriptor {
     ///
     /// # Panics
     ///
-    /// As [`Self::assert_defaults_match_readings`] does, so a board whose
+    /// As `Self::assert_defaults_match_readings` does, so a board whose
     /// default limits and readings disagree does not build.
     #[must_use]
     pub const fn thermal_info(&self) -> ThermalInfo {

@@ -41,8 +41,8 @@ fn record_stop(reason: StopReason) {
 /// Run the manager loop forever.
 ///
 /// Drains the command channel fed by `Handle::send`, interprets each
-/// [`Message`](crate::Message) through [`StopReasons::step`], publishes
-/// the new mask, and carries out the [`Edge`] it returns.
+/// [`Message`](crate::Message) through `StopReasons::step`, publishes
+/// the new mask, and carries out the `Edge` it returns.
 pub async fn run_manager(runner: &mut Runner, mining: MiningHandle) -> ! {
     let publisher = runner.publisher();
     let mut reasons = StopReasons::default();

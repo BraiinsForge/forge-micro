@@ -21,7 +21,7 @@
 //!
 //! Activated by `UBOS_I2C_BUS=/dev/i2c-N`; without the env var set
 //! `open()` returns `None` and the runner skips the miner spawn, and
-//! every other task reads the handle that [`absent`] returns instead.
+//! every other task reads the handle that `absent` returns instead.
 //!
 //! The host harness is not one of the boards, so it builds its driver
 //! from `BMM_PSU`, the descriptor that every miniminer holds, and cannot

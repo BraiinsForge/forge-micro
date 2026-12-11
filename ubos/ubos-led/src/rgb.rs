@@ -74,7 +74,7 @@ const fn scale(color: RGB8, brightness: u16) -> RGB8 {
 }
 
 /// Breathe `color` on `ring` forever. The board's `#[embassy_executor::task]`
-/// shell, built through [`rgb_task`], calls this.
+/// shell, built through [`rgb_task`](crate::rgb_task), calls this.
 pub async fn run_rgb<W: RgbFrame<N>, const N: usize>(mut ring: W, color: RGB8) -> ! {
     let mut ticker = Ticker::every(FRAME_INTERVAL);
     let mut step: u16 = 0;

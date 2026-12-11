@@ -89,7 +89,7 @@ pub trait PsuDriver {
     /// register is implementation-defined.
     async fn read_output_voltage(&mut self) -> Result<Voltage, Error<Self::BusError>>;
     /// Optional separate monitor on the same output rail, for
-    /// cross-checking [`read_output_voltage`]. `None`, the default, means the
+    /// cross-checking [`Self::read_output_voltage`]. `None`, the default, means the
     /// board exposes only one source. The reading is published as
     /// [`VoltageSource::Feedback`].
     async fn read_secondary_voltage(&mut self) -> Option<Result<Voltage, Error<Self::BusError>>> {
@@ -100,7 +100,7 @@ pub trait PsuDriver {
     async fn read_temperature(&mut self) -> Option<Result<Temperature, Error<Self::BusError>>> {
         None
     }
-    /// Where [`read_output_voltage`] reads the rail from.
+    /// Where [`Self::read_output_voltage`] reads the rail from.
     fn voltage_source(&self) -> VoltageSource;
     /// Read the PSU STATUS register and decode the four fault flags.
     async fn read_status(&mut self) -> Result<StatusFlags, Error<Self::BusError>>;

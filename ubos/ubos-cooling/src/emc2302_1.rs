@@ -19,7 +19,7 @@
 
 //! The EMC2302-1 two-channel fan controller over I2C.
 //!
-//! The -1 variant corresponds to the specific [`ADDRESS`].
+//! The -1 variant corresponds to the specific `ADDRESS`.
 //!
 //! The fans run open-drain with normal polarity at the 26 kHz base
 //! frequency, driven by PWM duty in Direct Setting mode, which `ENAGx` = 0

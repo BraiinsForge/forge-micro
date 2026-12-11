@@ -98,7 +98,7 @@ pub fn render<D: DrawTarget<Color = BinaryColor>>(
 
 /// Task shell around [`crate::sh1106::Sh1106::run_blocking`], for a board
 /// whose display bus is blocking. The reset pin is held for the same reason
-/// as in [`display_task!`].
+/// as in [`display_task!`](crate::display_task).
 #[macro_export]
 macro_rules! blocking_display_task {
     ($display:ty, $reset:ty) => {
