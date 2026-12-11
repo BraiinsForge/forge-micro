@@ -234,8 +234,7 @@ rec {
             pnameSuffix = "-${name}";
             cargoArtifacts = null;
             doInstallCargoArtifacts = false;
-            # The libraries still warn, so the lints stop at a warning.
-            RUSTDOCFLAGS = "--cap-lints warn";
+            RUSTDOCFLAGS = "-D warnings";
             buildPhaseCargoCommand = ''
               export CARGO_TARGET_DIR="$PWD/target"
               ${run}
@@ -327,14 +326,17 @@ rec {
       };
     };
 
-  # The doc checks of one tree: every member has a row. Both flakes of
-  # the pair take them from here, so the two trees are gated alike.
+  # The doc checks of one tree: the site builds with no warning and
+  # every member has a row. Both flakes of the pair take them from here,
+  # so the two trees are gated alike.
   checks =
     {
       members,
       rows,
+      site,
     }:
     {
+      doc = site;
       doc-rows = rowsCheck { inherit members rows; };
     };
 }

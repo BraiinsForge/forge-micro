@@ -333,7 +333,7 @@
             # The doc checks; see `checks` in nix/docs.nix.
             // docs.checks {
               inherit members;
-              inherit (openDocs) rows;
+              inherit (openDocs) rows site;
             }
             # The CI jobs against the output rows; see nix/images.nix.
             // {
