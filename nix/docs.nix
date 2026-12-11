@@ -266,7 +266,13 @@ rec {
       # Rustdoc of stable writes no page that lists the crates, and its
       # own pages link to one.
       cratesOf = name: page name (lib.naturalSort (map (row: libName row.crate) (rowsOf name)));
+      # A row of a universe that is not built would leave its crate out
+      # of the site while `rowsCheck` counts the crate as covered.
+      strays = map (row: row.crate) (lib.filter (row: !(universes ? ${row.universe})) rows);
     in
+    assert lib.assertMsg (
+      strays == [ ]
+    ) "These doc rows name a universe that the site does not have: ${lib.concatStringsSep " " strays}";
     pkgs.runCommand "ubos-docs" { } ''
       mkdir -p "$out"
       cp ${page "Crates" (lib.attrNames built)} "$out/index.html"
