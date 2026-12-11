@@ -180,6 +180,13 @@ unwrap_used  = "deny"
 # stated once here and at no site.
 unused_async_trait_impl = "allow"
 
+# With these a local `cargo doc` fails on the links that fail the `doc` check.
+[workspace.lints.rustdoc]
+broken_intra_doc_links       = "deny"
+private_intra_doc_links      = "deny"
+bare_urls                    = "deny"
+invalid_codeblock_attributes = "deny"
+
 [profile.dev]
 opt-level = "s"
 
