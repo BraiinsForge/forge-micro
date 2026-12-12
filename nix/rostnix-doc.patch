@@ -1,0 +1,1000 @@
+diff --git a/nix/build-rust-application.nix b/nix/build-rust-application.nix
+index f15ac80..2230831 100644
+--- a/nix/build-rust-application.nix
++++ b/nix/build-rust-application.nix
+@@ -29,6 +29,12 @@
+   # The flags every rustc gets. null means those of the project's cargo
+   # configuration; a list takes their place.
+ , rustflags ? null
++  # null means that no docs are planned. A set plans the docs of the
++  # selected packages, as `cargo doc --no-deps` does, each a derivation of
++  # `docs` that reads the units of the build. Its `flags` go to every
++  # rustdoc, and its `siblings` are the crates whose pages a site puts
++  # beside those of each unit.
++, doc ? null
+ , meta ? { }
+ }:
+ let
+@@ -57,6 +63,7 @@ let
+       cross = isCross;
+       inherit cargoRoot packages bins examples features allFeatures noDefaultFeatures profile doCheck rustflags;
+       overrideKeys = lib.attrNames crateOverrides;
++      doc = doc != null;
+     })
+   ];
+ 
+@@ -65,6 +72,7 @@ let
+   # part of the graph does not depend on them, so this is no circle.
+   graph = graphFn (mkBuilders {
+     inherit srcStr crateOverrides checkFlags;
++    doc = lib.optionalAttrs (doc != null) doc;
+     inherit (graph) rustflags configEnv target;
+   });
+ 
+@@ -224,7 +232,7 @@ in
+     # The source tree cargo planned from.
+     src = srcStr;
+     graph = checked;
+-    inherit (checked) units bins libs;
++    inherit (checked) units bins libs docs;
+     # The tests that are run, each under its unit's key.
+     tests = testRuns;
+     # What `cargo build` would run, and what `cargo test` would: the units
+diff --git a/nix/builders.nix b/nix/builders.nix
+index 5b7ccb4..ab05414 100644
+--- a/nix/builders.nix
++++ b/nix/builders.nix
+@@ -11,7 +11,9 @@
+ # Per-application settings, and what the graph says of the whole build: the
+ # triple cargo planned for with --target, if any, and from the project's
+ # cargo configuration the flags rustc gets and the variables of [env].
+-{ srcStr, crateOverrides ? { }, checkFlags ? [ ], rustflags ? [ ], configEnv ? [ ], target ? null }:
++# `doc` is what the caller says of the docs: the flags every rustdoc gets,
++# and the crates whose pages a site puts beside those of each unit.
++{ srcStr, crateOverrides ? { }, checkFlags ? [ ], doc ? { }, rustflags ? [ ], configEnv ? [ ], target ? null }:
+ let
+   builder = "${tool}/bin/rostnix";
+   rustcBin = "${rustc}/bin/rustc";
+@@ -213,6 +215,43 @@ in
+         buildCommand = "${builder} compile";
+       } // attrs);
+ 
++  # One rustdoc invocation, which writes the pages of one crate and the
++  # data a later run joins into a site. rustdoc expands macros and reads
++  # the environment as rustc does, so the unit gets the tools and the
++  # environment of its package's override. It links nothing, and cargo
++  # gives it none of the flags of rustc.
++  doc = node:
++    let
++      inherit (node) package;
++      override = overrideOf package;
++      attrs = {
++        rustc = rustcBin;
++        cargo = cargoBin;
++        node = compileNode node override // {
++          rustflags = [ ];
++          rustdoc = "${rustc}/bin/rustdoc";
++          flags = doc.flags or [ ];
++          siblings = doc.siblings or [ ];
++        };
++      };
++    in
++    if package.override == null then
++      derivation
++        ({
++          inherit (node) name;
++          inherit system builder;
++          args = [ "doc" ];
++          __structuredAttrs = true;
++        } // attrs)
++    else
++      (stdenvOf node).mkDerivation ({
++        inherit (node) name;
++        __structuredAttrs = true;
++        strictDeps = true;
++        nativeBuildInputs = inputsOf node (override.nativeBuildInputs or [ ]);
++        buildCommand = "${builder} doc";
++      } // attrs);
++
+   # One test executable, compiled and run. Both happen in a writable copy
+   # of the source, with the binaries and examples the test finds beside
+   # itself where cargo would have put them. Tests start programs and look
+diff --git a/src/doc.rs b/src/doc.rs
+new file mode 100644
+index 0000000..f1accd4
+--- /dev/null
++++ b/src/doc.rs
+@@ -0,0 +1,239 @@
++//! The `doc` subcommand: one rustdoc invocation for one crate, as cargo
++//! would make it, with every dependency a unit of the build plan.
++//!
++//! rustdoc writes the pages and the sources of the crate, and beside them
++//! the data from which a later run writes the search index and the files
++//! that all crates of a site share. So the pages of one crate are one
++//! derivation, and a change to another crate leaves them alone.
++
++use std::fs;
++use std::path::{Path, PathBuf};
++use std::process::Command;
++
++use crate::compile::{self, Invocation};
++use crate::config;
++use crate::node::{self, Attrs, CompileRecord, DocNode, RunRecord};
++use crate::Result;
++
++/// The directory of the pages in the output, and that of the data.
++pub const PAGES_DIR: &str = "doc";
++pub const META_DIR: &str = "meta";
++
++/// The rustdoc invocation of a unit, from that of its rustc: rustdoc is
++/// given what rustc is given to read the crate, and nothing of what rustc
++/// is given to write or to link it.
++pub fn plan(
++    cargo: &str,
++    node: &DocNode,
++    out: &str,
++    deps: &[(String, CompileRecord)],
++    script: Option<&RunRecord>,
++) -> Invocation {
++    let pages = format!("{out}/{PAGES_DIR}");
++    let compile = &node.compile;
++    let rustc = compile::plan_at(
++        &node.rustdoc,
++        cargo,
++        compile,
++        &compile.src,
++        &pages,
++        false,
++        deps,
++        script,
++    );
++
++    let mut argv: Vec<String> = Vec::new();
++    let mut args = rustc.argv.iter();
++    while let Some(arg) = args.next() {
++        match arg.as_str() {
++            "--emit=link" => {}
++            "--out-dir" => {
++                args.next();
++                argv.extend(["-o".to_string(), pages.clone()]);
++            }
++            // The libraries a build script names are for a linker.
++            "-l" => {
++                args.next();
++            }
++            "-L" | "-C" => {
++                let value = args.next().cloned().unwrap_or_default();
++                let links = match arg.as_str() {
++                    "-L" => !value.starts_with("dependency="),
++                    _ => value.starts_with("linker=") || value.starts_with("link-arg="),
++                };
++                if !links {
++                    argv.extend([arg.clone(), value]);
++                }
++            }
++            _ => argv.push(arg.clone()),
++        }
++    }
++    // Stable rustdoc takes the option that follows only with
++    // `RUSTC_BOOTSTRAP`, which `run` sets.
++    argv.extend([
++        "-Z".to_string(),
++        "unstable-options".to_string(),
++        "--write-doc-meta-dir".to_string(),
++        format!("{out}/{META_DIR}"),
++    ]);
++    argv.extend(node.flags.iter().cloned());
++
++    Invocation {
++        argv,
++        out_dir: pages,
++        transitive: Vec::new(),
++        native: Vec::new(),
++        native_external: Vec::new(),
++        cdylib_link_args: Vec::new(),
++        ..rustc
++    }
++}
++
++pub fn run() -> Result<()> {
++    let attrs: Attrs<DocNode> = node::load_attrs()?;
++    let node = &attrs.node;
++    let compile = &node.compile;
++    let out = &attrs.outputs.out;
++
++    let mut deps = Vec::new();
++    for dep in &compile.deps {
++        deps.push((
++            dep.name.clone(),
++            node::read_record::<CompileRecord>(&dep.path)?,
++        ));
++    }
++    let script = compile
++        .build_script
++        .as_deref()
++        .map(node::read_record::<RunRecord>)
++        .transpose()?;
++    let mut inv = plan(&attrs.cargo, node, out, &deps, script.as_ref());
++    config::apply(
++        &mut inv.env,
++        &compile.config_env,
++        compile.local,
++        &compile.src,
++        &config::in_environment,
++    );
++
++    // rustdoc links a crate with no address of its own only when the
++    // directory of that crate is beside the one it writes.
++    let siblings: Vec<PathBuf> = node
++        .siblings
++        .iter()
++        .filter(|name| **name != compile.crate_name)
++        .map(|name| Path::new(&inv.out_dir).join(name))
++        .collect();
++    for sibling in &siblings {
++        fs::create_dir_all(sibling)?;
++    }
++    let status = Command::new(&inv.argv[0])
++        .args(&inv.argv[1..])
++        .current_dir(&inv.cwd)
++        .envs(&inv.env)
++        .envs(&compile.override_env)
++        .env("RUSTC_BOOTSTRAP", "1")
++        .status()
++        .map_err(|err| format!("running {}: {err}", inv.argv[0]))?;
++    if !status.success() {
++        return Err(format!(
++            "rustdoc failed for {} of {} {}",
++            compile.target_name, compile.pkg.name, compile.pkg.version
++        )
++        .into());
++    }
++    // A directory that rustdoc wrote into is not empty, and that fails.
++    for sibling in &siblings {
++        fs::remove_dir(sibling).map_err(|err| {
++            format!(
++                "removing {}, where the pages of another crate go: {err}",
++                sibling.display()
++            )
++        })?;
++    }
++    Ok(())
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::node::LinkArg;
++
++    // rustdoc reads the crate as rustc does, so it gets the dependencies,
++    // and what a build script says of the code. What a script says to the
++    // linker is for no one here.
++    #[test]
++    fn rustdoc_is_given_what_reads_the_crate_and_nothing_that_links_it() {
++        let node: DocNode = serde_json::from_value(serde_json::json!({
++            "kind": "doc",
++            "targetKind": "lib",
++            "pkg": { "name": "pkg", "version": "1.0.0" },
++            "crateName": "the_crate",
++            "targetName": "the-crate",
++            "edition": "2021",
++            "src": "/nix/store/src",
++            "manifestDir": "crates/pkg",
++            "workDir": "",
++            "srcPath": "src/lib.rs",
++            "local": true,
++            "remapTo": "pkg-1.0.0",
++            "metadata": "0123456789abcdef",
++            "rustcArgs": ["--crate-type", "lib", "-C", "metadata=0123456789abcdef"],
++            "tailArgs": [],
++            "env": { "CARGO_CRATE_NAME": "the_crate" },
++            "deps": [],
++            "buildScript": null,
++            "passL": false,
++            "target": "thumbv6m-none-eabi",
++            "linker": "/nix/store/lld",
++            "rustdoc": "/nix/store/rust/bin/rustdoc",
++            "flags": ["-D", "warnings"],
++        }))
++        .unwrap();
++        let dep = CompileRecord {
++            kind: "lib".into(),
++            pkg: node.compile.pkg.clone(),
++            crate_name: "dep".into(),
++            target_name: "dep".into(),
++            artifact: "/nix/store/dep/lib/libdep-x.rlib".into(),
++            transitive: vec!["/nix/store/dep/lib".into()],
++            native: vec!["native=/nix/store/run/out".into()],
++            native_external: vec![],
++            cdylib_link_args: vec![],
++            argv: vec![],
++            env: Default::default(),
++            override_env: Default::default(),
++            cwd: String::new(),
++            relative_env: Default::default(),
++            withheld_env: vec![],
++        };
++        let script = RunRecord {
++            out_dir: "/nix/store/own/out".into(),
++            library_links: vec!["static=c".into()],
++            link_args: vec![LinkArg {
++                target: "all".into(),
++                arg: "-Tlink.x".into(),
++            }],
++            cfgs: vec!["has_atomics".into()],
++            env: vec![("GENERATED".into(), "1".into())],
++            ..RunRecord::default()
++        };
++        let inv = plan(
++            "/nix/store/rust/bin/cargo",
++            &node,
++            "/out",
++            &[("dep".to_string(), dep)],
++            Some(&script),
++        );
++        assert_eq!(
++            inv.argv.join(" "),
++            "/nix/store/rust/bin/rustdoc --crate-name the_crate --edition=2021 crates/pkg/src/lib.rs \
++             --crate-type lib -C metadata=0123456789abcdef -o /out/doc --target thumbv6m-none-eabi \
++             -L dependency=/nix/store/dep/lib --extern dep=/nix/store/dep/lib/libdep-x.rlib \
++             --cfg has_atomics -Z unstable-options --write-doc-meta-dir /out/meta -D warnings"
++        );
++        assert_eq!(inv.cwd, "/nix/store/src");
++        assert_eq!(inv.env["OUT_DIR"], "/nix/store/own/out");
++        assert_eq!(inv.env["GENERATED"], "1");
++    }
++}
+diff --git a/src/emit.rs b/src/emit.rs
+index 3c9884a..d4af67f 100644
+--- a/src/emit.rs
++++ b/src/emit.rs
+@@ -122,7 +122,7 @@ pub fn to_nix(graph: &Graph) -> String {
+ 
+     for (key, unit) in &graph.units {
+         match unit {
+-            UnitNode::Compile(unit) => compile(&mut line, key, unit),
++            UnitNode::Compile(unit) => compile(&mut line, "units", key, unit),
+             UnitNode::Run(unit) => run(&mut line, key, unit),
+         }
+     }
+@@ -141,6 +141,13 @@ pub fn to_nix(graph: &Graph) -> String {
+     if graph.libs.is_empty() {
+         line("  libs = { };".to_string());
+     }
++    for (key, unit) in &graph.docs {
++        compile(&mut line, "docs", key, unit);
++    }
++    // No docs were asked for.
++    if graph.docs.is_empty() {
++        line("  docs = { };".to_string());
++    }
+     let roots: Vec<String> = graph.roots.iter().map(|key| unit_ref(key)).collect();
+     line(format!("  roots = [ {} ];", roots.join(" ")));
+ 
+@@ -176,14 +183,15 @@ pub fn to_nix(graph: &Graph) -> String {
+     out
+ }
+ 
+-fn compile(line: &mut impl FnMut(String), key: &str, unit: &CompileUnit) {
++/// One node of `set`, which is `units` or `docs`.
++fn compile(line: &mut impl FnMut(String), set: &str, key: &str, unit: &CompileUnit) {
+     // A test is compiled like anything else, and then run.
+-    let builder = if unit.test.is_some() {
+-        "test"
+-    } else {
+-        "compile"
++    let builder = match unit.kind {
++        "doc" => "doc",
++        _ if unit.test.is_some() => "test",
++        _ => "compile",
+     };
+-    line(format!("  units.{} = b.{builder} {{", quote(key)));
++    line(format!("  {set}.{} = b.{builder} {{", quote(key)));
+     line(format!("    name = {};", quote(&unit.name)));
+     line(format!("    package = packages.{};", quote(&unit.package)));
+     line(format!("    src = {};", src(&unit.src)));
+@@ -477,6 +485,7 @@ mod tests {
+   };
+   bins."app" = units."app-0.1.0-bin-app-cccccccc";
+   libs = { };
++  docs = { };
+   roots = [ units."app-0.1.0-bin-app-cccccccc" ];
+   tests = { };
+   testBuilds = [  ];
+@@ -635,6 +644,28 @@ mod tests {
+     // A library-only selection has no executables, and a project without
+     // registry dependencies no sources. Both sets must still be there to be
+     // asked about.
++    // A doc unit is in a set of its own: what builds every unit of a
++    // package does not build its pages.
++    #[test]
++    fn a_doc_unit_is_no_unit_of_the_build() {
++        let mut graph = sample();
++        let UnitNode::Compile(app) = &graph.units["app-0.1.0-bin-app-cccccccc"] else {
++            panic!("the sample has its binary");
++        };
++        let doc = CompileUnit {
++            name: "rustdoc-app".into(),
++            kind: "doc",
++            ..app.clone()
++        };
++        graph.docs.insert("app-0.1.0-doc-app-dddddddd".into(), doc);
++        let nix = to_nix(&graph);
++        assert!(nix.contains(
++            "  docs.\"app-0.1.0-doc-app-dddddddd\" = b.doc {\n    name = \"rustdoc-app\";"
++        ));
++        assert!(!nix.contains("docs = { };"));
++        assert!(!nix.contains("units.\"app-0.1.0-doc-app-dddddddd\""));
++    }
++
+     #[test]
+     fn empty_sets_are_emitted() {
+         let mut graph = sample();
+diff --git a/src/flags.rs b/src/flags.rs
+index e72bc81..c216778 100644
+--- a/src/flags.rs
++++ b/src/flags.rs
+@@ -114,6 +114,45 @@ pub fn base_args(flags: &UnitFlags) -> Vec<String> {
+     args
+ }
+ 
++/// The flags cargo gives rustdoc for a unit, up to where it names the
++/// dependencies.
++pub fn doc_args(
++    unit: &Unit,
++    declared_features: &[String],
++    lint_flags: &[String],
++    metadata: &str,
++    version: &str,
++) -> Vec<String> {
++    let mut args: Vec<String> = Vec::new();
++    let mut push = |parts: &[&str]| args.extend(parts.iter().map(|p| p.to_string()));
++
++    for crate_type in &unit.target.crate_types {
++        push(&["--crate-type", crate_type]);
++    }
++    // Nothing else documents a binary, so cargo shows all of it.
++    if unit.target.kind.iter().any(|kind| kind == "bin") {
++        push(&["--document-private-items"]);
++    }
++    for feature in &unit.features {
++        push(&["--cfg", &format!("feature=\"{feature}\"")]);
++    }
++    let declared: Vec<String> = declared_features
++        .iter()
++        .map(|f| format!("\"{f}\""))
++        .collect();
++    push(&["--check-cfg", "cfg(docsrs,test)"]);
++    push(&[
++        "--check-cfg",
++        &format!("cfg(feature, values({}))", declared.join(", ")),
++    ]);
++    for flag in lint_flags {
++        push(&[flag]);
++    }
++    push(&["-C", &format!("metadata={metadata}")]);
++    push(&["--crate-version", version]);
++    args
++}
++
+ /// The flags cargo puts after the dependencies.
+ pub fn tail_args(unit: &Unit, local: bool) -> Vec<String> {
+     let mut args = Vec::new();
+diff --git a/src/graph.rs b/src/graph.rs
+index 2c6bcea..adb1785 100644
+--- a/src/graph.rs
++++ b/src/graph.rs
+@@ -50,6 +50,9 @@ pub struct Graph {
+     /// unit both plan alike is in both.
+     pub build_units: Vec<String>,
+     pub test_units: Vec<String>,
++    /// The doc units: each runs rustdoc for one target, against the units
++    /// of the build plan.
++    pub docs: BTreeMap<String, CompileUnit>,
+     /// The flags and the variables of the project's cargo configuration,
+     /// which every unit is given.
+     pub rustflags: Vec<String>,
+@@ -290,7 +293,7 @@ pub struct CompileUnit {
+     /// machine that builds.
+     pub target: Option<String>,
+     /// What is built: `lib`, `proc-macro`, `bin`, `example`, `build-script`,
+-    /// or `test` for any target built as a test.
++    /// `test` for any target built as a test, or `doc` for a doc unit.
+     pub kind: &'static str,
+     /// What the target is, whatever it is built as: `lib`, `proc-macro`,
+     /// `bin`, `example`, `test`, `bench` or `custom-build`.
+@@ -348,6 +351,8 @@ pub struct Inputs<'a> {
+     pub units: &'a UnitGraph,
+     /// What `cargo test --no-run` plans, when tests are wanted.
+     pub test_units: Option<&'a UnitGraph>,
++    /// What `cargo doc --no-deps` plans, when docs are wanted.
++    pub doc_units: Option<&'a UnitGraph>,
+     pub metadata: &'a Metadata,
+     pub checksums: &'a Checksums,
+     /// The source root as cargo saw it.
+@@ -841,6 +846,10 @@ pub fn build(inp: &Inputs) -> Result<Graph> {
+         }
+     }
+ 
++    if let Some(docs) = inp.doc_units {
++        add_docs(&ctx, docs, graph, &keys, &build_kinds, &mut out)?;
++    }
++
+     if let Some((graph, kinds)) = &test_plan {
+         let keys = add_plan(&ctx, graph, kinds, &mut out)?;
+         out.test_units = built(&keys, kinds);
+@@ -1126,6 +1135,160 @@ fn add_plan(ctx: &Ctx, graph: &UnitGraph, kinds: &[Kind], out: &mut Graph) -> Re
+     Ok(keys)
+ }
+ 
++/// Whether `built`, a unit of the build plan, is what the doc plan asks for
++/// with `needed`. Cargo plans a library that rustdoc reads in the mode
++/// `check`, and rustdoc reads one that was built as well. The hash of a
++/// unit cannot say this: it holds the mode, and the two plans have other
++/// roots.
++fn serves(built: &Unit, needed: &Unit) -> bool {
++    let mode = match needed.mode.as_str() {
++        "check" => "build",
++        mode => mode,
++    };
++    built.mode == mode
++        && built.pkg_id == needed.pkg_id
++        && built.target == needed.target
++        && built.platform == needed.platform
++        && built.features == needed.features
++        && built.profile == needed.profile
++}
++
++/// Adds the doc units of cargo's doc plan to the graph. `plan` is the
++/// build plan, with the key and the kind of each of its units: a doc unit
++/// depends on those, and the doc plan adds no unit of another mode.
++fn add_docs(
++    ctx: &Ctx,
++    docs: &UnitGraph,
++    plan: &UnitGraph,
++    keys: &[String],
++    kinds: &[Kind],
++    out: &mut Graph,
++) -> Result<()> {
++    for unit in docs.units.iter().filter(|unit| unit.mode == "doc") {
++        let pkg_info = ctx.infos.get(unit.pkg_id.as_str()).ok_or_else(|| {
++            format!(
++                "the build plan has no package {} of the doc plan",
++                unit.pkg_id
++            )
++        })?;
++        let pkg = pkg_info.pkg;
++
++        let mut deps = Vec::new();
++        let mut build_script = None;
++        // The pages of a binary link those of its library, so cargo plans
++        // the one after the other. Here each is found at its address.
++        let needs = unit
++            .dependencies
++            .iter()
++            .filter(|dep| docs.units[dep.index].mode != "doc");
++        for dep in needs {
++            let needed = &docs.units[dep.index];
++            let mut serving = plan
++                .units
++                .iter()
++                .enumerate()
++                .filter(|(_, built)| serves(built, needed))
++                .map(|(index, _)| index);
++            let index = serving.next().ok_or_else(|| {
++                format!(
++                    "the docs of {} of {} {} need {} of {}, built with the features [{}] in the profile {}, and the build plan has no such unit",
++                    unit.target.name,
++                    pkg.name,
++                    pkg.version,
++                    needed.target.name,
++                    needed.pkg_id,
++                    needed.features.join(", "),
++                    needed.profile.name
++                )
++            })?;
++            // Two units that differ only in what they depend on are one
++            // unit to `serves`, and the first of them may be the wrong one.
++            if serving.any(|other| keys[other] != keys[index]) {
++                return Err(format!(
++                    "the docs of {} of {} {} need {} of {}, and the build plan has more than one such unit",
++                    unit.target.name, pkg.name, pkg.version, needed.target.name, needed.pkg_id
++                )
++                .into());
++            }
++            if kinds[index] == Kind::Run {
++                build_script = Some(keys[index].clone());
++            } else {
++                deps.push((dep.extern_crate_name.clone(), keys[index].clone()));
++            }
++        }
++
++        let mut parts = vec![
++            "rostnix-doc-1",
++            unit.target.name.as_str(),
++            unit.platform.as_deref().unwrap_or_default(),
++        ];
++        parts.extend(unit.features.iter().map(String::as_str));
++        parts.extend(deps.iter().map(|(_, key)| key.as_str()));
++        parts.extend(build_script.as_deref());
++        let metadata = hash(&parts);
++
++        let root = normalized(&unit.target.src_path);
++        let src_path = relative_to(&root, pkg.manifest_dir()).ok_or_else(|| {
++            format!(
++                "the target {} of {} {} has its root at {}, outside the package directory",
++                unit.target.name, pkg.name, pkg.version, root
++            )
++        })?;
++        let target_kind = target_kind(unit);
++        let mut env = BTreeMap::from([
++            ("CARGO_CRATE_NAME".to_string(), unit.target.crate_name()),
++            ("CARGO_PRIMARY_PACKAGE".to_string(), "1".to_string()),
++        ]);
++        if target_kind == "bin" {
++            env.insert("CARGO_BIN_NAME".to_string(), unit.target.name.clone());
++        }
++        out.docs.insert(
++            format!(
++                "{}-doc-{}-{}",
++                pkg_info.key,
++                unit.target.name,
++                &metadata[..8]
++            ),
++            CompileUnit {
++                name: sanitize_name(&format!("rustdoc-{}", unit.target.name)),
++                package: pkg_info.key.clone(),
++                src: if pkg_info.local {
++                    local_src(ctx, pkg_info, unit, false, false)
++                } else {
++                    pkg_info
++                        .fetched
++                        .clone()
++                        .unwrap_or_else(|| SrcRef::Registry(pkg_info.key.clone()))
++                },
++                target: unit.platform.clone(),
++                kind: "doc",
++                target_kind,
++                crate_name: unit.target.crate_name(),
++                target_name: unit.target.name.clone(),
++                edition: unit.target.edition.clone(),
++                src_path,
++                rustc_args: flags::doc_args(
++                    unit,
++                    &pkg_info.declared_features,
++                    &pkg_info.lint_flags,
++                    &metadata,
++                    &pkg.version,
++                ),
++                metadata,
++                linked: false,
++                pass_l: false,
++                tail_args: flags::tail_args(unit, pkg_info.local),
++                env,
++                deps,
++                build_script,
++                overrides: Vec::new(),
++                test: None,
++            },
++        );
++    }
++    Ok(())
++}
++
+ /// An absolute path with its `.` and `..` resolved.
+ fn normalized(path: &str) -> String {
+     format!("/{}", localsrc::resolve("", path))
+@@ -1398,6 +1561,7 @@ mod tests {
+         build(&Inputs {
+             units: &units,
+             test_units: None,
++            doc_units: None,
+             metadata: &metadata,
+             checksums: &checksums,
+             src: "/src",
+@@ -1447,6 +1611,7 @@ mod tests {
+         build(&Inputs {
+             units: &units,
+             test_units: Some(&tests),
++            doc_units: None,
+             metadata: &metadata,
+             checksums: &checksums,
+             src: "/src",
+@@ -1772,6 +1937,7 @@ mod tests {
+         build(&Inputs {
+             units: &units,
+             test_units: Some(&tests),
++            doc_units: None,
+             metadata: &metadata,
+             checksums: &checksums,
+             src: "/src",
+@@ -2217,6 +2383,7 @@ mod tests {
+         build(&Inputs {
+             units: &units,
+             test_units: with_tests.then_some(&tests),
++            doc_units: None,
+             metadata: &metadata,
+             checksums: &checksums,
+             src: "/src",
+@@ -2232,6 +2399,94 @@ mod tests {
+         })
+     }
+ 
++    /// The graph of the hello fixture with the docs that cargo 1.100
++    /// planned for it, after `change` has had its way with that plan.
++    fn hello_docs(change: impl FnOnce(&mut UnitGraph)) -> Result<Graph> {
++        let units: UnitGraph =
++            serde_json::from_str(include_str!("../testdata/hello/build-graph.json")).unwrap();
++        let mut docs: UnitGraph =
++            serde_json::from_str(include_str!("../testdata/hello/doc-graph.json")).unwrap();
++        let metadata: Metadata =
++            serde_json::from_str(include_str!("../testdata/hello/metadata.json")).unwrap();
++        let mut lock = String::new();
++        for pkg in metadata.packages.iter().filter(|p| p.source.is_some()) {
++            lock.push_str(&format!(
++                "[[package]]\nname = \"{}\"\nversion = \"{}\"\nsource = \"{CRATES_IO}\"\nchecksum = \"sum\"\n\n",
++                pkg.name, pkg.version
++            ));
++        }
++        change(&mut docs);
++        let checksums = Checksums::parse(&lock).unwrap();
++        build(&Inputs {
++            units: &units,
++            test_units: None,
++            doc_units: Some(&docs),
++            metadata: &metadata,
++            checksums: &checksums,
++            src: "/src",
++            cargo_root: "",
++            host: "aarch64-apple-darwin",
++            target: None,
++            cargo_version: "1.100.0",
++            override_keys: &[],
++            read_manifest: &|_| Ok(Table::new()),
++            read_source: &|_| None,
++            rustflags: &[],
++            config_env: &[],
++        })
++    }
++
++    // Cargo plans in the mode `check` what the docs read, and the build
++    // plan has each of those as a library: the docs add one unit and no
++    // second build of a dependency.
++    #[test]
++    fn a_doc_unit_reads_the_units_of_the_build_plan() {
++        let graph = hello_docs(|_| {}).unwrap();
++        let (key, doc) = graph.docs.iter().next().unwrap();
++        assert_eq!(graph.docs.len(), 1);
++        assert_eq!(unhashed(key), "hello-0.1.0-doc-hello");
++        assert_eq!(doc.name, "rustdoc-hello");
++        assert_eq!(doc.kind, "doc");
++        assert_eq!(doc.src_path, "src/lib.rs");
++
++        let names: Vec<&str> = doc.deps.iter().map(|(name, _)| name.as_str()).collect();
++        assert_eq!(names, ["anyhow", "serde", "serde_json"]);
++        for (_, dep) in &doc.deps {
++            assert!(graph.build_units.contains(dep), "{dep}");
++            assert!(unhashed(dep).ends_with("-lib"), "{dep}");
++        }
++        assert_eq!(graph.units.len(), hello(false).units.len());
++
++        assert!(doc.rustc_args.ends_with(&[
++            "-C".to_string(),
++            format!("metadata={}", doc.metadata),
++            "--crate-version".to_string(),
++            "0.1.0".to_string(),
++        ]));
++        assert!(!doc.rustc_args.iter().any(|arg| arg.contains("opt-level")));
++    }
++
++    // A library that the build plan has with other features is another
++    // crate to rustdoc, so nothing stands in for the one that is missing.
++    #[test]
++    fn a_doc_unit_without_its_build_unit_is_refused() {
++        let err = hello_docs(|docs| {
++            let serde = docs
++                .units
++                .iter_mut()
++                .find(|unit| unit.mode == "check" && unit.target.name == "serde")
++                .unwrap();
++            serde.features.push("rc".into());
++        })
++        .unwrap_err()
++        .to_string();
++        assert!(
++            err.contains("the docs of hello of hello 0.1.0 need serde"),
++            "{err}"
++        );
++        assert!(err.contains("the build plan has no such unit"), "{err}");
++    }
++
+     fn hello(with_tests: bool) -> Graph {
+         hello_with(with_tests, |_| {}).unwrap()
+     }
+diff --git a/src/lib.rs b/src/lib.rs
+index 1901bd6..d82b41b 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -1,13 +1,14 @@
+ //! rostnix builds Rust programs with Nix, one derivation per cargo unit.
+ //!
+ //! `resolve` runs during evaluation: it asks cargo for its plans and prints
+-//! them as Nix. `compile`, `run-build-script` and `test` run inside the
+-//! derivations those plans describe.
++//! them as Nix. `compile`, `run-build-script`, `test` and `doc` run inside
++//! the derivations those plans describe.
+ 
+ pub mod buildscript;
+ pub mod cargohome;
+ pub mod compile;
+ pub mod config;
++pub mod doc;
+ pub mod emit;
+ pub mod flags;
+ pub mod graph;
+diff --git a/src/main.rs b/src/main.rs
+index d7f783a..ee460b9 100644
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -6,7 +6,8 @@ commands:
+   resolve <json>      print the build graph of a project as Nix (runs during evaluation)
+   compile             run rustc for the unit of the derivation being built
+   run-build-script    run the build script of the derivation being built
+-  test                compile the test of the derivation being built and run it";
++  test                compile the test of the derivation being built and run it
++  doc                 run rustdoc for the unit of the derivation being built";
+ 
+ fn main() -> ExitCode {
+     let args: Vec<String> = std::env::args().skip(1).collect();
+@@ -15,6 +16,7 @@ fn main() -> ExitCode {
+         ["compile"] => rostnix::compile::run(),
+         ["run-build-script"] => rostnix::buildscript::run(),
+         ["test"] => rostnix::testrun::run(),
++        ["doc"] => rostnix::doc::run(),
+         _ => {
+             eprintln!("{USAGE}");
+             return ExitCode::from(2);
+diff --git a/src/node.rs b/src/node.rs
+index b8d504b..fd3416f 100644
+--- a/src/node.rs
++++ b/src/node.rs
+@@ -165,6 +165,22 @@ pub struct TestNode {
+     pub args: Vec<String>,
+ }
+ 
++/// The node of a `doc` derivation: what the unit is documented from, as
++/// for a `compile`, and what rustdoc is run with.
++#[derive(Debug, Deserialize)]
++#[serde(rename_all = "camelCase")]
++pub struct DocNode {
++    #[serde(flatten)]
++    pub compile: CompileNode,
++    pub rustdoc: String,
++    /// The flags of the caller, which follow those of cargo.
++    pub flags: Vec<String>,
++    /// The crates whose pages a site puts beside those of this one.
++    /// rustdoc links an item of such a crate as it links one of its own.
++    #[serde(default)]
++    pub siblings: Vec<String>,
++}
++
+ /// What the run of a test leaves behind, beside its log and the record of
+ /// its compilation.
+ #[derive(Debug, Serialize, Deserialize)]
+diff --git a/src/resolve.rs b/src/resolve.rs
+index 7b8be99..ad62954 100644
+--- a/src/resolve.rs
++++ b/src/resolve.rs
+@@ -35,6 +35,9 @@ pub struct Request {
+     pub override_keys: Vec<String>,
+     /// Whether to plan the tests too.
+     pub do_check: bool,
++    /// Whether to plan the docs of the selected packages too.
++    #[serde(default)]
++    pub doc: bool,
+     /// The flags every rustc gets, in place of those of the cargo
+     /// configuration, when the caller names them.
+     #[serde(default)]
+@@ -93,6 +96,31 @@ impl Request {
+         args
+     }
+ 
++    /// What `cargo doc` is asked to plan: the docs of the selected
++    /// packages and of nothing they depend on, with the features, the
++    /// profile and the target of the build, so that the build has every
++    /// unit the docs read.
++    fn doc_graph_args(&self, target: Option<&str>) -> Vec<String> {
++        let mut args: Vec<String> = [
++            "doc",
++            "--no-deps",
++            "--unit-graph",
++            "-Z",
++            "unstable-options",
++            "--locked",
++            "--profile",
++            &self.profile,
++        ]
++        .map(String::from)
++        .to_vec();
++        for package in &self.packages {
++            args.extend(["--package".to_string(), package.clone()]);
++        }
++        args.extend(self.feature_args());
++        args.extend(target_args(target));
++        args
++    }
++
+     fn unit_graph_args(&self, target: Option<&str>) -> Vec<String> {
+         let mut args: Vec<String> = [
+             "build",
+@@ -229,6 +257,10 @@ pub fn run(request: &str) -> Result<String> {
+         .then(|| plan(&request.test_graph_args(target)))
+         .transpose()
+         .map_err(|err| format!("{err}\n{TESTS_ONLY}"))?;
++    let doc_units = request
++        .doc
++        .then(|| plan(&request.doc_graph_args(target)))
++        .transpose()?;
+     let mut platforms = vec![planning_host.as_str()];
+     if target_triple != planning_host {
+         platforms.push(&target_triple);
+@@ -292,6 +324,7 @@ pub fn run(request: &str) -> Result<String> {
+         graph::build(&Inputs {
+             units: &units,
+             test_units,
++            doc_units: doc_units.as_ref(),
+             metadata: &metadata,
+             checksums: &checksums,
+             src,
+@@ -455,6 +488,22 @@ mod tests {
+         );
+     }
+ 
++    #[test]
++    fn docs_are_planned_for_the_selected_packages_alone() {
++        let mut req = request("");
++        req.packages = vec!["a".into()];
++        req.bins = vec!["tool".into()];
++        req.features = vec!["x".into()];
++        req.profile = "dev".into();
++        assert_eq!(
++            req.doc_graph_args(Some("wasm32-wasip1")).join(" "),
++            "doc --no-deps --unit-graph -Z unstable-options --locked --profile dev --package a \
++             --features x --target wasm32-wasip1"
++        );
++        assert!(!req.doc);
++        assert!(request(r#","doc":true"#).doc);
++    }
++
+     #[test]
+     fn an_unknown_request_field_is_refused() {
+         let err = run(r#"{"cargo":"/c","surprise":1}"#)
+diff --git a/src/unitgraph.rs b/src/unitgraph.rs
+index 205b7eb..064ddae 100644
+--- a/src/unitgraph.rs
++++ b/src/unitgraph.rs
+@@ -24,7 +24,7 @@ pub struct Unit {
+     pub dependencies: Vec<UnitDep>,
+ }
+ 
+-#[derive(Debug, Clone, Deserialize)]
++#[derive(Debug, Clone, PartialEq, Deserialize)]
+ pub struct Target {
+     pub kind: Vec<String>,
+     pub crate_types: Vec<String>,
+@@ -39,7 +39,7 @@ pub struct UnitDep {
+     pub extern_crate_name: String,
+ }
+ 
+-#[derive(Debug, Clone, Deserialize)]
++#[derive(Debug, Clone, PartialEq, Deserialize)]
+ pub struct Profile {
+     pub name: String,
+     pub opt_level: String,
+diff --git a/testdata/hello/doc-graph.json b/testdata/hello/doc-graph.json
+new file mode 100644
+index 0000000..a928e76
+--- /dev/null
++++ b/testdata/hello/doc-graph.json
+@@ -0,0 +1 @@
++{"version":1,"units":[{"pkg_id":"registry+https://github.com/rust-lang/crates.io-index#anyhow@1.0.104","target":{"kind":["lib"],"crate_types":["lib"],"name":"anyhow","src_path":"/cargo-home/registry/src/index.crates.io-1949cf8c6b5b557f/anyhow-1.0.104/src/lib.rs","edition":"2021","doc":true,"doctest":true,"test":true},"profile":{"name":"release","opt_level":"3","lto":"false","codegen_backend":null,"codegen_units":null,"debuginfo":0,"split_debuginfo":null,"debug_assertions":false,"overflow_checks":false,"rpath":false,"incremental":false,"panic":"unwind","strip":{"resolved":{"Named":"debuginfo"}},"trim_paths":"none"},"platform":null,"mode":"check","features":["default","std"],"dependencies":[{"index":2,"extern_crate_name":"build_script_build","public":false,"noprelude":false,"nounused":false}]},{"pkg_id":"registry+https://github.com/rust-lang/crates.io-index#anyhow@1.0.104","target":{"kind":["custom-build"],"crate_types":["bin"],"name":"build-script-build","src_path":"/cargo-home/registry/src/index.crates.io-1949cf8c6b5b557f/anyhow-1.0.104/build.rs","edition":"2021","doc":false,"doctest":false,"test":false},"profile":{"name":"release","opt_level":"0","lto":"false","codegen_backend":null,"codegen_units":null,"debuginfo":0,"split_debuginfo":null,"debug_assertions":false,"overflow_checks":false,"rpath":false,"incremental":false,"panic":"unwind","strip":{"resolved":{"Named":"debuginfo"}},"trim_paths":"none"},"platform":null,"mode":"build","features":["default","std"],"dependencies":[]},{"pkg_id":"registry+https://github.com/rust-lang/crates.io-index#anyhow@1.0.104","target":{"kind":["custom-build"],"crate_types":["bin"],"name":"build-script-build","src_path":"/cargo-home/registry/src/index.crates.io-1949cf8c6b5b557f/anyhow-1.0.104/build.rs","edition":"2021","doc":false,"doctest":false,"test":false},"profile":{"name":"release","opt_level":"3","lto":"false","codegen_backend":null,"codegen_units":null,"debuginfo":0,"split_debuginfo":null,"debug_assertions":false,"overflow_checks":false,"rpath":false,"incremental":false,"panic":"unwind","strip":{"resolved":{"Named":"debuginfo"}},"trim_paths":"none"},"platform":null,"mode":"run-custom-build","features":["default","std"],"dependencies":[{"index":1,"extern_crate_name":"build_script_build","public":false,"noprelude":false,"nounused":false}]},{"pkg_id":"path+file:///src#hello@0.1.0","target":{"kind":["lib"],"crate_types":["lib"],"name":"hello","src_path":"/src/src/lib.rs","edition":"2021","doc":true,"doctest":true,"test":true},"profile":{"name":"release","opt_level":"3","lto":"false","codegen_backend":null,"codegen_units":null,"debuginfo":0,"split_debuginfo":null,"debug_assertions":false,"overflow_checks":false,"rpath":false,"incremental":false,"panic":"unwind","strip":{"resolved":{"Named":"debuginfo"}},"trim_paths":"none"},"platform":null,"mode":"doc","features":[],"dependencies":[{"index":0,"extern_crate_name":"anyhow","public":false,"noprelude":false,"nounused":false},{"index":12,"extern_crate_name":"serde","public":false,"noprelude":false,"nounused":false},{"index":19,"extern_crate_name":"serde_json","public":false,"noprelude":false,"nounused":false}]},{"pkg_id":"registry+https://github.com/rust-lang/crates.io-index#itoa@1.0.18","target":{"kind":["lib"],"crate_types":["lib"],"name":"itoa","src_path":"/cargo-home/registry/src/index.crates.io-1949cf8c6b5b557f/itoa-1.0.18/src/lib.rs","edition":"2021","doc":true,"doctest":true,"test":true},"profile":{"name":"release","opt_level":"3","lto":"false","codegen_backend":null,"codegen_units":null,"debuginfo":0,"split_debuginfo":null,"debug_assertions":false,"overflow_checks":false,"rpath":false,"incremental":false,"panic":"unwind","strip":{"resolved":{"Named":"debuginfo"}},"trim_paths":"none"},"platform":null,"mode":"check","features":[],"dependencies":[]},{"pkg_id":"registry+https://github.com/rust-lang/crates.io-index#memchr@2.8.3","target":{"kind":["lib"],"crate_types":["lib"],"name":"memchr","src_path":"/cargo-home/registry/src/index.crates.io-1949cf8c6b5b557f/memchr-2.8.3/src/lib.rs","edition":"2021","doc":true,"doctest":true,"test":true},"profile":{"name":"release","opt_level":"3","lto":"false","codegen_backend":null,"codegen_units":null,"debuginfo":0,"split_debuginfo":null,"debug_assertions":false,"overflow_checks":false,"rpath":false,"incremental":false,"panic":"unwind","strip":{"resolved":{"Named":"debuginfo"}},"trim_paths":"none"},"platform":null,"mode":"check","features":["alloc","std"],"dependencies":[]},{"pkg_id":"registry+https://github.com/rust-lang/crates.io-index#proc-macro2@1.0.107","target":{"kind":["lib"],"crate_types":["lib"],"name":"proc_macro2","src_path":"/cargo-home/registry/src/index.crates.io-1949cf8c6b5b557f/proc-macro2-1.0.107/src/lib.rs","edition":"2021","doc":true,"doctest":true,"test":true},"profile":{"name":"release","opt_level":"0","lto":"false","codegen_backend":null,"codegen_units":null,"debuginfo":0,"split_debuginfo":null,"debug_assertions":false,"overflow_checks":false,"rpath":false,"incremental":false,"panic":"unwind","strip":{"resolved":{"Named":"debuginfo"}},"trim_paths":"none"},"platform":null,"mode":"build","features":["proc-macro"],"dependencies":[{"index":8,"extern_crate_name":"build_script_build","public":false,"noprelude":false,"nounused":false},{"index":23,"extern_crate_name":"unicode_ident","public":false,"noprelude":false,"nounused":false}]},{"pkg_id":"registry+https://github.com/rust-lang/crates.io-index#proc-macro2@1.0.107","target":{"kind":["custom-build"],"crate_types":["bin"],"name":"build-script-build","src_path":"/cargo-home/registry/src/index.crates.io-1949cf8c6b5b557f/proc-macro2-1.0.107/build.rs","edition":"2021","doc":false,"doctest":false,"test":false},"profile":{"name":"release","opt_level":"0","lto":"false","codegen_backend":null,"codegen_units":null,"debuginfo":0,"split_debuginfo":null,"debug_assertions":false,"overflow_checks":false,"rpath":false,"incremental":false,"panic":"unwind","strip":{"resolved":{"Named":"debuginfo"}},"trim_paths":"none"},"platform":null,"mode":"build","features":["proc-macro"],"dependencies":[]},{"pkg_id":"registry+https://github.com/rust-lang/crates.io-index#proc-macro2@1.0.107","target":{"kind":["custom-build"],"crate_types":["bin"],"name":"build-script-build","src_path":"/cargo-home/registry/src/index.crates.io-1949cf8c6b5b557f/proc-macro2-1.0.107/build.rs","edition":"2021","doc":false,"doctest":false,"test":false},"profile":{"name":"release","opt_level":"0","lto":"false","codegen_backend":null,"codegen_units":null,"debuginfo":0,"split_debuginfo":null,"debug_assertions":false,"overflow_checks":false,"rpath":false,"incremental":false,"panic":"unwind","strip":{"resolved":{"Named":"debuginfo"}},"trim_paths":"none"},"platform":null,"mode":"run-custom-build","features":["proc-macro"],"dependencies":[{"index":7,"extern_crate_name":"build_script_build","public":false,"noprelude":false,"nounused":false}]},{"pkg_id":"registry+https://github.com/rust-lang/crates.io-index#quote@1.0.47","target":{"kind":["lib"],"crate_types":["lib"],"name":"quote","src_path":"/cargo-home/registry/src/index.crates.io-1949cf8c6b5b557f/quote-1.0.47/src/lib.rs","edition":"2021","doc":true,"doctest":true,"test":true},"profile":{"name":"release","opt_level":"0","lto":"false","codegen_backend":null,"codegen_units":null,"debuginfo":0,"split_debuginfo":null,"debug_assertions":false,"overflow_checks":false,"rpath":false,"incremental":false,"panic":"unwind","strip":{"resolved":{"Named":"debuginfo"}},"trim_paths":"none"},"platform":null,"mode":"build","features":["proc-macro"],"dependencies":[{"index":6,"extern_crate_name":"proc_macro2","public":false,"noprelude":false,"nounused":false},{"index":11,"extern_crate_name":"build_script_build","public":false,"noprelude":false,"nounused":false}]},{"pkg_id":"registry+https://github.com/rust-lang/crates.io-index#quote@1.0.47","target":{"kind":["custom-build"],"crate_types":["bin"],"name":"build-script-build","src_path":"/cargo-home/registry/src/index.crates.io-1949cf8c6b5b557f/quote-1.0.47/build.rs","edition":"2021","doc":false,"doctest":false,"test":false},"profile":{"name":"release","opt_level":"0","lto":"false","codegen_backend":null,"codegen_units":null,"debuginfo":0,"split_debuginfo":null,"debug_assertions":false,"overflow_checks":false,"rpath":false,"incremental":false,"panic":"unwind","strip":{"resolved":{"Named":"debuginfo"}},"trim_paths":"none"},"platform":null,"mode":"build","features":["proc-macro"],"dependencies":[]},{"pkg_id":"registry+https://github.com/rust-lang/crates.io-index#quote@1.0.47","target":{"kind":["custom-build"],"crate_types":["bin"],"name":"build-script-build","src_path":"/cargo-home/registry/src/index.crates.io-1949cf8c6b5b557f/quote-1.0.47/build.rs","edition":"2021","doc":false,"doctest":false,"test":false},"profile":{"name":"release","opt_level":"0","lto":"false","codegen_backend":null,"codegen_units":null,"debuginfo":0,"split_debuginfo":null,"debug_assertions":false,"overflow_checks":false,"rpath":false,"incremental":false,"panic":"unwind","strip":{"resolved":{"Named":"debuginfo"}},"trim_paths":"none"},"platform":null,"mode":"run-custom-build","features":["proc-macro"],"dependencies":[{"index":10,"extern_crate_name":"build_script_build","public":false,"noprelude":false,"nounused":false}]},{"pkg_id":"registry+https://github.com/rust-lang/crates.io-index#serde@1.0.229","target":{"kind":["lib"],"crate_types":["lib"],"name":"serde","src_path":"/cargo-home/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.229/src/lib.rs","edition":"2021","doc":true,"doctest":true,"test":true},"profile":{"name":"release","opt_level":"3","lto":"false","codegen_backend":null,"codegen_units":null,"debuginfo":0,"split_debuginfo":null,"debug_assertions":false,"overflow_checks":false,"rpath":false,"incremental":false,"panic":"unwind","strip":{"resolved":{"Named":"debuginfo"}},"trim_paths":"none"},"platform":null,"mode":"check","features":["default","derive","serde_derive","std"],"dependencies":[{"index":14,"extern_crate_name":"build_script_build","public":false,"noprelude":false,"nounused":false},{"index":15,"extern_crate_name":"serde_core","public":false,"noprelude":false,"nounused":false},{"index":18,"extern_crate_name":"serde_derive","public":false,"noprelude":false,"nounused":false}]},{"pkg_id":"registry+https://github.com/rust-lang/crates.io-index#serde@1.0.229","target":{"kind":["custom-build"],"crate_types":["bin"],"name":"build-script-build","src_path":"/cargo-home/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.229/build.rs","edition":"2021","doc":false,"doctest":false,"test":false},"profile":{"name":"release","opt_level":"0","lto":"false","codegen_backend":null,"codegen_units":null,"debuginfo":0,"split_debuginfo":null,"debug_assertions":false,"overflow_checks":false,"rpath":false,"incremental":false,"panic":"unwind","strip":{"resolved":{"Named":"debuginfo"}},"trim_paths":"none"},"platform":null,"mode":"build","features":["default","derive","serde_derive","std"],"dependencies":[]},{"pkg_id":"registry+https://github.com/rust-lang/crates.io-index#serde@1.0.229","target":{"kind":["custom-build"],"crate_types":["bin"],"name":"build-script-build","src_path":"/cargo-home/registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.229/build.rs","edition":"2021","doc":false,"doctest":false,"test":false},"profile":{"name":"release","opt_level":"3","lto":"false","codegen_backend":null,"codegen_units":null,"debuginfo":0,"split_debuginfo":null,"debug_assertions":false,"overflow_checks":false,"rpath":false,"incremental":false,"panic":"unwind","strip":{"resolved":{"Named":"debuginfo"}},"trim_paths":"none"},"platform":null,"mode":"run-custom-build","features":["default","derive","serde_derive","std"],"dependencies":[{"index":13,"extern_crate_name":"build_script_build","public":false,"noprelude":false,"nounused":false}]},{"pkg_id":"registry+https://github.com/rust-lang/crates.io-index#serde_core@1.0.229","target":{"kind":["lib"],"crate_types":["lib"],"name":"serde_core","src_path":"/cargo-home/registry/src/index.crates.io-1949cf8c6b5b557f/serde_core-1.0.229/src/lib.rs","edition":"2021","doc":true,"doctest":true,"test":true},"profile":{"name":"release","opt_level":"3","lto":"false","codegen_backend":null,"codegen_units":null,"debuginfo":0,"split_debuginfo":null,"debug_assertions":false,"overflow_checks":false,"rpath":false,"incremental":false,"panic":"unwind","strip":{"resolved":{"Named":"debuginfo"}},"trim_paths":"none"},"platform":null,"mode":"check","features":["result","std"],"dependencies":[{"index":17,"extern_crate_name":"build_script_build","public":false,"noprelude":false,"nounused":false}]},{"pkg_id":"registry+https://github.com/rust-lang/crates.io-index#serde_core@1.0.229","target":{"kind":["custom-build"],"crate_types":["bin"],"name":"build-script-build","src_path":"/cargo-home/registry/src/index.crates.io-1949cf8c6b5b557f/serde_core-1.0.229/build.rs","edition":"2021","doc":false,"doctest":false,"test":false},"profile":{"name":"release","opt_level":"0","lto":"false","codegen_backend":null,"codegen_units":null,"debuginfo":0,"split_debuginfo":null,"debug_assertions":false,"overflow_checks":false,"rpath":false,"incremental":false,"panic":"unwind","strip":{"resolved":{"Named":"debuginfo"}},"trim_paths":"none"},"platform":null,"mode":"build","features":["result","std"],"dependencies":[]},{"pkg_id":"registry+https://github.com/rust-lang/crates.io-index#serde_core@1.0.229","target":{"kind":["custom-build"],"crate_types":["bin"],"name":"build-script-build","src_path":"/cargo-home/registry/src/index.crates.io-1949cf8c6b5b557f/serde_core-1.0.229/build.rs","edition":"2021","doc":false,"doctest":false,"test":false},"profile":{"name":"release","opt_level":"3","lto":"false","codegen_backend":null,"codegen_units":null,"debuginfo":0,"split_debuginfo":null,"debug_assertions":false,"overflow_checks":false,"rpath":false,"incremental":false,"panic":"unwind","strip":{"resolved":{"Named":"debuginfo"}},"trim_paths":"none"},"platform":null,"mode":"run-custom-build","features":["result","std"],"dependencies":[{"index":16,"extern_crate_name":"build_script_build","public":false,"noprelude":false,"nounused":false}]},{"pkg_id":"registry+https://github.com/rust-lang/crates.io-index#serde_derive@1.0.229","target":{"kind":["proc-macro"],"crate_types":["proc-macro"],"name":"serde_derive","src_path":"/cargo-home/registry/src/index.crates.io-1949cf8c6b5b557f/serde_derive-1.0.229/src/lib.rs","edition":"2021","doc":true,"doctest":true,"test":true},"profile":{"name":"release","opt_level":"0","lto":"false","codegen_backend":null,"codegen_units":null,"debuginfo":0,"split_debuginfo":null,"debug_assertions":false,"overflow_checks":false,"rpath":false,"incremental":false,"panic":"unwind","strip":{"resolved":{"Named":"debuginfo"}},"trim_paths":"none"},"platform":null,"mode":"build","features":["default"],"dependencies":[{"index":6,"extern_crate_name":"proc_macro2","public":false,"noprelude":false,"nounused":false},{"index":9,"extern_crate_name":"quote","public":false,"noprelude":false,"nounused":false},{"index":22,"extern_crate_name":"syn","public":false,"noprelude":false,"nounused":false}]},{"pkg_id":"registry+https://github.com/rust-lang/crates.io-index#serde_json@1.0.151","target":{"kind":["lib"],"crate_types":["lib"],"name":"serde_json","src_path":"/cargo-home/registry/src/index.crates.io-1949cf8c6b5b557f/serde_json-1.0.151/src/lib.rs","edition":"2021","doc":true,"doctest":true,"test":true},"profile":{"name":"release","opt_level":"3","lto":"false","codegen_backend":null,"codegen_units":null,"debuginfo":0,"split_debuginfo":null,"debug_assertions":false,"overflow_checks":false,"rpath":false,"incremental":false,"panic":"unwind","strip":{"resolved":{"Named":"debuginfo"}},"trim_paths":"none"},"platform":null,"mode":"check","features":["default","std"],"dependencies":[{"index":4,"extern_crate_name":"itoa","public":false,"noprelude":false,"nounused":false},{"index":5,"extern_crate_name":"memchr","public":false,"noprelude":false,"nounused":false},{"index":15,"extern_crate_name":"serde_core","public":false,"noprelude":false,"nounused":false},{"index":21,"extern_crate_name":"build_script_build","public":false,"noprelude":false,"nounused":false},{"index":24,"extern_crate_name":"zmij","public":false,"noprelude":false,"nounused":false}]},{"pkg_id":"registry+https://github.com/rust-lang/crates.io-index#serde_json@1.0.151","target":{"kind":["custom-build"],"crate_types":["bin"],"name":"build-script-build","src_path":"/cargo-home/registry/src/index.crates.io-1949cf8c6b5b557f/serde_json-1.0.151/build.rs","edition":"2021","doc":false,"doctest":false,"test":false},"profile":{"name":"release","opt_level":"0","lto":"false","codegen_backend":null,"codegen_units":null,"debuginfo":0,"split_debuginfo":null,"debug_assertions":false,"overflow_checks":false,"rpath":false,"incremental":false,"panic":"unwind","strip":{"resolved":{"Named":"debuginfo"}},"trim_paths":"none"},"platform":null,"mode":"build","features":["default","std"],"dependencies":[]},{"pkg_id":"registry+https://github.com/rust-lang/crates.io-index#serde_json@1.0.151","target":{"kind":["custom-build"],"crate_types":["bin"],"name":"build-script-build","src_path":"/cargo-home/registry/src/index.crates.io-1949cf8c6b5b557f/serde_json-1.0.151/build.rs","edition":"2021","doc":false,"doctest":false,"test":false},"profile":{"name":"release","opt_level":"3","lto":"false","codegen_backend":null,"codegen_units":null,"debuginfo":0,"split_debuginfo":null,"debug_assertions":false,"overflow_checks":false,"rpath":false,"incremental":false,"panic":"unwind","strip":{"resolved":{"Named":"debuginfo"}},"trim_paths":"none"},"platform":null,"mode":"run-custom-build","features":["default","std"],"dependencies":[{"index":20,"extern_crate_name":"build_script_build","public":false,"noprelude":false,"nounused":false}]},{"pkg_id":"registry+https://github.com/rust-lang/crates.io-index#syn@3.0.6","target":{"kind":["lib"],"crate_types":["lib"],"name":"syn","src_path":"/cargo-home/registry/src/index.crates.io-1949cf8c6b5b557f/syn-3.0.6/src/lib.rs","edition":"2021","doc":true,"doctest":true,"test":true},"profile":{"name":"release","opt_level":"0","lto":"false","codegen_backend":null,"codegen_units":null,"debuginfo":0,"split_debuginfo":null,"debug_assertions":false,"overflow_checks":false,"rpath":false,"incremental":false,"panic":"unwind","strip":{"resolved":{"Named":"debuginfo"}},"trim_paths":"none"},"platform":null,"mode":"build","features":["clone-impls","derive","parsing","printing","proc-macro"],"dependencies":[{"index":6,"extern_crate_name":"proc_macro2","public":false,"noprelude":false,"nounused":false},{"index":9,"extern_crate_name":"quote","public":false,"noprelude":false,"nounused":false},{"index":23,"extern_crate_name":"unicode_ident","public":false,"noprelude":false,"nounused":false}]},{"pkg_id":"registry+https://github.com/rust-lang/crates.io-index#unicode-ident@1.0.26","target":{"kind":["lib"],"crate_types":["lib"],"name":"unicode_ident","src_path":"/cargo-home/registry/src/index.crates.io-1949cf8c6b5b557f/unicode-ident-1.0.26/src/lib.rs","edition":"2021","doc":true,"doctest":true,"test":true},"profile":{"name":"release","opt_level":"0","lto":"false","codegen_backend":null,"codegen_units":null,"debuginfo":0,"split_debuginfo":null,"debug_assertions":false,"overflow_checks":false,"rpath":false,"incremental":false,"panic":"unwind","strip":{"resolved":{"Named":"debuginfo"}},"trim_paths":"none"},"platform":null,"mode":"build","features":[],"dependencies":[]},{"pkg_id":"registry+https://github.com/rust-lang/crates.io-index#zmij@1.0.23","target":{"kind":["lib"],"crate_types":["lib"],"name":"zmij","src_path":"/cargo-home/registry/src/index.crates.io-1949cf8c6b5b557f/zmij-1.0.23/src/lib.rs","edition":"2021","doc":true,"doctest":true,"test":true},"profile":{"name":"release","opt_level":"3","lto":"false","codegen_backend":null,"codegen_units":null,"debuginfo":0,"split_debuginfo":null,"debug_assertions":false,"overflow_checks":false,"rpath":false,"incremental":false,"panic":"unwind","strip":{"resolved":{"Named":"debuginfo"}},"trim_paths":"none"},"platform":null,"mode":"check","features":[],"dependencies":[{"index":26,"extern_crate_name":"build_script_build","public":false,"noprelude":false,"nounused":false}]},{"pkg_id":"registry+https://github.com/rust-lang/crates.io-index#zmij@1.0.23","target":{"kind":["custom-build"],"crate_types":["bin"],"name":"build-script-build","src_path":"/cargo-home/registry/src/index.crates.io-1949cf8c6b5b557f/zmij-1.0.23/build.rs","edition":"2021","doc":false,"doctest":false,"test":false},"profile":{"name":"release","opt_level":"0","lto":"false","codegen_backend":null,"codegen_units":null,"debuginfo":0,"split_debuginfo":null,"debug_assertions":false,"overflow_checks":false,"rpath":false,"incremental":false,"panic":"unwind","strip":{"resolved":{"Named":"debuginfo"}},"trim_paths":"none"},"platform":null,"mode":"build","features":[],"dependencies":[]},{"pkg_id":"registry+https://github.com/rust-lang/crates.io-index#zmij@1.0.23","target":{"kind":["custom-build"],"crate_types":["bin"],"name":"build-script-build","src_path":"/cargo-home/registry/src/index.crates.io-1949cf8c6b5b557f/zmij-1.0.23/build.rs","edition":"2021","doc":false,"doctest":false,"test":false},"profile":{"name":"release","opt_level":"3","lto":"false","codegen_backend":null,"codegen_units":null,"debuginfo":0,"split_debuginfo":null,"debug_assertions":false,"overflow_checks":false,"rpath":false,"incremental":false,"panic":"unwind","strip":{"resolved":{"Named":"debuginfo"}},"trim_paths":"none"},"platform":null,"mode":"run-custom-build","features":[],"dependencies":[{"index":25,"extern_crate_name":"build_script_build","public":false,"noprelude":false,"nounused":false}]}],"roots":[3]}

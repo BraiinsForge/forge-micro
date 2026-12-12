@@ -35,8 +35,9 @@
   nixpkgs,
   # Patched so a selection that installs nothing, a library crate's
   # units or its tests, plans and builds, so an override adds rustc
-  # flags for its own package, and so a test run keeps the coverage
-  # profiles it writes.
+  # flags for its own package, so a test run keeps the coverage
+  # profiles it writes, and so a plan holds the docs of its crate as a
+  # unit that reads the units of the build.
   rostnix,
   src,
   hostRustToolchain,
@@ -60,6 +61,7 @@ let
         ./rostnix-libraries.patch
         ./rostnix-rustflags.patch
         ./rostnix-profiles.patch
+        ./rostnix-doc.patch
       ];
     }
   );
