@@ -27,7 +27,7 @@
 //! # I2C bus sharing
 //!
 //! `main` owns the mutex of the I2C1 bus, a [`ubos_rp::i2c::Bus`]. The
-//! PSU of [`psu`] takes one `I2cDevice` handle from that mutex, and the
+//! PSU of `psu` takes one `I2cDevice` handle from that mutex, and the
 //! temperature sensors each take a handle of their own from the same
 //! mutex. Every I2C consumer runs on the core 0 executor, and
 //! `chain_task` on core 1 never touches I2C, which is the condition
