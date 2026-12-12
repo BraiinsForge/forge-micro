@@ -211,6 +211,8 @@ let
       checkFlags ? [ ],
       fee ? { },
       overrides ? { },
+      # What the plan says of the docs of the crate, for nix/docs.nix.
+      doc ? null,
     }:
     host.buildRustApplication {
       pname = crate;
@@ -219,6 +221,7 @@ let
         features
         noDefaultFeatures
         checkFlags
+        doc
         ;
       packages = [ crate ];
       profile = "dev";

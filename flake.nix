@@ -241,6 +241,7 @@
             root = ./.;
             inherit
               srcFor
+              units
               craneLib
               espCraneLib
               espCargoVendorDir

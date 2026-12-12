@@ -21,11 +21,12 @@
 #
 # `cargo doc` cannot cover the workspace in one run, because the crates
 # pin different targets and one run unites the features of all of them.
-# A row names one crate, its universe and its features, and one
-# derivation per universe runs `cargo doc --no-deps` once for each row.
-# Rustdoc of stable writes one directory and one search index for each
-# target, so the site is one directory for each universe, joined by a
-# front page.
+# A row names one crate, its universe and its features. A universe on
+# nix/units.nix builds the pages of each row as one doc unit, which
+# reads the units of the other checks, and one derivation joins them
+# with the search index. A universe on crane runs `cargo doc --no-deps`
+# once for each row in one derivation. The site is one directory for
+# each universe, joined by a front page.
 #
 # `doctest-host` in nix/checks.nix builds the doc tests.
 { pkgs }:
@@ -296,8 +297,9 @@ rec {
 
   # The site: one directory for each universe, and a front page that
   # links the crates of each. `universes` maps a target, or
-  # `hostUniverse`, to `craneLib`, `cargoArgs`, `cargoVendorDir`, `env`
-  # and `nativeBuildInputs`. `sites` names the sites of other trees, each
+  # `hostUniverse`, to `plan`, which gives the plan of nix/units.nix
+  # for a row and for what the row says of its docs, or to `craneLib`,
+  # `cargoArgs`, `cargoVendorDir`, `env` and `nativeBuildInputs`. `sites` names the sites of other trees, each
   # with its `rows`, its `sections` and its built `site`, which the
   # front page links beside the universes. A section is a `title` over
   # `links`, each an `href` and its `text`, and `guidesOf` makes one.
@@ -377,8 +379,41 @@ rec {
           // lib.optionalAttrs (u ? cargoVendorDir) { inherit (u) cargoVendorDir; }
           // lib.optionalAttrs (u ? nativeBuildInputs) { inherit (u) nativeBuildInputs; }
         );
+      # What a row says of its docs to its plan. Each crate of the site
+      # is a sibling, because the site puts a link to the crates of the
+      # other universes in the directory of this one, and rustdoc
+      # writes a relative address of another kind wrongly.
+      docOf = name: row: {
+        flags = [
+          "-D"
+          "warnings"
+          "--default-theme"
+          defaultTheme
+        ]
+        ++ lib.optional (row.privateItems or false) "--document-private-items";
+        siblings = lib.attrNames homes;
+      };
+      # The pages of the doc units of a universe, with the search index
+      # and the shared files that rustdoc writes from the data of each.
+      # Stable rustdoc takes the option for that data only with
+      # `RUSTC_BOOTSTRAP`.
+      joinOf =
+        name: u:
+        let
+          plans = map (row: u.plan row (docOf name row)) (rowsOf name);
+          docUnits = lib.concatMap (plan: lib.attrValues plan.docs) plans;
+        in
+        pkgs.runCommand "ubos-doc-${name}" { RUSTC_BOOTSTRAP = "1"; } ''
+          mkdir "$out"
+          ${lib.concatMapStrings (unit: ''
+            cp -r --no-preserve=mode ${unit}/doc/. "$out"
+          '') docUnits}
+          ${(lib.head plans).rustc}/bin/rustdoc -Z unstable-options -o "$out" \
+            --default-theme ${defaultTheme} \
+            ${lib.concatMapStringsSep " " (unit: "--read-doc-meta-dir ${unit}/meta") docUnits}
+        '';
       built = lib.filterAttrs (name: _: rowsOf name != [ ]) universes;
-      parts = lib.mapAttrs docsOf built;
+      parts = lib.mapAttrs (name: u: if u ? plan then joinOf name u else docsOf name u) built;
       # Rustdoc of stable writes no page that lists the crates, and its
       # own pages link to one.
       cratesOf =
@@ -474,12 +509,29 @@ rec {
       nativeBuildInputs = [ pkgs.gcc-arm-embedded ];
     };
 
+  # The host universe on `units`, the plans of nix/units.nix. The fee is
+  # on, as in every other host gate, and no test is planned, because a
+  # doc unit reads none.
+  hostDocs = units: {
+    plan =
+      row: doc:
+      units.hostPlan {
+        inherit (row) crate;
+        features = row.features or [ ];
+        noDefaultFeatures = row.noDefaultFeatures or false;
+        fee = fee.on;
+        tests = false;
+        inherit doc;
+      };
+  };
+
   # The rows and the site of the open tree, from the tree at `root`.
   # Both flakes of the pair call it, so the open site has one recipe.
   openSite =
     {
       root,
       srcFor,
+      units,
       craneLib,
       espCraneLib,
       espCargoVendorDir,
@@ -508,9 +560,7 @@ rec {
         src = srcFor (map (row: row.crate) rows);
         inherit rows sections;
         universes = lib.genAttrs [ armV8 armV6 ] arm // {
-          ${hostUniverse} = {
-            inherit craneLib;
-          };
+          ${hostUniverse} = hostDocs units;
           ${xtensa} = {
             craneLib = espCraneLib;
             cargoArgs = "-Z build-std=core";
