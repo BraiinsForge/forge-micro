@@ -31,7 +31,7 @@ use core::num::NonZeroU64;
 
 use ubos_core::units::{
     Current, Difficulty, FanPwm, FanRpm, Frequency, Hashes, Hashrate, Power, Shares, Temperature,
-    Voltage,
+    ThermalConductance, Voltage,
 };
 
 #[cfg(test)]
@@ -115,6 +115,8 @@ pub enum Value {
     Difficulty(Difficulty),
     /// A hashrate, shown in hashes per second.
     Hashrate(Hashrate),
+    /// A thermal conductance, shown in watts for each degree Celsius.
+    ThermalConductance(ThermalConductance),
     /// A condition that holds or does not, shown as 1 or 0.
     Flag(bool),
     /// A number with no unit, such as a counter.
@@ -141,6 +143,7 @@ impl fmt::Display for Value {
             Self::Hashes(hashes) => hashes.get().fmt(f),
             Self::Difficulty(difficulty) => difficulty.get().fmt(f),
             Self::Hashrate(hashrate) => hashrate.hps().fmt(f),
+            Self::ThermalConductance(conductance) => conductance.fmt(f),
             Self::Flag(flag) => u8::from(*flag).fmt(f),
             Self::Count(count) => count.fmt(f),
         }
@@ -174,6 +177,7 @@ value_from_unit!(
     Hashes,
     Difficulty,
     Hashrate,
+    ThermalConductance,
 );
 
 /// A number with no unit, such as a counter.

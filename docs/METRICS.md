@@ -352,7 +352,7 @@ check. It refuses a name that breaks one of these rules:
 - A name does not end in a scaled unit such as `_mv` or `_percent`.
 - A name of a typed unit ends in the suffix of that unit: `_celsius`,
   `_volts`, `_watts`, `_amperes`, `_hertz`, `_ratio`, `_shares`,
-  `_hashes`, `_difficulty` or `_hps`.
+  `_hashes`, `_difficulty`, `_hps` or `_wpc`.
 - A name of a count, a flag, a fan duty or a fan speed ends in none of
   these suffixes.
 
@@ -527,7 +527,8 @@ and it is no `TempSensor`. The events `psu_temperature_lost` and
 ### Units
 
 A series that has a unit is in the base unit that its name states. The
-base units are degrees Celsius, volts, watts, amps and hertz. A fan duty
+base units are degrees Celsius, volts, watts, amps and hertz. A thermal
+conductance is in watts for each degree Celsius. A fan duty
 cycle is in percent, and a fan speed is in RPM.
 
 Four units are for the work of the miner. Each one holds a whole

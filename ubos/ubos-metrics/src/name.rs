@@ -29,7 +29,7 @@ use core::marker::PhantomData;
 
 use ubos_core::units::{
     Current, Difficulty, FanPwm, FanRpm, Frequency, Hashes, Hashrate, Power, Shares, Temperature,
-    Voltage,
+    ThermalConductance, Voltage,
 };
 
 use crate::value::{Count, Flag, Ratio, Value};
@@ -58,11 +58,14 @@ const HASHES: &str = "_hashes";
 const DIFFICULTY: &str = "_difficulty";
 /// The suffix of a hashrate series.
 const HPS: &str = "_hps";
+/// The suffix of a series of a thermal conductance, which is in watts
+/// for each degree Celsius.
+const WPC: &str = "_wpc";
 
 /// Every suffix that states the unit of a typed value. A name whose unit
 /// has no suffix must end in none of them.
-const UNIT_SUFFIXES: [&str; 10] = [
-    CELSIUS, VOLTS, WATTS, AMPERES, HERTZ, RATIO, SHARES, HASHES, DIFFICULTY, HPS,
+const UNIT_SUFFIXES: [&str; 11] = [
+    CELSIUS, VOLTS, WATTS, AMPERES, HERTZ, RATIO, SHARES, HASHES, DIFFICULTY, HPS, WPC,
 ];
 
 /// The endings that state a scaled unit or a percentage. A series is in
@@ -134,6 +137,10 @@ impl Unit for Difficulty {
 
 impl Unit for Hashrate {
     const SUFFIX: &'static str = HPS;
+}
+
+impl Unit for ThermalConductance {
+    const SUFFIX: &'static str = WPC;
 }
 
 impl Unit for FanPwm {
