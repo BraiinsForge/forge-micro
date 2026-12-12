@@ -28,6 +28,23 @@
 //! the live config down to the record of that version, so the older
 //! firmware reads it.
 //!
+//! # Across an update
+//!
+//! On boot, a firmware reads a record of its own schema as it is. It
+//! upgrades a record of an older version in [`VERSIONS`], and it starts
+//! from the defaults on a record of any other schema. It cannot read
+//! the record of a version newer than its own.
+//!
+//! Before the reboot into a new image, the code that staged it therefore
+//! tells the config task which schema that image reads, as a
+//! [`StagedConfig`].
+//! The task then writes at most one record, and no other record until
+//! the reboot. [`downgrade_version`] chooses the version of that record.
+//! The header format of the OTA target sets how many bytes of the hash
+//! it gives, from [`MIN_SCHEMA_PREFIX_LEN`] up to the whole hash. A
+//! target that cannot tell the schema gives nothing, and the task is
+//! then told nothing.
+//!
 //! # Layout
 //!
 //! Version K lives in a folder `vK`, with a file for each domain of the

@@ -218,41 +218,15 @@ automatic rollback is the safety net.
 
 ## The config across an update
 
-The firmware stores the config as one record. The record starts with the
-schema hash of the firmware that wrote it. An update can change the schema.
+An update can change the schema of the config. "Across an update" in
+the module doc of `ubos/ubos-config/src/versions/mod.rs` states which
+record a firmware reads on boot, and which record the config task
+writes before the reboot into the new image.
 
-Each change to the schema after a release adds a version. Before a release,
-a change edits the newest version. The list of versions and the steps
-between their schemas are in `ubos/ubos-config/src/versions/mod.rs`. The
-newest version in the list must have the schema of the firmware. If it does
-not, the build stops with an error.
-
-On boot, the firmware reads a record in its own schema directly. It upgrades a
-record in the schema of an older version in the list. If the record has
-another schema, the firmware starts from the defaults.
-
-The firmware cannot read the record of a version newer than its own. Before
-the reboot into the new image, both OTA handlers tell the config task which
-schema the new image reads. The task then writes at most one record, and no
-other record until the reboot.
-
-If the schema belongs to an older version in the list, the task writes the
-record in that schema. If not, the task writes no record. An image with the
-same schema reads the stored record, and a newer image upgrades it. Any other
-image starts from the defaults.
-
-The OTA target gives that schema through `OtaTarget::staged_config`, as the
-schema hash or as its first bytes. The header format of the target sets how
-many bytes, from `MIN_SCHEMA_PREFIX_LEN` up to the whole hash. The task then
-takes the older version whose hash starts with these bytes. If the target
-gives `None`, the handler tells the config task nothing. The RP and ESP boards
-give `None`, because their images declare no schema. On these boards, an OTA
-upgrade keeps the config, and an OTA downgrade to an older schema loses it.
-
-A target can also report that the new image is the firmware that the board
-replaced. The task then writes the record of the oldest version in the list.
-If the operator installs a ubos image after it, that image upgrades from that
-record.
+The OTA target of a board gives the schema of the new image through
+`OtaTarget::staged_config`. The RP and ESP boards give `None`, because
+their images declare no schema. On these boards, an OTA upgrade keeps
+the config, and an OTA downgrade to an older schema loses it.
 
 ## The brand assets across an update
 
