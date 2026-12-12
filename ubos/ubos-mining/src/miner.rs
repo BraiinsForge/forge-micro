@@ -482,8 +482,8 @@ where
     /// mining stops.
     ///
     /// The setpoint is present by construction. `start_chains` commands
-    /// the open-core rail and [`StartWork`] leads to
-    /// [`Step`] only after that command succeeded, and the PSU task
+    /// the open-core rail and [`states::StartWork`] leads to
+    /// [`states::Step`] only after that command succeeded, and the PSU task
     /// records the voltage a successful command set before it answers.
     fn readings(&self, dangerous_chip_temp: Option<Temperature>) -> Readings<CHAINS> {
         Readings {

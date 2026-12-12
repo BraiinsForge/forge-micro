@@ -183,6 +183,7 @@ rec {
         "ubos-temperature"
         "ubos-thermal"
         "ubos-cooling"
+        "ubos-mining"
       ];
       hostRow = crate: host crate // { privateItems = lib.elem crate privateItemCrates; };
     in
