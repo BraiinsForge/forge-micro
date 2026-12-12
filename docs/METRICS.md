@@ -276,25 +276,8 @@ of each kind of reading and its labels.
 
 ### Sensor series
 
-Code: `ubos/ubos-temperature/src/temp_sensor.rs`.
-
-A `ubos_temperature::TempSensor` writes two state series for its sensor
-on each sample:
-
-| Series | Value |
-|--------|-------|
-| `temperature_sensor_failures{id="0x48"}` | the samples since boot in which no channel of the sensor gave a reading |
-| `temperature_sensor_down{id="0x48"}` | 1 from when the sensor has given no reading for `OUTAGE_AFTER` until it has read again for as long, 0 otherwise |
-
-`id` is the I2C address of the sensor in hex. An event shows the same
-address in decimal. The sensor records the event `sensor_down` when
-the second series becomes 1 and `sensor_restored` when it becomes 0
-again. The module doc of `ubos/ubos-temperature/src/temp_sensor.rs`
-says which reads record no event.
-
-The sensor of a PSU has neither series, because the PSU task reads it
-and it is no `TempSensor`. The events `psu_temperature_lost` and
-`psu_temperature_restored` report its outage.
+The module doc of `ubos/ubos-temperature/src/temp_sensor.rs` states the
+two series of a sensor, and the events of its outage.
 
 ## Cooling and fans
 

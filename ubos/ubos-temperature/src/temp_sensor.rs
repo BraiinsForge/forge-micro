@@ -31,7 +31,23 @@
 //! channel that fails alone records no event. No read logs above debug:
 //! the event of the outage is what an operator sees.
 //!
-//! Metrics: `../../../docs/METRICS.md`.
+//! # Series
+//!
+//! A sensor pushes two state series on each sample:
+//!
+//! | Series | Value |
+//! |--------|-------|
+//! | `temperature_sensor_failures{id="0x48"}` | the samples since boot in which no channel of the sensor gave a reading |
+//! | `temperature_sensor_down{id="0x48"}` | 1 from when the sensor is down until it has read again for [`OUTAGE_AFTER`], 0 otherwise |
+//!
+//! `id` is the I2C address of the sensor in hex, and an event shows the
+//! same address in decimal. The sensor records `sensor_down` when the
+//! second series becomes 1 and `sensor_restored` when it becomes 0
+//! again.
+//!
+//! The sensor of a PSU has neither series, because the PSU task reads
+//! it and it is no [`TempSensor`]. The events `psu_temperature_lost` and
+//! `psu_temperature_restored` report its outage.
 
 use embassy_time::{Duration, Instant, with_timeout};
 use ubos_logging::{Debug2Format, debug};
