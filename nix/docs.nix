@@ -265,6 +265,8 @@ rec {
             "std"
             "schema"
           ];
+          # `docs/` points at the module doc of its private `versions`.
+          privateItems = true;
         }
       )
       (host "ubos-events" // { features = [ "std" ]; })
