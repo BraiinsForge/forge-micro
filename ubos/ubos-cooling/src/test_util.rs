@@ -1,0 +1,307 @@
+// Copyright (C) 2026  Braiins Systems s.r.o.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+//
+// Braiins Systems s.r.o. reserves the right to grant any party a license
+// to this program, or any part thereof, under any terms, and such a grant
+// shall be considered distinct from the grant above.
+
+//! The simulator of a machine with the heat balance on its fan, and the
+//! checks that a fitted machine passes.
+//!
+//! They are open to the tests of another crate, so a machine that this
+//! crate cannot name runs the same checks on a fit of its own.
+//!
+//! # The simulator
+//!
+//! [`Run`] holds one [`Machine`] with the balance on its fan, and steps
+//! both by one second at a time:
+//!
+//! ```text
+//! board_capacity * d(board)/dt = power - link * (board - sink)
+//! sink_capacity  * d(sink)/dt  = link * (board - sink) - air * (sink - ambient)
+//! air = full_conductance * (max(duty, lowest_duty) / 100) ^ curve_exponent
+//! sensor: board, late by the dead time, then through a lag, then in steps
+//! ```
+//!
+//! The balance sees the sensor, the power that the check gives it, the
+//! ambient reading of [`Run::air`] and its own last duty. It sees no
+//! other value of the machine.
+
+use std::collections::VecDeque;
+use std::vec::Vec;
+
+use ubos_config::{CoolingConfig, FanMode, PidTarget, Source, Statistic};
+use ubos_core::units::{FanPwm, Power, Temperature};
+
+use crate::balance::HeatBalance;
+use crate::context::Inputs;
+
+/// The thermal model of one machine: the board that holds the sensor, the
+/// heatsink that the air cools, the fan and the sensor. Its fan curve is
+/// its own, so a test also shows what the curve that the balance assumes
+/// costs.
+#[derive(Clone, Copy)]
+pub struct Machine {
+    /// The heat capacity of the board, in joules for each degree.
+    pub board_capacity: f64,
+    /// The heat capacity of the heatsink, in joules for each degree.
+    pub sink_capacity: f64,
+    /// The conductance from the board to the heatsink, which no air
+    /// changes, in watts for each degree.
+    pub link_conductance: f64,
+    /// The conductance of the air at full duty, in watts for each degree.
+    pub full_conductance: f64,
+    /// The duty below which the fan holds its lowest speed, in percent.
+    pub lowest_duty: f64,
+    /// The power of the duty that the air conductance follows.
+    pub curve_exponent: f64,
+    /// The air temperature, in degrees Celsius.
+    pub ambient: f64,
+    /// The step of the sensor, in degrees.
+    pub sensor_step: f64,
+    /// The time that the sensor takes to follow the board, in seconds.
+    pub sensor_lag: f64,
+    /// The seconds before the sensor starts to follow a change.
+    pub sensor_dead_time: usize,
+}
+
+impl Machine {
+    /// The conductance from the heatsink to the air at `duty`, in watts
+    /// for each degree.
+    fn air_conductance(self, duty: FanPwm) -> f64 {
+        let part = f64::from(duty.percent()).max(self.lowest_duty) / 100.0;
+        self.full_conductance * libm::pow(part, self.curve_exponent)
+    }
+}
+
+/// The temperatures of the two parts of a machine, in degrees Celsius.
+#[derive(Clone, Copy)]
+struct Heat {
+    board: f64,
+    sink: f64,
+}
+
+impl Heat {
+    /// The temperatures one second later.
+    fn step(self, machine: Machine, power: f64, duty: FanPwm) -> Self {
+        // Ten steps of the Euler method, so a small capacity stays stable.
+        let mut heat = self;
+        for _ in 0..10 {
+            let link = machine.link_conductance * (heat.board - heat.sink);
+            let air = machine.air_conductance(duty) * (heat.sink - machine.ambient);
+            heat.board += 0.1 * (power - link) / machine.board_capacity;
+            heat.sink += 0.1 * (link - air) / machine.sink_capacity;
+        }
+        heat
+    }
+}
+
+/// One second of a run: the temp and the duty that the balance commanded
+/// after it read that temp.
+#[derive(Clone, Copy)]
+struct Second {
+    temp: f64,
+    duty: FanPwm,
+}
+
+/// One machine as its runs have it: its load, its target, the floor of
+/// its fan and the reading of its ambient sensor, when it has one.
+#[derive(Clone, Copy)]
+pub struct Case {
+    pub machine: Machine,
+    /// The load, in watts.
+    pub power: f64,
+    /// The target, in degrees Celsius.
+    pub target: i32,
+    /// Whether the machine reads the temperature of its air.
+    pub sensor: bool,
+    /// The floor of the duty, in percent.
+    pub floor: u8,
+    /// How far above the target the temp can go, in degrees.
+    pub overshoot: f64,
+}
+
+impl Case {
+    /// The case in air of `ambient` degrees, which its sensor reads when
+    /// it has one.
+    #[must_use]
+    pub fn in_air(self, ambient: f64) -> Self {
+        Self {
+            machine: Machine {
+                ambient,
+                ..self.machine
+            },
+            ..self
+        }
+    }
+
+    /// The cooling section that gives the balance the target and the
+    /// floor of the case, which are all that it reads of one.
+    fn config(self) -> CoolingConfig {
+        CoolingConfig {
+            mode: FanMode::Balance,
+            target: PidTarget {
+                source: Source::Hashboard,
+                statistic: Statistic::Max,
+                temp: Temperature::from_celsius(self.target),
+            },
+            fixed_fan_pwm: self.floor,
+            min_fan_pwm: self.floor,
+        }
+    }
+
+    fn air(self) -> Option<Temperature> {
+        #[allow(clippy::cast_possible_truncation)]
+        self.sensor
+            .then(|| Temperature::from_millicelsius((self.machine.ambient * 1000.0) as i32))
+    }
+
+    /// The machine as cold as its air.
+    fn cold(self) -> Run {
+        let machine = self.machine;
+        Run {
+            case: self,
+            balance: HeatBalance::from_config(&self.config()),
+            inputs: Inputs::new(),
+            heat: Heat {
+                board: machine.ambient,
+                sink: machine.ambient,
+            },
+            past: core::iter::repeat_n(machine.ambient, machine.sensor_dead_time).collect(),
+            sensed: machine.ambient,
+            air: self.air(),
+            duty: FanPwm::from_percent(self.floor),
+        }
+    }
+
+    fn run(self, run: &mut Run, seconds: usize, factor: f64) -> Vec<Second> {
+        run.run(seconds, self.power * factor, Some(self.power * factor))
+    }
+
+    fn target(self) -> f64 {
+        f64::from(self.target)
+    }
+}
+
+/// A machine with the balance on its fan.
+struct Run {
+    case: Case,
+    balance: HeatBalance,
+    /// What the loop holds of the rail and of the air between samples.
+    inputs: Inputs,
+    heat: Heat,
+    /// The temperature of the board in each of the last seconds, the
+    /// oldest first, which the dead time of the sensor reads from.
+    past: VecDeque<f64>,
+    /// What the sensor holds.
+    sensed: f64,
+    /// The ambient reading that the balance gets, on a machine with the
+    /// sensor.
+    air: Option<Temperature>,
+    duty: FanPwm,
+}
+
+impl Run {
+    /// Advance the machine by one second at `power`.
+    fn heat(&mut self, power: f64) {
+        let machine = self.case.machine;
+        self.heat = self.heat.step(machine, power, self.duty);
+        self.past.push_back(self.heat.board);
+        let delayed = self.past.pop_front().unwrap_or(self.heat.board);
+        self.sensed += (delayed - self.sensed) / machine.sensor_lag;
+    }
+
+    fn read(&self) -> Temperature {
+        let step = self.case.machine.sensor_step;
+        #[allow(clippy::cast_possible_truncation)]
+        Temperature::from_millicelsius((libm::round(self.sensed / step) * step * 1000.0) as i32)
+    }
+
+    /// Run for `seconds` at `power`, with the power reading that `seen`
+    /// gives of it.
+    fn run(&mut self, seconds: usize, power: f64, seen: Option<f64>) -> Vec<Second> {
+        (0..seconds)
+            .map(|_| {
+                self.heat(power);
+                let (load, ambient) = self.inputs.take(seen.map(Power::from_watts_f64), self.air);
+                self.duty = self.balance.update(self.read(), load, ambient, self.duty);
+                Second {
+                    temp: self.sensed,
+                    duty: self.duty,
+                }
+            })
+            .collect()
+    }
+}
+
+fn hottest(seconds: &[Second]) -> f64 {
+    seconds
+        .iter()
+        .map(|second| second.temp)
+        .fold(f64::MIN, f64::max)
+}
+
+fn coldest(seconds: &[Second]) -> f64 {
+    seconds
+        .iter()
+        .map(|second| second.temp)
+        .fold(f64::MAX, f64::min)
+}
+
+/// The highest duty of a run, in percent.
+fn highest_duty(seconds: &[Second]) -> u8 {
+    seconds
+        .iter()
+        .map(|second| second.duty.percent())
+        .max()
+        .unwrap_or(0)
+}
+
+/// How far from the target a settled temp can stand, in degrees. One
+/// percent of duty moves a machine at a low duty by most of it.
+const SETTLED_C: f64 = 1.0;
+
+fn assert_settled(settled: &[Second], target: f64, within: f64) {
+    assert!(
+        hottest(settled) < target + within && coldest(settled) > target - within,
+        "the temperature stands between {} and {} at a target of {target}",
+        coldest(settled),
+        hottest(settled),
+    );
+}
+
+/// Judge the temperature after `warm_up` seconds from a cold machine.
+pub fn temperature_settles_at_the_target(case: Case, warm_up: usize) {
+    let mut run = case.cold();
+    case.run(&mut run, warm_up, 1.0);
+    assert_settled(&case.run(&mut run, 300, 1.0), case.target(), SETTLED_C);
+}
+
+pub fn settled_fan_does_not_swing(case: Case) {
+    let mut run = case.cold();
+    case.run(&mut run, 1500, 1.0);
+    let settled = case.run(&mut run, 600, 1.0);
+    let lowest = settled
+        .iter()
+        .map(|second| second.duty.percent())
+        .min()
+        .unwrap_or(0);
+    assert!(
+        highest_duty(&settled) - lowest <= 2,
+        "the settled duty of {} W swings from {lowest} to {}",
+        case.power,
+        highest_duty(&settled),
+    );
+}

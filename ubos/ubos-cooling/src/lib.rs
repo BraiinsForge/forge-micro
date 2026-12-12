@@ -53,9 +53,13 @@
 #![allow(clippy::module_name_repetitions)]
 
 // The host test binary links std for the config store, which writes files,
-// and for the `rusty-fork` macro.
-#[cfg(test)]
+// and for the `rusty-fork` macro. The simulator of `test_util` keeps its
+// runs in collections of std.
+#[cfg(any(test, feature = "test-util"))]
 extern crate std;
+
+#[cfg(all(feature = "test-util", target_os = "none"))]
+compile_error!("`test-util` makes test helpers public. Do not enable it for a bare-metal target.");
 
 mod balance;
 mod context;
@@ -66,6 +70,8 @@ mod handle;
 mod machine;
 mod pid;
 mod run;
+#[cfg(any(test, feature = "test-util"))]
+pub mod test_util;
 
 pub use fan::{FanOutput, TachReader, pulses_to_rpm};
 pub use handle::{FanState, Handle, Runner};
