@@ -66,11 +66,8 @@ Each series below has one owner, and the owner pushes it.
 `ubos/ubos-net/src/net.rs` states how the task exports the two series
 of the clock.
 
-`ubos-http` serves every request, so it counts each one once. A pool has
-one counter, and `serve_http_pool!` declares it. The first worker of the
-pool joins the export loop to its accept loop. The label `port` names the
-listener, and the requests of the metrics port are counted too. A request
-count is at most one interval old at a scrape.
+`ubos-http` counts each request once. The module doc of
+`ubos/ubos-http/src/requests.rs` states the counter and its label.
 
 `events_recorded` is the number of records that the event ring wrote
 since boot, for each value `info`, `warn` and `error` of the label

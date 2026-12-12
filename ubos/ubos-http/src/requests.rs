@@ -20,6 +20,12 @@
 //! The count of requests a listener served, which the listener exports as
 //! the series `http_requests` with its port as a label. The listener
 //! serves every request, so it is the one place that counts each once.
+//!
+//! `serve_http_pool!` declares the counter of a pool, and the doc of
+//! [`RequestCounter`] says which worker exports it.
+//! The label `port` names the listener, so the requests of the metrics
+//! port have a series too. A count is at most one export interval old
+//! at a scrape.
 
 use core::convert::Infallible;
 
