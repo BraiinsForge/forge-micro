@@ -252,6 +252,8 @@ let
       env ? { },
       workspaceEnv ? { },
       fee ? { },
+      # See `hostPlan`.
+      doc ? null,
     }:
     let
       spec = targets.${target};
@@ -270,7 +272,12 @@ let
           '';
     in
     spec.env.buildRustApplication {
-      inherit pname features noDefaultFeatures;
+      inherit
+        pname
+        features
+        noDefaultFeatures
+        doc
+        ;
       src = planSrc;
       packages = [ name ];
       doCheck = false;

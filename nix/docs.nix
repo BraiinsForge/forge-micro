@@ -157,12 +157,18 @@ rec {
   # its `crate` and its `universe`, and takes `dir`, the directory the
   # run starts in, `env`, the environment the build reads, `features`,
   # `noDefaultFeatures`, `privateItems`, which shows the private items,
-  # and `spec`, which names the package where its name is ambiguous.
+  # `spec`, which names the package where its name is ambiguous, and
+  # `workspaceEnv`, which is that of `boardPlan` in nix/units.nix.
   #
-  # `hostEnv` is what the host builds of the tree read, and `boardEnv`
-  # gives the environment of one board.
+  # `hostEnv` is what the host builds of the tree read, `boardEnv`
+  # gives the environment of one board, and `boardFee` the fee state of
+  # its checks, which a universe on nix/units.nix plans the board in.
   rowKinds =
-    { hostEnv, boardEnv }:
+    {
+      hostEnv,
+      boardEnv,
+      boardFee,
+    }:
     {
       # The fee is on, as in every other host gate; see nix/fee.nix.
       host = crate: {
@@ -177,6 +183,7 @@ rec {
         inherit universe crate;
         dir = "firmware/${crate}";
         env = boardEnv crate;
+        fee = boardFee crate;
         privateItems = true;
       };
       library = universe: crate: {
@@ -534,6 +541,22 @@ rec {
       };
   };
 
+  # The universe of a board target on `units`. A row is planned as its
+  # clippy check plans it, in the release profile and with the fee of
+  # the check, so its doc unit reads the units of that check.
+  boardDocs = units: target: {
+    plan =
+      row: doc:
+      units.boardPlan {
+        name = row.crate;
+        inherit target doc;
+        features = row.features or [ ];
+        noDefaultFeatures = row.noDefaultFeatures or false;
+        workspaceEnv = row.workspaceEnv or { };
+        fee = row.fee or { };
+      };
+  };
+
   # The rows and the site of the open tree, from the tree at `root`.
   # Both flakes of the pair call it, so the open site has one recipe.
   openSite =
@@ -552,9 +575,10 @@ rec {
     let
       rows = openRows (rowKinds {
         hostEnv = webuiHostEnv;
-        boardEnv = name: webuiEnv name // fee.envFor (root + "/firmware/${name}");
+        boardEnv = name: webuiEnv name // boardFee name;
+        inherit boardFee;
       });
-      arm = armUniverse { inherit craneLib helpers; };
+      boardFee = name: fee.envFor (root + "/firmware/${name}");
       sections = [
         (guidesOf {
           title = "Guides across crates";
@@ -568,7 +592,7 @@ rec {
       site = mkSite {
         src = srcFor (map (row: row.crate) rows);
         inherit rows sections;
-        universes = lib.genAttrs [ armV8 armV6 ] arm // {
+        universes = lib.genAttrs [ armV8 armV6 ] (boardDocs units) // {
           ${hostUniverse} = hostDocs units;
           ${xtensa} = {
             craneLib = espCraneLib;
