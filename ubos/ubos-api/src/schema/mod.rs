@@ -32,6 +32,7 @@
 //! descriptor tell which kinds the board measures.
 
 pub mod ack;
+pub mod api_variant;
 pub mod events;
 pub mod generic_response;
 pub mod info;
@@ -43,6 +44,7 @@ pub mod system_statistics;
 pub mod system_temperature;
 
 pub use ack::{Ack, OtaChunkAck};
+pub use api_variant::API_VARIANT;
 pub use generic_response::GenericResponse;
 pub use info::ApiInfo;
 pub use system_info::SystemInfo;
@@ -50,9 +52,3 @@ pub use system_network::SystemNetwork;
 pub use system_scoreboard::SystemScoreboardEntry;
 pub use system_statistics::SystemStatistics;
 pub use system_temperature::SystemTemperature;
-
-/// Schema discriminator on every versioned response, so a machine client
-/// knows it is talking to a ubos device. Clients dispatch on this string
-/// rather than treating ubos as a reference-device; the minor bumps on
-/// each schema-breaking change while pre-1.0.
-pub const API_VARIANT: &str = "ubos-0.5";
