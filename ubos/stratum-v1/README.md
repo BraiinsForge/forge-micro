@@ -1,28 +1,24 @@
 # stratum-v1
 
-The two layers this crate holds: the crate docs in `src/lib.rs`.
+`stratum-v1` is the Stratum V1 adapter of the firmware: the wire format
+and a `MiningClient` that `stratum-client` drives. It is `no_std` and
+uses no `alloc`.
 
-`no_std`, no `alloc`. The crate borrows `&'static str` for the user /
-password fields, so config can live in a `static` next to the firmware's
-`AsicSession`.
+## Build and test
 
-## Usage
+Run the commands from the workspace root:
 
-Hand a `StratumV1Client` to `stratum_client::run_stratum_client`:
-
-```rust
-static SV1_CONFIG: Sv1Config = Sv1Config { user: "worker.x", password: "" };
-
-let mut client = StratumV1Client::new(&SV1_CONFIG);
-run_stratum_client(&mut client, &mut socket, &ASIC_SESSION, &mut state).await
+```sh
+nix develop .#host -c cargo test -p stratum-v1
 ```
 
-The crate is normally not used standalone; firmwares pull it in alongside
-`stratum-client` to drive the pool connection.
+`examples/client_probe.rs` connects the adapter to a pool. Its doc
+comment states the variables that it reads:
 
-A self-contained host-side smoke test lives in `examples/client_probe.rs`.
+```sh
+nix develop .#host -c cargo run --example client_probe -p stratum-v1
+```
 
-## See also
+## Documentation
 
-- `stratum-client` — the loop that owns the connection
-- `stratum-v2` — sibling adapter for the V2 protocol
+The crate doc in `src/lib.rs` states the two layers of the crate.
