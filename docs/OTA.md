@@ -79,17 +79,9 @@ endpoint.
 
 ### WebUI client behavior
 
-The WebUI drives uploads through the chunk-ack endpoint. Progress is driven by
-the acked `next` offset, so the progress bar reflects bytes actually written to
-flash, not bytes sent over the network.
-
-After the final chunk is acked (or the connection drops after the final chunk),
-the WebUI treats the upload as complete and shows the full-page
-"updating / rebooting" notice, which polls the board until it returns — the same
-screen pattern used after a factory reset. Transient errors on any chunk cause
-the client to retry that chunk. A `409` response means the session was reset
-(for example by the 30 s idle watchdog) and the client restarts from offset 0,
-re-triggering `begin()`.
+The comment of `startOta` in
+`ubos/ubos-webui/web/components/ConfigSystem.tsx` states how the page
+drives the upload and what it does on an error.
 
 ### CSRF for an upload in chunks
 

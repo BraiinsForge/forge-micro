@@ -47,6 +47,14 @@ export default function ConfigSystem({ api, boardNotice }: ConfigSystemProps) {
     toast.err('Firmware update failed', text);
   }
 
+  // Upload the image through the chunk endpoint, one chunk for each
+  // answer. The progress follows the `next` offset of the answer, so the
+  // bar shows the bytes that the board wrote to flash and not the bytes
+  // sent. A chunk that fails on the network is sent again. A 409 means
+  // that the board reset the session, as its idle watchdog does, so the
+  // upload starts again from offset 0. After the last chunk, also when
+  // its connection drops, the upload counts as done and the page shows
+  // the reboot notice, which polls the board until it answers.
   async function startOta() {
     const file = fwFile && fwFile[0];
     if (!file) return toast.err('Select a firmware image first.');
