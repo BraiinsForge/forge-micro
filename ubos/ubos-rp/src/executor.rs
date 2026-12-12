@@ -19,7 +19,18 @@
 
 //! The Cortex-M executor shell that records the idle time of its core.
 //!
-//! Model and caveats: `../../../docs/METRICS.md`.
+//! [`run_cortex_m_executor`] drives `raw::Executor::poll()` under
+//! `#[cortex_m_rt::entry]` and brackets `cortex_m::asm::wfe()` with two
+//! reads of `Instant::now()`. The ticks between the reads are the idle
+//! time of the core, which `cpu_load` turns into `cpu_busy_ratio`.
+//!
+//! On a board with two cores the thread-mode pender issues `sev`, which
+//! sets the event register of every core. A wake on one core therefore
+//! ends the `wfe` of the other core even when that core has no work, so
+//! the idle time of a quiet core is too low whenever a busy core makes
+//! progress.
+//!
+//! The model that both platform crates share: `../../../docs/METRICS.md`.
 
 use crate::cpu_idle::{MAX_CPUS, record_idle};
 use embassy_executor::Spawner;

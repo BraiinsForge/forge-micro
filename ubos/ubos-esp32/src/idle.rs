@@ -17,7 +17,15 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! Idle-accounting executor callbacks.
+//! The executor callbacks that record the idle time of their core.
+//!
+//! `esp_rtos::embassy::Executor::run_with_callbacks` has the hooks
+//! `on_idle` and `before_poll`. [`IdleAccounting`] records the instant
+//! in `on_idle` and adds the ticks since then in the `before_poll` of
+//! the next iteration. `cpu_load` turns the idle time into
+//! `cpu_busy_ratio`.
+//!
+//! The model that both platform crates share: `../../../docs/METRICS.md`.
 
 use embassy_time::Instant;
 use esp_rtos::embassy::Callbacks;

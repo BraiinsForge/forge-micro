@@ -149,7 +149,7 @@ of [BOARDS.md](BOARDS.md).
 
 Code: `ubos/ubos-rp/src/cpu_idle.rs`, `ubos/ubos-rp/src/cpu_load.rs`,
 `ubos/ubos-rp/src/executor.rs`, `ubos/ubos-esp32/src/cpu_idle.rs`,
-`ubos/ubos-esp32/src/cpu_load.rs`.
+`ubos/ubos-esp32/src/cpu_load.rs`, `ubos/ubos-esp32/src/idle.rs`.
 
 Each board brackets its executor's idle wait with `Instant::now()` and
 adds the elapsed ticks to the per-core slot through `record_idle`. Each
@@ -161,15 +161,10 @@ the busy ticks over the elapsed ticks as `cpu_busy_ratio`, labelled
 value is a `Ratio` in thousandths, and the math uses integers only. The
 ratio is 0 when no time elapsed between two samples.
 
-Two seams exist depending on the runtime:
-
-- On Cortex-M boards, `ubos_rp::executor::run_cortex_m_executor` drives
-  `raw::Executor::poll()` under `#[cortex_m_rt::entry]` and brackets
-  `cortex_m::asm::wfe()` with `Instant::now()` reads.
-- On the ESP32-S3, `esp_rtos::embassy::Executor::run_with_callbacks`
-  exposes `before_poll` and `on_idle` hooks; `on_idle` records the entry
-  instant and `before_poll` accumulates the delta on the following
-  iteration.
+Each platform crate states its own seam to the executor. The module doc
+of `ubos/ubos-rp/src/executor.rs` states the seam of the Cortex-M
+boards, and the module doc of `ubos/ubos-esp32/src/idle.rs` states the
+seam of the ESP32-S3.
 
 ### Caveats
 
@@ -177,11 +172,8 @@ Interrupt handlers that wake the wait instruction run before the second
 `Instant::now()` and are accounted as idle. The metric is a coarse
 executor-level load indicator, not a true busy-cycle count.
 
-On multicore boards the cortex-m thread-mode pender issues `sev`, which
-sets the global event register on every core. A wake on one core
-unblocks the other core's `wfe` even when that core has no work, so a
-quiet core's idle counter is undercounted whenever a busy core makes
-progress.
+A board with two Cortex-M cores has one more caveat, which the module
+doc of `ubos/ubos-rp/src/executor.rs` states.
 
 The result is clamped to `0.0..=1.0` to defend against accounting skew.
 The division uses integers. The metric is a coarse ratio rather than a
