@@ -320,11 +320,7 @@ asset DisplayLogo: none in the partition
 
 ### Format
 
-The region holds a ZIP archive, and erased bytes fill the rest of the region.
-The archive stores each file without compression. Thus each asset is one
-range of the flash, and the firmware reads it in place through the XIP window,
-without a copy. The firmware checks each asset against its CRC-32 before it
-uses the asset.
+The crate doc of `ubos/ubos-assets` states the format of the region.
 
 The file name in the archive tells the firmware what the file is:
 

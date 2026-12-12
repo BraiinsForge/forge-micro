@@ -22,6 +22,13 @@
 //!
 //! The archive stores each file as it is, so on a board that maps its flash
 //! into memory an asset is a slice of the partition and needs no copy.
+//!
+//! # Format
+//!
+//! The partition holds one ZIP archive, and erased bytes fill the rest.
+//! [`Asset::file_name`] is the name that tells what a file is, and every
+//! other name in the archive is ignored. A read checks the bytes of an
+//! asset against the CRC-32 of the archive before it returns them.
 
 #![cfg_attr(not(any(test, feature = "std")), no_std)]
 
