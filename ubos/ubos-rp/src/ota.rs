@@ -42,6 +42,17 @@
 //! first flash access and holds the park across the whole upload, polling
 //! [`RpBackend::park_poll_delay`] between park-ack checks.
 //!
+//! # No manual revert
+//!
+//! The swap is not its own inverse. After a forward swap the first page
+//! of the DFU slot holds the vector table of the new image, so a second
+//! swap with no new upload would give an ACTIVE whose vector table and
+//! body do not match. So an older version returns through an upload
+//! alone: an operator who wants one uploads it. The revert of the
+//! bootloader is the safety net: it undoes a swap that was never
+//! confirmed, while the DFU slot still holds the whole image from
+//! before.
+//!
 //! # OTA breadcrumb
 //!
 //! The watchdog SCRATCH0, SCRATCH1, and SCRATCH2 registers survive a warm

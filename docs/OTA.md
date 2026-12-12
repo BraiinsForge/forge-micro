@@ -249,17 +249,12 @@ confirmed, the application's watchdog guards normal operation.
 
 ## No manual revert
 
-The swap is not its own inverse. After a forward swap the first page of the DFU
-slot holds the newly-installed image's vector table, not the previous image's.
-Triggering a second swap without writing a fresh image would produce a corrupt
-ACTIVE (mismatched vector table and body). Therefore there is no
-`/api/system/OTA/revert` endpoint. The `POST /api/system/OTA/revert` endpoint
-and `OtaTarget::reboot_into_previous` that appeared in an earlier build have
-been removed.
+The RP backend has no manual revert, and the REST API has no revert
+endpoint. "No manual revert" in the module doc of
+`ubos/ubos-rp/src/ota.rs` states why.
 
-To return to an older version, re-upload it through the normal OTA path. The
-automatic rollback (above) is the real safety net: it reverses a swap that was
-never confirmed while the undo data is still intact.
+To install an older version, upload it through the OTA path. The
+automatic rollback is the safety net.
 
 The `/api/info` `ota` object includes `hasPreviousImage` and `previousVersion`
 as informational fields only. `hasPreviousImage` inspects the DFU slot's first
