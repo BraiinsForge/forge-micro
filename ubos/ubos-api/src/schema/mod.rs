@@ -19,6 +19,17 @@
 
 //! Response types for the `/api/info` and `/api/system/*` surface,
 //! serialized with `serde-json-core`.
+//!
+//! `/api/system/*` response structs derive `serde::Serialize` with
+//! `#[serde(rename_all = "camelCase")]`. The schemas this crate owns live
+//! in their own modules under this one; `MiningInfo`,
+//! `ThermalInfo`, and `CoolingInfo` live in [`ubos_config`] (alongside the
+//! bounds they carry) and are served at `/api/system/asic`,
+//! `/api/system/thermal`, and `/api/system/cooling`.
+//! Each board builds its `ThermalInfo` from its hashboard descriptor. A
+//! dangerous range in it is `null` for a kind of reading that the board
+//! does not measure. The temperature sensors of the hashboard and the chip
+//! descriptor tell which kinds the board measures.
 
 pub mod ack;
 pub mod events;
@@ -41,5 +52,7 @@ pub use system_statistics::SystemStatistics;
 pub use system_temperature::SystemTemperature;
 
 /// Schema discriminator on every versioned response, so a machine client
-/// knows it is talking to a ubos device.
+/// knows it is talking to a ubos device. Clients dispatch on this string
+/// rather than treating ubos as a reference-device; the minor bumps on
+/// each schema-breaking change while pre-1.0.
 pub const API_VARIANT: &str = "ubos-0.5";

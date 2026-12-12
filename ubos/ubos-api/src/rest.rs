@@ -23,6 +23,91 @@
 //! router the two share. Same auth profile as the dashboard: Basic for
 //! machine clients, session cookie for the SPA, CSRF for
 //! session-authenticated mutating requests.
+//!
+//! # `/api/config`
+//!
+//! `ConfigUpdate` (the `/api/config` GET response and POST body) uses
+//! serde's default `snake_case` naming so the wire shape matches the
+//! ubos-config field names; consumers of `/api/config` decode keys like
+//! `cooldown_temp` and `fixed_fan_pwm`.
+//!
+//! The old top-level `tuning` and `miner.algorithm` fields no longer apply.
+//! The configuration schema hash changes. No version in
+//! `ubos/ubos-config/src/versions/` has the schema from before this change, so
+//! the firmware cannot upgrade a configuration stored before it.
+//! The firmware loads the defaults instead.
+//!
+//! The rustdoc of [`ubos_config`] holds the meaning and the rules of each
+//! section of `/api/config`, and `openapi.json` carries the same text as
+//! the description of each field. This table names the owner of each
+//! section.
+//!
+//! | Section | Types | Rules |
+//! |---------|-------|-------|
+//! | `pool`, `fee`, `fee_permille` | `PoolEntry`, and the fields of `ConfigUpdate` | `PoolEntry::validate`, `MAX_POOL_WEIGHT` |
+//! | `thermal` | `ThermalConfig`, `TemperatureDescriptor` | `ThermalConfig::validate`, `ConfigUpdate::validate` |
+//! | `cooling` | `CoolingUpdate`, `PidTarget`, `FanMode` | `CoolingConfig::validate_target` and the two duty validators |
+//! | `miner` | `Tuning`, `PowerTarget`, `FrequencyVoltageTarget` | `Tuning::validate`, with the bounds of `/api/system/asic` |
+//!
+//! `miner.tuning` has the variant name as its one key. A fixed target is
+//! `{"Fixed":{"frequency_khz":525000,"voltage_mv":1400}}`. A power target
+//! is `{"Power":{"input_power_mw":44000,"efficiency_mj_per_th":40000}}`.
+//!
+//! `miner.allow_failed_chains` is a boolean, and a `miner` object must
+//! hold it. If it is `true`, the machine mines without a chain that the
+//! bring-up did not find present. If it is `false`, one failed chain
+//! stops the machine. See "The failed chain stop" in
+//! [`ubos_mining::miner`].
+//!
+//! `cooling.target` is one object:
+//!
+//! ```json
+//! {"source": "chip", "statistic": "max", "temp": 80000}
+//! ```
+//!
+//! Each temperature is an integer in millicelsius, so `67000` is 67 °C.
+//!
+//! A dangerous limit of `thermal` that is `null` is off, and it does not
+//! stop mining. The operator turns a limit off with a `POST` of `null`,
+//! and turns it on again with a `POST` of a temperature. The firmware does
+//! not keep the temperature of a limit that is off. The firmware refuses a
+//! `thermal` in which both limits are `null`, so one limit stays on. It
+//! also refuses a temperature for a kind of reading that the board does
+//! not measure. `GET /api/system/thermal` tells which kinds the board
+//! measures: the dangerous range of each other kind is `null`.
+//!
+//! A firmware that reads an older config has no limit that is off. After
+//! an OTA downgrade that keeps the config, each limit is on. A limit that
+//! was off takes the factory value of the board. The downgrade lowers a
+//! hashboard limit above the chip limit to the chip limit. It then lowers
+//! a cooldown or a cooling target that is not below its limit. The older
+//! firmware refuses a config without these changes. A machine that ran
+//! above a limit that was off then stops, until the operator raises that
+//! limit. This is intended: such a firmware stops at every limit of a
+//! kind that the board measures.
+//! `docs/OTA.md` tells which downgrade keeps the config.
+//!
+//! `cooling.target.source` must name a kind of reading that the board
+//! measures. `cooling.target.temp` must be less than the dangerous limit
+//! of that kind, while that limit is on. The limit of the other kind does
+//! not bound it, and the two limits have no order between them.
+//!
+//! Nothing reads `thermal.cooldown_temp` yet: an overheat stop clears on
+//! an acknowledge alone, however far the board cools. The config keeps the
+//! value because the work that follows the limit switches needs it. The
+//! firmware holds it in its range and below the highest dangerous limit
+//! that is on.
+//!
+//! A change of a pool `weight` takes effect when the config watch restarts
+//! the pool sessions. The metric `pool_work_shares{pool=...}` shows the
+//! split that the scheduler delivers.
+//!
+//! The rustdoc of [`ubos_cooling`] says what the fan does with the cooling
+//! values: under each mode, at a switch between the modes, while a
+//! failsafe holds the fan at full, while the fan keeps its duty because
+//! the PID temperature is missing, and while the rail is off. The crate
+//! documentation of [`ubos_cooling`] names the item that
+//! holds each rule.
 
 use edge_http::io::Error as HttpError;
 use edge_http::io::server::Connection;

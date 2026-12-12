@@ -19,7 +19,7 @@
 
 //! REST endpoints under `/api/system/*`, dispatched from
 //! `RestApiService::handle`. The routes are the `Route` variants;
-//! the surface is documented in `docs/REST_API.md`.
+//! the surface is documented in the [crate documentation](crate).
 //!
 //! `route` reads every path of the service off `ROUTES`. It answers both
 //! OTA endpoints with an `Upload` and the routes of the dashboard with a
@@ -31,6 +31,18 @@
 //! `RestApiService`. A handler that only writes a response is a free
 //! function, because its one receiver would be the `Connection` of
 //! `edge-http`.
+//!
+//! The handlers of this module share one 2 KiB stack scratch buffer,
+//! `SCRATCH_SIZE`. `/api/config` serializes into its own, larger buffer,
+//! `CONFIG_RESPONSE_BUFFER_SIZE` in `rest.rs`, sized from a measured
+//! worst-case body.
+//!
+//! # Events
+//!
+//! `GET /api/system/events` and `GET /api/system/events/catalog` serve the
+//! event ring. The crate documentation of [`ubos_events`] describes the
+//! answer of each route, the `since` query and the width of each argument
+//! in the catalog.
 
 use core::fmt::Write as _;
 
