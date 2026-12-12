@@ -25,6 +25,31 @@
 //! machine that firmware constructs and drives. [`tuner`] holds the
 //! seam the miner selects a tuner through, and the fixed and power
 //! policies; the miner applies their plans.
+//!
+//! The same backend code (this crate and `ubos-psu`) runs on the
+//! `host-runner` against a Linux tty and `/dev/i2c-N`, which is how the
+//! driver is exercised without a hashboard on the bench.
+//!
+//! # Long-running tasks
+//!
+//! The `mining` module of a firmware crate spawns two tasks, and its
+//! `psu` module adds one more:
+//!
+//! | Task | Owner | Role |
+//! |------|-------|------|
+//! | `chain_task` | `mining.rs` | Runs one `Chain`, which the board builds over one entry of its static `mining::CHAINS` array of `chain::Handle`. One task per hashboard chain: command dispatch, the reset pin, parser, in-flight work registry, and baud-rate switch. Pinned to Core 1 so embassy-net on Core 0 stays responsive. |
+//! | `miner_task` | `mining.rs` | Drives `Miner::<T, _, CHAINS>::new(subsystems, MACHINE, chains, platform, mining).run(subsystems.config)` against the tuner `MinerConfig::tuning` selects from the firmware's tuner set `T`. Bring-up / teardown state machine: reset assert, wait until the scheduler would dispatch work, PSU up, reset release, per-chain enumeration, per-chain safe-boot configuration, start work, apply tuner plans, PSU off. |
+//! | `psu_task` | `psu.rs` | Drives `ubos_psu::PowerSupply::run` with the PSU runner. Carries out the rail commands the other tasks send through the PSU handle, records the voltage each command sets, and reads the supply and publishes what it reads. The rustdoc of `PowerSupply::run` holds the order and the timing. |
+//!
+//! `chain_task` and `miner_task` never return under normal operation.
+//! `Miner::run` responds to `Handle::shutdown` with a rail cut.
+//! STOP and SHUTDOWN interrupt the state machine, as [`miner`] says.
+//! After STOP, the machine waits for the end of the stop or for `Handle::shutdown`.
+//! The rustdoc of `Stopped` says what ends each stop.
+//! The end of the stop restarts bring-up, while SHUTDOWN ends the machine. On
+//! bare metal there is no `Handle::shutdown`, so if either task ever returns the
+//! task idles for 60 s between log lines, keeping the rest of the firmware
+//! (network, metrics, watchdog) alive so logs can be pulled.
 
 #![no_std]
 #![allow(clippy::missing_errors_doc)]

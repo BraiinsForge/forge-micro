@@ -25,6 +25,7 @@
 //! `P = alpha * V^2 * f`. Only a healthy PSU sample taken after the last
 //! command advances the ramp.
 //!
+//! The theoretical hashrate is one hash for each core in each clock cycle.
 //! The ramp ends at the frequency where the theoretical hashrate of the
 //! present chips meets the target efficiency at the target power, or at
 //! the chip's maximum frequency if that is lower, even when power stays

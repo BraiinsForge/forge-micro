@@ -21,6 +21,12 @@
 //!
 //! The miner supplies the applied voltage separately from the PSU sample.
 //! Each step returns commands only; the miner owns hardware access and delays.
+//!
+//! [`FixedTuner`] implements [`ubos_tuner::Tuner`] for the machine's connector count.
+//! It calculates one step along the V²·f curve toward the configured target.
+//! The target frequency is rounded down to the chip's frequency grid.
+//! Each present chain has its own frequency step.
+//! The fastest chain limits the voltage on the shared rail.
 
 use embassy_time::Duration;
 use libm::sqrt;

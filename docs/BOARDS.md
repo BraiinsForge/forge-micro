@@ -79,7 +79,7 @@ that carrier, see [Fan connector](#fan-connector).
 RP2350A on the BMM Adapter carrier board with a W5500 over SPI0 and the
 chip-side resources required by the ubos-mining backend on UART1, I2C1, and GPIO.
 See `firmware/bmm-pico/src/config.rs` for the full peripheral map. The
-ubos-mining bring-up is in [MINING.md](MINING.md).
+ubos-mining bring-up is in the rustdoc of `ubos_mining`.
 
 The carrier accepts any of the three RP devkit modules, so `rp2040` and
 `rp2350` run on it as well and inherit its connector wiring. The note

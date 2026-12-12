@@ -170,8 +170,8 @@ holds it.
   influences mining by sending a `Message` into the manager. The two
   temperature flags of `ubos-thermal` are the exception: `ubos-mining`
   reads the dangerous flag and the missing PID temperature flag itself,
-  as "The overheat stop" and "The missing temperature stop" in
-  `MINING.md` say. The message vocabulary is in
+  as "The overheat stop" in `MINING.md` and "The missing temperature
+  stop" in the rustdoc of `ubos_mining::miner` say. The message vocabulary is in
   `ubos-manager/src/message.rs`.
 - **The API talks only to handles.** No handler reads another crate's
   atomics or statics.

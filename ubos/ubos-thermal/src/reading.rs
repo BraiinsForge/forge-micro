@@ -35,7 +35,9 @@ pub enum TempSource {
         chain: HashboardIndex,
         address: SevenBitAddress,
     },
-    /// The die of the chip `chip` on `chain`.
+    /// The die of the chip `chip` on `chain`. The actor of a chain and a
+    /// sensor that reads the die of a chip both submit it, and thermal
+    /// treats the two the same way.
     Chip {
         chain: HashboardIndex,
         chip: ChipAddress,

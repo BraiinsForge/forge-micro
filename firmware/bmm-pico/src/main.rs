@@ -21,7 +21,7 @@
 //!
 //! Board docs: `../../../docs/OVERVIEW.md`
 //! Wiring/build: `../../../docs/SETUP.md`
-//! Mining backend: `../../../docs/MINING.md`
+//! Mining backend: [`ubos_mining`]
 
 #![no_std]
 #![no_main]

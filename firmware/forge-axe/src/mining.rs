@@ -20,7 +20,7 @@
 //! This board's hashboard reset pin. The tasks it feeds are documented
 //! at `ubos_mining::chain_task!` and `ubos_mining::miner_task!`.
 //!
-//! Backend architecture: `../../../docs/MINING.md`.
+//! Backend architecture: [`ubos_mining`].
 
 pub static CHAINS: [ubos_mining::chain::Handle; crate::config::CHAINS] =
     ubos_mining::chain::Handle::table();

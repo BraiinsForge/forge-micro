@@ -41,6 +41,143 @@
 //!
 //! Every actor joins the [`Park`] that its `run` is given, which the board
 //! owns and shares with the flash writers on the other core.
+//!
+//! # Chip driver and scheduler
+//!
+//! The serial actor is generic over the chip driver and the work scheduler,
+//! both injected at spawn:
+//!
+//! - `ubos_asic::Bm13xxDriver::new(config::CHIP, config::BOARD.topology())`
+//!   supplies the `BM13xx` frame layouts and reset timing for the chip
+//!   that `config::CHIP` of the board names.
+//! - [`crate::scheduler::RatioScheduler`] distributes generated work
+//!   across the configured pool slots by a clamped deficit counter;
+//!   `run_pool_weights_watcher` keeps its weights in sync with config.
+//!   A board with a fee slot names `FeeScheduler` instead, which wraps
+//!   it and holds the board's last slot at the fee's share
+//!   (`docs/DEVFEE.md`).
+//! - `config::BOARD` (`&HashboardDescriptor`) carries the chip-neutral
+//!   hashboard facts the actor and tuner need.
+//! - The `defaults` field of `config::BOARD` (`HashboardDefaults`) is what
+//!   the config task builds a new config from.
+//!
+//! # UART baud-rate switching
+//!
+//! The chip boots at one baud rate and the host raises it after init. Each
+//! `Chain` owns one full-duplex link that implements
+//! `serial_baudrate::BaudRate`, and the platform crate of the board gives
+//! the type of that link. A zero baud rate is rejected once in the actor,
+//! since the setter divides by the rate and would otherwise panic.
+//!
+//! # Multiple chains and the core-1 park
+//!
+//! A board owns a static array of `chain::Handle`, one for each hashboard
+//! chain. `chain::Handle::table()` builds the array, and it gives each handle
+//! the index of its chain and the chain count of the board. Sibling chains
+//! split the version mask by these two values, so they never hash identical
+//! headers. Each handle holds the `ChainStats` of its chain.
+//!
+//! The board builds one `Chain` for each handle with `Chain::new`, and
+//! `chain_task` owns it. The `Chain` holds the UART, the reset pin, the chip
+//! driver, the scheduler and the work in flight. It tracks and publishes the hashrate,
+//! the share count and the desync bytes of its chain.
+//!
+//! The miner holds the handle of each chain and commands the reset pin
+//! through it. The `Reset` state and the rail cut wait
+//! `ENTER_RESET_TIMEOUT` for each chain to enter reset and then go on,
+//! because a chain whose task is parked, busy or ended answers late or
+//! never. The rail cut is the safety path, so it then drops the rail.
+//!
+//! A consumer outside the miner reads the chains as a snapshot, through
+//! [`crate::Handle::chains`]. `GET /api/info` carries a `chains` array with one entry
+//! for each chain, so a single-chain board reports one entry and never a
+//! phantom chain. The Hashboards card of the dashboard renders this array.
+//!
+//! A flash write that needs exclusive access to the chip UARTs calls
+//! `request` on the board's `Park` and waits for `is_parked`, which is
+//! `true` only once every live chain's actor has parked. Each actor's park
+//! loop yields to the embassy executor on every iteration instead of
+//! busy-spinning, so on a board with more than one chain pinned to the same
+//! core, every actor gets a turn to reach its own park point.
+//!
+//! # The select loop
+//!
+//! The `select` loop of [`Chain::run`] has five arms: a work tick (periodic
+//! work send via [`ChipDriver::send_work`]), a result arm (a UART read fed to
+//! [`ChipDriver::ingest`] for push chips, or a poll ticker that
+//! returns readiness for poll chips), the command queue of the handle (reset,
+//! reset-and-enumerate, configure, sensor sweep, set-frequency, start work,
+//! work-available query, enter reset, exit reset, enter work mode, record
+//! failure), the
+//! park signal, and the deadline of the next publish of its counters. The
+//! miner is the only commander of a chain, so each command method of the
+//! handle is private to `ubos-mining`. On dual-core boards every actor is pinned to Core 1 so the
+//! network stack on Core 0 stays responsive; the shared session uses a
+//! `CriticalSectionRawMutex`.
+//!
+//! A selected poll chunk runs to completion outside the select. Its
+//! [`ubos_asic::PollBatch`] carries the snapshot's verification floor and says whether
+//! more chips remain. The actor delivers the results before taking another
+//! command or chunk. The driver retains its sweep cursor and closes the
+//! snapshot only after the last chip. Commands and park requests take
+//! priority between chunks; they never cancel a frame or discard a local
+//! result batch. A park timeout shorter than a chunk fails closed.
+//!
+//! The poll ticker skips missed ticks after a slow sweep. [`ChipDriver::poll_delay`]
+//! adds any remaining chip-specific wait before the next chunk, so a fast
+//! sweep following a slow one cannot read a chip too early.
+//!
+//! # Die sensors
+//!
+//! The actor decides which chip it reads and when, and the seam only
+//! reads the chip it names: "The operations" in [`ubos_asic::chain`].
+//! Three items hold the cadence:
+//!
+//! | Rule | Item |
+//! |------|------|
+//! | The time of polling between two status turns | `STATUS_TURN_PERIOD` |
+//! | The turns after which each temperature is read again | `TEMPERATURE_LAP_TURNS` |
+//! | The turns after which each voltage is read again | `VOLTAGE_LAP_TURNS` |
+//!
+//! A status turn reads the two laps first and then gives the driver its
+//! own turn, [`ChipDriver::status_turn`]. The miner asks for a read of
+//! every chip right after `configure`, so the thermal loop has a reading
+//! before the ramp.
+//!
+//! The actor gives each temperature to [`ubos_thermal::Handle::submit`] as
+//! a reading of that chip, and pushes each core voltage as
+//! `chip_voltage_volts`. A driver touches neither thermal nor the
+//! metrics for these two readings.
+//!
+//! # A version grant with too few bits
+//!
+//! The split of the version mask is "Work dispatch and version rolling"
+//! in [`ubos_asic::bm13xx`]. It needs as many bits of the grant as the
+//! chain index takes: two bits for two or three chains. The client asks
+//! for `min-bit-count: 2` in `mining.configure`, so a pool that supports
+//! version rolling grants enough, and the split always works there.
+//!
+//! The stratum clients end a session whose pool grants no version
+//! rolling, so the actor sees only a grant that is too narrow for the
+//! chain count. Chain 0 keeps such a grant and every other chain gets
+//! nothing to roll, so every chain would hash the same headers from the
+//! same nonce start and submit each share once per chain, which the pool
+//! counts as duplicates.
+//!
+//! A chain with nothing to roll is therefore left idle: `ubos-mining` skips
+//! its work dispatch instead of sending it chain 0's job. The machine loses
+//! no hashrate by this, because those chains could only repeat work chain 0
+//! already does, and the pool sees one copy of each share rather than N.
+//! `ubos-mining` logs the idle chain at error level, once per grant.
+//!
+//! The version field is the only axis the chains are split on, and there is
+//! no fallback inside it: a miner may vary only the bits the pool granted,
+//! so a chain that moved a bit outside the grant would have the pool
+//! rebuild a header the chain never hashed and reject the share. The chains
+//! do not split [`WorkJob::nonce_start`] between them instead: the chips of
+//! one chain already divide a 16-bit nonce offset among themselves through
+//! `ChipNonceOffsetReg`, and no measurement shows that a start for each
+//! chain composes with that split and does not alias against it.
 
 use core::fmt;
 use core::ops::ControlFlow;
@@ -904,27 +1041,11 @@ where
             handle.index(),
             handle.chains(),
         );
-        // A grant with fewer bits than the chain count needs leaves
-        // every chain but the first with nothing to roll. Such a chain
-        // would hash the headers chain 0 is already hashing, from the
-        // same nonce start, and submit every share chain 0 submits, so
-        // it is left idle instead: it can win the machine no hashrate
-        // chain 0 is not already winning, and a pool counts what it
-        // would send as duplicate shares.
-        //
-        // The version field is the only axis the chains are split on, so
-        // there is nothing to fall back to here: the miner may vary only
-        // the bits the pool granted, and moving a bit outside the grant
-        // would have the pool rebuild a header the chain never hashed
-        // and reject the share outright. Splitting `nonce_start` per
-        // chain instead is what would put these chains back to work, and
-        // is owed bench work; see `docs/ASIC.md`.
-        //
-        // The stratum clients end any session whose pool grants no
-        // version rolling, so this catches only a grant too narrow for
-        // the chain count. Reported at error level because the machine
-        // loses the hashrate of every chain but the first, and once per
-        // grant rather than once per work tick.
+        // A chain with nothing to roll is left idle: see "A version
+        // grant with too few bits" in the module doc. Reported at error
+        // level because the machine loses the hashrate of every chain
+        // but the first, and once per grant rather than once per work
+        // tick.
         let unsplittable =
             handle.index().0 != 0 && handle.chains() > 1 && job_version.rolled_mask == 0;
         if self.mask_watch.is_new(assignment.version_mask) {

@@ -25,6 +25,75 @@
 //! whole-machine one. [`transition`] is the pure decision table the
 //! miner drives its enumeration loop with; it takes no I/O and holds
 //! no state, so it is exhaustively testable without a chip.
+//!
+//! # Chain presence
+//!
+//! `Miner` resets and enumerates every chain at
+//! the same time, each over its own UART. It records the result in the
+//! `ChainStats` of that chain as a `ChainPresence`.
+//!
+//! The rustdoc of this crate holds the rules, in `src/`:
+//!
+//! | Rule | Item | File |
+//! |------|------|------|
+//! | What each presence means | `ChainPresence` | `stats/presence.rs` |
+//! | The retry budget and what the miner does with each answer | `transition` and `ENUMERATE_ATTEMPTS` | `chain/presence.rs` |
+//! | What one bring-up attempt does | `chain::Handle::bring_up` | `chain/handle.rs` |
+//! | The wait between two attempts | `RETRY_SETTLE` | `chain/handle.rs` |
+//!
+//! Only a bring-up where no chain becomes present cuts the rail and starts
+//! another cycle. One absent or faulted chain stops the machine, unless
+//! the config allows a failed chain. See "The failed chain stop" in [`crate::miner`].
+//!
+//! The temperature read is part of the budget because the first die of a
+//! chain is what starts that chain in the thermal task, which reads no
+//! presence and knows a chain from its dies alone. A failed bring-up step
+//! keeps the rule that a chain the tuner sees has one reading of its own
+//! behind it. How the task measures the silence of a chain and when it
+//! forgets a chain is the module doc of
+//! `ubos/ubos-thermal/src/chain.rs`.
+//!
+//! A stop depends on the dies too. A rail cut ends the dies of every
+//! chain, so a board whose chips are its thermometer becomes silent when
+//! it stops. That silence is no fault, because a stopped board has
+//! nothing powered. `ubos-mining` therefore reads the missing readings
+//! as a fault only in `StartWork`, `Step` and `Settle`, after
+//! `AwaitTemperature` saw a reading. The stop that follows ends the
+//! readings of such a board, so it does not end by itself. See "The
+//! missing temperature stop" in [`crate::miner`].
+//!
+//! ## Tolerance ends at bring-up
+//!
+//! The config field `miner.allow_failed_chains` lets the machine mine
+//! without a chain that the bring-up did not find present. That tolerance
+//! is a property of enumeration and of nothing after it. A
+//! chain is written as `Present`, `Absent` or `Faulted` only by the
+//! bring-up loop and by the rail cut, so once the machine is mining there
+//! is no path that moves a chain out of the ramp. Two runtime faults
+//! therefore take the whole machine down, with the field on or off:
+//!
+//! - **A chain that reported a die and goes silent.** The thermal task
+//!   takes no dies while such a chain is silent for its budget. The chip
+//!   filter then becomes empty. If the cooling PID follows the chips,
+//!   thermal sets the missing PID temperature flag, and `ubos-mining`
+//!   cuts the rail and stops. The other chains hash and stop with it,
+//!   because an unread die is the greater risk. A chain that never
+//!   reported a die is not watched.
+//!
+//!   The stop stays until the operator clears it. See "The missing
+//!   temperature stop" in [`crate::miner`].
+//! - **A present chain that refuses a ramp step.** The plan executor
+//!   reports the first error, so the miner cuts the rail and retries the
+//!   whole bring-up. A persistent frequency-command failure therefore
+//!   stops the other chains too.
+//!
+//! Giving the miner a way to demote a chain after bring-up is the work
+//! this needs, and it is not done.
+//!
+//! The PSU rail is shared, but each chain has its own frequency record and plan entry.
+//! Both policies move all present chains toward one frequency.
+//! The fastest chain limits the shared voltage along the `V^2 * f` curve.
+//! The executor ignores plan entries for absent and faulted connectors.
 
 #[cfg(test)]
 #[path = "tests/presence.rs"]

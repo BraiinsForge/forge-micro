@@ -29,7 +29,7 @@ Docs live in `docs/`:
 - `docs/OVERVIEW.md` -- workspace map, board table, firmware architecture
 - `docs/SETUP.md` -- probes, wiring, pinouts, building and flashing
 - `docs/BOARDS.md` -- per-board pin assignments, size budget, OTA specifics
-- `docs/MINING.md` -- BM1370 hashboard backend: chip serial, PSU, tuning
+- `docs/MINING.md` -- the overheat stop, across the thermal, cooling, API and manager crates
 - `docs/METRICS.md` -- Prometheus exposition, CPU-busy ratio model
 - `docs/EVENTS.md` -- the scheme of the event names and the names that stay
 - `docs/DEVFEE.md` -- the fee slot: the build switch, the values, the API and the metrics

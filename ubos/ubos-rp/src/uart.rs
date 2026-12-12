@@ -22,6 +22,11 @@
 //! `MinerUart` is a newtype that exists only to satisfy the orphan rule for
 //! `BaudRate`. `ubos_mining::Chain::run` drives the unsplit
 //! `BufferedUart` as one full-duplex instance.
+//!
+//! The wrapper sets the rate through `BufferedUart::set_baudrate` of
+//! embassy-rp, because that path disables the PL011, waits for it to
+//! settle and restores it, which a bare write of the divisor registers
+//! skips.
 
 use embassy_rp::interrupt::{self, InterruptExt};
 use embassy_rp::uart::{BufferedUart, Error as UartError};

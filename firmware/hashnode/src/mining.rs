@@ -20,6 +20,7 @@
 //! BM1370 chip-side wiring for the ubos-mining backend.
 //!
 //! `chain_task` runs on core 1; every other task here is on core 0.
+//! "Long-running tasks" in [`ubos_mining`] says what each task does.
 //!
 //! # Topology
 //!

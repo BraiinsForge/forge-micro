@@ -29,7 +29,8 @@
 //! [`MAX_SILENCE`] is an outage, handled by
 //! [`SILENT_TICKS_BEFORE_FAULT`]. A chain that never reports a die is
 //! never started, so nothing watches it. A board with nothing powered
-//! has no dies, which is no fault: "Chain presence" in `docs/MINING.md`.
+//! has no dies, which is no fault: "Chain presence" in
+//! `ubos_mining::chain::presence`.
 //!
 //! Freshness is the chain's, not the chip's. A chip's turn comes round
 //! once per pass, minutes on a long chain, so judging each chip against

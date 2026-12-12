@@ -19,7 +19,7 @@
 
 //! BMM101 PSU integration over the shared I2C1 bus.
 //!
-//! Backend architecture: `../../../docs/MINING.md`.
+//! Backend architecture: [`ubos_mining`].
 
 use ubos_rp::i2c::Device;
 

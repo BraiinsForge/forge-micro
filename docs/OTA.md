@@ -181,8 +181,8 @@ Each chunk therefore costs one request rather than two.
    before each flash access, so an actor that starts during the upload is
    parked before the next write. A board with more than one chain runs
    one serial actor per chain on core 1, and `is_parked` returns `true`
-   only once every live actor has reached its own park point; see [Multiple
-   chains and the core-1 park](MINING.md#multiple-chains-and-the-core-1-park).
+   only once every live actor has reached its own park point; see "Multiple
+   chains and the core-1 park" in the rustdoc of `ubos_mining::chain`.
    The 50 ms budget and the 100 µs poll interval must cover every actor's
    park, not just one, because each actor yields to the executor on its own
    turn rather than parking synchronously with the others. The pre-emptive

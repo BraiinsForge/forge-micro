@@ -416,10 +416,10 @@ change of its state, so no series exists before its first state.
 to receive work.
 `miner_state{state="noTemperature"}` reads 1 while the miner holds the
 rail off because the PID temperature is missing. See "The missing
-temperature stop" in `docs/MINING.md`.
+temperature stop" in the rustdoc of `ubos_mining::miner`.
 `miner_state{state="chainFailed"}` reads 1 while the miner holds the
 rail off because a chain failed. See "The failed chain stop" in
-`docs/MINING.md`.
+the rustdoc of `ubos_mining::miner`.
 OTA waits for the `Stopped` state, the `NoTemperature` state or the
 `ChainFailed` state of the miner, independent of this metric.
 

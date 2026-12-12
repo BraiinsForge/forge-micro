@@ -54,7 +54,7 @@
 //! tuner read through [`Handle::chains`].
 //!
 //! A board with nothing powered has no reading, which is no fault:
-//! "Chain presence" in `docs/MINING.md`.
+//! "Chain presence" in `ubos_mining::chain::presence`.
 
 #![no_std]
 #![allow(clippy::missing_errors_doc)]

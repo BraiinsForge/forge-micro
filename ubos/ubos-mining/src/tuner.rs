@@ -26,6 +26,41 @@
 //! [`MachineTuner`] is the seam between the two: the firmware names the
 //! machine's tuner set as the type parameter of [`crate::Miner`], and the
 //! miner runs whichever tuner that set selects for the configuration.
+//!
+//! ## Policy and hardware boundary
+//!
+//! `ubos-tuner` defines the shared `Tuner`, `Readings`, and `Plan` types.
+//! The fixed and power policies stay in [`fixed`] and [`power_ramp`].
+//! Each returns commands and a delay without hardware access or asynchronous waits.
+//! An empty plan leaves the operating point unchanged and schedules another step.
+//! It does not signal completion to the mining loop.
+//!
+//! Each serial actor records its chain's frequency after a successful command.
+//! The PSU task records the voltage a successful PSU command sets.
+//!
+//! The firmware names the tuner set as the `T` of `Miner` and the third argument of `miner_task!`.
+//! `Tuners` serves both the fixed and the power-ramp policy, and `FixedTuner` serves the fixed policy alone.
+//! The `TunerSet` of each board names one of them, and the doc of that item gives the reason.
+//! The loop drives all connectors through `MachineTuner<CHAINS>`.
+//! Each present chain supplies its frequency, chip count, hottest temperature, and smoothed hashrate.
+//! Absent and faulted connectors have `None` entries in `Readings::chains`.
+//! The miner also supplies the PSU snapshot, the last confirmed voltage command, and the configured dangerous die temperature.
+//! `Readings::voltage` comes directly from the PSU record.
+//! Telemetry can lag or show voltage droop.
+//!
+//! What the platform reports beyond `Readings` arrives as the set's `PlatformReadings`.
+//! The firmware passes the function that reads them as the fourth argument of `miner_task!`.
+//! The miner calls it once per step and passes the result to the tuner, which reads nothing itself.
+//! Both shared policies take `()`, and the three-argument form of the macro supplies it.
+//!
+//! The set lists the tuners it offers in `MachineTuner::TUNERS`: each one's name, the `Tuning` variant it reads, and whether a power tuner reads the efficiency.
+//! The firmware passes the list to `MachineDescriptor::bounds`, so the config accepts only a tuning one of these tuners reads, and the mining form shows only these tuners and the fields they read.
+//! The machine states the other ranges: the PSU descriptor holds the input-power range a power target may ask for, and the voltage range runs from the lowest output of the PSU to the rail ceiling of the hashboard.
+//! The frequency range is the chip's own.
+//! A new config starts on the `DefaultTuning` the firmware passes to `HashboardDescriptor::mining_info`.
+//! At boot, a stored tuning outside the accepted ranges is clamped into them, and one that no listed tuner reads is replaced by the default tuning; the rest of the stored config is kept.
+//!
+//! Tests exercise the same policy and plan executor as the mining loop.
 
 use ubos_config::{FrequencyVoltageTarget, TunerInfo, Tuning};
 use ubos_core::units::{Efficiency, Frequency, Power, Voltage};

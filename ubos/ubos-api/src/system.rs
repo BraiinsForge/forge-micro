@@ -820,10 +820,10 @@ impl RestApiService {
     /// Handle `POST /api/system/start`. `Start` lifts only the operator's
     /// own stop, so a start while the dangerous temperature flag is set, or
     /// while mining holds the rail off for a missing temperature, answers 409
-    /// rather than acking a stop that stands; see "The overheat stop" and "The
-    /// missing temperature stop" in `docs/MINING.md`. A stop for a failed
-    /// chain gets its start, because a start is what ends it; see "The
-    /// failed chain stop" there.
+    /// rather than acking a stop that stands; see "The overheat stop" in
+    /// `docs/MINING.md` and "The missing temperature stop" in
+    /// [`ubos_mining::miner`]. A stop for a failed chain gets its start,
+    /// because a start is what ends it; see "The failed chain stop" there.
     async fn handle_start<T, const N: usize>(
         &self,
         connection: &mut Connection<'_, T, N>,

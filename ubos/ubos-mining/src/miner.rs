@@ -21,20 +21,172 @@
 //!
 //! Bring-up holds the chains in reset with the rail off until the
 //! scheduler would dispatch work, then configures every chain concurrently
-//! and parks absent or faulted connectors. A chain that the bring-up
-//! leaves absent or faulted stops the machine until a start, unless
-//! `miner.allow_failed_chains` is on. A run in which the scheduler
-//! would dispatch nothing for `POOL_LOSS_GRACE` cuts the rail and waits for
-//! a pool again.
+//! and parks absent or faulted connectors.
 //!
 //! The miner applies bounded policy plans in decrease, rail, increase order.
 //! Live targets take effect at the next step. A power target reaches a
 //! tuner scaled to the chains that are present. A shutdown or a stop allows the current
 //! plan a bounded wait, then cuts the rail without a shutdown ramp.
 //!
+//! # Mining state machine
+//!
+//! One `Miner` owns the PSU rail and every chain of the machine.
 //! [`Miner::run`] is a state machine on the `transitions` crate: each state
 //! is a type whose `run` does its work and returns the next state, and
 //! `Miner::advance` runs one state at a time under the machine's only select.
+//!
+//! The rustdoc of this crate holds the rules of the machine.
+//! Each rule is on the item that implements it.
+//! The files are in `src/`:
+//!
+//! | Rule | Item | File |
+//! |------|------|------|
+//! | The order of the states | `MinerState` | `miner/machine.rs` |
+//! | The work of one state and the states that follow it | The type of the state and its `successors!` list | `miner/states.rs` |
+//! | How SHUTDOWN and STOP interrupt a state | `Miner::race` | `miner/machine.rs` |
+//! | The grace that an interrupted plan gets | `INTERRUPT_TIMEOUT` | `miner/machine.rs` |
+//! | The transitions that cut the rail | `MinerState::powers_rail` and `MinerState::cuts_rail_on_entry` | `miner/machine.rs` |
+//! | The lifecycle status that the API reads | `MinerState::mining_state` | `miner/machine.rs` |
+//! | What ends a stop | `Stopped` | `miner/states.rs` |
+//! | The stop for a failed chain | `BringUp` and `Step` | `miner/states.rs` |
+//! | The budget of failed plans | `PLAN_FAILURE_BUDGET` | `miner/states.rs` |
+//! | The budget of bring-up cycles that find no chain | `BRING_UP_CYCLES` | `miner.rs` |
+//! | The loss of the pool | `PoolWatch` | `miner/pool.rs` |
+//! | The wait for the first temperature of a run | `AwaitTemperature` | `miner/states.rs` |
+//! | The states that stop when the temperature is lost | `MinerState::watches_temperature` | `miner/machine.rs` |
+//!
+//! # Stop/start edges via `ubos-manager`
+//!
+//! `ubos_manager::run_manager` is the only caller of `MiningHandle::stop`
+//! and `MiningHandle::start`. The crate docs of `ubos-manager` hold the
+//! stop contract: the messages, the reason that each message asserts, and
+//! the edges that stop and start mining.
+//!
+//! `ubos-thermal` sends no message to the manager. `ubos-mining` stops by
+//! itself on the dangerous temperature flag of `ubos-thermal`, and on its
+//! missing PID temperature flag. The manager cannot start a machine that
+//! one of these stops holds. See "The overheat stop" in `docs/MINING.md`
+//! and "The missing temperature stop" below.
+//!
+//! The mining command channel carries `Message::Stop` and `Message::Start`.
+//! The active miner ignores redundant Start messages.
+//! After Stop, the miner waits for Start or `Handle::shutdown`, and for the
+//! dangerous temperature flag to clear if it is set.
+//! A Start queued after Stop remains available to that wait.
+//!
+//! Frequency, voltage, and algorithm edits do not travel the command channel.
+//! `Miner::run` subscribes to the configuration handle that it receives.
+//! The miner reads the latest frequency and voltage target before each policy step.
+//! These edits do not restart mining or interrupt initialization.
+//! The rustdoc of `StartWork` and of `Step` says when an algorithm change takes effect.
+//! Other configuration changes do not restart mining.
+//!
+//! ## The pool gate
+//!
+//! Pool reachability is not a stop reason. The miner gates itself: at
+//! boot and after every rail cut it holds the chains in reset with the
+//! rail off and publishes `MiningState::WaitingForPool` until the
+//! scheduler would dispatch work. Availability comes from the work cells
+//! of the `AsicSession`, as in `docs/MULTIPOOL_DESIGN.md`: a torn-down
+//! session clears its cell. The miner asks the chain 0 serial actor,
+//! which owns the receivers and the scheduler; the question touches no
+//! chip. It asks the scheduler because only the scheduler knows which
+//! slots it serves: a job in the fee slot alone is not dispatchable, so
+//! it neither starts the miner nor keeps it running. While mining, a run
+//! in which the scheduler would dispatch nothing for `POOL_LOSS_GRACE`
+//! cuts the rail and returns to the wait, so a pool outage shorter than
+//! the grace is only a dispatch gap.
+//!
+//! ## The missing temperature stop
+//!
+//! `ubos-thermal` publishes the missing PID temperature flag. What sets
+//! the flag and what clears it is the module doc of
+//! `ubos/ubos-thermal/src/missing.rs`. The flag is no fault by itself,
+//! and `ubos-mining` decides when it is one. The miner then stops with the
+//! rail off and reports `MiningState::NoTemperature`.
+//!
+//! The rustdoc of each crate holds its part of the rules:
+//!
+//! | Rule | Item | File |
+//! |------|------|------|
+//! | The wait for the first temperature of a run | `AwaitTemperature` | `ubos/ubos-mining/src/miner/states.rs` |
+//! | The states that stop when the flag becomes set | `MinerState::watches_temperature` | `ubos/ubos-mining/src/miner/machine.rs` |
+//! | What ends the stop | `Stopped` | `ubos/ubos-mining/src/miner/states.rs` |
+//! | The dies that thermal drops on a rail cut | `Handle::forget_chains` | `ubos/ubos-thermal/src/handle.rs` |
+//! | What the fan does without a PID temperature | `NoMeasurement` | `ubos/ubos-cooling/src/machine.rs` |
+//! | What the fan does while the stop holds the rail off | `Hold`, `Idle` | `ubos/ubos-cooling/src/machine.rs` |
+//! | How the fan learns that the rail is off | `Handle::is_rail_cut` | `ubos/ubos-psu/src/supply.rs` |
+//!
+//! A board whose chips measure the temperature has no reading while its
+//! rail is off, so its stop does not end by itself. The operator ends it
+//! with `POST /api/system/thermal/clear`. The API calls
+//! `Handle::acknowledge()` and then sends `Start` to the manager. The
+//! manager sends a start to the miner, and the start ends the stop. The
+//! acknowledge does not move the missing flag.
+//!
+//! The manager holds no stop reason for this stop. The API reports it as
+//! `temperatureUnreadable` while the miner reports `NoTemperature`, behind
+//! `dangerousTemperature` and in front of every reason of the manager. A
+//! bare `POST /api/system/start` during the stop is refused with 409, as
+//! during the overheat stop, which `docs/MINING.md` holds.
+//!
+//! ## The failed chain stop
+//!
+//! A chain of the machine fails when the bring-up does not find it
+//! present. An empty connector is a failed chain too, because it answers
+//! with zero chips as a dead hashboard does.
+//!
+//! `ubos-mining` then cuts the rail, stops, and reports
+//! `MiningState::ChainFailed`. It records the event `chain_failed` for
+//! each failed chain. The `ChainFailure` in the snapshot of the chain
+//! holds the cause.
+//!
+//! The rustdoc of this crate holds the rules, in `src/`:
+//!
+//! | Rule | Item | File |
+//! |------|------|------|
+//! | Which chain is a failed chain | `chain::Handle::has_failed` | `chain/handle.rs` |
+//! | What the miner does after a bring-up | `BringUp` | `miner/states.rs` |
+//! | What the miner does when the config changes during a run | `Step` | `miner/states.rs` |
+//! | What ends the stop | `Stopped::while_chain_failed` | `miner/states.rs` |
+//!
+//! The stop does not end by itself. A start from the manager ends it,
+//! and the miner then starts a new bring-up. The manager sends that start
+//! for `POST /api/system/start` from the operator. It also sends one when
+//! its last stop reason clears, for example after a firmware update that
+//! did not complete. The manager holds no stop reason for this stop. The
+//! API reports it as `chainFailed`, behind `dangerousTemperature` and in
+//! front of `UserRequest`. Each other reason of the manager is reported in
+//! front of it, because a start does not end that reason.
+//!
+//! The stop reads only the result of the bring-up. A serial line that
+//! reports its end gets no stop of its own, and that is a decision. The
+//! serial port of a board has no end: a hashboard that fails during a run
+//! becomes silent, and the firmware cannot tell a lost line from a dead
+//! hashboard. A stop for the end of a line would thus run on no board.
+//! The task of the chain still records `ChainFailure::LineLost` in the
+//! snapshot of the chain, and the miner does not read it.
+//!
+//! A bring-up that finds no chain is a different case. It keeps the
+//! budget of `BRING_UP_CYCLES` and then parks the machine, so a machine
+//! with one chain behaves the same with the stop and without it.
+//!
+//! The config field `miner.allow_failed_chains` turns the stop off for a
+//! chain that the bring-up did not find present. The machine then mines
+//! with the chains that are present. The field is off in a new config and
+//! in a stored config that converts up. The miner reads the field after
+//! each bring-up and at each step of the tuner. It does not read the
+//! field while it is stopped, so a stop that already holds the machine
+//! still needs a start.
+//!
+//! A machine that mines with that field on plans for a scaled power
+//! target: before a policy reads a power target, the miner scales the
+//! target to the chains that are present, in `Miner::scaled_tuning`.
+//! A machine with 2 of 3 chains thus plans for two thirds of the configured input power.
+//! [`crate::Handle::power_target`] gives the scaled target to the API.
+//! When the scaled target is less than the lowest input power that the
+//! configuration accepts, the tuner records `tuner_power_limit_exceeded`,
+//! and the run stays at the lowest frequency until the next bring-up.
 
 mod error;
 mod machine;

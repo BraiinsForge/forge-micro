@@ -34,13 +34,15 @@ export default function ActionMenu({ boardNotice }: ActionMenuProps) {
   // overheat stop does not answer to a bare start, so Start opens
   // the confirm step below and the confirm clears the stop and starts.
   const overheated = reason === 'dangerousTemperature';
-  // See "The missing temperature stop" in docs/MINING.md. This stop
+  // See "The missing temperature stop" in the rustdoc of
+  // ubos_mining::miner. This stop
   // does not answer to a bare start either, so Start opens the same
   // confirm step with a text of its own.
   const unreadable = reason === 'temperatureUnreadable';
   // Both temperature stops end on the thermal clear and not on a start.
   const needsClear = overheated || unreadable;
-  // See "The failed chain stop" in docs/MINING.md. The manager holds no
+  // See "The failed chain stop" in the rustdoc of ubos_mining::miner.
+  // The manager holds no
   // reason for this stop, and a bare start ends it.
   const chainFailed = reason === 'chainFailed';
   // Whether Start is inert, which depends on why mining is stopped.
@@ -49,7 +51,7 @@ export default function ActionMenu({ boardNotice }: ActionMenuProps) {
   // highest reasons, so one can stand in front of a firmware update, and
   // Start stays live to open the confirm step. Every other reason
   // leaves it disabled. The severity order both tests rest on is in
-  // the MINING.md section named above.
+  // "The overheat stop" in docs/MINING.md.
   function startIsDisabled(): boolean | undefined {
     if (stopped == null) return false;
     if (!stopped) return running || waitingForPool;
