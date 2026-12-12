@@ -18,18 +18,31 @@
 // shall be considered distinct from the grant above.
 
 //! Tuning for the metrics store: the labels and the TTL.
+//!
+//! A constant of the store is in [`Metrics`], and the line budget
+//! [`METRIC_LINE_BYTES`](crate::metrics::METRIC_LINE_BYTES) is beside
+//! the metric. The budget of a board, `MAX_METRICS`,
+//! `METRICS_RESPONSE_BYTES` and `METRICS_CHANNEL_DEPTH`, is in the
+//! `config.rs` of the board, and the doc of
+//! [`MetricsStatics`](crate::metrics::MetricsStatics) says what each
+//! one buys.
+//!
+//! A publisher with its own rate states two constants beside its push
+//! site: its push interval, and its TTL as [`Metrics::ttl_of`] that
+//! interval. Each has a doc comment that names the bound it keeps.
 
 use embassy_time::Duration;
 
 /// Metrics store settings.
 pub struct Metrics;
 impl Metrics {
+    /// The labels that one series can carry.
     pub const MAX_LABELS: usize = 4;
     /// Pushes a series may miss in a row before it expires. Two lost
     /// samples in a row do not remove a series. A publisher with its own
     /// rate states its TTL with [`Self::ttl_of`].
     pub const TTL_INTERVALS: u32 = 3;
-    /// The slowest interval at which a series is pushed.
+    /// The longest push interval of a publisher that states no TTL.
     pub const SLOWEST_PUSH_INTERVAL: Duration = Duration::from_secs(60);
     /// The TTL of a measured metric that states none.
     pub const DEFAULT_TTL: Duration = Self::ttl_of(Self::SLOWEST_PUSH_INTERVAL);

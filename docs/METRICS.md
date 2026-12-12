@@ -40,7 +40,7 @@ These rules bind every push site:
 A publisher pushes a series when its value changes. This is the
 preferred way to publish a series. The publisher makes the series a
 constant with `Metric::constant`, so the store keeps the last value and
-the series does not expire between two changes. See "Expiry".
+the series does not expire between two changes.
 
 A publisher uses a ticker only when the value changes too fast for a
 push on each change. A count of shares and a count of HTTP requests are
@@ -91,65 +91,12 @@ The three series keep three slots of the map for the whole run.
 The module doc of `ubos/ubos-metrics/src/store.rs` states what
 `metrics_dropped` counts and how to read it.
 
-### Expiry
+### Expiry and constants
 
-A series leaves the exposition when its publisher stops pushing it. The
-render hides a series when the age of its sample is more than its TTL.
-The age is the monotonic time now minus the time of the sample. The map
-keeps the entry until a push finds the map full. That push removes every
-expired entry first. The expiry does not depend on NTP, so it works
-before the first sync.
-
-A measured series has a TTL. A series without its own TTL uses
-`Metrics::DEFAULT_TTL`, which is 180 seconds. This is three times the
-slowest push interval of 60 seconds, so two lost samples in a row do
-not remove a series. A publisher with its own rate calls
-`Metric::ttl` with `Metrics::ttl_of` its push interval, which is the
-interval times `Metrics::TTL_INTERVALS`.
-`Metric::ttl` rounds up to whole seconds.
-
-A state series has a TTL too, and it frees its slot the same way. See
-"State series".
-
-A constant series never expires and has no timestamp. Prometheus stamps
-it at scrape time. Call `Metric::constant` to make one, and push it
-with `push`, so the channel never drops it. A count can use `try_push`.
-See "Endpoint model". The last call of `ttl`, `state` and `constant`
-wins.
-
-`metric!` reads the clock, and `constant` then drops the time. A site
-that cannot read the clock, such as an interrupt handler, writes
-`metric!(constant "events_recorded", count)`, which builds the constant
-with `Metric::constant_of` and reads no clock.
-
-Prometheus does not mark a sample stale when it has an explicit
-timestamp and then disappears. The series stays visible until five
-minutes after its last timestamp. A TTL below five minutes does not
-shorten this. The TTL matters for a series before the first NTP sync,
-for a reader that is not Prometheus, and for the size of the exposition.
-
-### Constants
-
-A constant of the store is in `ubos/ubos-metrics/src/consts.rs`, and
-`METRIC_LINE_BYTES` is in `ubos/ubos-metrics/src/metrics.rs`. A
-constant of the board is in the `config.rs` of the board. The code
-holds each value.
-
-| Constant | Owner | What it sets |
-|----------|-------|--------------|
-| `Metrics::MAX_LABELS` | store | The labels that one series can carry. |
-| `Metrics::TTL_INTERVALS` | store | The pushes in a row that a series can miss before it expires. |
-| `Metrics::SLOWEST_PUSH_INTERVAL` | store | The longest push interval of a publisher that states no TTL. |
-| `Metrics::DEFAULT_TTL` | store | The TTL of a measured series that states none. It is `Metrics::ttl_of` the slowest push interval. |
-| `METRIC_LINE_BYTES` | store | The bytes of the longest line of a scrape. |
-| `MAX_METRICS` | board | The series that the map holds. It must be a power of two. |
-| `METRICS_RESPONSE_BYTES` | board | The bytes of the buffer of one scrape. It is `MAX_METRICS` times `METRIC_LINE_BYTES`. |
-| `METRICS_CHANNEL_DEPTH` | board | The pushes that the channel holds until the ingest task runs. |
-
-A publisher with its own rate states two constants beside its push
-site. The first constant is its push interval. The second constant is
-its TTL, which is `Metrics::ttl_of` that interval. Each constant has a
-doc comment that names the bound it keeps.
+The module doc of `ubos/ubos-metrics/src/freshness.rs` states when a
+series leaves the exposition. The module doc of
+`ubos/ubos-metrics/src/consts.rs` states the constants of the store and
+names the constants of a board.
 
 ## The `metrics` feature
 

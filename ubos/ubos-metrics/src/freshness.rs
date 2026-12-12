@@ -21,6 +21,30 @@
 //! exposition, and whether its line carries that time. A constant has no
 //! expiry, so a metric holds an `Option<Expiry>` and the kinds cannot
 //! mix.
+//!
+//! # When a series leaves
+//!
+//! A series leaves the exposition when its publisher stops pushing it.
+//! The render hides a series when the age of its sample is more than
+//! its TTL, and the age is the monotonic time now minus the time of the
+//! sample. The expiry therefore works before the first NTP sync.
+//!
+//! The map keeps a hidden entry until a push finds the map full. That
+//! push removes every expired entry first.
+//!
+//! A measurement and a state each have a TTL, and both free their slot
+//! this way. A constant has none: it never expires. A metric that
+//! states no TTL takes
+//! [`Metrics::DEFAULT_TTL`](crate::consts::Metrics::DEFAULT_TTL).
+//!
+//! # What the TTL does for a scraper
+//!
+//! Prometheus does not mark a sample stale when it has an explicit
+//! timestamp and then disappears: the series stays visible until five
+//! minutes after its last timestamp, and a TTL below five minutes does
+//! not shorten that. The TTL matters for a series before the first NTP
+//! sync, for a reader that is not Prometheus, and for the size of the
+//! exposition.
 
 use core::num::NonZeroU32;
 
