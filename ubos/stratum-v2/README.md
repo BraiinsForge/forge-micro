@@ -1,34 +1,25 @@
 # stratum-v2
 
-What this crate wraps and exposes: the crate docs in `src/lib.rs`. Same
-plug-in shape as `stratum-v1`: connect, drive, submit.
+`stratum-v2` is the Stratum V2 adapter of the firmware: a `MiningClient`
+over the `micro-sv2` library that `stratum-client` drives. It is `no_std`
+and uses no `alloc`.
 
-`no_std`, no `alloc`. The Noise context and RNG are passed in by the
-caller so the firmware controls how much memory `secp256k1` is allowed
-to preallocate.
+## Build and test
 
-## Usage
+Run the commands from the workspace root:
 
-Build a `Sv2Config` (owns the worker identity) plus a preallocated
-`CryptoCtx`, then drive through `stratum_client::run_stratum_client`:
-
-```rust
-let sv2 = SV2_CONFIG_CELL.init(Sv2Config::new("worker.x", pool_pubkey)?);
-let ctx = SECP_CTX.init(CryptoCtx::preallocated(SECP_BUF.take())?);
-
-let mut client = StratumV2Client::new(sv2, ctx, BoardRng(rng));
-run_stratum_client(&mut client, &mut socket, &ASIC_SESSION, &mut state).await
+```sh
+nix develop .#host -c cargo test -p stratum-v2
 ```
 
-This crate is an unconditional dependency of every firmware. Protocol
-selection (V1 vs V2) is decided at runtime from
-`ubos_config::PoolEntry::protocol` (`ProtocolKind::Sv1 | Sv2`); no
-feature flag gates its compilation.
+`examples/client_probe.rs` connects the adapter to a pool. Its doc
+comment states the variables that it reads:
 
-A self-contained host-side smoke test lives in `examples/client_probe.rs`.
+```sh
+nix develop .#host -c cargo run --example client_probe -p stratum-v2
+```
 
-## See also
+## Documentation
 
-- `stratum-client` — the loop that owns the connection
-- `stratum-v1` — sibling adapter for the V1 protocol
-- `~/braiins/micro-sv2` — upstream crate stack this adapter wraps
+The crate doc in `src/lib.rs` states what the crate wraps and what the
+caller gives it.

@@ -22,6 +22,12 @@
 //! Wraps the external `micro-sv2` library, reached through the
 //! `ii-sv2` umbrella crate, and exposes a protocol-agnostic mining
 //! client to `stratum-client`.
+//!
+//! The caller gives the client its crypto context and its RNG, so a
+//! firmware decides how much memory `secp256k1` gets. Every firmware
+//! links this crate: a pool entry of the config names its protocol, so
+//! the choice between V1 and V2 is made at run time and no feature
+//! gates the adapter.
 
 #![no_std]
 
