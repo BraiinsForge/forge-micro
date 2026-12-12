@@ -185,6 +185,8 @@ rec {
         "ubos-cooling"
         "ubos-mining"
         "ubos-metrics"
+        "mining-protocol"
+        "stratum-client"
       ];
       hostRow = crate: host crate // { privateItems = lib.elem crate privateItemCrates; };
     in
@@ -240,11 +242,10 @@ rec {
       "rp235x-sha256"
       "ubos-firmware"
     ]
-    ++ map (library xtensa) [
-      "esp32s3-tsens"
-      "ubos-esp32"
-    ]
     ++ [
+      (library xtensa "esp32s3-tsens")
+      # `docs/` points at the module doc of its private `idle`.
+      (library xtensa "ubos-esp32" // { privateItems = true; })
       (host "ubos-core" // { features = [ "schema" ]; })
       (host "ubos-api" // { features = [ "schema" ]; })
       # The features of `clippy-ubos-prometheus-gzip`, as each row has

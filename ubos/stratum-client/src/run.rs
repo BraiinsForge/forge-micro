@@ -47,9 +47,9 @@ use mining_protocol::{
 };
 use ubos_logging::{debug, info, warn};
 
-/// Pool-index space of [`crate::metrics::PoolTable`]. A `u8` pool index
-/// fits it by construction, since the reachability bitmap holds one bit
-/// per index.
+/// Pool-index space of the `PoolTable` of [`crate::metrics`]. A `u8`
+/// pool index fits it by construction, since the reachability bitmap
+/// holds one bit per index.
 pub(crate) const POOL_INDEX_SPACE: usize = 8;
 
 use crate::asic_session::PoolHandle;
