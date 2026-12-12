@@ -20,7 +20,7 @@
 //! The context of the fan states: the config, the two laws and the duty.
 
 use ubos_config::{Config, CoolingConfig, FanMode, PidTarget, Source, Statistic};
-use ubos_core::units::{FanPwm, Power, Temperature};
+use ubos_core::units::{FanPwm, Power, Temperature, ThermalConductance};
 use ubos_logging::info;
 use ubos_thermal::PidTemperature;
 
@@ -210,6 +210,15 @@ impl Context {
     /// Whether the config holds the fan at the fixed duty.
     pub(crate) fn is_fixed(&self) -> bool {
         self.config.mode == FanMode::Fixed
+    }
+
+    /// The conductance that the balance holds at the present duty, in
+    /// balance mode.
+    pub(crate) fn conductance(&self) -> Option<ThermalConductance> {
+        if self.config.mode != FanMode::Balance {
+            return None;
+        }
+        self.balance.conductance(self.pwm)
     }
 
     /// Take the cooling section of a published config, which is the part

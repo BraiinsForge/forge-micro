@@ -23,7 +23,7 @@ use embassy_futures::select::{Either, select};
 use embassy_time::{Duration, Instant, Ticker, with_timeout};
 use ubos_config::Handle as ConfigHandle;
 use ubos_config::{Source, Statistic};
-use ubos_core::units::{FanPwm, FanRpm, Power};
+use ubos_core::units::{FanPwm, FanRpm, Power, ThermalConductance};
 use ubos_logging::{Debug2Format, info, warn};
 use ubos_metrics::catalog::{STAT_LABEL, TYPE_LABEL};
 use ubos_metrics::metric;
@@ -172,6 +172,17 @@ fn publish_pid(pid: Option<PidInput>) {
     }
 }
 
+/// Push the conductance from the heatsink to the air at the present duty,
+/// which the heat balance holds while it drives the fan. It has no push
+/// in another state or before the balance has one, so the series leaves
+/// the exposition when its TTL passes.
+fn publish_balance(conductance: Option<ThermalConductance>) {
+    let Some(conductance) = conductance else {
+        return;
+    };
+    metric!("cooling_conductance_wpc", conductance).try_push();
+}
+
 /// The power of the hashboard rail that the balance can use: one that
 /// the supply measured in its last round. A round whose read failed
 /// carries the power of an earlier one under `sensor_fault`.
@@ -263,6 +274,7 @@ where
             last_rpms = io.read().await;
         }
         publish_state(runner, pwm, cooling.pid_input(), &last_rpms, &tach_labels);
+        publish_balance(cooling.conductance());
     }
 }
 

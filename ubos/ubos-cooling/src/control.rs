@@ -23,7 +23,7 @@
 use embassy_time::{Duration, Instant};
 use transitions::Machine;
 use ubos_config::{Config, CoolingConfig, PidTarget};
-use ubos_core::units::{FanPwm, Power, Temperature};
+use ubos_core::units::{FanPwm, Power, Temperature, ThermalConductance};
 use ubos_thermal::PidTemperature;
 
 use crate::PidTuning;
@@ -82,6 +82,17 @@ impl Cooling {
             target: self.context.config().target,
             measured,
         })
+    }
+
+    /// The conductance that the balance holds, for the metrics. `None`
+    /// while a state other than [`Regulate`] or a mode other than the
+    /// balance drives the fan, and before the balance has one, so the
+    /// series shows what drives the fan.
+    pub(crate) fn conductance(&self) -> Option<ThermalConductance> {
+        let FanMachine::Regulate(_) = self.machine else {
+            return None;
+        };
+        self.context.conductance()
     }
 
     /// Take a published config.

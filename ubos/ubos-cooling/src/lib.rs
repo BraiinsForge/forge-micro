@@ -44,7 +44,8 @@
 //!
 //! Each rule of the loop is on the item that keeps it: the states and
 //! their edges on `FanMachine`, the events of a step on `Event`, and the
-//! series the loop publishes on `publish_state` and `publish_pid`.
+//! series the loop publishes on `publish_state`, `publish_pid` and
+//! `publish_balance`.
 
 #![no_std]
 #![allow(clippy::missing_errors_doc)]

@@ -564,6 +564,11 @@ loop. The rustdoc of `publish_state` and `publish_pid` in that file
 says what each series holds. It also says when the PID series read 0
 and when they leave the exposition.
 
+The loop also writes `cooling_conductance_wpc` while the heat balance
+drives the fan. The rustdoc of `publish_balance` in that
+file and of `balance.rs` says what the series holds, how far to trust
+it and when it has no value.
+
 ## Per-pool series
 
 Code: `ubos/stratum-client/src/asic_session.rs`,

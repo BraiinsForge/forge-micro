@@ -181,7 +181,9 @@
 //!
 //! - At one duty the samples do not tell the inner rise from the rise
 //!   of the heatsink above the air. The first value of the ratio decides
-//!   the split until the fan moves.
+//!   the split until the fan moves, so [`HeatBalance::conductance`] can
+//!   be wrong by a factor while the duty is correct. Its series shows a
+//!   change on one machine, and two machines do not compare by it.
 //! - [`BOARD_SAMPLES`], [`SINK_SAMPLES`], [`SENSOR_DELAY`] and
 //!   [`AIRFLOW_EXPONENT`] are constants. On a machine whose times or fan
 //!   curve differ, the scales that the filter learns at one target give a
@@ -204,7 +206,7 @@
 //! [`Filter::unseat`].
 
 use ubos_config::CoolingConfig;
-use ubos_core::units::{FanPwm, Power, Temperature};
+use ubos_core::units::{FanPwm, Power, Temperature, ThermalConductance};
 
 /// The lowest duty that changes the speed of a fan, in percent. A PWM fan
 /// holds its lowest speed below the lowest duty that its maker states,
@@ -577,6 +579,14 @@ impl HeatBalance {
     /// skipped samples uses it.
     pub(crate) fn forget_input(&mut self) {
         self.filter.unseat();
+    }
+
+    /// The conductance from the heatsink to the air at `duty`, or `None`
+    /// before the supply gave a power and the filter an inner rise.
+    pub(crate) fn conductance(&self, duty: FanPwm) -> Option<ThermalConductance> {
+        let resistance = self.filter.air_rise();
+        (self.in_watts && resistance > 0.0)
+            .then(|| ThermalConductance::from_watts_per_celsius_f64(airflow(duty) / resistance))
     }
 
     /// The next duty from the latest sample, where `duty` is the duty that
