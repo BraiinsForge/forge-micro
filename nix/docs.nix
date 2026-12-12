@@ -147,8 +147,9 @@ rec {
   # The three kinds of row, each the docs of one crate. A row names its
   # `crate` and its `universe`, and takes `features`,
   # `noDefaultFeatures` and `workspaceEnv`, which is that of `boardPlan`
-  # in nix/units.nix. A doc unit shows the private items of a binary, as
-  # cargo does, so a row does not ask for them.
+  # in nix/units.nix. `privateItems` shows the private items of a
+  # library. A doc unit shows those of a binary, as cargo does, so the
+  # row of a board does not ask for them.
   #
   # `boardFee` gives the fee state of the checks of one board, which
   # its plan is made in.
@@ -175,7 +176,17 @@ rec {
       board,
       library,
     }:
-    map host [
+    let
+      # The rules of these crates stand on the items of their private
+      # modules, and `docs/` points at those items.
+      privateItemCrates = [
+        "ubos-temperature"
+        "ubos-thermal"
+        "ubos-cooling"
+      ];
+      hostRow = crate: host crate // { privateItems = lib.elem crate privateItemCrates; };
+    in
+    map hostRow [
       "ubos-ota"
       "ubos-led"
       "ubos-http"
@@ -329,6 +340,12 @@ rec {
         ];
         siblings = lib.attrNames homes;
       };
+      docOf =
+        row:
+        doc
+        // {
+          flags = doc.flags ++ lib.optional (row.privateItems or false) "--document-private-items";
+        };
       # The pages of the doc units of a universe, with the search index
       # and the shared files that rustdoc writes from the data of each.
       # Stable rustdoc takes the option for that data only with
@@ -336,7 +353,7 @@ rec {
       joinOf =
         name: u:
         let
-          plans = map (row: u.plan row doc) (rowsOf name);
+          plans = map (row: u.plan row (docOf row)) (rowsOf name);
           docUnits = lib.concatMap (plan: lib.attrValues plan.docs) plans;
         in
         pkgs.runCommand "ubos-doc-${name}" { RUSTC_BOOTSTRAP = "1"; } ''
