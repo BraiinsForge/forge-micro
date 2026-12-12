@@ -50,22 +50,10 @@ confirm.
 
 ### Application
 
-The board-agnostic upload orchestration lives in `ubos/ubos-ota/src/engine.rs`:
-`OtaEngine<B>` implements `ubos_api::OtaTarget` and owns the write-offset
-tracking, breadcrumb-phase ordering, and core-1 park lifecycle. The RP flash
-mechanism is the `OtaBackend` implementation `RpBackend` in
-`ubos/ubos-rp/src/ota.rs`, which wraps an `embassy-boot`
-`BlockingFirmwareUpdater` over the DFU and STATE partitions. The partitions are
-`BlockingPartition` slices over the single shared flash mutex
-(`ubos_rp::ota::SharedFlashMutex`) that the ubos-config store also uses.
-`RpOtaTarget` is the type alias `OtaEngine<RpBackend<…>>`.
-
-A board can also implement `ubos_api::OtaTarget` directly, without the
-engine. The engine assumes a staging slot and a swap on the next boot; a
-board whose stock bootloader mirrors one live slot and verifies it on boot
-has neither, so it writes the payload in place and answers the trait
-itself. Such a target still shares `ubos_ota::shared_flash::SharedFlashMutex`
-with the config store, because that is what keeps two drivers off one chip.
+`ubos_ota::OtaEngine` drives a backend and implements
+`ubos_api::OtaTarget`. The crate doc of `ubos/ubos-ota` states what the
+engine owns, and the module doc of `ubos/ubos-rp/src/ota.rs` states the
+RP backend.
 
 ## Upload flow
 

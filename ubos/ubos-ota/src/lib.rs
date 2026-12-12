@@ -27,6 +27,12 @@
 //! write-offset tracking, breadcrumb phase ordering, and the core-1 park
 //! lifecycle, so no board can diverge from it. It names no hardware
 //! crate, so it builds on every target and tests on the host.
+//!
+//! The engine assumes a staging slot and a swap on the next boot. A
+//! board with neither implements [`ubos_api::OtaTarget`] itself and
+//! writes the image in place. Such a target still shares
+//! [`shared_flash::SharedFlashMutex`] with the config store, because
+//! that keeps two drivers off one chip.
 
 mod engine;
 pub mod shared_flash;
