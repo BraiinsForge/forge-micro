@@ -564,7 +564,7 @@ const OBSERVE_INTERVAL: Duration = Duration::from_secs(2);
 /// `set_config_v4` tears down the TCP connection the apply request
 /// arrived on, so this lets the API handler's HTTP ack flush first,
 /// keeping the ack a reliable "command arrived" signal for the SPA.
-/// See `docs/HTTP_LISTENERS.md`.
+/// See the crate docs of `ubos_http`.
 const REPLY_FLUSH_DELAY: Duration = Duration::from_secs(1);
 
 /// Translate a stored [`NetworkConfig`] into the stack's [`ConfigV4`].

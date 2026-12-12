@@ -23,7 +23,92 @@
 //! `http_worker_task!`. Per-worker state lives in each task's own
 //! storage, so a pool that does not fit fails the link, not the board.
 //! The capacity that follows from it, and the measurements, are in
-//! `docs/HTTP_LISTENERS.md`.
+//! the [crate docs](crate).
+//!
+//! # Pool size is bounded at link time
+//!
+//! Each worker is its own task with its own static future, so the entire
+//! per-listener footprint — `TcpBuffers`, the parse buffer, and the worker
+//! task pool — is static and **linker-checked**. An over-sized pool is a
+//! build error, not a runtime fault, and `cargo build --release` is what
+//! discovers each board's ceiling. Measured with the web UI and API pools at
+//! `5` each (ten worker futures), before the metrics listener joined the pool
+//! design:
+//!
+//! - **rp2040** overflows `.bss` by ~50 KiB (264 KiB SRAM).
+//!
+//! The dominant cost is the per-listener worker `TaskStorage` futures, which
+//! live in main SRAM on every board.
+//!
+//! **A merged slot costs more than either slot it replaced.** Every slot on
+//! port 80 must be able to serve the REST API, whose handler future is far
+//! larger than the dashboard's. Before the merge the board paid for that
+//! future once per API slot and paid a much smaller one per web UI slot.
+//! Measured with `cargo size --release -- -A` across the merge:
+//!
+//! | Board | Pools before | Pool after | main SRAM |
+//! |-------|--------------|------------|-----------|
+//! | rp2350 | 5 + 5 | 8 | +15 040 B |
+//! | rp2040 | 1 + 1 | 2 | +12 240 B |
+//!
+//! The merge is therefore not a way to reclaim RAM. It buys one origin, no
+//! CORS, one request for each API call instead of two, and one acceptor. It
+//! costs main SRAM on every board.
+//!
+//! This is a deliberate change from an earlier design that folded the
+//! whole worker pool into one `join_array` future. That future grew with the
+//! pool, and **constructing** it on the first poll consumed call stack
+//! proportional to the pool — which is not linker-checked (cortex-m-rt parks
+//! the stack at the top of RAM and lets it grow down toward `.bss`, with no
+//! guard). Large pools silently overran the stack and hard-faulted at boot
+//! (`8` crash-looped, `10` was dead on arrival) with meaningless backtraces.
+//! Moving each worker to its own task moves the whole footprint into the
+//! statically verified column: if it links, it fits.
+//!
+//! The general rule: **data** is statically allocated and linker-checked; the
+//! **call stack** is not. The per-task structure keeps each worker's state in
+//! its own static future and each `poll` stack small and independent of the
+//! pool count, so the only thing that scales with the pool is linker-checked
+//! static data.
+//!
+//! # Optional: stack-overflow guard
+//!
+//! A stack guard is not required to bound the pool footprint (that is now
+//! linker-checked), but it would still catch a regression in handler code that
+//! deepens a single `poll` past the available stack, turning a silent
+//! corruption into an immediate, labelled fault:
+//!
+//! - **`flip-link`** relocates the stack below `.bss`/`.data`, so an overflow
+//!   runs off the bottom into the boundary and faults at once.
+//! - The **Cortex-M33 `MSPLIM` stack-limit register** (present on the RP2350)
+//!   faults the instant the stack pointer crosses `_stack_limit`.
+//!
+//! # Further headroom
+//!
+//! - **Raise a pool where the board links it.** With the footprint
+//!   linker-checked, raising `http` is safe to try: it either links
+//!   (and fits) or fails the build. Validate with a release build and the load
+//!   test.
+//! - **Shrink the REST handler future.** It is what makes a merged slot
+//!   expensive, and every slot pays it. The handler holds several large
+//!   buffers on the stack across an await, so each one counts once per
+//!   slot.
+//!
+//! # Can the buffers be shared?
+//!
+//! - **Socket RX/TX buffers: no, not while connections are concurrently
+//!   live.** Each open connection holds in-flight bytes in its own RX/TX
+//!   buffer. `TcpBuffers<N>` is a reuse pool across time, not concurrent
+//!   sharing — `N` simultaneous connections need `N` buffer pairs.
+//! - **Request-parse buffer: partially.** It is needed only during the brief
+//!   header-parse phase. A pool of `K < N` parse buffers borrowed during parse
+//!   and released would serve `N` connections that do not all parse at the
+//!   same instant, trading RAM for borrow bookkeeping and a contention
+//!   fallback. The shipped design keeps one parse slice per worker for
+//!   simplicity.
+//! - **Right-sizing is independent of count.** Per-listener buffers can be
+//!   trimmed (the :80 shell is a small gzipped asset) to reclaim RAM
+//!   regardless of the connection count.
 
 use core::convert::Infallible;
 use core::net::{IpAddr, Ipv4Addr, SocketAddr};

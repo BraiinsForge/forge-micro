@@ -181,10 +181,51 @@ Each supported MCU family should have at least one board in the smoke matrix.
 
 A pool-depth change must be verified against a real board before
 merging: drive `N` jittered pollers at the listener, sweep the
-concurrency, and record success rate and latency per level. That sweep
-is also what populates the capacity table in `docs/HTTP_LISTENERS.md`,
-which documents the method and the parameters the published numbers
-were taken at.
+concurrency, and record success rate and latency per level. The rustdoc
+of `ubos_http` holds the capacity model that the sweep tests. The record
+of the last sweep and the method follow.
+
+#### Measured on bmm-pico (RP2350)
+
+CAUTION: The numbers below were measured before the two listeners merged.
+Do not read them as the current ceiling. They count clients against a
+listener that closed after every response, which made a worker free
+between polls. A worker is now held for as long as the connection is
+open, so the pool depth bounds connections rather than clients. Run the
+sweep again against the merged listener and replace this table.
+
+Measured as described under *How to measure*, with clients
+desynchronized by ±0.8 s of jitter:
+
+| pre-merge `API_HTTP_POOL` | clean viewers (≥99%) | above the pool |
+|---------------------------|----------------------|----------------|
+| 2 | 2 | degrades gracefully to ~85% |
+| 5 | 5 | degrades gracefully to ~91% at 8 |
+
+The behaviour above the ceiling still holds. Desynchronized clients
+degrade gracefully rather than collapsing, and the board stays up. An
+overloaded listener drops connections. It does not crash.
+
+#### How to measure
+
+Drive `N` independent clients, each polling one endpoint on a jittered
+interval, and sweep the concurrency from 1 to a ceiling, recording
+success rate and latency per level. The jitter is what makes the result
+representative: it desynchronizes the clients the way real browsers do,
+where a lockstep sweep would measure only the worst case and understate
+capacity.
+
+Each client must hold one connection open across its polls. A client
+that opens a fresh connection for each poll measures the model this
+listener no longer has, whatever the poll interval is.
+
+The numbers above were taken at port 8080 on `/api/info` with
+`root:root`, a 2 s poll interval, ±0.5 s of jitter, and a viability
+threshold of 99 % success. The API answers on port 80 now. Find the
+board's address from its boot log (`ip address: …`) or over mDNS.
+
+What the sweep bounds is the peak simultaneous connection count rather
+than sustained throughput. Divide by about two to get the browser count.
 
 ## Coverage reporting
 
