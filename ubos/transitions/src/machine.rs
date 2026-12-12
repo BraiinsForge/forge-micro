@@ -38,8 +38,9 @@ pub trait Named {
 ///
 /// [`successors!`](crate::successors) writes the impls, and
 /// [`machine!`](crate::machine) calls them.
-#[doc(hidden)]
 pub trait Lift<Target> {
+    /// The state that this `Next` holds, as the variant of `Target` for
+    /// that state.
     fn lift(self) -> Target;
 }
 
