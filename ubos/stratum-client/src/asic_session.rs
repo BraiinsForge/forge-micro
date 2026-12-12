@@ -32,6 +32,36 @@
 //! solutions after the scheduler moves on to another slot. Sessions
 //! access their pair through a [`PoolHandle`] and never learn which
 //! slot the scheduler is currently reading.
+//!
+//! # Series
+//!
+//! The session of a slot pushes seven series, each with the slot in the
+//! label `pool`. It pushes them at each reconnect attempt, after each
+//! pool message that moved a counter, and on a period while the slot has
+//! a pool, through connect and backoff too. A slot that never had a pool
+//! in the config has no session and none of these series. A slot whose
+//! pool is removed keeps pushing its last counts, and its difficulty as
+//! 0.
+//!
+//! - `pool_submits{type="accepted"}` and `pool_submits{type="rejected"}`
+//!   count the submits that the pool accepted and rejected.
+//! - `pool_shares{type="accepted"}` and `pool_shares{type="rejected"}`
+//!   are the sums of the work of those submits, in shares of 2^32
+//!   expected hashes. A Stratum V2 pool names no work in its error, so
+//!   the rejected sum counts the difficulty of the channel target when
+//!   the error arrives.
+//! - `pool_difficulty` is the difficulty of the target that the pool
+//!   last sent, as a whole number: 0 below difficulty 1 and when the
+//!   target is too hard for it. A target change pushes it at once. It
+//!   reads 0 until the first target, and again from the end of each
+//!   session until the first target of the next one.
+//! - `pool_reconnects` counts the reconnect attempts.
+//! - `pool_stale_solutions` counts the solutions that the session
+//!   dropped as stale and did not submit. A drop reaches the series at
+//!   the next push.
+//!
+//! No series has an unlabelled duplicate, so a board total is a sum
+//! over the label.
 
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::channel::Channel;
