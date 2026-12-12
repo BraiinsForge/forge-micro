@@ -17,8 +17,15 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! Hashnode PSU integration over the shared I2C1 bus. The driver takes
-//! the bus device and the `SIC_EN` pin, already driven low.
+//! Hashnode PSU integration over the shared I2C1 bus. `BoardPsu` is
+//! built over an `I2cDevice` of that bus and owns the `SIC_EN` pin,
+//! which `main` hands over already driven low. How the bus is
+//! shared is "I2C bus sharing" in the [crate docs](crate).
+//!
+//! The `SIC_EN` pin gates the `SIC45x` rail, and no `PMBus` register
+//! does, so the board has no PSU heartbeat task. Only `psu_task` drives
+//! the pin, on the commands that `miner_task` sends through the PSU
+//! handle: high during bring-up, and low when mining stops.
 
 use embassy_rp::gpio::Output;
 use ubos_rp::i2c::Device;

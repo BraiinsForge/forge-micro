@@ -20,6 +20,20 @@
 //! BM1370 chip-side wiring for the ubos-mining backend.
 //!
 //! `chain_task` runs on core 1; every other task here is on core 0.
+//!
+//! # Topology
+//!
+//! `config::Board` names the pad of each signal.
+//!
+//! ```text
+//! +----------------------+    UART1 (BM1370 serial)              +--------------+
+//! | firmware/hashnode    |<------------------------------------->| 4-chip       |
+//! |                      |    I2C1 (SIC45x PSU + sensors)        | BM1370       |
+//! | chain_task  (core1)  |<------------------------------------->| hashboard    |
+//! | miner_task  (core0)  |    hashboard reset                    |              |
+//! | psu_task             |<------------------------------------->|              |
+//! +----------------------+    SIC_EN rail gate                   +--------------+
+//! ```
 
 /// The board's single hashboard chain.
 pub static CHAINS: [ubos_mining::chain::Handle; crate::config::CHAINS] =

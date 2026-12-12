@@ -24,6 +24,31 @@
 //! Core 0 runs embassy-net and every peripheral task; core 1 runs only the
 //! chip serial worker.
 //!
+//! # I2C bus sharing
+//!
+//! `main` owns the mutex of the I2C1 bus, a [`ubos_rp::i2c::Bus`]. The
+//! PSU of [`psu`] takes one `I2cDevice` handle from that mutex, and the
+//! temperature sensors each take a handle of their own from the same
+//! mutex. Every I2C consumer runs on the core 0 executor, and
+//! `chain_task` on core 1 never touches I2C, which is the condition
+//! that [`ubos_rp::i2c::Bus`] states for its `NoopRawMutex`.
+//!
+//! # Temperature sensors
+//!
+//! `main` binds [`ubos_temperature::SensorArray`] to the I2C1 bus from
+//! the sensor table of [`ubos_machine::HASHNODE`], which is the table of
+//! [`ubos_machine::BFMX4_HASHBOARD`].
+//!
+//! The hashboard carries a TMP461 sensor and two TMP102 sensors on the
+//! shared I2C1 bus. The TMP461 remote channel reads the ASIC die. The
+//! TMP461 local channel and the two TMP102 sensors read the hashboard.
+//! The overheat stop judges each kind of reading against its own
+//! threshold: a die reading against `dangerous_chip_temp` while the
+//! remote channel answers, and a hashboard reading against
+//! `dangerous_hashboard_temp` on every sample. A limit that the operator
+//! turned off is `null` in the config, and it judges nothing. See "The
+//! overheat stop" in `docs/MINING.md`.
+//!
 //! Board docs: `../../../docs/STRUCTURE.md`
 //! Wiring/build: `../../../docs/SETUP.md`
 
@@ -136,11 +161,6 @@ async fn mdns_task(stack: embassy_net::Stack<'static>, hostname: &'static str) -
     .await
 }
 
-// This board's array is a TMP461 remote-diode sensor on the ASIC die plus
-// two TMP102 PCB sensors, so the stop judges the real die temperature
-// against `dangerous_chip_temp` while the remote channel answers, and the
-// PCB sensors against `dangerous_hashboard_temp` on every sample, each
-// while its limit is on.
 ubos_thermal::thermal_task!();
 
 ubos_temperature::temperature_task!(

@@ -20,8 +20,11 @@
 //! Logging macro facade that swaps between `defmt` and `log` at compile time.
 //!
 //! Consumer crates call `ubos_logging::{info, warn, error, debug, trace}`
-//! unconditionally, and the `defmt` feature decides which backend they
-//! expand to. The firmware builds turn it on; the host binary leaves it off.
+//! unconditionally, rather than `defmt::*!` or `log::*!` directly, and the
+//! `defmt` feature decides which backend they expand to. The firmware
+//! builds turn it on; the host binary leaves it off. The same source
+//! compiles for both targets, and the host build installs `env_logger` as
+//! the `log` backend.
 //!
 //! A type that derives `defmt::Format` must gate the derive itself, and a
 //! call site using a defmt-specific specifier such as `{=[u8]:a}` must be

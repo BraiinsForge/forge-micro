@@ -23,6 +23,10 @@
 //! qualified rising edges and pushes the count; the CPU converts that to
 //! RPM. The functions are generic over the PIO block, because a board whose
 //! tach lines span both GPIO windows loads the program into both blocks.
+//!
+//! The pulses per revolution belong to the board, and [`latest_rpm`] and
+//! [`min_iters`] take them as a parameter:
+//! `RPM = 60 × TACH_PIO_HZ / (ticks × TACH_CYCLES_PER_ITER × pulses_per_rev)`.
 
 use embassy_rp::Peri;
 use embassy_rp::gpio::Pull;

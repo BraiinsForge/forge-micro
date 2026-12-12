@@ -18,12 +18,32 @@
 // shall be considered distinct from the grant above.
 
 //! Fan PWM drive and tachometer readback; `config::Board` names the pads.
+//! The tachometer program is [`ubos_rp::pio_tach`], which the RP boards
+//! share.
 //!
-//! No tach maps to a `PWM_SLICE` channel B, so the slice edge counter is
-//! unusable and each tach drives one PIO state machine that measures the
-//! pulse-to-pulse period in hardware. A PIO block addresses a single 32-pin
-//! GPIO window, so the five split across blocks, and an unpopulated
-//! connector reads 0 rpm.
+//! # PWM
+//!
+//! Three PWM channels drive the fan headers at 25 kHz, the rate that the
+//! Intel 4-wire fan specification gives. Every channel runs the same
+//! duty, so all fans track together.
+//!
+//! An inverter sits between the RP2350 pad and the fan, so `set_pwm`
+//! inverts the commanded duty. A higher requested percent drives a lower
+//! GPIO duty. A duty and RPM sweep on hardware confirmed this.
+//!
+//! # Tachometers
+//!
+//! Five connectors have a tachometer. Each tach drives one PIO state
+//! machine, and the state machine measures the period between two pulses
+//! in hardware. `config::Board` says why the slice edge counter does not
+//! count them.
+//!
+//! A PIO block sees one window of 32 GPIOs. GPIO38 and GPIO44 sit above
+//! GPIO31, so the tachs split across the two blocks. `PIO0` takes GPIO23,
+//! GPIO24 and GPIO25, and `PIO1` takes GPIO38 and GPIO44. embassy-rp does
+//! not apply the window offset to the `jmp pin` of a state machine, so
+//! [`BoardTach::new`] corrects that register for `PIO1` by hand.
+//! Otherwise the program on `PIO1` never sees an edge.
 //!
 //! The board's tach RC network charges the filter cap through a 4.7 kΩ
 //! pull-up, so the rising edge ramps slowly through the input threshold
@@ -31,6 +51,13 @@
 //! program rejects that chatter by only accepting an edge once the line
 //! has stayed high for 31 consecutive samples (~31 µs), longer than a
 //! chatter pulse yet far shorter than a real tach half-period.
+//!
+//! The hashnode fans give two pulses per revolution, which
+//! `config::Fan::TACH_PULSES_PER_REV` holds, so
+//! `RPM = 60 × pio_hz / (ticks × cycles_per_tick × 2)`. [`BoardTach`]
+//! drains the latest period for each fan on every control tick, and
+//! `ubos-cooling` publishes one labelled `fan_rpm` series per connector.
+//! An empty connector reads 0 rpm.
 
 use embassy_rp::Peri;
 use embassy_rp::pac;
@@ -82,10 +109,7 @@ impl BoardFan {
 impl FanOutput for BoardFan {
     async fn set_pwm(&mut self, pwm: FanPwm) {
         let percent = pwm.percent();
-        // An inverting buffer drives the fans, so a higher duty on the GPIO
-        // runs the fan slower. Invert the duty here so the commanded percent
-        // matches the actual fan speed; confirmed on hardware by a duty/RPM
-        // sweep.
+        // An inverter drives the fans: see the module docs.
         let duty = 100 - percent;
         let compare = u32::from(self.top) * u32::from(duty) / 100;
         let mut config = PwmConfig::default();

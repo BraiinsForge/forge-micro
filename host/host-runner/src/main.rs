@@ -35,6 +35,16 @@
 //! the public Braiins endpoint with an empty user so the connection
 //! is rejected until the operator configures their worker.
 //!
+//! # Host parity
+//!
+//! The runner activates the same [`ubos_mining`] backend as the firmware
+//! against a Linux tty for the chip serial, in `miner_serial`, and an
+//! i2c-dev bus for the PSU, which `UBOS_I2C_BUS` names, in `psu`. When
+//! `psu::open` returns no PSU, the runner skips the spawn of the miner
+//! and mines on the CPU in its place, so the rest of the tasks, which are
+//! network, stratum, metrics and HTTP, still come up when no hashboard
+//! is wired in.
+//!
 //! Host-side prerequisites (run once per boot): `setup-network up`
 //! creates the TAP device and installs the NAT + forward rules. See
 //! `README.md` for the manual equivalents and for `AF_PACKET` caveats.
