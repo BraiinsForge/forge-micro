@@ -18,10 +18,10 @@
 # shall be considered distinct from the grant above.
 
 # ESP32-S3 build universe: the pinned esp-rs Xtensa rust toolchain,
-# the crosstool-NG xtensa GCC for C deps, the crane instance and
-# vendored dependency set built on them, and the rollback-enabled
-# ESP-IDF second-stage bootloader. The esp devshell builds with the
-# same toolchain.
+# the crosstool-NG xtensa GCC for C deps, the core library and the
+# board target that nix/units.nix plans on them, and the
+# rollback-enabled ESP-IDF second-stage bootloader. The esp devshell
+# builds with the same toolchain.
 {
   pkgs,
   crane,
@@ -92,6 +92,7 @@ rec {
     '';
   };
 
+  # Vendors the dependencies of the standard library for `espCore`.
   espCraneLib = (crane.mkLib pkgs).overrideToolchain espToolchain;
 
   espTarget = "xtensa-esp32s3-none-elf";
@@ -225,16 +226,6 @@ rec {
       cp -r . "$out"
       runHook postInstall
     '';
-  };
-
-  # build-std=core pulls sysroot crates like proc_macro and std
-  # that have their own Cargo.lock outside our tree. Vendor both
-  # so the Xtensa clippy checks resolve without network access.
-  espCargoVendorDir = espCraneLib.vendorMultipleCargoDeps {
-    cargoLockList = [
-      ../Cargo.lock
-      "${espToolchain}/lib/rustlib/src/rust/library/Cargo.lock"
-    ];
   };
 
   # Second-stage bootloader for the esp32s3 board, compiled from the

@@ -18,89 +18,65 @@
 # shall be considered distinct from the grant above.
 
 # The production image and the ELF of the esp32s3, as the output rows
-# nix/images.nix takes. The Xtensa build goes through crane
-# and its own toolchain, so it shares no builder with the RP boards.
+# nix/images.nix takes. The board is planned as its checks plan it, in
+# nix/units.nix, with what an image alone carries: the build id and
+# the firmware version.
 {
   pkgs,
-  srcFor,
-  espCraneLib,
-  espCargoVendorDir,
-  xtensaEspToolchain,
+  units,
+  # The Xtensa target of nix/esp.nix.
+  espTarget,
   guards,
   helpers,
-  # Which brand each board ships, from nix/brands.nix. A shipped image
-  # is the artifact that carries the brand to an operator, so it takes
-  # UBOS_BRAND from the same table the checks read.
-  brands,
   # Workspace package names present in the tree; see nix/checks.nix. A
   # tree without the crate has no rows.
   members,
 }:
 let
   inherit (pkgs) lib;
-  inherit (helpers)
-    buildIdEnv
-    webuiDistEnv
-    espCrossEnv
-    espRustflags
-    fwVersion
-    stem
-    ;
+  inherit (helpers) buildIdEnv fwVersion stem;
 
   name = "esp32s3";
-  target = "xtensa-esp32s3-none-elf";
-  # Where cargo leaves the linked ELF.
-  elf = "target/${target}/release/${name}";
   fee = import ./fee.nix;
+
+  # The brand reaches ubos-webui through the plan, as it does for the
+  # checks.
+  plan = units.boardPlan {
+    inherit name;
+    target = espTarget;
+    fee = fee.envFor (../firmware + "/${name}");
+    env = buildIdEnv // {
+      UBOS_FW_VERSION = fwVersion;
+    };
+  };
 
   # espflash converts the linked ELF into the esp-idf app-image format
   # the OTA endpoint writes into an ota_N slot. The size guard uses the
   # app-slot budget, which is what the REST handler enforces on the
   # upload for this board.
-  image = espCraneLib.cargoBuild (
-    espCrossEnv
-    // espRustflags
-    // {
-      src = srcFor [ name ];
-      cargoArtifacts = null;
-      cargoVendorDir = espCargoVendorDir;
-      cargoBuildCommand = "cargo build --release";
-      cargoExtraArgs = "-p ${name}@0.1.0 --target ${target} -Z build-std=core";
-      nativeBuildInputs = [
-        xtensaEspToolchain
-        pkgs.espflash
-      ];
-      UBOS_FW_VERSION = fwVersion;
-      # The ELF goes to an output of its own, as `mkElf` in
-      # nix/rp-image.nix gives an RP board, so the image output holds the
-      # one file its copy app reads.
-      outputs = [
-        "out"
-        "elf"
-      ];
-      doInstallCargoArtifacts = false;
-      installPhaseCommand = ''
-        mkdir -p "$out"
-        # espflash reads/writes a user cache dir; keep it in the sandbox.
-        export HOME="$TMPDIR"
-        espflash save-image --chip esp32s3 --flash-size 8mb \
-          ${elf} \
-          "$out/${stem name}.bin"
-        mkdir -p "$elf"
-        cp ${elf} "$elf/${stem name}.elf"
-      ''
-      + guards.imageGuard {
-        inherit name;
-        bin = ''"$out/${stem name}.bin"'';
-        maxBytes = guards.esp32s3SlotBytes;
-        budgetLabel = "OTA app slot";
-      };
+  image = pkgs.runCommand "${name}-image" { nativeBuildInputs = [ pkgs.espflash ]; } (
+    ''
+      mkdir -p "$out"
+      # espflash reads/writes a user cache dir; keep it in the sandbox.
+      export HOME="$TMPDIR"
+      espflash save-image --chip esp32s3 --flash-size 8mb \
+        ${plan}/bin/${name} \
+        "$out/${stem name}.bin"
+    ''
+    + guards.imageGuard {
+      inherit name;
+      bin = ''"$out/${stem name}.bin"'';
+      maxBytes = guards.esp32s3SlotBytes;
+      budgetLabel = "OTA app slot";
     }
-    // buildIdEnv
-    // brands.envFor name
-    // fee.envFor (../firmware + "/${name}")
-    // webuiDistEnv
   );
+
+  # The ELF the image is made from, under the stem of the image; see
+  # `mkElf` in nix/rp-image.nix.
+  elf = pkgs.runCommand "${name}-elf" { } ''
+    mkdir -p "$out"
+    cp ${plan}/bin/${name} "$out/${stem name}.elf"
+  '';
 in
 lib.optionalAttrs (builtins.elem name members) {
   "${name}-image" = {
@@ -110,7 +86,7 @@ lib.optionalAttrs (builtins.elem name members) {
     what = "image";
   };
   "${name}-elf" = {
-    drv = image.elf;
+    drv = elf;
     inherit name;
     ext = "elf";
     what = "ELF";

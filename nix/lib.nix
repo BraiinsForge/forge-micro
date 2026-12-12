@@ -19,8 +19,8 @@
 
 # Small helpers shared by more than one flake module: the
 # `CC_<target>` env-var name cc-rs expects, the ARM cross-CC attrset
-# every ARM crane derivation carries, the xtensa cross-build env every
-# esp32s3 crane derivation carries, the dashboard dist path every
+# every ARM crane derivation carries, the xtensa cross-build env of the
+# esp devshell and of the Xtensa unit plans, the dashboard dist path every
 # derivation compiling ubos-webui sets, and the build id the images set,
 # because the sandbox has no .git for the build script to read, with the
 # OTA version and the file stem that go with it. The
@@ -130,15 +130,16 @@ rec {
   # reaches each of them.
   withShellTools = shell: withTuicr (withWebuiDist shell);
 
-  # Xtensa cross-build env every esp32s3 crane derivation carries:
-  # rust-src for -Z build-std, the espressif cross-gcc for the
-  # secp256k1-sys C build script, and -mlongcalls so its memset/memcpy
-  # can be reached from text sections beyond the xtensa call8 range.
-  # The switch tables setting repeats the one in
-  # firmware/esp32s3/.cargo/config.toml, which says why the board needs
-  # it. Crane runs cargo from the workspace root, where that file is out
-  # of cargo's discovery path, so the value is stated here for the image
-  # and the gates to build the layout the board's own config builds.
+  # Xtensa cross-build env of the esp devshell and of the Xtensa target
+  # in nix/esp.nix: rust-src for -Z build-std in the shell, the
+  # espressif cross-gcc for the secp256k1-sys C build script, and
+  # -mlongcalls so its memset/memcpy can be reached from text sections
+  # beyond the xtensa call8 range. The switch tables setting repeats the
+  # one in firmware/esp32s3/.cargo/config.toml, which says why the board
+  # needs it. A plan runs cargo from the workspace root, where that file
+  # is out of cargo's discovery path, so the value is stated here for
+  # the image and the gates to build the layout the board's own config
+  # builds.
   espCrossEnv = {
     ESP_HAL_CONFIG_PLACE_SWITCH_TABLES_IN_RAM = "false";
     RUST_SRC_PATH = "${espToolchain}/lib/rustlib/src/rust/library";
@@ -146,7 +147,7 @@ rec {
     CFLAGS_xtensa_esp32s3_none_elf = "-mlongcalls";
   };
 
-  # Linker rustflags for the esp32s3 target. Crane runs cargo from the
+  # Linker rustflags for the esp32s3 target. A plan runs cargo from the
   # workspace root, so firmware/esp32s3/.cargo/config.toml is out of
   # cargo's discovery path; without -Tlinkall.x the linker uses default
   # section placement and secp256k1-sys's memset/memcpy calls overflow

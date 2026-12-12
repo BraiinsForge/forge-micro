@@ -132,8 +132,6 @@
           };
           inherit (esp)
             espToolchain
-            espCraneLib
-            espCargoVendorDir
             xtensaEspToolchain
             esp32s3Bootloader
             ;
@@ -257,15 +255,12 @@
           esp32s3Image = import ./nix/esp32s3-image.nix {
             inherit
               pkgs
-              srcFor
-              espCraneLib
-              espCargoVendorDir
-              xtensaEspToolchain
+              units
               guards
               helpers
-              brands
               members
               ;
+            inherit (esp) espTarget;
           };
 
           # The packages and the `nix run` copy apps of every board; see
