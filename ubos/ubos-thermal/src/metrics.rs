@@ -24,7 +24,28 @@
 //! [`Temperature`] and writes it with integer math, so the exposition
 //! path needs no software floating point on a board with no FPU.
 //!
-//! Metrics: `../../../docs/METRICS.md`.
+//! # Reading series
+//!
+//! The name tells what the reading measures, and the labels tell where
+//! it comes from:
+//!
+//! | Reading | Series |
+//! |---------|--------|
+//! | Hashboard | `pcb_temperature_celsius{hashboard="0",id="0x48"}` |
+//! | Chip | `chip_temperature_celsius{hashboard="0",chip_addr="5"}` |
+//! | Ambient | `ambient_temperature_celsius` |
+//! | Control board | `control_board_temperature_celsius` |
+//! | PSU | `psu_temperature_celsius` |
+//! | MCU die | `mcu_temperature_celsius` |
+//!
+//! The value is the reading that the sensor measured, with no offset.
+//! Only a hashboard reading and a chip reading have a `hashboard` label.
+//! `id` is the I2C address of the sensor that took a hashboard reading.
+//! `chip_addr` is the index of the chip on its hashboard, and a chip has
+//! the same series whether a sensor diode read it or the chain did. The
+//! other series carry no label, because a board has one of each.
+//!
+//! The path of a reading through the crates: `../../../docs/METRICS.md`.
 
 use crate::{Reading, SAMPLE_INTERVAL, TempSource, TempStats};
 use embedded_hal_async::i2c::SevenBitAddress;

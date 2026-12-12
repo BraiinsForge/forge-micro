@@ -271,26 +271,8 @@ kind that has no reading inside the window of the thermal filter.
 
 ### Reading series
 
-Each reading that a sensor takes has its own series. The name tells
-what the reading measures, and the labels tell where it comes from:
-
-| Reading | Series |
-|---------|--------|
-| Hashboard | `pcb_temperature_celsius{hashboard="0",id="0x48"}` |
-| Chip | `chip_temperature_celsius{hashboard="0",chip_addr="5"}` |
-| Ambient | `ambient_temperature_celsius` |
-| Control board | `control_board_temperature_celsius` |
-| PSU | `psu_temperature_celsius` |
-| MCU die | `mcu_temperature_celsius` |
-
-The value is the reading that the sensor measured, with no offset.
-Only hashboard and chip readings have a `hashboard` label.
-`id` is the I2C address of the sensor that took the reading. Only a
-hashboard series carries it.
-`chip_addr` is the index of the chip on its hashboard. The lone chip of
-a hashboard that has one chip is chip 0. A chip has the same series
-whether a TMP461 diode read it or the chain did.
-The other series carry no label, because a board has one of each.
+The module doc of `ubos/ubos-thermal/src/metrics.rs` states the series
+of each kind of reading and its labels.
 
 ### Sensor series
 
