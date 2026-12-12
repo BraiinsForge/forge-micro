@@ -15,8 +15,8 @@ nix develop .#esp -c bash -c 'cd firmware/esp32s3 && cargo check'
 ```
 
 Which chip driver a board selects, and which cargo features are on by
-default, is decided in `config.rs` rather than by a flag: see
-`docs/ASIC.md` and `docs/SETUP.md`.
+default, is decided in `config.rs` rather than by a flag: see "Chip
+selection" in the rustdoc of `ubos_asic::chain` and `docs/SETUP.md`.
 
 ## Flash
 

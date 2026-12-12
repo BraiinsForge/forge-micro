@@ -46,11 +46,11 @@ Then per touched subsystem:
 
 | Diff touches | Read |
 |---|---|
-| `ubos/ubos-asic`, the mining serial actor or tuner in `ubos/ubos-mining` | `docs/ASIC.md`; `docs/REGISTERS.md` when register layouts change |
-| `ubos/stratum-*`, `ubos/mining-protocol`, work dispatch | `docs/STRATUM_ARCHITECTURE.md`, `docs/MINING.md` |
+| `ubos/ubos-asic`, the mining serial actor or tuner in `ubos/ubos-mining` | the rustdoc of `ubos_asic`, `ubos_asic::chain` and `ubos_asic::bm13xx`; that of `ubos_asic::bm13xx::registers` when register layouts change |
+| `ubos/stratum-*`, `ubos/mining-protocol`, work dispatch | `docs/STRATUM_ARCHITECTURE.md`, the rustdoc of `ubos_mining` |
 | a `firmware/*` crate's wiring, pins, or size budget | `docs/BOARDS.md`; `docs/OVERVIEW.md` for hashnode |
 | OTA paths | `docs/OTA.md` |
-| `ubos/ubos-api`, HTTP surfaces | `docs/REST_API.md`, `docs/HTTP_LISTENERS.md` |
+| `ubos/ubos-api`, HTTP surfaces | the rustdoc of `ubos_api` and `ubos_http`, `docs/REST_API.md` |
 | `ubos/ubos-net`, address handling | `docs/NET_ADDRESS_OWNERSHIP.md` |
 | metrics, machine model, EEPROM, multipool | the same-named doc under `docs/` |
 | events | `ubos-events`' crate docs |
@@ -79,7 +79,8 @@ doc is named. Verify against the doc, not against this list's wording.
   dependency or `use` that points upward or sideways across
   `STRUCTURE.md`'s dependency direction — for example `ubos-config`
   importing the manager or mining, or `ubos-asic` importing
-  `ubos-mining` (the arrow is `ubos-mining → ubos-asic`, `ASIC.md`).
+  `ubos-mining` (the arrow is `ubos-mining → ubos-asic`, the rustdoc
+  of `ubos_asic`).
 - **Cross-module traffic outside the contract.** A new channel, watch,
   or signal between modules that no `…Handle` surface carries, or a
   sender reaching a module's private statics instead of its handle.
@@ -96,7 +97,8 @@ doc is named. Verify against the doc, not against this list's wording.
   style commands instead of domain messages.
 - **I/O or policy on the wrong side of the sans-IO seam.** UART or
   other I/O inside `ubos-asic`, or tuning policy (voltage, ramp, work
-  start) inside the vendor driver instead of the tuner (`ASIC.md`).
+  start) inside the vendor driver instead of the tuner (the rustdoc
+  of `ubos_asic::bm13xx`).
 - **Bare numbers at module APIs** where `ubos-core`'s typed units
   exist.
 
@@ -120,7 +122,7 @@ section they violate:
 
 ```
 ARCH ubos/ubos-cooling/src/pid.rs:88 -- cooling writes mining.stop directly; only the manager writes stop/start (ARCHITECTURE.md, communication rules)
-ARCH docs/ASIC.md:210 -- bring-up gained a step the doc's sequence does not carry (doc drift)
+ARCH ubos/ubos-asic/src/bm13xx/mod.rs:210 -- bring-up gained a step the doc's sequence does not carry (doc drift)
 ```
 
 Cite the section, not a line number into the doc — the docs move too
