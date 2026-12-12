@@ -44,7 +44,7 @@ pub trait HashboardEeprom {
     ///
     /// A read or parse failure warns and records an event that names
     /// `chain`, and nothing more: descriptors stay compile-time
-    /// per `docs/MACHINE.md`, so the EEPROM is a traceability and
+    /// per the crate docs of `ubos_machine`, so the EEPROM is a traceability and
     /// sanity-check source, not a config source. See `docs/EEPROM.md`.
     /// The numeric fields are logged too, because the CRC validates
     /// bytes, not semantics: a byte-order mistake would parse cleanly

@@ -27,6 +27,45 @@
 //! a later layout can check its bytes another way. A layout that master
 //! holds does not change, because a board may store it already: a change
 //! adds a layout and an arm to [`Record::parse`].
+//!
+//! # Forge Axe boards
+//!
+//! Each board of a Forge machine that has an EEPROM holds one record.
+//!
+//! The `forge_axe` module of `ubos-machine` has one lookup for each kind of
+//! board: `forge_axe_hashboard`, `forge_axe_psu`, `forge_axe_control_board`
+//! and `forge_axe_front_panel`. Each lookup takes the record of its board and
+//! gives the descriptor that the `hw_version` of the record names. Each
+//! hashboard descriptor lists the temperature sensors on that board. The
+//! PSU lookup gives a `PsuDescriptor<ForgeAxePsu>`, whose builder names the
+//! PSU board, and the driver that it builds reads the sensor on that board.
+//! `MachineDescriptor::forge_axe` composes the machine of a control board,
+//! a hashboard and that PSU.
+//!
+//! The `hw_version` strings are placeholders until the boards have product
+//! codes:
+//!
+//! | `hw_version` | Board |
+//! |---|---|
+//! | `FAHB0001` | Hashboard with a TMP102 at `0x48` and a TMP464 at `0x4A` |
+//! | `FAPS0001` | PSU with a TMP102 at `0x49` |
+//! | `FACB0001` | Control board, with control-board data of version 1 |
+//! | `FAFP0001` | Front panel |
+//!
+//! The Forge Axe has its EEPROMs on I2C1. `ForgeAxeEeprom` in the same module
+//! names their addresses:
+//!
+//! | Board | Address |
+//! |---|---|
+//! | PSU | `0x0B` |
+//! | Hashboard | `0x57` |
+//! | Control board | `0x50` |
+//! | Front panel | `0x51` |
+//!
+//! At boot, the forge-axe firmware composes its machine of the boards that
+//! these EEPROMs name. If the EEPROM of the hashboard, the PSU or the
+//! control board names no known board, the firmware logs an error and stops
+//! the boot. It does not power the rail, and the network does not start.
 
 use core::mem::offset_of;
 

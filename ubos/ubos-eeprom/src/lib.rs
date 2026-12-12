@@ -20,6 +20,14 @@
 //! Hashboard EEPROM support: a bus-agnostic read trait plus the
 //! BOS-compatible wire format for the factory-programmed operational
 //! data every hashboard carries.
+//!
+//! Every hashboard (`BMM101_HASHBOARD` on the miniminers, `BFMX4_HASHBOARD`
+//! on the Hashnode) carries an EEPROM with factory-programmed operational
+//! data: product name, serial number, batch, ASIC type/count, and the
+//! default voltage/frequency/hashrate/power operating point. This crate
+//! reads and parses this data once at boot, reusing BOS's existing read-only
+//! wire format so hashboards already flashed by its factory tooling read
+//! correctly here without a second format or flasher.
 //! [`forge`] parses the record that every EEPROM of a Forge machine
 //! holds, whatever board it sits on.
 //!
@@ -27,6 +35,13 @@
 //! implements it without [`format`] ever learning which transport
 //! supplied the bytes. Vendor-specific transports and memory-map parsers
 //! live in a downstream crate layered on this trait.
+//!
+//! # Format and trait
+//!
+//! The items of this crate hold the wire format, the read trait and the
+//! checks of the parse: [`format`] for the layout of the hashboard
+//! EEPROM, [`HashboardEeprom`] for the trait and its boot-time read,
+//! and [`i2c`] for the part on the I2C bus.
 
 #![cfg_attr(not(test), no_std)]
 #![allow(async_fn_in_trait)]

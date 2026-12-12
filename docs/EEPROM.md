@@ -3,13 +3,14 @@
 Status: implemented — the code wins. When this file and the code
 disagree, the code is right and this file needs a patch.
 
-Every hashboard (`BMM101_HASHBOARD` on the miniminers, `BFMX4_HASHBOARD`
-on the Hashnode) carries an EEPROM with factory-programmed operational
-data: product name, serial number, batch, ASIC type/count, and the
-default voltage/frequency/hashrate/power operating point. `ubos-eeprom`
-reads and parses this data once at boot, reusing BOS's existing read-only
-wire format so hashboards already flashed by its factory tooling read
-correctly here without a second format or flasher.
+This file holds the facts of the hashboard EEPROM that span crates: the
+record of the board names that were corrected, the read at boot and its
+limits. The wire
+format, the read trait and the checks of the parse are the rustdoc of
+`ubos-eeprom`: the crate root for the overview, the `format` module for
+the layout of the hashboard EEPROM, `HashboardEeprom` for the trait and
+its boot-time read, the `i2c` module for the part on the I2C bus, and
+the `forge` module for the record of a Forge machine.
 
 ## Naming corrections
 
@@ -55,13 +56,6 @@ Fixing this first kept the EEPROM work from naming the wrong board:
     accepted it. A register read off the racked board shows a W6100.
     The name is now `"W6100-EVB-Pico"`.
 
-## Format and trait
-
-The wire format, the read trait and the checks of the parse are the
-rustdoc of `ubos-eeprom`: the `format` module for the layout of the
-hashboard EEPROM, `HashboardEeprom` for the trait and its boot-time
-read, and the `i2c` module for the part on the I2C bus.
-
 ## Boot-time wiring
 
 - `HashboardDescriptor` carries an `eeprom_i2c_address: Option<u8>`
@@ -76,10 +70,11 @@ read, and the `i2c` module for the part on the I2C bus.
 - A read or parse failure logs a warning and records an event, and
   bring-up continues. This is a sanity check
   and traceability source, not a config source: descriptors stay
-  compile-time (per [MACHINE.md](MACHINE.md)'s no-runtime-autodetection
-  stance) regardless of what the EEPROM reports. The Forge Axe is the
-  exception: it composes its machine from its Forge EEPROMs, as
-  [Forge Axe boards](#forge-axe-boards) describes.
+  compile-time (per the no-runtime-autodetection stance of the crate
+  docs of `ubos_machine`) regardless of what the EEPROM reports. The
+  Forge Axe is the exception: it composes its machine from its Forge
+  EEPROMs, as the section "Forge Axe boards" of `ubos_eeprom::forge`
+  describes.
 - Read-only. Writing stays out of firmware scope, matching BOS (factory
   writes go through a separate flasher tool, not the mining daemon).
 
@@ -90,47 +85,6 @@ reads `hashboard EEPROM: product=BMM101 P00 serial=SN asic=BM1362AC
 batch=BATCH` — `"BMM101 P00"` is the exact product-name string
 BOS registers for `BRAIINS_MINI_BMM101_BM1362_4X1`, confirming the
 address, the wire format, and the `BMM101_HASHBOARD` rename all at once.
-
-## Forge Axe boards
-
-Each board of a Forge machine that has an EEPROM holds one record. The
-layout of a record, its versions, its checks and the data in its
-reserved bytes are the rustdoc of `ubos_eeprom::forge`.
-
-The `forge_axe` module of `ubos-machine` has one lookup for each kind of
-board: `forge_axe_hashboard`, `forge_axe_psu`, `forge_axe_control_board`
-and `forge_axe_front_panel`. Each lookup takes the record of its board and
-gives the descriptor that the `hw_version` of the record names. Each
-hashboard descriptor lists the temperature sensors on that board. The
-PSU lookup gives a `PsuDescriptor<ForgeAxePsu>`, whose builder names the
-PSU board, and the driver that it builds reads the sensor on that board.
-`MachineDescriptor::forge_axe` composes the machine of a control board,
-a hashboard and that PSU.
-
-The `hw_version` strings are placeholders until the boards have product
-codes:
-
-| `hw_version` | Board |
-|---|---|
-| `FAHB0001` | Hashboard with a TMP102 at `0x48` and a TMP464 at `0x4A` |
-| `FAPS0001` | PSU with a TMP102 at `0x49` |
-| `FACB0001` | Control board, with control-board data of version 1 |
-| `FAFP0001` | Front panel |
-
-The Forge Axe has its EEPROMs on I2C1. `ForgeAxeEeprom` in the same module
-names their addresses:
-
-| Board | Address |
-|---|---|
-| PSU | `0x0B` |
-| Hashboard | `0x57` |
-| Control board | `0x50` |
-| Front panel | `0x51` |
-
-At boot, the forge-axe firmware composes its machine of the boards that
-these EEPROMs name. If the EEPROM of the hashboard, the PSU or the
-control board names no known board, the firmware logs an error and stops
-the boot. It does not power the rail, and the network does not start.
 
 ## Known limitations
 
@@ -152,6 +106,3 @@ the boot. It does not power the rail, and the network does not start.
   `product_name` holds a chip-board string (`"BMM101 P00"`) — the two
   are not in comparable formats, so a real check needs a per-hashboard
   product-name field first, not just a log line.
-- The real EEPROM chip's part number on these specific boards is
-  unconfirmed (affects page size for writes only; format and
-  single-shot reads are unaffected either way).

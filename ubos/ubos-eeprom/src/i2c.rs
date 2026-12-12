@@ -21,6 +21,10 @@
 //! the factory layout uses. Their write pages are 16 bytes but reads
 //! are not page limited, so the whole chip comes back in one
 //! transaction.
+//!
+//! The real EEPROM chip's part number on the hashboards is unconfirmed
+//! (affects page size for writes only; format and single-shot reads are
+//! unaffected either way).
 
 use embedded_hal_async::i2c::I2c;
 
