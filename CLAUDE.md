@@ -75,10 +75,12 @@ in `docs/` or in a path-scoped `.claude/rules/` file instead.
 
 Rustdoc and nix comments are the primary documentation, and a fact has
 one home: the table "Where a fact lives" in `docs/STRUCTURE.md`. A crate
-fact lives in that crate's `//!` or `///` docs, however long, and no
-markdown text stands in a crate. `docs/` holds only what spans crates
-or is no fact of the code. Plans live in
-`docs/plan/` and are deleted when their work lands.
+fact lives in that crate's `//!` or `///` docs, however long. The
+README of a crate holds the quick setup and the basic facts only, no
+module includes it, and no other markdown text stands in a crate. A
+firmware crate has no README: the root one is the landing page.
+`docs/` holds only what spans crates or is no fact of the code. Plans
+live in `docs/plan/` and are deleted when their work lands.
 
 ## Licensing
 

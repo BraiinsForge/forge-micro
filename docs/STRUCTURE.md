@@ -241,13 +241,21 @@ holds only what rustdoc cannot hold.
 |---|---|
 | the API, the invariants, the wire format, the register map or the design of one crate | `///` and `//!` in that crate |
 | the architecture across crates | markdown in `docs/`, with the "code wins" header |
-| a fact of one board | the `//!` of the firmware crate, with its README included |
+| a fact of one board | the `//!` of the firmware crate |
+| the quick setup and the basic facts of one crate that is no firmware crate | the README of the crate, which no module includes |
+| the commands that build and flash a board, the tools and the map of the docs | the `README.md` of the workspace, or the guide under `docs/` that it names for them |
 | a hardware reference, a runbook, a ledger, a provenance record, a plan or an investigation record | markdown in `docs/` |
 | a fact of the build or of the gate | a nix comment |
 
+The README of a crate gives the purpose of the crate, the commands that
+build it, and the links into its rustdoc. It states no other fact that
+the rustdoc holds, and the rustdoc wins where the two differ. A firmware
+crate has no README: the `README.md` of the workspace is the one landing
+page of the boards, so a command that every board shares is stated once.
+
 A plan is in `docs/plan/`, and the commit that lands its work deletes
-it. `README.md` and `CLAUDE.md` stay at the workspace root, because
-they are the entry points for humans and for agents.
+it. The `README.md` and the `CLAUDE.md` of the workspace stay at its
+root, because they are the entry points for humans and for agents.
 
 ## Conventions
 
