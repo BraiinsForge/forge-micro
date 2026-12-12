@@ -25,6 +25,26 @@
 //! is the one place that turns a unit into exposition text. Every variant
 //! writes its base unit with integer math, because a float render costs
 //! several times as much on a board with no double-precision unit.
+//!
+//! # Units
+//!
+//! A series that has a unit is in the base unit that its name states:
+//! degrees Celsius, volts, watts, amps or hertz. A thermal conductance
+//! is in watts for each degree Celsius, a fan duty cycle is in percent,
+//! and a fan speed is in RPM.
+//!
+//! Four units are for the work of the miner. Each one holds a whole
+//! number, and the series shows that number:
+//!
+//! | Unit | Suffix | The number |
+//! |---|---|---|
+//! | `Shares` | `_shares` | work in difficulty-1 shares, each 2^32 expected hashes |
+//! | `Hashes` | `_hashes` | hashes a chip computed, each counted as one |
+//! | `Difficulty` | `_difficulty` | the difficulty of a share target |
+//! | `Hashrate` | `_hps` | hashes per second |
+//!
+//! A series that counts events stays a [`Count`]. `pool_submits` is one,
+//! because it counts the submits and not their work.
 
 use core::fmt;
 use core::num::NonZeroU64;

@@ -24,6 +24,45 @@
 //! one constructor refuses a text that breaks a naming rule. Every name is
 //! built in a `const` context, so a bad name stops the build and no review
 //! has to catch it.
+//!
+//! # A push site
+//!
+//! A push site builds its metric with `metric!` and adds each label with
+//! [`Metric::label`](crate::Metric::label). A count and a flag have no
+//! unit type in `ubos_core::units`, so the site wraps a count in
+//! [`Count`] and a flag in [`Flag`]:
+//!
+//! ```
+//! use ubos_metrics::catalog::POOL_LABEL;
+//! use ubos_metrics::metric;
+//! use ubos_metrics::value::{Count, Flag};
+//!
+//! let reconnects = metric!("pool_reconnects", Count(3)).label(POOL_LABEL, 0);
+//! let present = metric!("hashboard_present", Flag(true));
+//! assert_eq!(reconnects.name(), "pool_reconnects");
+//! assert_eq!(present.name(), "hashboard_present");
+//! ```
+//!
+//! # The naming rules
+//!
+//! [`Name::new`] refuses a name that breaks one of these rules:
+//!
+//! - A name has lowercase letters, digits and single underscores only.
+//! - A name does not start with `board_`. It starts with `hashboard_`
+//!   only if the hashboard is the noun of the series, as in
+//!   `hashboard_present`.
+//! - A name does not end in a scaled unit such as `_mv` or `_percent`.
+//! - A name of a typed unit ends in the suffix of that unit, the
+//!   [`Unit::SUFFIX`] of its type.
+//! - A name of a count, a flag, a fan duty or a fan speed ends in none
+//!   of these suffixes.
+//!
+//! A counter is named without a `_total` suffix too. That one is a
+//! convention, which the constructor leaves to the review.
+//!
+//! The `metric-constructor` check of the flake refuses a direct call of
+//! [`Metric::new`](crate::Metric::new) or [`Name::new`] outside this
+//! crate, because such a call can skip the check.
 
 use core::marker::PhantomData;
 

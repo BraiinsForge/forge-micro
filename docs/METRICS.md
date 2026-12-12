@@ -195,52 +195,13 @@ CPU usage with Rust Embassy"
 (<https://www.giacomocaironi.dev/posts/measuring-cpu-usage-with-rust-embassy/>,
 reference impl at <https://gitlab.com/giacomocaironi/embassy-cpu-usage>).
 
-## Names
+## Names and units
 
-Code: `ubos/ubos-metrics/src/name.rs`, `ubos/ubos-metrics/src/catalog.rs`.
-
-A push site builds its metric with the `metric!` macro and adds each
-label with `Metric::label`:
-
-```rust
-metric!("frequency_hertz", stats.frequency)
-    .label(HASHBOARD_LABEL, chain)
-    .push()
-    .await;
-```
-
-A count and a flag have no unit type in `ubos_core::units`. A push site
-wraps a count in `Count` and a flag in `Flag`. Both types are in
-`ubos_metrics::value`:
-
-```rust
-metric!("pool_reconnects", Count(reconnects))
-metric!("hashboard_present", Flag(present))
-```
-
-The macro checks the name when the crate is compiled. `Name::new` is the
-check. It refuses a name that breaks one of these rules:
-
-- A name has lowercase letters, digits and single underscores only.
-- A name does not start with `board_`. It starts with `hashboard_` only
-  if the hashboard is the noun of the series, as in `hashboard_present`.
-- A name does not end in a scaled unit such as `_mv` or `_percent`.
-- A name of a typed unit ends in the suffix of that unit: `_celsius`,
-  `_volts`, `_watts`, `_amperes`, `_hertz`, `_ratio`, `_shares`,
-  `_hashes`, `_difficulty`, `_hps` or `_wpc`.
-- A name of a count, a flag, a fan duty or a fan speed ends in none of
-  these suffixes.
-
-The `nix` check `metric-constructor` refuses a direct call of
-`Metric::new` or `Name::new` outside `ubos-metrics`, because such a call
-can skip the check.
-
-A name that one site pushes is a literal at that site. `catalog.rs`
+The module doc of `ubos/ubos-metrics/src/name.rs` states the rules of a
+series name and how a push site builds a metric. The module doc of
+`ubos/ubos-metrics/src/value.rs` states the unit of each value and the
+text that a scrape shows for it. `ubos/ubos-metrics/src/catalog.rs`
 holds each name and each label that more than one site uses.
-
-The `hashboard` label is the index of the hashboard, from 0. It is the
-chain index of the REST API. The `pool` label is the index of the pool
-slot, from 0. A counter has no `_total` suffix.
 
 ## Voltage
 
@@ -399,36 +360,6 @@ says which reads record no event.
 The sensor of a PSU has neither series, because the PSU task reads it
 and it is no `TempSensor`. The events `psu_temperature_lost` and
 `psu_temperature_restored` report its outage.
-
-### Units
-
-A series that has a unit is in the base unit that its name states. The
-base units are degrees Celsius, volts, watts, amps and hertz. A thermal
-conductance is in watts for each degree Celsius. A fan duty
-cycle is in percent, and a fan speed is in RPM.
-
-Four units are for the work of the miner. Each one holds a whole
-number, and the series shows that number:
-
-| Unit | Suffix | The number |
-|---|---|---|
-| `Shares` | `_shares` | work in difficulty-1 shares, each 2^32 expected hashes |
-| `Hashes` | `_hashes` | hashes a chip computed, each counted as one |
-| `Difficulty` | `_difficulty` | the difficulty of a share target |
-| `Hashrate` | `_hps` | hashes per second |
-
-A series that counts events stays a `Count`. `pool_submits` is one,
-because it counts the submits and not their work.
-
-The store holds each value as its typed unit, for example a
-`Temperature` in millicelsius. `Value` in `value.rs` is the only code
-that writes a unit as text. It writes a unit held in thousandths with
-three decimals, so 25 500 millicelsius is `25.500` and 21 600 mV is
-`21.600`. The zeros at the end stay.
-
-The render uses integer math only. The rp2040 is a Cortex-M0+ with no
-FPU, and no board has an FPU for `f64`, so a float render adds software
-floating-point to the exposition path.
 
 ## Cooling and fans
 
