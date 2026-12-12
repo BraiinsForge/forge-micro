@@ -33,8 +33,8 @@ next edit must keep. Everything else is deleted.
   a fact the name does not: the unit, the range, the owner.
 - **Two sentences.** The limit binds a `//` comment and the doc of one
   item. A reason that needs more is written as the bound it protects
-  plus the fact behind it, and the rest is cut. A `//!` block and a
-  markdown file that a module includes have no limit.
+  plus the fact behind it, and the rest is cut. A `//!` block has no
+  limit.
 - **Summary line, then sections.** An item doc opens with one summary
   line. `# Errors`, `# Panics` and `# Safety` follow it where they
   apply, and the two sentences are counted outside them.

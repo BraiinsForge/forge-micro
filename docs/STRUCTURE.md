@@ -239,8 +239,7 @@ holds only what rustdoc cannot hold.
 
 | Fact | Home |
 |---|---|
-| the API, the invariants, the wire format or the register map of one crate | `///` and `//!` in that crate |
-| a long design text of one crate | a markdown file next to the crate, which a module includes |
+| the API, the invariants, the wire format, the register map or the design of one crate | `///` and `//!` in that crate |
 | the architecture across crates | markdown in `docs/`, with the "code wins" header |
 | a fact of one board | the `//!` of the firmware crate, with its README included |
 | a hardware reference, a runbook, a ledger, a provenance record, a plan or an investigation record | markdown in `docs/` |

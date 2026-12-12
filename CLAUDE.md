@@ -75,9 +75,9 @@ in `docs/` or in a path-scoped `.claude/rules/` file instead.
 
 Rustdoc and nix comments are the primary documentation, and a fact has
 one home: the table "Where a fact lives" in `docs/STRUCTURE.md`. A crate
-fact lives in that crate's `//!` or `///` docs, and a long text of one
-crate in a markdown file beside it that a module includes. `docs/` holds
-only what spans crates or is no fact of the code. Plans live in
+fact lives in that crate's `//!` or `///` docs, however long, and no
+markdown text stands in a crate. `docs/` holds only what spans crates
+or is no fact of the code. Plans live in
 `docs/plan/` and are deleted when their work lands.
 
 ## Licensing
