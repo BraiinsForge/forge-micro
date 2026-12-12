@@ -184,6 +184,7 @@ rec {
         "ubos-thermal"
         "ubos-cooling"
         "ubos-mining"
+        "ubos-metrics"
       ];
       hostRow = crate: host crate // { privateItems = lib.elem crate privateItemCrates; };
     in
