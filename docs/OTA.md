@@ -41,36 +41,12 @@ sector as swap scratch space. `DFU` ends exactly where `CONFIG` begins
 
 ## Components
 
-### rp2350-bootloader
-
-`firmware/rp2350-bootloader` is a separate crate that links at `FLASH ORIGIN =
-0x10000000`. It carries an RP2350 image-def (`embassy-rp`'s default
-`secure_exe`) so the bootrom boots it on every reset — warm or cold — without
-consulting the bootrom partition table.
+### The bootloader
 
 `firmware/rp2040-bootloader` and `firmware/rp2350-bootloader` both call
-`rp_bootloader::boot`, the shared entry point in `ubos/rp-bootloader`. Each
-crate's `main.rs` only picks the flash size and stays chip-specific; the
-`embassy-boot-rp` sequence below is common to both.
-
-The bootloader's startup sequence:
-
-1. Wraps the FLASH peripheral in a `WatchdogFlash` with an 8 s watchdog timeout.
-2. Reads partition offsets from the `__bootloader_*` linker symbols baked into
-   the binary by `memory.x`.
-3. Calls `BootLoader::prepare`, which reads the STATE region and performs any
-   pending swap: if STATE holds the swap magic, it copies blocks between `ACTIVE`
-   and `DFU`, updating the STATE progress index after each block so a power loss
-   can resume. On success STATE is updated to the booted state. An erased STATE
-   region (`0xFF` bytes) means plain boot with no swap.
-4. Jumps to `ACTIVE` via `bootloader.load(FLASH_BASE + active_offset)`, which
-   sets the Cortex-M33 vector table and jumps through the reset vector. Control
-   never returns.
-
-The WatchdogFlash arms the hardware watchdog during the swap. If the new image
-crashes or hangs before calling `mark_booted`, the watchdog fires, the bootloader
-runs again, sees STATE still holding the swap magic (not yet confirmed), and
-reverts by performing the inverse swap, restoring the previous image.
+`rp_bootloader::boot`. The crate doc of `ubos/rp-bootloader` states the
+startup sequence and the revert of a swap that the image did not
+confirm.
 
 ### Application
 
@@ -238,9 +214,9 @@ through offset 0, which re-stops mining via `begin()`.
 
 On the reset that follows a completed upload:
 
-1. The bootloader runs. It reads STATE, finds the swap magic, and performs the
-   block-by-block swap of `ACTIVE` and `DFU`, writing progress into STATE after
-   each block.
+1. The bootloader runs and does the pending swap of `ACTIVE` and `DFU`.
+   "The sequence" in the crate doc of `ubos/rp-bootloader/src/lib.rs`
+   states how.
 2. The bootloader jumps to `ACTIVE`. The new image starts executing.
 3. Early in `boot()`, before core 1 starts, the firmware calls
    `ubos_rp::ota::mark_booted(shared_flash)`. This calls `updater.mark_booted()`,
@@ -256,11 +232,10 @@ next reset.
 
 If the new image does not call `mark_booted` before the bootloader's 8 s
 watchdog fires — because it crashed, panicked, or entered an infinite loop —
-the board resets. The bootloader runs again, reads STATE, sees the swap magic
-still present (the image never confirmed), and reverses the swap by swapping
-`ACTIVE` and `DFU` back. The previously running image is restored to `ACTIVE`
-and boots normally; it calls `mark_booted` and confirms itself, leaving the
-system stable.
+the board resets, and the bootloader swaps `ACTIVE` and `DFU` back. "The
+revert" in the crate doc of `ubos/rp-bootloader/src/lib.rs` states how.
+The image from before the update then boots. It calls `mark_booted` and
+confirms itself, and the system is stable.
 
 This was validated on hardware on 2026-06-18: the full cycle v1 → v2 →
 deliberately broken v3 (hung before `mark_booted`) → auto-revert to v2 → v4

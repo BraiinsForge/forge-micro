@@ -18,6 +18,10 @@
 // shall be considered distinct from the grant above.
 
 //! RP2350 bootloader. The swap sequence is `rp_bootloader::boot`.
+//!
+//! The image links at the start of the flash and carries the default
+//! image definition of `embassy-rp`, so the bootrom starts it on every
+//! reset, warm or cold, and reads no partition table.
 
 #![no_std]
 #![no_main]
