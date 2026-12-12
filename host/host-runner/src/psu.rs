@@ -19,9 +19,11 @@
 
 //! Workspace-static `BmmPsuDriver` over the Linux i2c-dev bus.
 //!
-//! Activated by `UBOS_I2C_BUS=/dev/i2c-N`; without the env var set
-//! `open()` returns `None` and the runner skips the miner spawn, and
-//! every other task reads the handle that `absent` returns instead.
+//! `UBOS_I2C_BUS=/dev/i2c-N` names the bus, and `/dev/i2c-0` is the bus
+//! when the env var is unset. When the env var is empty or the bus does
+//! not open, `open()` returns `None` and the runner skips the miner
+//! spawn, and every other task reads the handle that `absent` returns
+//! instead.
 //!
 //! The host harness is not one of the boards, so it builds its driver
 //! from `BMM_PSU`, the descriptor that every miniminer holds, and cannot
@@ -32,14 +34,13 @@ use log::{error, info};
 use ubos_psu::{BMM_PSU, BmmPsu, PowerSupply};
 
 /// Env var that points at the i2c-dev character device wired to the
-/// BMM101 PSU. Unset means no hashboard is attached and the runner
+/// BMM101 PSU. Empty means no hashboard is attached and the runner
 /// skips the miner.
 pub const I2C_BUS_ENV: &str = "UBOS_I2C_BUS";
 
 ubos_psu::psu!(BmmPsu, HostI2c);
 
-/// Returns `None` if the env var is unset/empty or the bus cannot be
-/// opened.
+/// Returns `None` if the env var is empty or the bus cannot be opened.
 pub fn open() -> Option<&'static mut PowerSupply<BoardPsu>> {
     let env_path = std::env::var(I2C_BUS_ENV);
     let path = env_path.as_deref().unwrap_or("/dev/i2c-0");
