@@ -47,7 +47,7 @@ pub const FANS: usize = 2;
 /// The EMC2302-1's I2C address (-2 uses `0x2F`).
 const ADDRESS: SevenBitAddress = 0x2E;
 
-/// Fan Configuration 1 - ENAG[7],RNG[6:5],EDG[4:3],UDT[2:0]
+/// Fan Configuration 1 - `ENAG[7]`, `RNG[6:5]`, `EDG[4:3]`, `UDT[2:0]`
 #[bitfield(u8)]
 #[derive(PartialEq, Eq)]
 struct FanConfig1 {
@@ -137,7 +137,7 @@ struct RawTach {
 }
 
 /// RPM of a TACH Reading count; 0 above the valid maximum and at zero.
-/// RPM = [`RPM_FACTOR`] * m / COUNT.
+/// RPM = `RPM_FACTOR` * m / COUNT.
 impl From<RawTach> for FanRpm {
     fn from(raw: RawTach) -> Self {
         match raw.count {
