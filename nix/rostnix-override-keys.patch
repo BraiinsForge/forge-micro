@@ -1,0 +1,95 @@
+diff --git a/src/graph.rs b/src/graph.rs
+--- a/src/graph.rs
++++ b/src/graph.rs
+@@ -456,6 +456,15 @@
+     manifest: Table,
+     /// Where the package's source comes from, when it is not local.
+     fetched: Option<SrcRef>,
++    override_key: Option<String>,
++}
++
++/// The `crateOverrides` key that names a package. `name@version` comes
++/// before `name`, so a key can tell two packages of one name apart.
++fn override_key(keys: &[String], pkg: &Package) -> Option<String> {
++    [format!("{}@{}", pkg.name, pkg.version), pkg.name.clone()]
++        .into_iter()
++        .find(|key| keys.contains(key))
+ }
+ 
+ /// What the units of every plan are built from.
+@@ -752,6 +761,7 @@
+         let lint_flags = lints::rustflags(&manifest, lints_workspace)
+             .map_err(|err| format!("{}: {err}", pkg.manifest_path))?;
+ 
++        let override_key = override_key(inp.override_keys, pkg);
+         out.packages.insert(
+             key.clone(),
+             PackageNode {
+@@ -765,10 +775,7 @@
+                     String::new()
+                 },
+                 links: pkg.links.clone(),
+-                override_key: inp
+-                    .override_keys
+-                    .contains(&pkg.name)
+-                    .then(|| pkg.name.clone()),
++                override_key: override_key.clone(),
+                 env: pkg.env(),
+             },
+         );
+@@ -783,6 +790,7 @@
+                 lint_flags,
+                 manifest,
+                 fetched,
++                override_key,
+             },
+         );
+     }
+@@ -1088,7 +1096,6 @@
+         let overrides = if linked {
+             link_closure(graph, ctx.infos, kinds, &mut closures, i)
+                 .iter()
+-                .filter(|name| inp.override_keys.contains(name))
+                 .cloned()
+                 .collect()
+         } else {
+@@ -1386,8 +1393,8 @@
+         .find(|u| u.target.is_custom_build() && u.mode == "build")
+ }
+ 
+-/// The names of the packages whose code a unit links: its own, unless it is
+-/// a build script, and those of the libraries it depends on. A proc macro or
++/// The override keys of the packages whose code a unit links: its own,
++/// unless it is a build script, and those of the libraries it depends on. A proc macro or
+ /// a build script is linked by itself, so the walk does not enter them.
+ fn link_closure(
+     graph: &UnitGraph,
+@@ -1404,7 +1411,7 @@
+     // it links what it depends on and nothing of its own package.
+     let mut names = BTreeSet::new();
+     if kinds[index] != Kind::BuildScript {
+-        names.insert(infos[unit.pkg_id.as_str()].pkg.name.clone());
++        names.extend(infos[unit.pkg_id.as_str()].override_key.clone());
+     }
+     for dep in &unit.dependencies {
+         if kinds[dep.index] == Kind::Lib {
+@@ -2332,6 +2339,19 @@
+         assert_eq!(graph.packages["redb-2.6.3"].override_key, None);
+     }
+ 
++    #[test]
++    fn a_key_with_a_version_names_that_version_alone() {
++        let graph = core_rs(&["redb@2.6.3".to_string(), "syn@0.0.0".to_string()]);
++        assert_eq!(
++            graph.packages["redb-2.6.3"].override_key.as_deref(),
++            Some("redb@2.6.3")
++        );
++        assert!(graph
++            .packages
++            .values()
++            .all(|pkg| pkg.name != "syn" || pkg.override_key.is_none()));
++    }
++
+     /// The graph of the hello fixture from what cargo 1.95 printed for it:
+     /// the plan of `cargo build` and, with tests, that of `cargo test`.
+     fn hello_with(with_tests: bool, change: impl FnOnce(&mut UnitGraph)) -> Result<Graph> {
