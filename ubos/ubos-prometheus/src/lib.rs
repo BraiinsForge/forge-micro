@@ -21,6 +21,41 @@
 //! answers with the exposition the metrics store renders, and its mDNS
 //! advertisement. It is a handler crate beside the REST API and the
 //! dashboard, so the store holds no transport.
+//!
+//! # Listener
+//!
+//! The service has its own listener on [`Prometheus::PORT`], apart from
+//! the port 80 listener that the dashboard and the REST API share. The
+//! listener and its `_prometheus._tcp.local.` entry
+//! ([`PROMETHEUS_SERVICE`]) exist only in a firmware built with the
+//! `metrics` feature, as `docs/METRICS.md` describes.
+//!
+//! The listener closes the connection after each scrape: every response
+//! carries `Connection: close`. A worker of its pool is therefore free
+//! between two scrapes, where a worker of port 80 stays with one client
+//! for as long as the connection is open. The capacity model of both
+//! listeners is "Capacity model" in the crate docs of [`ubos_http`].
+//!
+//! # Endpoint
+//!
+//! | Method | Path       | Description                                                |
+//! |--------|------------|------------------------------------------------------------|
+//! | GET    | `/metrics` | Prometheus text exposition (`text/plain; version=0.0.4`)   |
+//!
+//! No auth, no allow-list. Any other path → `404`; any other method on
+//! `/metrics` → `405 Allow: GET`.
+//!
+//! # Buffer sizes
+//!
+//! [`Prometheus`] holds the sizes, and the rustdoc of each constant gives
+//! its reason:
+//!
+//! | Listener | RX | TX | request-parse | per-connection |
+//! |----------|----|----|---------------|----------------|
+//! | :8081 [`Prometheus`] | 512 B | 4 KiB | 512 B | **5 KiB** |
+//!
+//! The sizes are the same on every board, and the buffers sit in main
+//! SRAM. The row of port 80 is "Buffer sizes" in [`ubos_http::consts`].
 
 #![no_std]
 

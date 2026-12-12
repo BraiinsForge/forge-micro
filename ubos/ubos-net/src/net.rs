@@ -74,6 +74,14 @@ pub const FIXED_SOCKETS: usize = 5;
 /// pools plus the [`FIXED_SOCKETS`]. smoltcp panics ("adding a socket to a
 /// full `SocketSet`") when the stack is sized below the sockets bound at
 /// once, and the last HTTP listener to bind is what trips it.
+///
+/// # Arity
+///
+/// The function takes one argument for each pool, so every board main
+/// changes with the arity. **Take a slice if a third listener arrives.**
+/// A `min_stack_sockets(pools: &[usize])` takes that change once and never
+/// again. Two listeners is the shape the firmware has, so the positional
+/// form stays until a third pool exists.
 #[must_use]
 pub const fn min_stack_sockets(http_pool: usize, metrics_pool: usize) -> usize {
     http_pool + metrics_pool + FIXED_SOCKETS
