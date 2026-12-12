@@ -57,13 +57,17 @@ map and the dependency direction.
      `ubos-temperature` has no state to read, so `take` of that crate
      returns a `Runner` alone.
    - **Where a handle is made.** A firmware takes each handle once at
-     the start of `main`, through `Handles::take` of `ubos-firmware`. It
+     the start of `main`. It takes the handles of this repository
+     through `Handles::take` of `ubos-firmware`. It
      passes copies of the handles to the tasks that use them and gives
      each runner to its task. `take` is the only constructor, and a
      second `take` panics where it runs. A take on a path that the boot
      does not reach panics when that path first runs. A `main` reads each
-     handle as a field of the set, so a handle has one name from the take
-     to the task.
+     handle of this repository as a field of the set, so a handle has
+     one name from the take to the task. `Handles::take` cannot name a
+     crate outside this repository. A subsystem of such a crate has a
+     `Handle::take` of its own, which returns the handle and the runner
+     as the rule above says, and the firmware calls it once in `main`.
    - **The PSU.** Its task is generic over the board's driver, which
      the handle is not, so the handle and the runner follow the same
      rule as the others.
