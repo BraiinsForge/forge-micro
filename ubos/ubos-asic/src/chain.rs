@@ -35,10 +35,87 @@
 //! [`ResultMode`] lets the consumer branch its steady-state loop on that
 //! difference while everything else stays neutral.
 //!
+//! # The operations
+//!
+//! `ChipDriver` is the operations contract every vendor implements, sans-IO
+//! over a `Transport` (`write_all` / `flush` / `read` / `set_baud` /
+//! `delay_ms`):
+//!
+//! - `reset_and_enumerate` / `configure` — bring the chain up to a safe-boot
+//!   operating point on the fast UART; `configure` owns the baud switch.
+//!   It returns the programmed frequency, which the serial actor records.
+//!   A driver that reads the chip count or the domain count of the chain
+//!   takes them at construction, as a `ChainTopology`. A driver names no
+//!   hashboard.
+//! - `set_frequency` — one ramp step, vendor-specific PLL programming.
+//! - `send_work` — dispatch a neutral `WorkJob`; its consumer-assigned
+//!   `work_id` is the bounded local registry index mapped onto the chip's echo
+//!   field, matching BOS terminology. `WorkAssignment::assignment_id` correlates
+//!   the concrete header with the stratum session's work ring, while `job_id`
+//!   identifies the originating pool job. A hardware work ID is reused while its
+//!   assignment stands, so a driver may skip writing a header the chain holds.
+//! - `result_mode` + `ingest` (push) / `poll_results` (poll) — collect
+//!   `ChainSolution`s. Push families stream nonce frames unsolicited; poll
+//!   families read a nonce FIFO, so the actor branches its steady-state loop
+//!   on `result_mode`, and the poll variant carries the period the family
+//!   wants between two reads of one chip, which the actor's ticker takes.
+//!   Bitmain is a push family.
+//! - `reset` — re-arm the driver to its freshly-constructed state, keeping
+//!   the chip identity; the actor calls it on a `Reset` command.
+//! - `take_desync` / `take_frames` — the bytes the driver discarded and
+//!   the response frames it parsed since the last call. The actor drains
+//!   both after each driver call and adds them to the counters of the
+//!   chain. Both default to zero for a family that does not count them.
+//! - `read_temperature` / `read_voltage` — the die temperature and the
+//!   core voltage of one chip. The chip descriptor says in `reads_die_temp` if
+//!   the chips of the family carry the sensor. The argument names one
+//!   chip. `ChipAddress::All` is an invalid argument and the read returns
+//!   `None`, also on a chain of one chip. A driver touches neither
+//!   thermal nor the metrics for these two readings.
+//! - `status_turn` — one turn of the status reads that only one family
+//!   has. The driver picks the chip and the quantity. It defaults to a no-op.
+//!
+//! A poll family can fold its dispatch into the poll cycle. `send_work` then
+//! stores the job and programs what keeps each chip apart from the others,
+//! and `poll_results` writes the job to the chain after it has read every
+//! nonce buffer. A chip whose buffer is one snapshot that a work write or an
+//! update strobe replaces needs this order: a write between two reads
+//! destroys the finds that were not read yet. Every other sweep ends with a
+//! broadcast strobe, which hands over the finds without new work.
+//!
+//! Some chips also search ntime on their own and report the offset they
+//! chose. A host that moves ntime makes two headers of one job overlap, and
+//! the chip re-finds the same solutions when the write restarts its scan. So
+//! the driver writes work only when the pool assignment changes, and the
+//! board passes `NtimeRoll::Chip` to the stratum setup, which publishes each
+//! job once. Such a chip's search on one header repeats after a fixed number
+//! of hashes, so the driver moves each chip's version slice on before that,
+//! and the actor's work tick has no part in feeding the chain.
+//!
+//! Share verification is vendor-neutral: the actor rebuilds the header from
+//! the registry assignment and the driver-reported nonce / rolled version /
+//! ntime offset via [`solution_hash`].
+//!
+//! # Chip selection
+//!
 //! `ChipDriver` has async methods and is not dyn-compatible, so a
 //! consumer selects and holds its concrete driver type directly (by
 //! generic parameter or a per-vendor dispatch enum of its own) rather
 //! than through a trait object.
+//! Dispatch is therefore **static**: the consumer picks one concrete
+//! driver type and injects it into the chain by value (`Chain` is generic over `D: ChipDriver`),
+//! rather than a closed enum naming every vendor. Within `bm13xx`, the
+//! `Chip` enum dispatches `ChipProtocol` across `Bm1362` / `Bm1366` /
+//! `Bm1370` — a within-family enum, not a cross-vendor one.
+//!
+//! Selection is a **compile-time property of the firmware**: the neutral
+//! `ubos_machine::HashboardDescriptor.chip` (a `&'static ChipDescriptor`) carries the chip
+//! facts, and each firmware crate injects its driver from a `config::CHIP`
+//! (e.g. `Bm13xxDriver::new(config::CHIP, config::BOARD.topology())`), so
+//! no shared type names every vendor. A chain is always a single chip
+//! model. Each firmware's
+//! `config::BOARD` / `config::CHIP` is the single point selection flows
+//! from.
 
 use heapless::Vec;
 use sha2::{Digest, Sha256};
