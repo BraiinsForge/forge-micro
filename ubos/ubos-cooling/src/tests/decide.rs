@@ -794,3 +794,47 @@ fn a_rail_that_comes_on_under_the_dangerous_flag_ends_in_dangerous() {
         FanMachine::Regulate(Regulate { measured: COOL })
     );
 }
+
+/// A config with the heat balance on the fan.
+fn balance() -> Config {
+    let mut config = default_config();
+    config.cooling.mode = FanMode::Balance;
+    config
+}
+
+#[test]
+fn a_change_between_auto_and_balance_waits_for_a_reading_of_the_new_mode() {
+    let mut cooling = Driven::new(&default_config(), PidTuning::FACTORY);
+    cooling.on_reading(followed(&cooling, Some(COOL)));
+    assert_eq!(
+        cooling.state(),
+        FanMachine::Regulate(Regulate { measured: COOL })
+    );
+
+    cooling.reconfigure(&balance());
+    assert_eq!(cooling.state(), FanMachine::NoMeasurement(NoMeasurement));
+    cooling.on_reading(followed(&cooling, Some(COOL)));
+    assert_eq!(
+        cooling.state(),
+        FanMachine::Regulate(Regulate { measured: COOL })
+    );
+
+    cooling.reconfigure(&default_config());
+    assert_eq!(cooling.state(), FanMachine::NoMeasurement(NoMeasurement));
+    cooling.on_reading(followed(&cooling, Some(COOL)));
+    assert_eq!(
+        cooling.state(),
+        FanMachine::Regulate(Regulate { measured: COOL })
+    );
+}
+
+#[test]
+fn balance_changes_to_fixed_and_back() {
+    let mut cooling = Driven::new(&balance(), PidTuning::FACTORY);
+    cooling.on_reading(followed(&cooling, Some(COOL)));
+
+    cooling.reconfigure(&fixed(30));
+    assert_eq!(cooling.state(), FanMachine::Fixed(Fixed));
+    cooling.reconfigure(&balance());
+    assert_eq!(cooling.state(), FanMachine::NoMeasurement(NoMeasurement));
+}

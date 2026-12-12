@@ -35,7 +35,7 @@ use crate::versions::{
     older_version,
 };
 use crate::{
-    ApiConfig, Config, HashboardDefaults, NetworkConfig, Source, StagedConfig,
+    ApiConfig, Config, FanMode, HashboardDefaults, NetworkConfig, Source, StagedConfig,
     TemperatureDescriptor, decode_blob,
 };
 
@@ -488,6 +488,18 @@ fn version_3_record_loads_as_the_live_config() {
         decode_blob::<()>(VERSION_3_RECORD).ok(),
         Some(fixture_config())
     );
+}
+
+// Version 2 has no balance, so the mode goes down as the PID, which
+// follows the same setpoint.
+#[test]
+fn the_balance_goes_down_to_version_2_as_the_pid() {
+    let mut config = fixture_config();
+    config.cooling.mode = FanMode::Balance;
+    let mut buffer = [0u8; LOAD_BUFFER_SIZE];
+    let length =
+        (VERSIONS[1].downgrade)(&config, &DEFAULTS, &mut buffer).expect("BUG: the record fits");
+    assert_eq!(buffer[..length], *VERSION_2_RECORD);
 }
 
 // A record of version 2 that the live config goes down to holds the
