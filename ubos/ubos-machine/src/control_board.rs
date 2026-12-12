@@ -18,6 +18,36 @@
 // shall be considered distinct from the grant above.
 
 //! Control-board descriptors.
+//!
+//! # HTTP pool depths
+//!
+//! The pool depths are per board, because the RAM budget is not shared.
+//! Each board takes the largest depth its RAM links, and the
+//! [`HttpPoolSizes`] of its `CONTROL_BOARD_*` constant holds the shipped
+//! depths. The buffer sizes are the same on every board; they are the
+//! constants of `ubos_http::consts::Http` and
+//! `ubos_prometheus::Prometheus`.
+//!
+//! - **bmm-pico, rp2350, hashnode, forge-axe:** ample SRAM, and they
+//!   share the deepest pools: [`CONTROL_BOARD_BMM_ADAPTER`],
+//!   [`CONTROL_BOARD_RP2350`], [`CONTROL_BOARD_HASHNODE`] and
+//!   [`FORGE_AXE_HTTP_POOL_SIZES`].
+//! - **esp32s3:** the stack floor of its link bounds the pool, as
+//!   [`CONTROL_BOARD_ESP32S3`] says.
+//! - **rp2040:** tight, and at the floor, as [`CONTROL_BOARD_RP2040`]
+//!   says.
+//!
+//! The link is what finds the ceiling of a board: see "Pool size is
+//! bounded at link time" in `ubos_http::serve`.
+//!
+//! # Names
+//!
+//! Each `name` is the name of the real hardware.
+//! [`CONTROL_BOARD_BMM_ADAPTER`] is a Wiznet W5500-EVB-Pico2 module on
+//! the BMM Adapter carrier, so its name is that of the module, and the
+//! board crate that builds for it keeps the directory name `bmm-pico`.
+//! [`CONTROL_BOARD_HASHNODE`] and [`HASHNODE`](crate::HASHNODE) name the
+//! product and not its hashboard: see "Names" in [`crate::hashboard`].
 
 use ubos_eeprom::forge::ControlBoardEepromLayout;
 
@@ -35,12 +65,20 @@ pub struct HttpPoolSizes {
     ///
     /// Two is the floor on every board. A single slot puts the OTA
     /// recovery path behind whatever worker an open dashboard holds, and
-    /// that is the path a wedged board is recovered over.
+    /// that is the path a wedged board is recovered over. It also leaves
+    /// a board with an open page unreachable to every other client,
+    /// because the 2 s poll holds that one worker.
     ///
     /// A slot costs more than the buffers it names, because every slot
     /// must be able to serve the REST API, whose handler future is far
     /// larger than the dashboard's.
     pub http: usize,
+    /// Number of workers of the metrics listener, which keeps a pool of
+    /// its own so a Prometheus scrape draws its own worker instead of
+    /// contending for the shared pool.
+    ///
+    /// The depth has no effect on a board built without the `metrics`
+    /// feature, which `rp2040` is by default.
     pub metrics: usize,
 }
 
@@ -72,7 +110,9 @@ pub struct ControlBoardDescriptor {
 }
 
 /// The pools and the event ring are sized down for this RAM-constrained
-/// board.
+/// board. The HTTP pool is at the floor with the default buffer sizes:
+/// raising it needs a buffer trim first, and the `StackResources` of the
+/// board must be re-checked.
 pub const CONTROL_BOARD_RP2040: ControlBoardDescriptor = ControlBoardDescriptor {
     name: "W6100-EVB-Pico",
     platform: RP2040,

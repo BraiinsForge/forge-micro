@@ -39,6 +39,17 @@
 //! `max_voltage`. A chip driver reads the two counts through
 //! [`HashboardDescriptor::topology`] and nothing else of the board.
 //!
+//! # Names
+//!
+//! - [`BMM101_HASHBOARD`] names the hashboard revision this firmware
+//!   targets, with LM75A sensors at `0x49..=0x4c`.
+//! - [`BFMX4_HASHBOARD`] names the hashboard of the Hashnode. "Hashnode"
+//!   is the product, one PCB that carries the control board, the
+//!   hashboard and the PSU, and "BFMX4" is the model of its hashboard.
+//!   [`HASHNODE`](crate::HASHNODE) and
+//!   [`CONTROL_BOARD_HASHNODE`](crate::CONTROL_BOARD_HASHNODE) name the
+//!   product.
+//!
 //! # Other chip vendors
 //!
 //! The constants here carry the built-in `bm13xx` chips. A hashboard that
@@ -104,7 +115,7 @@ pub struct HashboardDescriptor {
     /// 7-bit I2C address of the hashboard's operational-data EEPROM, on
     /// the same bus as the PSU/sensors. `None` when the address is not
     /// yet known; a `Some` value may still be tentative and pending
-    /// hardware confirmation — see docs/EEPROM.md.
+    /// hardware confirmation — see "Known limitations" in `docs/EEPROM.md`.
     pub eeprom_i2c_address: Option<u8>,
     /// The temperature sensors on the hashboard.
     pub temp: &'static [SensorDescriptor],
@@ -280,6 +291,10 @@ pub const BMM101_HASHBOARD: HashboardDescriptor = HashboardDescriptor {
 /// Hashboard descriptor for the 4-chip BM1370 `BFMX4` (Braiins Forge Miner
 /// x4) hashboard, carried on the Hashnode machine. Four BM1370 voltage
 /// domains stack in series at ~1.2 V each, ~4.8 V total.
+///
+/// The hashboard carries a TMP461 sensor and two TMP102 sensors on the
+/// I2C bus of the PSU. The TMP461 remote channel reads the ASIC die, and
+/// its local channel and the two TMP102 sensors read the hashboard.
 pub const BFMX4_HASHBOARD: HashboardDescriptor = HashboardDescriptor {
     chip: Chip::Bm1370.chip_descriptor(),
     num_voltage_domains: 4,
@@ -307,7 +322,7 @@ pub const BFMX4_HASHBOARD: HashboardDescriptor = HashboardDescriptor {
     model: "Braiins Forge Miner x4",
     // Tentative, unlike BMM101_HASHBOARD's 0x50: not yet cross-checked
     // against a parsed product-name match the way 0x50 was. See
-    // docs/EEPROM.md.
+    // "Known limitations" in `docs/EEPROM.md`.
     eeprom_i2c_address: Some(0x57),
     // The TMP461 remote diode on the ASIC die plus two TMP102 PCB sensors.
     // The die reading and the hashboard readings, the TMP102 pair's and the
