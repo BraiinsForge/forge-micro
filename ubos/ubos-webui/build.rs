@@ -43,6 +43,10 @@
 //! brand, while the pages a firmware embeds carry the brand of the board
 //! it was built for. `brand/README.md` documents the brand file and the
 //! rules a new brand must obey.
+//!
+//! The footer of the pages shows the `build` field of `/api/info`, which
+//! the build script of the board stamps. It is the one revision the
+//! pages show, so the same dist serves every commit.
 
 use std::env;
 use std::fs;

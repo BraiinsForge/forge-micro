@@ -1,12 +1,10 @@
 # ubos-webui
 
-Preact + Rsbuild frontend for the miner's port-80 web UI. `build.rs` runs
-the Rsbuild build, gzips the two resulting single-file pages
-(`index.html`, `login.html`) plus the declared brand's `dashboard-logo.svg` and
-`login-logo.svg` with Zopfli, encodes the tab icon that the brand's `brand.json` names into a `data:` URI inside each
-page, and `src/lib.rs` embeds the results with `include_bytes!` for the
-firmware to serve. Gzip rather than Brotli because browsers only
-advertise `br` over HTTPS and the board serves plain HTTP.
+`ubos-webui` holds the web pages of the miner on port 80: a Preact
+frontend that Rsbuild builds, and the Rust handler that serves the two
+pages. The crate doc in `src/lib.rs` states what the crate owns, and the
+module doc of `build.rs` states how the build makes the pages that the
+firmware embeds.
 
 The pages carry no brand of their own. `UBOS_BRAND` names a directory
 that holds the name, the three colours, the wordmark and the tab icon,
@@ -97,7 +95,7 @@ credentials are `root` / `root`). The dashboard is at
 <http://localhost:5173/>. Visiting it without a session — or once the
 session expires or the board reboots — makes the first `/api` call return
 401, and the SPA redirects to `/login?expired=1` (the login page then
-shows a "session expired" notice). See "Session expiry" below.
+shows a "session expired" notice). See "Session expiry in the mock" below.
 
 `VITE_API_BASE` is the board's origin. The board serves its whole
 surface on one listener, so every dev route proxies to the same place:
@@ -144,22 +142,15 @@ credentials and redirects to `/`, `POST /logout` redirects back to
 `/login`. It starts authenticated, so opening `/` works without signing
 in first.
 
-## Session expiry
+## Session expiry in the mock
 
-The session cookie can die while the SPA is loaded — it expires, is
-invalidated, or is cleared when the board reboots (sessions are in-RAM).
-The board answers any `/api/*` from an unauthenticated request with a
-`401`, and the SPA treats that as "session gone": it redirects to
-`/login?expired=1`, which shows "Your session expired. Please sign in
-again." This is wired into every API path — the `getJSON`/`postJSON`/
-`postOnce` client wrappers plus the raw-`fetch` flows (restart poll, OTA
-upload, support snapshot). See `web/lib/api.ts` (`loginRedirect`).
-
-To exercise this without a board, run the mock (`npm run dev`), open the
-dashboard, then visit <http://localhost:5173/api/__mock/expire> in a
-second tab. The mock then answers every `/api/*` with `401` just like the
-board; the dashboard's next 2 s poll catches it and bounces to
-`/login?expired=1`. Signing in again re-arms the mock.
+The comment of `loginRedirect` in `web/lib/api.ts` states what the pages
+do when the session ends. To see it without a board, run the mock with
+`npm run dev` and open the dashboard. Then open
+<http://localhost:5173/api/__mock/expire> in a second tab. The mock then
+answers each `/api/*` request with `401`, and the dashboard goes to
+`/login?expired=1` at its next poll. A new login ends this state of the
+mock.
 
 ## Production build
 
@@ -167,28 +158,10 @@ board; the dashboard's next 2 s poll catches it and bounces to
 npm run build
 ```
 
-`rsbuild build` writes `dist/index.html` and `dist/login.html` in a
-single pass. `output.inlineScripts` and `output.inlineStyles` fold all
-JS and CSS into each page, and the SWC minifier shrinks the bundle.
+The command writes `dist/index.html` and `dist/login.html`. A cargo
+build does not need it: the module doc of `build.rs` states where each
+build gets the pages, and the header of `nix/webui.nix` states the
+hermetic build that the checks and the dev shells use.
 
-`build.rs` does this automatically: if `UBOS_WEBUI_DIST` is set
-it reads the two pages from that directory, otherwise it runs `npm ci`
-(when `node_modules` is missing) and `npm run build` itself. The doc
-comment of `build.rs` says which build takes which path. Nix reads the
-tracked tree, so a new frontend file reaches a shell build only after
-`git add` and a new `nix develop`.
-
-The footer shows the `build` field of `/api/info`. That field is the
-build id of the firmware, which the board's build script stamps. The
-pages carry no revision and no time of their own, so the same dist
-serves every commit and nix caches it.
-
-## Nix status
-
-`nix/webui.nix` is the hermetic `buildNpmPackage` that lets the Rust
-checks build without Node: `flake.nix` builds it and threads the
-output through `nix/lib.nix` as `webuiDistEnv`, which
-`clippy-ubos-webui` and `test-ubos-webui` (`nix/checks.nix`) and the
-dev shells (`nix/shells.nix`) set as `UBOS_WEBUI_DIST`. The derivation's `preBuild` runs `npm run typecheck`, so the
-type check gates the build. The file's header documents the one-time
-`prefetch-npm-deps` call for when `package-lock.json` moves.
+Nix reads the tracked tree. Thus a new frontend file reaches a shell
+build only after `git add` and a new `nix develop`.
