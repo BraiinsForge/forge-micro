@@ -24,7 +24,7 @@
 //! label that several sites share is declared here once, so the sites
 //! cannot drift apart and a rename is one line.
 //!
-//! Metrics: `../../../docs/METRICS.md`.
+//! The catalogue of every series: `../../../docs/METRICS.md`.
 
 use ubos_core::units::{Power, Temperature};
 

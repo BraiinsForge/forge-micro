@@ -9,55 +9,22 @@ server scrapes it on an interval.
 
 ## Endpoint model
 
-Code: `ubos/ubos-metrics/src/metrics.rs`, `ubos/ubos-metrics/src/store.rs`,
-`ubos/ubos-metrics/src/render.rs`, `ubos/ubos-metrics/src/value.rs`,
-`ubos/ubos-prometheus/src/lib.rs`.
+A sample crosses three kinds of crate. The crate that owns a value
+pushes it. `ubos-metrics` holds it in the store. `ubos-prometheus`
+answers the scrape with the exposition that the store renders, and its
+crate doc states the CORS header of each response.
 
-Any async context pushes a `Metric` value into the channel of the board with
-`Metric::push`, which waits while the channel is full, or
-`Metric::try_push`, which drops the sample instead and adds one to the
-count that `ubos_metrics::metrics::dropped` reads. The count is 0 in a
-build without the `metrics` feature. The value of a
-`Metric` is a typed unit from `ubos_core::units`, a
-`ubos_metrics::value::Ratio`, a flag or a count. See "Units" below. A
-push site builds the `Metric` with the `metric!` macro. See "Names"
-below.
+The rustdoc of `ubos-metrics` states the facts of the store:
 
-The kind of the metric selects the call:
+| Fact | Module doc |
+|------|------------|
+| The push, and the three kinds of a metric | `ubos/ubos-metrics/src/metrics.rs` |
+| The channel, the series map, the ingest task and `metrics_dropped` | `ubos/ubos-metrics/src/store.rs` |
+| The exposition and its timestamps | `ubos/ubos-metrics/src/render.rs` |
 
-- A sample uses `Metric::try_push`. A task that pushes a sample never
-  waits for the ingest task. The next push replaces a dropped sample.
-- A constant uses `Metric::push`, which waits. A constant never
-  expires and no ticker pushes it again, so a dropped constant stays
-  lost. A count is the exception. Its next push carries the full count,
-  so it can use `Metric::try_push`. A constant that a ticker also sends
-  is the second exception, because the next interval sends it again.
-- `Metric::try_push` does not yield, so the ingest task cannot run
-  during a burst. A loop that pushes more than one series for each
-  chain calls `ubos_metrics::metrics::yield_to_ingest` after each chain. A
-  publisher that yields can run again before the ingest task, so the
-  channel holds up to two chains of each publisher at once.
-
-Each board declares
-one `MetricsStatics` with `metrics_statics!`, which holds the channel,
-the series map and the response buffer. `serve_all!` sizes it from the
-`MAX_METRICS`, `METRICS_RESPONSE_BYTES` and `METRICS_CHANNEL_DEPTH`
-constants in the board's `config.rs`. `spawn_metrics_ingest!` installs
-the channel, and every push goes to the installed channel. A push
-before the install is dropped and counted, so a board installs before
-it starts a task that pushes. The `run_ingest` task is the only reader
-of the channel and the only writer of the map. It
-drains the channel and upserts by name and label set. On each TCP
-connection, the scrape service of `ubos-prometheus` asks the store to render.
-The store renders every series that has not expired in Prometheus
-exposition format 0.0.4, and it reads only the map. The caller gives it
-the NTP epoch offset, so the store has no clock of its own.
-
-`ubos-metrics` is a leaf. It has the metric types, the store and the
-render. It pushes no series of another module, and it reads no state of
-another module. It also calculates no value and holds no state of
-another module. The module that owns a state calculates it, holds it and
-pushes it. See "State series".
+`ubos-metrics` is a leaf. It pushes no series of another module, and it
+reads no state of another module. The module that owns a state
+calculates it, holds it and pushes it. See "State series".
 
 These rules bind every push site:
 
@@ -80,36 +47,10 @@ push on each change. A count of shares and a count of HTTP requests are
 two examples. The ticker pushes the value on an interval, as a state
 series or as a measured series with a TTL. See "State series".
 
-Every push of a measured series is one sample of one value, and it
-carries the time of the push. A sample says nothing about the value
-between two pushes, so a measured series holds no value and is no
-state. A driver pushes each reading when it takes the reading, and the
-TTL ends the series of a chip that stops.
-
-The stored time is monotonic milliseconds since boot. The exposition
-adds the NTP epoch offset at scrape time and renders an absolute
-Unix-epoch timestamp. The exposition omits the timestamp of a constant
-series, of a state series, and of every series while NTP has not synced.
-Prometheus then stamps the sample at scrape time.
-
 ### State series
 
-A state series has a TTL and no timestamp. Its owner exports the state
-on its own ticker, because the state changes too fast for a push on
-each change. Call `Metric::state` with
-`Metrics::ttl_of` the push interval to make one. Prometheus stamps each sample at
-scrape time, and it marks the series stale when the series leaves the
-exposition. The TTL frees the slot in the store when the owner stops. A
-state that changes seldom has no ticker. Its owner pushes it as a
-constant on each change.
-
-| Kind | Timestamp | TTL | Use |
-|------|-----------|-----|-----|
-| measurement, `ttl` or the default | yes | interval times 3 | a value that was sampled at a known time |
-| state, `state` | no | interval times 3 | a state that changes too fast for a push on each change |
-| constant, `constant` | no | none | a value that its owner pushes on each change, or a fact that does not change |
-
-The last call of `ttl`, `state` and `constant` wins.
+A state series is one of the three kinds of a metric. The module doc of
+`ubos/ubos-metrics/src/metrics.rs` states the kinds.
 
 Each series below has one owner, and the owner pushes it.
 
@@ -147,14 +88,8 @@ their counts in the wrong order, and the next record of that severity
 repairs that too.
 The three series keep three slots of the map for the whole run.
 
-`metrics_dropped` is the number of pushes that `Metric::try_push` lost
-to a full channel since boot, and of pushes before the install. A push through the channel cannot carry it,
-because the channel is full when the count changes. The ingest task
-writes it as 0 before its first receive, so the series has a slot before
-the map can fill. A value above 0 shows that the
-`METRICS_CHANNEL_DEPTH` of the board is too small for the longest stall
-of the ingest task. Each push that the channel holds costs one `Metric`
-of RAM.
+The module doc of `ubos/ubos-metrics/src/store.rs` states what
+`metrics_dropped` counts and how to read it.
 
 ### Expiry
 

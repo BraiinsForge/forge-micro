@@ -18,8 +18,34 @@
 // shall be considered distinct from the grant above.
 
 //! The metrics store: the channel that carries a pushed metric and the
-//! map of current series that the ingest task fills from it. The scrape
-//! service that renders the map is in `scrape`.
+//! map of current series that the ingest task fills from it. The render
+//! of the map is in [`crate::render`].
+//!
+//! # From a push to the map
+//!
+//! Each board declares one [`MetricsStatics`] with `metrics_statics!`,
+//! which holds the channel, the series map and the response buffer.
+//! `ubos_firmware::serve_all!` sizes it from the `MAX_METRICS`,
+//! `METRICS_RESPONSE_BYTES` and `METRICS_CHANNEL_DEPTH` constants in the
+//! `config.rs` of the board.
+//!
+//! [`MetricsStatics::install`] makes that channel the one every push
+//! goes to, and `ubos_firmware::spawn_metrics_ingest!` calls it. A push
+//! before the install is dropped and counted, so a board installs before
+//! it starts a task that pushes.
+//!
+//! [`run_ingest`] is the only reader of the channel and the only writer
+//! of the map. It drains the channel and upserts each metric by its name
+//! and its label set.
+//!
+//! # The `metrics_dropped` series
+//!
+//! `metrics_dropped` is the number of pushes that
+//! [`Metric::try_push`] lost to a full channel since boot, plus the
+//! pushes before the install. It is the one series this crate exports.
+//! A value above 0 shows that the `METRICS_CHANNEL_DEPTH` of the board
+//! is too small for the longest stall of the ingest task. Why the ingest
+//! task writes it into the map itself is the doc of [`report_dropped`].
 
 use core::cell::Cell;
 

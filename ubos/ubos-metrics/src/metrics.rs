@@ -21,7 +21,53 @@
 //! series. The store that receives a push is re-exported from here, so a
 //! caller names one module.
 //!
-//! Endpoint model: `../../../docs/METRICS.md`.
+//! # The push
+//!
+//! Any async context builds a [`Metric`] with the `metric!` macro and
+//! pushes it into the channel of the board. [`Metric::push`] waits while
+//! the channel is full. [`Metric::try_push`] drops the metric instead
+//! and adds one to the count that [`dropped`] reads.
+//!
+//! The kind of the metric selects the call:
+//!
+//! - A sample uses [`Metric::try_push`], so a task that pushes a sample
+//!   never waits for the ingest task. The next push replaces a dropped
+//!   sample.
+//! - A constant uses [`Metric::push`]. A constant never expires and no
+//!   ticker pushes it again, so a dropped constant stays lost.
+//! - A constant that a ticker also sends can use [`Metric::try_push`],
+//!   because the next interval sends it again. The doc of
+//!   [`Metric::constant`] says the same of a count.
+//!
+//! A loop that pushes more than one series for each chain calls
+//! [`yield_to_ingest`] after each chain, for the reason its doc gives. A
+//! publisher that yields can run again before the ingest task, so the
+//! channel holds up to two chains of each publisher at once.
+//!
+//! # The three kinds
+//!
+//! | Kind | Timestamp | TTL | Use |
+//! |------|-----------|-----|-----|
+//! | measurement, [`Metric::ttl`] or the default | yes | interval times 3 | a value that was sampled at a known time |
+//! | state, [`Metric::state`] | no | interval times 3 | a state that changes too fast for a push on each change |
+//! | constant, [`Metric::constant`] | no | none | a value that its owner pushes on each change, or a fact that does not change |
+//!
+//! Every push of a measurement is one sample of one value, and it
+//! carries the time of the push. A sample says nothing about the value
+//! between two pushes, so a measured series is no state. A driver pushes
+//! each reading when it takes the reading, and the TTL ends the series
+//! of a chip that stops.
+//!
+//! A state is exported by its owner on the ticker of the owner, with
+//! [`Metrics::ttl_of`] the push interval as its TTL. The scraper stamps
+//! each sample and marks the series stale when it leaves the exposition,
+//! and the TTL frees the slot in the store when the owner stops.
+//!
+//! A constant stays in the store with its last value, so a series that
+//! its owner pushes on each change does not expire between two changes.
+//!
+//! How a series expires is the module doc of `freshness.rs`, and how a
+//! line gets its timestamp is the module doc of `render.rs`.
 
 use core::fmt::Write as _;
 

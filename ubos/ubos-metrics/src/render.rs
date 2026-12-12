@@ -20,6 +20,20 @@
 //! The render of the series map as a Prometheus text exposition into the
 //! body buffer of the store. It is beside the store so that the service
 //! that answers a scrape needs no view of the map.
+//!
+//! On each connection the scrape service asks
+//! [`MetricsStatics::render`] for the exposition. The render writes
+//! every series that has not expired in the text format 0.0.4, and it
+//! reads only the map.
+//!
+//! # Timestamps
+//!
+//! A stored time is monotonic milliseconds since boot. The caller gives
+//! the render the NTP epoch offset, so this crate reads no wall clock,
+//! and the render adds the offset to write an absolute Unix-epoch
+//! timestamp. The line of a constant, the line of a state, and every
+//! line while NTP has not synced carry no timestamp, and the scraper
+//! then stamps the sample at scrape time.
 
 use core::fmt::{self, Write as _};
 
