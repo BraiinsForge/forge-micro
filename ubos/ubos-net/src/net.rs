@@ -479,6 +479,11 @@ pub async fn fetch_ntp_time(
 
 /// Periodically sync NTP time and export the clock state. Runs forever.
 ///
+/// The clock state is two series, each a state that the export loop
+/// pushes every `EXPORT_INTERVAL` and that expires after
+/// `EXPORT_TTL`: `uptime_seconds`, and `ntp_synced`, which is 1 from
+/// the first sync on.
+///
 /// The export loop starts at once, so the series exist before the lease
 /// does. It is joined to the sync loop and not a task of its own, so no
 /// board has a spawn line for it.

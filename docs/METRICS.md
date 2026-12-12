@@ -62,9 +62,9 @@ Each series below has one owner, and the owner pushes it.
 | `events_recorded{severity}` | `ubos-events`, `ubos/ubos-events/src/counts.rs` | a constant, at each record of the severity |
 | `metrics_dropped` | the store, `run_ingest` | a constant, written after each receive when the count changed |
 
-`ubos-net` owns the clock. Its `run_ntp_sync` task joins the export loop
-to the sync loop, so the series exist before the DHCP lease does, and no
-board has a spawn line for them.
+`ubos-net` owns the clock. The rustdoc of `run_ntp_sync` in
+`ubos/ubos-net/src/net.rs` states how the task exports the two series
+of the clock.
 
 `ubos-http` serves every request, so it counts each one once. A pool has
 one counter, and `serve_http_pool!` declares it. The first worker of the
