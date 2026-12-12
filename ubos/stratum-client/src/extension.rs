@@ -26,6 +26,16 @@
 //! loop calls back when the extension's own deadline passes. The trait
 //! is object safe, so every session runs one loop body whatever it
 //! carries.
+//!
+//! The loop tells the extension when the session connects and as which
+//! user, and it hands over each frame of another extension that
+//! arrives. A session that carries nothing names [`NoExtension`].
+//!
+//! A share has priority over a frame. The loop keeps one solution while
+//! the outbound slot is busy, checks its job again before each retry,
+//! and offers the frame of the extension only when no share waits for
+//! the slot. The report of the adapter that the slot is free is what
+//! makes the loop try the pending traffic again.
 
 use embassy_time::Instant;
 use mining_protocol::{Error, ExtensionFrame};

@@ -27,6 +27,13 @@
 //! state owning the job ring and work ring, and frames of another
 //! extension to the session extension.
 //!
+//! A second protocol can ride the session as opaque frames.
+//! `send_extension` seals one frame of another extension into the
+//! outbound slot, and `accept` hands each such frame that arrives to
+//! `visit_extension_frame` and not to the mining dispatch. The adapter
+//! reads no frame that it carries, so the protocol stays with the code
+//! that owns it.
+//!
 //! Sync vs async split:
 //!
 //! - `submit`, `send_extension` and `accept` are sync. They

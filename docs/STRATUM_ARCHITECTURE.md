@@ -246,30 +246,11 @@ AsicSession → ASIC mock) the only protocol-aware calls are
 `MiningClient::submit(&Share)` and `send_extension(&ExtensionFrame)`,
 which route back into the adapter for encoding.
 
-A second protocol can ride the same session. The seam carries it as
-opaque frames: `MiningClient::send_extension` seals one frame of any
-other extension into the outbound slot, and `accept` hands every
-frame of another extension to `visit_extension_frame` instead of the
-mining dispatch. `SessionExtension` in `stratum-client` is the hook
-the loop drives. The loop tells it when the session connects and as
-which user, hands it each foreign frame, offers the frame it holds to
-the adapter when no share waits for the slot, and wakes it at its own
-deadline through the fourth arm of `select5` while it holds no frame.
-A session that carries nothing names `NoExtension`. The adapter never
-reads a frame it carries, so the protocol stays with the code that
-owns it.
-
-The frame descriptor preserves the extension number, message type and
-channel flag. A busy outbound slot returns `Busy`. A frame that exceeds
-the capacity returns `BufferTooSmall`. The extension receives the result
-of each accepted or rejected queue operation through `outbound_result`.
-
-The loop retains one solution while the outbound slot is busy. It checks
-the job again before each retry and gives shares priority over further
-extension frames. The adapter reports `OutboundFlushed` after a write if
-the receive path needs more bytes. A ready inbound frame takes priority
-over that notification. The loop retries pending traffic on this progress
-without a retry timer.
+A second protocol can ride the same session as opaque frames. The
+module doc of `ubos/mining-protocol/src/client.rs` states the seam of
+the adapter, and the module doc of
+`ubos/stratum-client/src/extension.rs` states how the session loop
+drives an extension.
 
 ## Lifetime and ownership boundary
 
