@@ -29,7 +29,7 @@ use crate::machine::Rail;
 use embassy_time::Instant;
 use ubos_config::{Config, CoolingConfig, FanMode};
 use ubos_config::{PidTarget, Source, Statistic};
-use ubos_core::units::{FanPwm, Power, Temperature};
+use ubos_core::units::{FanPwm, Power, Temperature, ThermalConductance};
 use ubos_machine::PidTuning;
 
 use super::CONTROL_INTERVAL;
@@ -127,6 +127,10 @@ impl Driven {
 
     fn pid_input(&self) -> Option<PidInput> {
         self.cooling.pid_input()
+    }
+
+    fn conductance(&self) -> Option<ThermalConductance> {
+        self.cooling.conductance()
     }
 }
 
@@ -922,4 +926,27 @@ fn a_rail_cut_holds_the_duty_of_the_balance_and_the_rail_gives_it_back() {
 
     cooling.on_rail(Rail::On);
     assert_eq!(cooling.state(), FanMachine::NoMeasurement(NoMeasurement));
+}
+
+#[test]
+fn balance_shows_its_conductance_only_while_it_drives_the_fan() {
+    let config = balance();
+    let at_target = config.cooling.target.temp;
+    let mut cooling = Driven::new(&config, PidTuning::FACTORY);
+    assert_eq!(cooling.conductance(), None);
+
+    // No power, so the airflow at balance carries no known heat.
+    cooling.on_reading(followed(&cooling, Some(at_target)));
+    assert_eq!(cooling.conductance(), None);
+
+    // A board that warms at a power teaches the balance its rise.
+    cooling.power = Some(Power::from_watts_f64(100.0));
+    for warmer in 0..60 {
+        let temp = Temperature::from_millicelsius(at_target.millicelsius() - 30_000 + 500 * warmer);
+        cooling.on_reading(followed(&cooling, Some(temp)));
+    }
+    assert!(cooling.conductance().is_some());
+
+    cooling.reconfigure(&fixed(30));
+    assert_eq!(cooling.conductance(), None);
 }
