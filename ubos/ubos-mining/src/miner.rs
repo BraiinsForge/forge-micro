@@ -116,10 +116,11 @@
 //! | How the fan learns that the rail is off | `Handle::is_rail_cut` | `ubos/ubos-psu/src/supply.rs` |
 //!
 //! A board whose chips measure the temperature has no reading while its
-//! rail is off, so its stop does not end by itself. The operator ends it
-//! with `POST /api/system/thermal/clear`. The API calls
+//! rail is off, so its stop does not end by itself. Every start that the
+//! manager sends to the miner ends it, whatever made the manager send
+//! one. The operator asks for one with
+//! `POST /api/system/thermal/clear`: the API calls
 //! `Handle::acknowledge()` and then sends `Start` to the manager. The
-//! manager sends a start to the miner, and the start ends the stop. The
 //! acknowledge does not move the missing flag.
 //!
 //! The manager holds no stop reason for this stop. The API reports it as
