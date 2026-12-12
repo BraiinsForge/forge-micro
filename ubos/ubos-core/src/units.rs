@@ -363,6 +363,36 @@ impl core::ops::Mul<f64> for Power {
     }
 }
 
+/// A thermal conductance in milliwatts for each degree Celsius: the heat
+/// that a path carries for each degree across it. The cooling loop
+/// reports the conductance from the heatsink to the air in it.
+#[repr(transparent)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ThermalConductance(u32);
+
+impl ThermalConductance {
+    #[must_use]
+    pub const fn from_mw_per_celsius(mw_per_celsius: u32) -> Self {
+        Self(mw_per_celsius)
+    }
+
+    #[must_use]
+    pub const fn mw_per_celsius(self) -> u32 {
+        self.0
+    }
+
+    /// Construct from fractional watts for each degree, for a model that
+    /// computes in them, rounded to the nearest thousandth. A negative or
+    /// not-a-number value gives zero, and one past the range gives the
+    /// largest value.
+    // A float to integer cast saturates, which is the behaviour stated above.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    #[must_use]
+    pub fn from_watts_per_celsius_f64(watts_per_celsius: f64) -> Self {
+        Self((watts_per_celsius * 1000.0 + 0.5) as u32)
+    }
+}
+
 /// Electrical current in milliamps. PSU and shunt sensors report it, and
 /// a driver programs its limits with it.
 #[repr(transparent)]
@@ -482,6 +512,7 @@ show_in_thousandths!(Voltage, |voltage| voltage.mv());
 show_in_thousandths!(Power, |power| power.mw());
 show_in_thousandths!(Current, |current| current.ma());
 show_in_thousandths!(Efficiency, |efficiency| efficiency.mj_per_th());
+show_in_thousandths!(ThermalConductance, |value| value.mw_per_celsius());
 
 /// Temperature in millicelsius, and the one type that firmware holds and
 /// compares a temperature in. A raw number appears only where a value
