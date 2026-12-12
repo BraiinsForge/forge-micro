@@ -1,52 +1,38 @@
 # host-runner
 
-The firmwares in this workspace use the embassy net stack. To run them in
-Linux userspace you need a way to put raw packets onto the network. The
-transport is selected by target architecture:
+`host-runner` runs the tasks of the firmware as a Linux process, over a
+TAP device on a development host or over a raw socket on the miniminer.
 
-* `x86_64` (dev host) — TAP device, set up via `setup-network`. No
-  root at runtime, default IP `192.168.69.2`.
-* `arm` (miniminer) — bridged networking via `AF_PACKET`. Requires
-  `CAP_NET_RAW` (run via the `host-runner-run` cargo runner, which `ssh`s as
-  root). Gets its IP from the LAN DHCP server.
+## Build and run on a development host
 
-
-## Dev shells
-
-* `nix develop .#host` — native toolchain. Plain `cargo run -p host-runner`
-  builds and runs the TAP variant on x86_64.
-* `nix develop .#bmm` — cross-toolchain for the miniminer (BMM). Sets
-  `CARGO_BUILD_TARGET=arm-unknown-linux-musleabi`, the matching linker,
-  and `CARGO_TARGET_..._RUNNER` pointing at `host-runner-run`. Plain
-  `cargo run -p host-runner` cross-builds, ships, and runs on the target.
-
-
-## Host (TAP)
-
-`setup-network` runs once per boot. It creates `tap0`, assigns the
-host-side IP, and installs the NAT + forward rules needed for outbound
-traffic from the embedded stack to reach the internet. Re-execs itself
-with `sudo` as needed.
+`setup-network` creates the TAP device `tap0` and the NAT rules. Run it
+one time after each boot. It asks for `sudo` when it needs it.
 
 ```sh
-setup-network up     # create tap0 for your $USER, enable forward + NAT
-setup-network down   # remove rules, delete tap0
+setup-network up     # create tap0 and enable forward and NAT
+setup-network down   # remove the rules and delete tap0
 ```
 
-Env overrides: `TAP_NAME`, `HOST_PREFIX`, `HOST_SUBNET`.
+`TAP_NAME`, `HOST_PREFIX` and `HOST_SUBNET` change its defaults.
 
 ```sh
 nix develop .#host -c cargo run -p host-runner
 ```
 
-Default log filter is `info`. Bump with e.g. `RUST_LOG=debug,smoltcp=info`.
+The default IP address of the runner is `192.168.69.2`. Use it to make
+sure that the runner answers:
 
-### Pool configuration
+```sh
+ping 192.168.69.2
+curl http://192.168.69.2/
+curl http://192.168.69.2:8081/metrics
+```
 
-Same `POOL_*` env-var contract as the firmware; see `../../docs/SETUP.md`
-for the full table.
+The default log filter is `info`. Set `RUST_LOG` to change it, for
+example `RUST_LOG=debug,smoltcp=info`.
 
-Stratum V1 against Braiins pool:
+The build takes the first pool from the `POOL_*` variables. The table of
+the variables is in `../../docs/SETUP.md`.
 
 ```sh
 POOL_HOST=172.65.65.63 \
@@ -56,38 +42,29 @@ POOL_PASSWORD=x \
 nix develop .#host -c cargo run -p host-runner
 ```
 
-### Verify
+## Build and run on the miniminer
 
-```sh
-ping 192.168.69.2
-curl http://192.168.69.2/
-curl http://192.168.69.2:8081/metrics
-```
+The `bmm` shell builds for the miniminer, and its cargo runner
+`host-runner-run` copies the binary to the target and runs it there as
+root.
 
-
-## BMM (miniminer, AF_PACKET)
-
-Set the target host (and optionally user/password) via env or via
-`host-runner-run` flags. The rest of the runner's knobs are flag-only;
-see `host-runner-run --help`.
-
-| Env var        | Flag         | Default |
-|----------------|--------------|---------|
-| `BMM_HOST`     | `--hostname` | required |
-| `BMM_USER`     | `--user`     | `root` |
-| `BMM_PASSWORD` | `--password` | (key auth) |
+| Variable       | Flag         | Default    |
+|----------------|--------------|------------|
+| `BMM_HOST`     | `--hostname` | required   |
+| `BMM_USER`     | `--user`     | `root`     |
+| `BMM_PASSWORD` | `--password` | key auth   |
 
 ```sh
 BMM_HOST=10.x.x.x nix develop .#bmm -c cargo run -p host-runner
 BMM_HOST=10.x.x.x nix develop .#bmm -c env RUST_LOG=debug cargo run -p host-runner
 ```
 
-`RUST_LOG`, `RUST_BACKTRACE`, and any `INJECT_*` env vars are propagated
-to the remote process; see `host-runner-run`.
+The runner sends `RUST_LOG`, `RUST_BACKTRACE` and each `INJECT_*`
+variable to the process on the target. `host-runner-run --help` shows
+the other flags. `AFPACKET_IF` names the interface, and its default is
+`eth0`.
 
-`AFPACKET_IF` (default `eth0`) selects the interface; `AFPACKET_MAC` sets
-a fixed MAC. Without `AFPACKET_MAC`, a stable synthetic MAC is derived
-from the host NIC's real MAC so DHCP leases persist across runs.
+## Documentation
 
-Any local `host-runner/.cargo/config` from older workflows is now
-obsolete and can be deleted; the `bmm` shell sets the linker via env var.
+The crate doc in `src/main.rs` states the transport of each
+architecture, the MAC rule and the source of the pool config.

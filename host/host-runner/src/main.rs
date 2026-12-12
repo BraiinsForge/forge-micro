@@ -20,20 +20,31 @@
 //! Host-side runner for the firmware tasks.
 //!
 //! Brings up an embassy-net Stack over a host network device so the same
-//! tasks that run on the RP2350 can be exercised on a host. By default the
-//! Linux TAP driver from `embassy-net-tuntap` is used; setting
-//! `HOST_NET_AFPACKET=<ifname>` switches to the `embassy-net-afpacket`
-//! raw-socket driver bound to that real NIC. Either way, the static IPv4
-//! config, the `net_task` runner, plus the stratum client, CPU solver,
-//! hashrate publisher, NTP, metrics, and HTTP server are identical
-//! across the firmware and host paths.
+//! tasks that run on the RP2350 can be exercised on a host. The `net_task`
+//! runner, the stratum client, the CPU solver, NTP, the metrics and the
+//! HTTP server are the same on the firmware and on the host.
 //!
-//! Pool config matches the firmware: the stratum task reads
-//! `ubos_config::Config::pool[0]` on each reconnect, so an operator
-//! POSTs credentials to `/api/config` and they persist in the host's
-//! file-backed storage. `Config::for_board` seeds an SV1 entry at
-//! the public Braiins endpoint with an empty user so the connection
-//! is rejected until the operator configures their worker.
+//! # Transport
+//!
+//! The target architecture selects the device, in `hosted_network`:
+//!
+//! - Every target but `arm` uses the Linux TAP driver of
+//!   `embassy-net-tuntap` with a static IPv4 config. It needs no root at
+//!   run time.
+//! - `arm` uses the raw-socket driver of `embassy-net-afpacket`, bound
+//!   to the interface that `AFPACKET_IF` names, and takes its config
+//!   from the DHCP server of the LAN. It needs `CAP_NET_RAW`.
+//!
+//! On `arm`, `AFPACKET_MAC` sets the MAC of the device. Without it the
+//! runner derives a MAC from the MAC of the host interface, so the same
+//! host has the same MAC at each run and keeps its DHCP lease.
+//!
+//! # Pool config
+//!
+//! The pool config is the config of the firmware. The build seeds the
+//! first config from the `POOL_*` variables, as `docs/SETUP.md` states.
+//! An operator changes it with a POST to `/api/config`, and the runner
+//! stores it in files under `UBOS_CONFIG_DIR`.
 //!
 //! # Host parity
 //!
@@ -46,8 +57,7 @@
 //! is wired in.
 //!
 //! Host-side prerequisites (run once per boot): `setup-network up`
-//! creates the TAP device and installs the NAT + forward rules. See
-//! `README.md` for the manual equivalents and for `AF_PACKET` caveats.
+//! creates the TAP device and installs the NAT + forward rules.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
