@@ -48,11 +48,11 @@
 //!
 //! # Changing the schema
 //!
-//! A version that master holds does not change, because a build of it
-//! may have stored its record already. Its hash assertion stops the
-//! compile of an edit to its schema, and its record fixture fails the
-//! tests of an edit to its hash. The first change after version K
-//! reached master:
+//! A version that a release holds does not change, because a firmware
+//! in the field may have stored its record already. Its hash assertion
+//! stops the compile of an edit to its schema, and its record fixture
+//! fails the tests of an edit to its hash. The first change after
+//! version K reached a release:
 //!
 //! 1. Add `vK+1`, with a file for each domain that changes. Define the
 //!    changed types there, with `From` conversions from and to their
@@ -76,8 +76,8 @@
 //!    again and gets the original, with the fields that version K lacks
 //!    at their defaults.
 //!
-//! A later change on the same branch, before `vK+1` reaches master,
-//! changes `vK+1`, its step, its hash and its fixture.
+//! A later change, before `vK+1` reaches a release, changes `vK+1`, its
+//! step, its hash and its fixture.
 //!
 //! # Pruning
 //!

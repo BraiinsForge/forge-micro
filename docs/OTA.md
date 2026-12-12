@@ -297,7 +297,8 @@ version metadata.
 The firmware stores the config as one record. The record starts with the
 schema hash of the firmware that wrote it. An update can change the schema.
 
-Each change to the schema adds a version. The list of versions and the steps
+Each change to the schema after a release adds a version. Before a release,
+a change edits the newest version. The list of versions and the steps
 between their schemas are in `ubos/ubos-config/src/versions/mod.rs`. The
 newest version in the list must have the schema of the firmware. If it does
 not, the build stops with an error.
