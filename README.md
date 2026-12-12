@@ -30,7 +30,7 @@ Docs live in `docs/`:
 - `docs/SETUP.md` -- probes, wiring, pinouts, building and flashing
 - `docs/BOARDS.md` -- per-board pin assignments, size budget, OTA specifics
 - `docs/MINING.md` -- the overheat stop, across the thermal, cooling, API and manager crates
-- `docs/METRICS.md` -- Prometheus exposition, CPU-busy ratio model
+- `docs/METRICS.md` -- the rules of a metric push, the catalogue of the series, CPU-busy ratio model
 - `docs/EVENTS.md` -- the scheme of the event names and the names that stay
 - `docs/DEVFEE.md` -- the fee slot: the build switch, the values, the API and the metrics
 - `docs/TESTING.md` -- layered test architecture and coverage strategy
