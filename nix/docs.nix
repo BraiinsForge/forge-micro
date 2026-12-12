@@ -251,7 +251,16 @@ rec {
     ++ [
       (host "ubos-core" // { features = [ "schema" ]; })
       (host "ubos-api" // { features = [ "schema" ]; })
-      (host "ubos-prometheus" // { features = [ "gzip" ]; })
+      # The features of `clippy-ubos-prometheus-gzip`, as each row has
+      # those of a clippy check, so its doc unit reads the units of
+      # that check.
+      (
+        host "ubos-prometheus"
+        // {
+          noDefaultFeatures = true;
+          features = [ "gzip" ];
+        }
+      )
       (
         host "ubos-config"
         // {
