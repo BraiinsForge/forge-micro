@@ -70,9 +70,12 @@
 //! like a mid-upload reset. [`record_panic_breadcrumb`] writes
 //! `WRITE_PHASE_PANIC` into SCRATCH2 unconditionally from the panic handler so
 //! any panic — even one outside an OTA upload — is recorded and survives the
-//! subsequent watchdog reset. If the board resets mid-upload, main.rs reads
-//! the magic, offset, and phase at boot and publishes them as reset
+//! subsequent watchdog reset. If the board resets mid-upload, the boot reads
+//! the magic, offset, and phase and publishes them as reset
 //! diagnostics so the cause is visible over HTTP without a debug probe.
+//! The boot then clears SCRATCH0 and SCRATCH2, so the diagnostics last
+//! one boot. SCRATCH1 stays, and it has a meaning only while SCRATCH0
+//! holds the magic.
 
 use defmt::{info, warn};
 use embassy_boot::FirmwareUpdaterError;

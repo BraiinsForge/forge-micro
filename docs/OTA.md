@@ -127,9 +127,9 @@ re-triggering `begin()`.
    uses `SIO_IRQ_FIFO` which is blocked during those windows, causing the
    handshake to stall for over 15 s. With core 1 pre-parked, `pause_core1()`
    finds every actor already idle and returns immediately.
-   `begin()` also writes the OTA breadcrumb to watchdog SCRATCH0 (magic
-   `0x4F54_5541`), SCRATCH1 (current write offset), and SCRATCH2 (write phase),
-   so a crash during the upload is diagnosable at the next boot.
+   `begin()` also writes the OTA breadcrumb, so the next boot can report
+   a crash during the upload. "OTA breadcrumb" in the module doc of
+   `ubos/ubos-rp/src/ota.rs` states its layout.
 
 3. Each subsequent chunk is written by `write_chunk`, which calls
    `updater.write_firmware(offset, data)`. The updater erases each 4 KiB DFU
@@ -334,20 +334,10 @@ module doc of `ubos/ubos-api/src/ota.rs` states how the handler reads
 them. The item docs of `RpBackend` in `ubos/ubos-rp/src/ota.rs` state
 what an RP board reports for the slot and for the previous image.
 
-The watchdog scratch registers (SCRATCH0–SCRATCH2) survive a warm reset but are
-cleared by a power-on reset. `begin()` writes the magic and initial phase;
-`write_chunk()` updates SCRATCH1 (offset) and SCRATCH2 (phase) around each
-flash call; `finish()` clears SCRATCH0 and SCRATCH2. The panic handler
-(`ubos_rp::ota::record_panic_breadcrumb`) writes `WRITE_PHASE_PANIC` (3) into
-SCRATCH2 from any panic, not only during an OTA session. At boot, `main.rs`
-reads and publishes all four values, then clears SCRATCH0 and SCRATCH2, so the
-diagnostics survive exactly one boot cycle. SCRATCH1 (offset) is left untouched;
-it is only meaningful while SCRATCH0 holds the magic, so a stale offset is
-ignored once SCRATCH0 is cleared.
-
-SCRATCH3 holds the mark of a hardware fault and is no part of the OTA
-breadcrumb. The `HardFault` handler writes it, and the boot reads it for
-the `previous_boot_faulted` event and then clears it.
+The fields of the reset come from the OTA breadcrumb. "OTA breadcrumb"
+in the module doc of `ubos/ubos-rp/src/ota.rs` states which register
+holds what and how long it lasts. `ubos/ubos-rp/src/reset.rs` states
+the mark of a hardware fault, which is no part of the breadcrumb.
 
 ## Build and dev loop
 
