@@ -28,6 +28,18 @@
 //! fingerprint changes, so a setting changed under the other firmware
 //! reaches the config once and one the operator has changed here since
 //! stays as they left it.
+//!
+//! A factory reset stores the defaults and keeps that record, so a
+//! setting of the seed then returns when its source changes. Every
+//! field the board filled counts as new when this build cannot decode
+//! the stored config, or when the record is damaged. A record that the
+//! store cannot read takes no field, so a flash fault never writes the
+//! seed over the config.
+//!
+//! Each field written from the seed is logged as
+//! `config: <setting> set from the seed`. The validation of the config
+//! follows that line, so a seed that fails it logs the line, then
+//! `seed not used`, and the config keeps its values.
 
 use serde::{Deserialize, Serialize};
 use ubos_logging::info;
