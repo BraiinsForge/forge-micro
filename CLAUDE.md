@@ -53,7 +53,7 @@ refuses, what it covers and how to read the table is `docs/GATE.md`. The
 same commands also run one at a time:
 
 ```sh
-# Cargo plans the host and ARM checks during evaluation, through
+# Cargo plans the checks and the docs during evaluation, through
 # nix/units.nix, and nix allows that only when told so. The gate and
 # CI say it themselves; a flake cannot.
 plan='--option allow-unsafe-native-code-during-evaluation true'

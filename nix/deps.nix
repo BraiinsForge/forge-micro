@@ -17,18 +17,14 @@
 # to this program, or any part thereof, under any terms, and such a grant
 # shall be considered distinct from the grant above.
 
-# Shared dependency artifacts for the two checks cargo builds as a whole
-# on crane: the esp32s3 checks for their `-Z build-std` Xtensa target,
-# and the bmm cross check of host-runner for its musl target. Without
-# reused artifacts each recompiles the full dependency graph.
+# Shared dependency artifacts for the check cargo builds as a whole on
+# crane: the bmm cross check of host-runner for its musl target. Without
+# reused artifacts it recompiles the full dependency graph.
 {
   src,
   patchedCratesOverlay,
   helpers,
   bmmCraneLib,
-  espCraneLib,
-  espCargoVendorDir,
-  xtensaEspToolchain,
   bmmCc,
 }:
 let
@@ -65,24 +61,4 @@ rec {
     // helpers.webuiDistEnv
   );
 
-  # The esp deps bag stays check-only. crane's buildDepsOnly stubs the
-  # esp32s3 bin with a dummy `main`, and a real `cargo build` fails to
-  # link that stub under `-Z build-std=core`: the esp crt0 references
-  # `main` while the crate is `#![no_main]`. A `cargo check` never
-  # links, so it builds. The esp release builds therefore keep
-  # `cargoArtifacts = null` and rebuild their dependency closure; the
-  # other targets' bags do codegen and the builds reuse them.
-  espArtifacts = checkBag espCraneLib (
-    {
-      cargoVendorDir = espCargoVendorDir;
-      cargoExtraArgs = builtins.concatStringsSep " " [
-        "-p esp32s3@0.1.0"
-        "-p esp32s3-tsens"
-        "--target xtensa-esp32s3-none-elf"
-        "-Z build-std=core"
-      ];
-      nativeBuildInputs = [ xtensaEspToolchain ];
-    }
-    // helpers.espCrossEnv
-  );
 }

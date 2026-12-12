@@ -43,11 +43,9 @@
   webuiEnv,
   webuiHostEnv,
   bmmCraneLib,
-  espCraneLib,
   bmmCc,
-  espToolchain,
-  xtensaEspToolchain,
-  espCargoVendorDir,
+  # The Xtensa target of nix/esp.nix.
+  espTarget,
   esp32s3Bootloader,
   guards,
   helpers,
@@ -74,8 +72,6 @@ let
   inherit (helpers)
     webuiDist
     webuiDistEnv
-    espCrossEnv
-    espRustflags
     ;
   root = ../.;
 
@@ -449,113 +445,80 @@ let
       "build-${name}" = plan;
     };
 
-  espCommon = espCrossEnv // {
-    src = srcFor [ "esp32s3" ];
-    cargoVendorDir = espCargoVendorDir;
-    doInstallCargoArtifacts = false;
-    nativeBuildInputs = [
-      xtensaEspToolchain
-    ];
-  };
-
   rp2350BootloaderChecks = mkBootloaderChecks "rp2350-bootloader" "thumbv8m.main-none-eabihf";
   rp2040BootloaderChecks = mkBootloaderChecks "rp2040-bootloader" "thumbv6m-none-eabi";
 
-  # No codegen bag to reuse; see the esp bag reason in nix/deps.nix. The
-  # size guard must live here and not only in packages.esp32s3-image:
-  # `nix flake check` builds checks.* but merely evaluates packages.*, so a
-  # guard there would gate nothing.
-  espBuildIn =
-    env:
-    espCraneLib.cargoBuild (
-      espCommon
-      // {
-        cargoArtifacts = null;
-        cargoBuildCommand = "cargo build --release";
-        cargoExtraArgs = "-p esp32s3@0.1.0 --target xtensa-esp32s3-none-elf -Z build-std=core";
-        nativeBuildInputs = espCommon.nativeBuildInputs ++ [ pkgs.espflash ];
-        postBuild = ''
-          elf=target/xtensa-esp32s3-none-elf/release/esp32s3
-          bin=$(mktemp --suffix=.bin)
-          # espflash reads/writes a user cache dir; keep it in the sandbox.
-          export HOME="$TMPDIR"
-          espflash save-image --chip esp32s3 --flash-size 8mb "$elf" "$bin"
-        ''
-        + guards.imageGuard {
-          name = "esp32s3";
-          bin = ''"$bin"'';
-          maxBytes = esp32s3SlotBytes;
-          budgetLabel = "OTA app slot";
-          cleanup = ''rm -f "$bin"; '';
-        }
-        + ''
-          rm -f "$bin"
-        '';
+  # The plan of the esp32s3 board in one fee state.
+  espPlan =
+    fee:
+    units.boardPlan {
+      name = "esp32s3";
+      target = espTarget;
+      inherit fee;
+    };
+
+  # The image that espflash makes of the ELF of a plan, held to the OTA
+  # app slot. The guard is a check and not only a part of
+  # packages.esp32s3-image, because `nix flake check` builds checks.* and
+  # only evaluates packages.*.
+  espImageGuard =
+    plan:
+    pkgs.runCommand "build-esp32s3" { nativeBuildInputs = [ pkgs.espflash ]; } (
+      ''
+        bin=$(mktemp --suffix=.bin)
+        # espflash reads/writes a user cache dir; keep it in the sandbox.
+        export HOME="$TMPDIR"
+        espflash save-image --chip esp32s3 --flash-size 8mb ${plan}/bin/esp32s3 "$bin"
+      ''
+      + guards.imageGuard {
+        name = "esp32s3";
+        bin = ''"$bin"'';
+        maxBytes = esp32s3SlotBytes;
+        budgetLabel = "OTA app slot";
+        cleanup = ''rm -f "$bin"; '';
       }
-      // espRustflags
-      // (webuiEnv "esp32s3")
-      // env
+      + ''
+        rm -f "$bin"
+        touch "$out"
+      ''
     );
+
+  # The clippy and build checks of the board in one fee state, as
+  # `mkBoardChecks` makes them for an ARM board.
+  mkEspChecks =
+    suffix: fee:
+    let
+      plan = espPlan fee;
+    in
+    {
+      "clippy-esp32s3${suffix}" = plan;
+      "build-esp32s3${suffix}" = espImageGuard plan;
+    };
 
   # Grouped so they drop as a unit when the board is not a member, which
   # is what keeps a tree without it from pulling in an Xtensa toolchain
   # at all. Everything needing that toolchain is gated here for that
-  # reason, the esp backend of ubos-ota and esp32s3-tsens included.
-  espChecks = {
-    # Our firmware crate name collides with the esp32s3 PAC crate pulled
-    # in transitively; disambiguate by pinning to @0.1.0.
-    clippy-esp32s3 = espCraneLib.cargoClippy (
-      espCommon
-      // {
-        cargoArtifacts = deps.espArtifacts;
-        cargoExtraArgs = "-p esp32s3@0.1.0 --target xtensa-esp32s3-none-elf -Z build-std=core";
-        cargoClippyExtraArgs = "-- -D warnings";
-      }
-      // (webuiEnv "esp32s3")
-      // feeEnv "esp32s3"
-    );
+  # reason, esp32s3-tsens and ubos-esp32 included. The `-on` pair is
+  # the other fee state on Xtensa; see `feeOnChecks`.
+  espChecks =
+    mkEspChecks "" (feeEnv "esp32s3")
+    // mkEspChecks "-on" fee.on
+    // {
+      # Gated so a broken sdkconfig fails CI. It pulls the esp-idf closure
+      # on first build, cached until the nixpkgs-esp-dev input or the stub
+      # project changes.
+      build-esp32s3-bootloader = esp32s3Bootloader;
 
-    # The other fee state on Xtensa; see `feeOnChecks`.
-    clippy-esp32s3-on = espCraneLib.cargoClippy (
-      espCommon
-      // {
-        cargoArtifacts = deps.espArtifacts;
-        cargoExtraArgs = "-p esp32s3@0.1.0 --target xtensa-esp32s3-none-elf -Z build-std=core";
-        cargoClippyExtraArgs = "-- -D warnings";
-      }
-      // (webuiEnv "esp32s3")
-      // fee.on
-    );
+      clippy-esp32s3-tsens = mkLibraryCheck "clippy-esp32s3-tsens" {
+        name = "esp32s3-tsens";
+        target = espTarget;
+      };
 
-    build-esp32s3 = espBuildIn (feeEnv "esp32s3");
-
-    build-esp32s3-on = espBuildIn fee.on;
-
-    # Gated so a broken sdkconfig fails CI. It pulls the esp-idf closure
-    # on first build, cached until the nixpkgs-esp-dev input or the stub
-    # project changes.
-    build-esp32s3-bootloader = esp32s3Bootloader;
-
-    clippy-esp32s3-tsens = espCraneLib.cargoClippy {
-      src = srcFor [ "esp32s3-tsens" ];
-      cargoArtifacts = deps.espArtifacts;
-      cargoVendorDir = espCargoVendorDir;
-      cargoExtraArgs = "-p esp32s3-tsens --target xtensa-esp32s3-none-elf -Z build-std=core";
-      cargoClippyExtraArgs = "-- -D warnings";
-      doInstallCargoArtifacts = false;
-      RUST_SRC_PATH = "${espToolchain}/lib/rustlib/src/rust/library";
+      clippy-ubos-esp32 = mkLibraryCheck "clippy-ubos-esp32" {
+        name = "ubos-esp32";
+        target = espTarget;
+      };
     };
-
-    clippy-ubos-esp32 = espCraneLib.cargoClippy {
-      src = srcFor [ "ubos-esp32" ];
-      cargoArtifacts = deps.espArtifacts;
-      cargoVendorDir = espCargoVendorDir;
-      cargoExtraArgs = "-p ubos-esp32 --target xtensa-esp32s3-none-elf -Z build-std=core";
-      cargoClippyExtraArgs = "-- -D warnings";
-      doInstallCargoArtifacts = false;
-      RUST_SRC_PATH = "${espToolchain}/lib/rustlib/src/rust/library";
-    };
-  };
 
 in
 hostClippyChecks

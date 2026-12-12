@@ -229,9 +229,6 @@
               src
               helpers
               bmmCraneLib
-              espCraneLib
-              espCargoVendorDir
-              xtensaEspToolchain
               bmmCc
               ;
           };
@@ -296,6 +293,7 @@
           checks =
             import ./nix/checks.nix {
               inherit (sources) patchedCratesOverlay;
+              inherit (esp) espTarget;
               inherit
                 units
                 webuiEnv
@@ -306,11 +304,7 @@
                 deps
                 craneLib
                 bmmCraneLib
-                espCraneLib
                 bmmCc
-                espToolchain
-                xtensaEspToolchain
-                espCargoVendorDir
                 esp32s3Bootloader
                 guards
                 boardParity
