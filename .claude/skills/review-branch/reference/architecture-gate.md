@@ -47,12 +47,13 @@ Then per touched subsystem:
 | Diff touches | Read |
 |---|---|
 | `ubos/ubos-asic`, the mining serial actor or tuner in `ubos/ubos-mining` | the rustdoc of `ubos_asic`, `ubos_asic::chain` and `ubos_asic::bm13xx`; that of `ubos_asic::bm13xx::registers` when register layouts change |
-| `ubos/stratum-*`, `ubos/mining-protocol`, work dispatch | `docs/STRATUM_ARCHITECTURE.md`, the rustdoc of `ubos_mining` |
+| `ubos/stratum-*`, `ubos/mining-protocol`, work dispatch | `docs/STRATUM_ARCHITECTURE.md`, the rustdoc of `stratum_client`, `mining_protocol` and `ubos_mining` |
 | a `firmware/*` crate's wiring, pins, or size budget | `docs/BOARDS.md`; `docs/OVERVIEW.md` for hashnode |
-| OTA paths | `docs/OTA.md` |
+| OTA paths | `docs/OTA.md`, the rustdoc of `ubos_ota`, `ubos_rp::ota`, `rp_bootloader` and `ubos_api::ota` |
 | `ubos/ubos-api`, HTTP surfaces | the rustdoc of `ubos_api` and `ubos_http`, `docs/REST_API.md` |
 | `ubos/ubos-net`, address handling | `docs/NET_ADDRESS_OWNERSHIP.md` |
-| metrics, machine model, EEPROM, multipool | the same-named doc under `docs/` |
+| metrics | `docs/METRICS.md`, the rustdoc of `ubos_metrics` and of the crate that pushes the series |
+| machine model, EEPROM, multipool | the same-named doc under `docs/` |
 | events | `ubos-events`' crate docs |
 
 The general rule behind the table: `docs/` is indexed by subsystem, so a

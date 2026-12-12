@@ -6,8 +6,10 @@ paths:
 # Metric exports
 
 **Each crate exports its own metrics, at the place that obtains the
-value.** The contract of the store and of each series is
-`docs/METRICS.md`; this file holds the rules a change must not break.
+value.** The contract of the store is the rustdoc of `ubos_metrics`,
+and the contract of a series is the rustdoc of the crate that pushes it,
+which the catalogue in `docs/METRICS.md` names; this file holds the
+rules a change must not break.
 
 - **A task that only exports is banned.** No task, and no macro that
   declares one, reads a value that other code owns and pushes it. A
