@@ -206,8 +206,9 @@ opt-level     = "s"
 # nix/patched-crates.nix) — so cargo must run inside the dev shells.
 # Single-crate patch keeps every transitive embassy dep on crates.io.
 # Patching embassy-time to a git rev silently swaps crate content while
-# keeping the 0.5.1 version string, which diverges from what embassy-rp
-# 0.10.0 from crates.io was built against and hangs RP2040 at startup.
+# keeping the version string of the release, which diverges from what
+# embassy-rp 0.10.0 from crates.io was built against and hangs RP2040
+# at startup.
 # See embassy-rs/embassy#1389 and #4500 for the class of failure.
 [patch.crates-io]
 embassy-net-wiznet = { path = "patches/embassy-net-wiznet" }
