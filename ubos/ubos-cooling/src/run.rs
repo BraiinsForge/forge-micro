@@ -36,6 +36,10 @@ use crate::control::{CONTROL_INTERVAL, Cooling, PidInput};
 use crate::machine::Rail;
 use crate::{FanOutput, FanState, PidTuning, Runner, TachReader};
 
+#[cfg(test)]
+#[path = "tests/run.rs"]
+mod tests;
+
 /// The longest the loop awaits one fan write or one tach read. Both calls
 /// must end inside one `CONTROL_INTERVAL`, so a call that does not return
 /// cannot stop the next pass of the loop.
