@@ -40,7 +40,9 @@ next edit must keep. Everything else is deleted.
   apply, and the two sentences are counted outside them.
 - **An example compiles.** An example that cannot run on the host is
   `no_run`. `ignore` is never used, because nothing compiles an
-  `ignore` block.
+  `ignore` block. A macro example that is part of a board boot path
+  is `text`, because it needs items of the board crate and no host
+  build compiles it.
 
 Form: proper sentences, no parenthetical asides, no size claims. Doc
 comments describe behavior, never lineage.
