@@ -123,6 +123,26 @@ fn current_is_built_from_amps_and_milliamps() {
 }
 
 #[test]
+fn a_fractional_conductance_rounds_to_the_nearest_thousandth() {
+    assert_eq!(
+        ThermalConductance::from_watts_per_celsius_f64(72.4996),
+        ThermalConductance::from_mw_per_celsius(72_500)
+    );
+    assert_eq!(
+        ThermalConductance::from_watts_per_celsius_f64(-1.0),
+        ThermalConductance::from_mw_per_celsius(0)
+    );
+    assert_eq!(
+        ThermalConductance::from_watts_per_celsius_f64(f64::NAN),
+        ThermalConductance::from_mw_per_celsius(0)
+    );
+    assert_eq!(
+        ThermalConductance::from_watts_per_celsius_f64(1.0e12),
+        ThermalConductance::from_mw_per_celsius(u32::MAX)
+    );
+}
+
+#[test]
 fn power_converts_to_watts() {
     assert!((Power::from_mw(2500).as_watts() - 2.5).abs() < 1e-9);
 }
@@ -227,6 +247,10 @@ fn a_scaled_unit_displays_with_three_decimals() {
     assert_eq!(Power::from_mw(u32::MAX).to_string(), "4294967.295");
     assert_eq!(Current::from_ma(25_500).to_string(), "25.500");
     assert_eq!(Current::from_ma(7).to_string(), "0.007");
+    assert_eq!(
+        ThermalConductance::from_mw_per_celsius(72_500).to_string(),
+        "72.500"
+    );
     let efficiency =
         Efficiency::from_mj_per_th(core::num::NonZeroU32::new(40_001).expect("nonzero"));
     assert_eq!(efficiency.to_string(), "40.001");
