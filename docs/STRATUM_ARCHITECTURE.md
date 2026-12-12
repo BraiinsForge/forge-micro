@@ -157,99 +157,18 @@ rustdoc of each crate states the facts of that crate.
 
 ## Why two rings: two coordinate systems
 
-`StratumState` is a translation table between two coordinate systems.
-The pool addresses work as *(job_id, extranonce_2, ntime,
-version_bits)*; the chip addresses it as *(work_id, nonce)*. The two
-worlds also have different cardinalities and lifetimes — one
-long-lived job fans out into many short-lived work assignments, one
-per second, differing only in `ntime` (extranonce_2 is fixed at zeros
-and the merkle root is folded once at job arrival, so the ntime roll
-is the only thing making each second's assignment fresh work). That
-cadence is the board's choice, `NtimeRoll`: a board whose chip searches
-the nonce alone passes `Host` and gets the roll above; a board whose
-chip searches ntime on its own passes `Chip`, and then each job is
-published once on arrival, `ntime_offset` stays zero, and the ntime a
-solution carries is the one the chip used.
+`StratumState` translates between the coordinates of the pool and the
+coordinates of the chip. The rustdoc of `stratum-client` states each
+part:
 
-Downstream, pool → chip:
-
-```
-ASIC                              HOST                                 STRATUM
-════                              ════                                 ═══════
-                       job_ring (few, long-lived)
-                      ┌──────────────────────────┐  visit_new_job()
-                      │ JobSlot: pool's job in   │◄———— MiningJob ——— notify /
-                      │ canonical binary form    │   (borrowed; the   NewMiningJob
-                      └────────────┬─────────────┘    slot owns a copy)
-                                   │ tick: ntime_offset += 1
-                                   ▼
-              WorkAssignment   state.publish_work()
- chip ◄══════ {work_id, header ┌──────────────────────────┐
- (Watch,       fields, ntime = │ work_ring.put(receipt:   │
-  latest-wins) base + offset}  │  work_id → job_id + en2) │
-                               └──────────────────────────┘
-                                work_ring (many, short-lived)
-```
-
-Upstream, chip → pool — the receipt written at publish time is the
-only memory of which job and which extranonce_2 produced a given
-`work_id`, and the two rings act as two staleness gates:
-
-```
-ASIC                              HOST                                 STRATUM
-════                              ════                                 ═══════
- chip ══════► Solution{work_id,  handle_solution()
- (Channel,     nonce, ntime,    ┌────────────────────────────────┐
-  bounded)     version_bits}    │ ① work_ring.lookup(work_id)    │
-                                │     miss → DROP (ring rotated  │
-                                │     past it; ≈ >8 s in flight) │
-                                │ ② job_ring.is_valid(job_id)    │
-                                │     no → DROP (clean_jobs      │
-                                │     invalidated the job)       │
-                                │ ③ translate back to pool       │  submit()
-                                │    coords: Share{job_id, en2,  │—————————————► pool
-                                │    nonce, ntime, version_bits} │
-                                └────────────────────────────────┘
-```
-
-A drop at either gate writes one debug line and counts as one stale
-solution of the pool slot. A pool cleans its jobs at each new block of
-the chain, so a miner that works correctly drops a solution now and
-then, and one drop is no warning. Many drops in a short time show a
-fault, and `CountsTold::record_stale` in `metrics.rs` is the warning
-for them:
-
-- The session counts the drops in blocks of half a
-  `COUNT_EVENT_PERIOD`.
-- At the end of each block it adds the count of the block before.
-- A sum of `STALE_SOLUTIONS_EVENT_MIN` or more records one
-  `pool_stale_solutions` event with that sum.
-- After an event the next block is judged alone, so no drop is
-  reported twice.
-
-Two blocks are judged together because a burst does not keep to the
-edges of a block. Drops that are spread over three blocks can stay
-below the minimum in each pair.
-
-The ring depths encode the intended history windows:
-
-- `JobRing<2>` rotates: current + the job that just rotated out.
-  Pools generally accept shares against the previous job unless
-  `clean_jobs` says otherwise, so two slots is the useful history.
-- `WorkRing<8>` is a FIFO bounding how long a solution may sit in the
-  chip FIFO plus the solution channel before its submit context is
-  forgotten, with no heap. What eight slots buy follows the publish
-  cadence: `NtimeRoll::Host` republishes every second, so they are
-  about eight seconds; `NtimeRoll::Chip` publishes once per pool job,
-  so they are the last eight pool jobs and not a span of time.
-
-The `AsicSession` seam mirrors the same asymmetry. Work rides a
-`Watch` (latest-wins cell, never a backlog: a slow chip skips
-straight to the newest assignment); solutions ride a bounded
-`Channel` (a real queue: each one is potential payment and must not
-be overwritten). `CriticalSectionRawMutex` makes both ends safe to
-share across cores, which is how dual-core boards run the serial
-task on core 1.
+| Fact | Module doc |
+|------|------------|
+| The two coordinate systems and the two gates against a stale solution | `ubos/stratum-client/src/state.rs` |
+| Why the job ring has two slots | `ubos/stratum-client/src/job_ring.rs` |
+| What the slots of the work ring buy | `ubos/stratum-client/src/work_ring.rs` |
+| Who rolls the ntime | `ubos/stratum-client/src/ntime.rs` |
+| When the stale solutions become an event | `ubos/stratum-client/src/metrics.rs` |
+| Why work has a latest-wins cell and a solution has a queue | `ubos/stratum-client/src/asic_session.rs` |
 
 Multipool multiplies the seam, not the loop: `AsicSession<N, CHAINS>`
 holds one work/solution pair per pool slot, every configured pool runs its

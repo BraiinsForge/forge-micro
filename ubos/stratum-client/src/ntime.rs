@@ -18,6 +18,13 @@
 // shall be considered distinct from the grant above.
 
 //! Who rolls the ntime of a header while its job is current.
+//!
+//! The cadence is the choice of the board. A board whose chip searches
+//! the nonce alone passes [`NtimeRoll::Host`], and the generator
+//! publishes one assignment for each roll period. A board whose chip
+//! searches ntime on its own passes [`NtimeRoll::Chip`]. Each job is then
+//! published once on arrival, the ntime offset of its slot stays zero,
+//! and the ntime of a solution is the one the chip used.
 
 /// Work-generator cadence in seconds when the host rolls ntime: publish
 /// and advance ntime once per second. [`NtimeRoll::Host`] hands it to

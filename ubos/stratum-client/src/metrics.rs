@@ -27,6 +27,24 @@
 //! carries. Readers take a [`PoolMetricsSnapshot`] rather than the
 //! atomics themselves, and another crate reads through
 //! [`PoolCountersHandle`].
+//!
+//! # Stale solutions
+//!
+//! One dropped solution is no warning, as the doc of
+//! `STALE_SOLUTIONS_EVENT_MIN` says. Many drops in a short time show a
+//! fault, and [`CountsTold`] records the event `pool_stale_solutions`
+//! for them:
+//!
+//! - The session counts the drops in blocks of half a period of the
+//!   count events.
+//! - At the end of each block it adds the count of the block before.
+//! - A sum at or above the minimum records one event with that sum.
+//! - After an event the next block is judged alone, so no drop is
+//!   reported twice.
+//!
+//! The doc of `CountsTold::record_stale` says why two blocks are judged
+//! together. Drops that are spread over three blocks can stay below the
+//! minimum in each pair.
 
 use embassy_time::Duration;
 use portable_atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};

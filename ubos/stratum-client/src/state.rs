@@ -28,6 +28,58 @@
 //! The share counters live in the private table in `metrics`, because a
 //! reconnect builds a fresh `StratumState` and the lifetime totals must
 //! survive it.
+//!
+//! # Two coordinate systems
+//!
+//! `StratumState` is a translation table between two coordinate systems.
+//! The pool addresses work as a job id, an extranonce 2, an ntime and
+//! the version bits. The chip addresses it as an `assignment_id` and a
+//! nonce. The two also differ in number and in lifetime: one job that
+//! lives long becomes many assignments that live short.
+//!
+//! The extranonce 2 stays at zeros and the merkle root is folded once
+//! when the job arrives, so the ntime alone makes a later assignment of
+//! one job new work. [`NtimeRoll`](crate::NtimeRoll) says who moves it.
+//!
+//! From the pool to the chip, the job ring holds the few jobs and the
+//! work ring holds a receipt for each of the many assignments:
+//!
+//! ```text
+//! ASIC                              HOST                              STRATUM
+//!                        job_ring (few, long-lived)
+//!                       +--------------------------+  visit_new_job()
+//!                       | JobSlot: the job of the  |<---- MiningJob --- pool
+//!                       | pool in binary form      |  (borrowed, and the
+//!                       +------------+-------------+   slot owns a copy)
+//!                                    | tick: ntime_offset += 1
+//!                                    v
+//!              WorkAssignment   publish_work()
+//!  chip <===== {assignment_id,  +---------------------------+
+//!  (Watch,      header fields,  | work_ring.put(receipt:    |
+//!   latest      ntime = base    |  assignment_id -> job_id  |
+//!   wins)       + offset}       |  + extranonce_2)          |
+//!                               +---------------------------+
+//!                                work_ring (many, short-lived)
+//! ```
+//!
+//! From the chip to the pool, that receipt is the only memory of which
+//! job and which extranonce 2 made an `assignment_id`, and the two rings
+//! are two gates against a stale solution:
+//!
+//! ```text
+//!  chip =====> Solution{assignment_id, nonce, ntime, version_bits}
+//!  (Channel, bounded)
+//!       1. work_ring.lookup(assignment_id)
+//!            miss -> drop: the ring rotated past the assignment
+//!       2. job_ring.is_valid(job_id)
+//!            no   -> drop: `clean_jobs` invalidated the job
+//!       3. Share{job_id, extranonce_2, nonce, ntime, version_bits}
+//!            -> MiningClient::submit -> pool
+//! ```
+//!
+//! A drop at either gate writes one debug line and counts as one stale
+//! solution of the pool slot. "Stale solutions" in [`crate::metrics`]
+//! says when the drops become an event.
 
 use heapless::Vec;
 use ubos_logging::trace;

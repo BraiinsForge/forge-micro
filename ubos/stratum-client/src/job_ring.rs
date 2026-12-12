@@ -23,6 +23,11 @@
 //! `MiningJob<'_>` during `visit_new_job`. `clean_jobs=true`
 //! invalidates the previous slot so stale shares get filtered
 //! before submit hits the wire.
+//!
+//! The ring rotates: it holds the current job and the job that just
+//! rotated out. A pool accepts shares against the job before the current
+//! one unless `clean_jobs` says otherwise, so two slots are the history
+//! that has a use.
 
 use mining_protocol::{JobId, MAX_EXTRANONCE_2, MiningJob};
 

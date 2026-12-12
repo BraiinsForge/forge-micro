@@ -33,6 +33,13 @@
 //! access their pair through a [`PoolHandle`] and never learn which
 //! slot the scheduler is currently reading.
 //!
+//! The two channels differ on purpose. Work has no backlog: a slow chip
+//! skips to the newest assignment. A solution can be a payment, so it
+//! waits in a real queue and nothing overwrites it. The
+//! `CriticalSectionRawMutex` of both makes each end safe on another
+//! core, which is how a board with two cores runs the serial task on
+//! core 1.
+//!
 //! # Series
 //!
 //! The session of a slot pushes seven series, each with the slot in the

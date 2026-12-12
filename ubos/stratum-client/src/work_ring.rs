@@ -21,12 +21,21 @@
 //!
 //! Each slot pairs an `assignment_id`, stamped into the `WorkAssignment`
 //! published to the mining actor, with the per-share context the host
-//! needs to encode a wire submit: `extranonce_2`, `ntime`,
-//! `version_bits`, and the originating `JobId`.
+//! needs to encode a wire submit: `extranonce_2` and the originating
+//! `JobId`. The `Solution` carries the `ntime` and the `version_bits`
+//! that the chip hashed with, so a slot holds neither.
 //!
 //! When a `Solution` returns from the mining actor, the host looks up the
 //! matching `assignment_id`. Eviction is FIFO — older outstanding work
 //! drops off the ring once the depth is exceeded.
+//!
+//! The depth bounds how long a solution can wait in the chip and in the
+//! solution channel before the host forgets its submit context, with no
+//! heap. What the slots buy follows the publish cadence. Under
+//! `NtimeRoll::Host` the host publishes on each roll period, so the
+//! slots are that many periods. Under `NtimeRoll::Chip` it publishes
+//! once for each pool job, so the slots are the last pool jobs and no
+//! span of time.
 
 use crate::work::OutstandingWork;
 
