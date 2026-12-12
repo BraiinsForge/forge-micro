@@ -26,7 +26,7 @@ use std::string::{String, ToString};
 
 use ubos_core::units::{
     Current, Difficulty, FanPwm, FanRpm, Frequency, Hashes, Hashrate, Power, Shares, Temperature,
-    Voltage,
+    ThermalConductance, Voltage,
 };
 
 use super::{Ratio, Value};
@@ -53,6 +53,10 @@ fn each_variant_displays_its_base_unit() {
     assert_eq!(shown(Hashes::new(5_000)), "5000");
     assert_eq!(shown(Difficulty::new(8_192)), "8192");
     assert_eq!(shown(Hashrate::from_hps(450_000_000_000)), "450000000000");
+    assert_eq!(
+        shown(ThermalConductance::from_mw_per_celsius(72_500)),
+        "72.500"
+    );
     assert_eq!(shown(Value::Flag(true)), "1");
     assert_eq!(shown(Value::Flag(false)), "0");
     assert_eq!(shown(Value::Count(1_234)), "1234");

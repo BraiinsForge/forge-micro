@@ -23,7 +23,7 @@
 
 use ubos_core::units::{
     Current, Difficulty, FanPwm, FanRpm, Frequency, Hashes, Hashrate, Power, Shares, Temperature,
-    Voltage,
+    ThermalConductance, Voltage,
 };
 
 use super::Name;
@@ -40,6 +40,7 @@ fn a_name_of_each_unit_is_accepted() {
     );
     let _ = Name::<Voltage>::new("psu_set_voltage_volts");
     let _ = Name::<Power>::new("psu_power_watts");
+    let _ = Name::<ThermalConductance>::new("cooling_conductance_wpc");
     let _ = Name::<Current>::new("psu_current_amperes");
     let _ = Name::<Frequency>::new("frequency_hertz");
     let _ = Name::<Ratio>::new("cpu_busy_ratio");
