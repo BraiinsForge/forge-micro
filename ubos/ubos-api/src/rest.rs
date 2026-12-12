@@ -24,6 +24,25 @@
 //! machine clients, session cookie for the SPA, CSRF for
 //! session-authenticated mutating requests.
 //!
+//! # CSRF for an upload in chunks
+//!
+//! The chunk endpoint asks for a CSRF token by the position of the chunk
+//! and by how the caller signed in:
+//!
+//! - A caller with a session cookie gives a token on the chunk of
+//!   offset 0 only. That request starts the session: it stops mining,
+//!   cuts the rail and begins the write.
+//! - A chunk of a later offset needs no token, because it cannot start
+//!   a session. The target mutex and the offset check bind it to the one
+//!   upload in progress, and a wrong offset answers 409. A forged chunk
+//!   can at most corrupt an upload that then fails the check of the
+//!   image, so it installs nothing.
+//! - A caller with Basic auth needs no token at all.
+//!
+//! The pages and the API answer on one port, so a chunk is a same-origin
+//! request. The browser sends no preflight and the firmware sends no
+//! CORS header, so a chunk costs one request.
+//!
 //! # `/api/config`
 //!
 //! `ConfigUpdate` (the `/api/config` GET response and POST body) uses

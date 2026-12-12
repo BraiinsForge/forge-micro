@@ -71,34 +71,11 @@ with the config store, because that is what keeps two drivers off one chip.
 
 ### Endpoint
 
-`POST /api/system/OTA/chunk` on port 80. The client sends the image one sector
-at a time, waiting for a JSON ack before sending the next chunk.
-
-Required headers per request:
-
-- `Content-Length` — byte count of this chunk body (max `OTA_CHUNK_SIZE` = 4096).
-- `X-OTA-Offset` — decimal byte offset where this chunk begins in the image.
-- `X-OTA-Final` — set to `"1"` on the last chunk only.
-
-The mid-stream ack is `{"ok":true,"next":<next_offset>}`. The final ack is
-`{"ok":true}` followed immediately by a board reset; the connection will drop.
-
-The one-chunk-at-a-time protocol exists because the WIZnet Ethernet controllers
-have small hardware RX buffers (4 KiB on the W6100). Each flash write pauses
-both cores (the embassy-rp flash driver runs erase/program from RAM and gates
-XIP), so the chip buffer cannot be drained while the write is in progress.
-Sending data faster than one
-sector per ack would overflow the chip buffer. The `OTA_DRAIN_DELAY_MS = 5 ms`
-pause after each write gives the network task time to drain the buffer, send
-ACKs, and reopen the TCP window.
-
-The `POST /api/system/OTA` streaming endpoint also exists. It accepts the entire
-image body in one request and writes it to flash sector by sector as the bytes
-arrive, without per-chunk acks. It is kept for curl and Basic-auth clients that
-prefer a single-shot upload. Streaming self-heals mining on a dropped connection
-but is not resumable: a drop loses all progress and the upload restarts from
-byte 0. The WebUI firmware-update card uses the chunk-ack endpoint; it no longer
-uses the streaming endpoint.
+The image goes to `POST /api/system/OTA/chunk` in chunks, or to
+`POST /api/system/OTA` as one body. "OTA upload" in the module doc of
+`ubos/ubos-api/src/system.rs` states the headers, the answers and why
+the protocol has one chunk for each answer. The WebUI uses the chunk
+endpoint.
 
 ### WebUI client behavior
 
@@ -114,27 +91,10 @@ the client to retry that chunk. A `409` response means the session was reset
 (for example by the 30 s idle watchdog) and the client restarts from offset 0,
 re-triggering `begin()`.
 
-### CSRF for chunked uploads
+### CSRF for an upload in chunks
 
-The chunk endpoint applies CSRF protection selectively based on the chunk
-position and authentication method:
-
-- Session-cookie callers (the WebUI) must supply a CSRF token **only on the
-  offset-0 chunk** — the request that starts the session, stops mining, cuts the
-  PSU rail, and calls `begin()`.
-- Continuation chunks (`X-OTA-Offset > 0`) are CSRF-exempt. They cannot start a
-  session; they are bound to the single in-progress upload by the target mutex
-  (one active session at a time) and the handler's offset-continuity check (a
-  `409` is returned on mismatch). An attacker without a valid CSRF token cannot
-  initiate an OTA session. A forged continuation could at worst corrupt bytes in
-  an already-started upload, which fails image validation and triggers automatic
-  rollback — it cannot install firmware.
-- Basic-auth requests are fully CSRF-exempt, so curl-driven chunk uploads require
-  no token.
-
-The WebUI and the API answer on one port, so a chunk POST is same-origin.
-The browser sends no preflight, and the firmware sends no CORS headers.
-Each chunk therefore costs one request rather than two.
+"CSRF for an upload in chunks" in the module doc of
+`ubos/ubos-api/src/rest.rs` states which chunk needs a token.
 
 ### Session lifecycle
 
@@ -200,7 +160,7 @@ releases the core-1 park, clears the breadcrumb, and resets `write_offset` to
 
 If the client disappears mid-session no error reaches any handler, so the
 per-handler restart never runs. A background watchdog reclaims the session:
-`ota_session_watchdog` wakes every 30 s (`OTA_SESSION_IDLE_TIMEOUT`) and, when
+`run_ota_session_watchdog` wakes every 30 s (`OTA_SESSION_IDLE_TIMEOUT`) and, when
 the phase is still `Uploading` with no new chunks since the previous tick, takes
 the target mutex, calls `abort()`, and starts mining via `OtaEnd`. It **aborts**
 rather than merely starting it. If mining restarted while the target stayed armed
@@ -255,12 +215,6 @@ endpoint. "No manual revert" in the module doc of
 
 To install an older version, upload it through the OTA path. The
 automatic rollback is the safety net.
-
-The `/api/info` `ota` object includes `hasPreviousImage` and `previousVersion`
-as informational fields only. `hasPreviousImage` inspects the DFU slot's first
-vector-table words to determine whether a plausible image is staged there.
-`previousVersion` is always `null` because embassy-boot stores no per-image
-version metadata.
 
 ## The config across an update
 
@@ -374,27 +328,11 @@ assets.
 
 ## Diagnostics over HTTP
 
-`GET /api/info` includes an `ota` object when an OTA target is
-registered. All fields are read lock-free from published atomics; the info
-endpoint never touches the upload mutex and stays readable during an active
-upload.
-
-Fields emitted by `GET /api/info`:
-
-| Field | Type | Description |
-|-------|------|-------------|
-| `runningSlot` | string | Always `"ACTIVE"` (swap-based, no A/B slot identity) |
-| `runningVersion` | number | Version compiled into the running image via `UBOS_FW_VERSION` |
-| `hasPreviousImage` | bool | Whether a plausible image exists in the DFU slot |
-| `previousVersion` | number\|null | Always `null` (embassy-boot stores no version) |
-| `phase` | string | Current upload phase: `"idle"`, `"uploading"`, `"error"`, or `"rebooting"` |
-| `bytesWritten` | number | Bytes written in the current or last upload session |
-| `chunks` | number | Number of chunks written in the current or last session |
-| `lastError` | number | Error code from the last failed session (0 = none; 1 = NoPartitionTable, 2 = SlotOverflow, 3 = Flash, 4 = ShortUpload, 5 = WrongHardware, 6 = Connection, 7 = InvalidImage, 8 = OffsetMismatch, 9 = ShortChunk) |
-| `resetReason` | string | Cause of the most recent reset: `"clean"`, `"watchdogTimeout"`, `"watchdogForced"`, or `"unknown"` |
-| `resetOtaActive` | bool | Whether an OTA session breadcrumb (SCRATCH0 = `0x4F54_5541`) was present at boot |
-| `resetOtaOffset` | number | Byte offset recorded in SCRATCH1 at the time of reset (0 when no session was active) |
-| `resetWritePhase` | string | Write phase in SCRATCH2 at boot: `"none"`, `"inFlash"`, `"flashDone"`, or `"panic"` |
+`ApiInfoOta` in `ubos/ubos-api/src/schema/info.rs` states the fields of
+the `ota` object of `GET /api/info`, and "Diagnostics over HTTP" in the
+module doc of `ubos/ubos-api/src/ota.rs` states how the handler reads
+them. The item docs of `RpBackend` in `ubos/ubos-rp/src/ota.rs` state
+what an RP board reports for the slot and for the previous image.
 
 The watchdog scratch registers (SCRATCH0–SCRATCH2) survive a warm reset but are
 cleared by a power-on reset. `begin()` writes the magic and initial phase;

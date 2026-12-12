@@ -33,6 +33,18 @@
 //! `try_lock` rejects a second upload instead of racing the flash. The
 //! `CriticalSectionRawMutex` flavour is the one that is `Sync`, which a
 //! `static` needs.
+//!
+//! # Diagnostics over HTTP
+//!
+//! `GET /api/info` has an `ota` object when a target is registered. The
+//! handler reads every field from published state and never takes the
+//! upload mutex, so the object stays readable during an upload.
+//!
+//! The object is [`ApiInfoOta`](crate::schema::info::ApiInfoOta), and
+//! the doc of each field says what it holds.
+//!
+//! `hasPreviousImage` and `previousVersion` only inform, because no
+//! endpoint reverts to that image.
 
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::mutex::Mutex;

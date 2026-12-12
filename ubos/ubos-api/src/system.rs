@@ -37,6 +37,34 @@
 //! `CONFIG_RESPONSE_BUFFER_SIZE` in `rest.rs`, sized from a measured
 //! worst-case body.
 //!
+//! # OTA upload
+//!
+//! `POST /api/system/OTA/chunk` takes the image one flash sector at a
+//! time, and the client waits for the JSON answer of a chunk before it
+//! sends the next one. Each request has three headers:
+//!
+//! - `Content-Length` is the byte count of the chunk, at most
+//!   [`OTA_CHUNK_SIZE`].
+//! - `X-OTA-Offset` is the decimal byte offset of the chunk in the
+//!   image.
+//! - `X-OTA-Final` is `1` on the last chunk only.
+//!
+//! The answer to a chunk is `{"ok":true,"next":<next_offset>}`. The
+//! answer to the last chunk is `{"ok":true}`, and the board then resets,
+//! so the connection drops.
+//!
+//! The protocol has one chunk for each answer because a flash write
+//! pauses both cores, and the Ethernet controller cannot be drained
+//! while they stand still. Its receive buffer holds about one sector, so
+//! a client that sent faster would overflow it.
+//!
+//! `POST /api/system/OTA` takes the whole image as one body and writes
+//! it sector by sector as the bytes arrive, for a client that wants one
+//! request. It waits `OTA_DRAIN_DELAY_MS` after each write, for the
+//! reason that constant states. A dropped connection starts mining
+//! again, and the upload starts again from byte 0, because this endpoint
+//! cannot resume.
+//!
 //! # Events
 //!
 //! `GET /api/system/events` and `GET /api/system/events/catalog` serve the
