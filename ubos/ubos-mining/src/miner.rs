@@ -64,8 +64,9 @@
 //! `ubos-thermal` sends no message to the manager. `ubos-mining` stops by
 //! itself on the dangerous temperature flag of `ubos-thermal`, and on its
 //! missing PID temperature flag. The manager cannot start a machine that
-//! one of these stops holds. See "The overheat stop" in `docs/MINING.md`
-//! and "The missing temperature stop" below.
+//! the overheat stop holds, and its start ends the missing temperature
+//! stop. See "The overheat stop" in `docs/MINING.md` and "The missing
+//! temperature stop" below.
 //!
 //! The mining command channel carries `Message::Stop` and `Message::Start`.
 //! The active miner ignores redundant Start messages.
