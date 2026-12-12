@@ -17,8 +17,9 @@
 # to this program, or any part thereof, under any terms, and such a grant
 # shall be considered distinct from the grant above.
 
-# Every cargo unit as one derivation, through rostnix, for the host
-# checks and the ARM board checks and images.
+# Every cargo unit as one derivation, through rostnix, for the checks,
+# the docs and the images of the host, the ARM boards and the Xtensa
+# board.
 #
 # Cargo plans during evaluation and rustc builds one unit per
 # derivation, so an edit rebuilds only the units that read the file and
@@ -48,7 +49,10 @@
   webuiEnv,
   # Board targets beyond the ARM ones below, by triple, each written as
   # the ARM entries are. One that names no stdenv builds with the cross
-  # set's own.
+  # set's own, and one may name `rustflags`, which the crate of a plan
+  # gets as the cargo config of its board gives them, and `packages`,
+  # which gives the package of a crate where a dependency of the target
+  # has the name of the crate.
   extraTargets ? { },
 }:
 let
@@ -259,6 +263,7 @@ let
     }:
     let
       spec = targets.${target};
+      package = spec.packages.${name} or name;
       planSrc =
         if workspaceEnv == { } then
           src
@@ -281,7 +286,7 @@ let
         doc
         ;
       src = planSrc;
-      packages = [ name ];
+      packages = [ package ];
       doCheck = false;
       crateOverrides =
         spec.crateOverrides or { }
@@ -291,9 +296,12 @@ let
             env = webuiEnv name;
             optional = true;
           };
-          ${name} = {
+          # The key is the package and not the name, so a dependency
+          # that has the name of the crate does not take this entry.
+          ${package} = {
             inherit env;
             nativeBuildInputs = spec.nativeBuildInputs or [ ];
+            rustflags = spec.rustflags or [ ];
           };
         };
     };

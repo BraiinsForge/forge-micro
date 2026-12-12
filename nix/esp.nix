@@ -165,6 +165,36 @@ rec {
     done
   '';
 
+  # The Xtensa board target of nix/units.nix, from `espCrossEnv` and
+  # `espRustflags` of nix/lib.nix. nixpkgs has no Xtensa platform, and a
+  # plan takes no C compiler from its package set, so the bare-metal
+  # platform of another architecture stands in for the set.
+  espUnitTarget =
+    { espCrossEnv, espRustflags }:
+    {
+      base = pkgs.lib.systems.examples.riscv32-embedded;
+      stdenv = cross: cross.stdenvNoCC;
+      toolchain = espUnitToolchain;
+      linker = espCrossEnv.CC_xtensa_esp32s3_none_elf;
+      rustflags = pkgs.lib.splitString " " espRustflags.CARGO_TARGET_XTENSA_ESP32S3_NONE_ELF_RUSTFLAGS;
+      # The firmware crate has the name of the PAC crate of its chip.
+      packages.esp32s3 = "esp32s3@0.1.0";
+      crateOverrides = {
+        secp256k1-sys = {
+          env = {
+            inherit (espCrossEnv) CC_xtensa_esp32s3_none_elf CFLAGS_xtensa_esp32s3_none_elf;
+          };
+          optional = true;
+        };
+        esp-hal = {
+          env = {
+            inherit (espCrossEnv) ESP_HAL_CONFIG_PLACE_SWITCH_TABLES_IN_RAM;
+          };
+          optional = true;
+        };
+      };
+    };
+
   # Xtensa GCC toolchain for `secp256k1-sys` and any other C
   # dependency in the esp32s3 build. `secp256k1-sys` arrives via
   # the unconditional `ii-sv2` dep. Nixpkgs doesn't ship

@@ -218,6 +218,9 @@
               webuiEnv
               webuiHostEnv
               ;
+            extraTargets.${esp.espTarget} = esp.espUnitTarget {
+              inherit (helpers) espCrossEnv espRustflags;
+            };
           };
 
           deps = import ./nix/deps.nix {
