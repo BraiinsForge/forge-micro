@@ -15,15 +15,11 @@ the module doc of `ubos/ubos-thermal/src/danger.rs`.
 `Handle::subscribe_dangerous()` returns a receiver of it. `ubos-mining`
 stops while the flag is set.
 
-The fan follows the rail during the stop, and the flag only while the
-rail is on. `ubos-mining` cuts the rail on the flag. `ubos-cooling`
-reads the cut from the PSU handle. It then keeps the fan at full
-for `RAIL_OFF_HOLD`, and after that it runs the fan at the floor while
-the flag is still set. The fan follows the control again when
-`ubos-mining` starts to enable the rail. This is a decision: the
-flag stays set until the operator acknowledges it, and a board with no
-power makes no heat, so the hold carries the heat of the mining away
-and the floor is enough for the time the board waits for the operator.
+`ubos-mining` cuts the rail on the flag. The crate doc of
+`ubos/ubos-cooling/src/lib.rs` says how `ubos-cooling` reads the cut,
+and when the fan follows the control again. The docs of `Dangerous`,
+`Hold` and `Idle` in `ubos/ubos-cooling/src/machine.rs` say what the fan
+does in each state.
 
 The operator acknowledges the flag with
 `POST /api/system/thermal/clear`. The API calls `Handle::acknowledge()`
