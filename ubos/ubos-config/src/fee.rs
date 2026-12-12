@@ -24,7 +24,7 @@
 //! [`FeeWorker`] that builds its worker name, applies the `DEVFEE_*`
 //! variables of the build with [`FeePool::with_overrides`], places it
 //! at its last session slot with [`FeeSlot::last_of`] and hands that
-//! to [`crate::run`]. [`crate::Handle::pool_slot`] then builds the
+//! to [`crate::run()`]. [`crate::Handle::pool_slot`] then builds the
 //! entry for that slot on every read, and asks the worker for the
 //! name each time.
 

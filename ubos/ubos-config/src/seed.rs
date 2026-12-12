@@ -19,7 +19,7 @@
 
 //! The settings a board recovered from the firmware it replaced, which
 //! the config task writes over the config it boots on. A board hands
-//! them to [`crate::run`] as a [`Seed`], one field per setting, so a
+//! them to [`crate::run()`] as a [`Seed`], one field per setting, so a
 //! setting it could not recover leaves the config's own value in place.
 //!
 //! The board reads them again on every boot, so each field carries a

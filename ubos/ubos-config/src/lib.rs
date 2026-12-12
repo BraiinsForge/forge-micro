@@ -23,7 +23,7 @@
 //! parameters and the [`Handle`] consumers use to read the current
 //! config and wait for changes.
 //!
-//! Firmware spawns [`run`], which publishes one config at boot: the
+//! Firmware spawns [`run()`], which publishes one config at boot: the
 //! stored one, or on a first boot [`Config::for_board`], with each field
 //! of the board's [`Seed`] written over it whose source changed since
 //! the store last took it. It then drains the command channel forever.

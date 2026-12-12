@@ -21,7 +21,7 @@
 //!
 //! Defines [`HashboardDefaults`]. This crate declares the type and holds
 //! no value of it: each hashboard model states its own value beside its
-//! hardware, and the firmware passes that value to [`crate::run`].
+//! hardware, and the firmware passes that value to [`crate::run()`].
 
 use ubos_core::units::{Efficiency, FanPwm, Frequency, Voltage};
 
