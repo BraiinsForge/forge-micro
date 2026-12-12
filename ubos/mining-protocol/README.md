@@ -1,29 +1,19 @@
 # mining-protocol
 
-What this crate defines and where it sits: the crate docs in
-`src/lib.rs`.
+`mining-protocol` defines the contract between the protocol adapters
+`stratum-v1` and `stratum-v2` and the integration layer `stratum-client`.
+It is `no_std` and uses no `alloc`. A firmware does not use it directly.
 
-`no_std`, no `alloc`. Not consumed directly by firmware.
+## Build and test
 
-## Usage
+Run the command from the workspace root:
 
-Adapter crates implement `MiningClient`:
-
-```rust
-impl MiningClient for MyClient<'_> {
-    type Error = MyError;
-    async fn connect(&mut self, socket: &mut impl Socket) -> Result<(), Self::Error> { ... }
-    async fn drive<V: MiningClientVisitor>(&mut self, socket: &mut impl Socket, visitor: &mut V)
-        -> Result<(), Self::Error> { ... }
-    async fn submit(&mut self, share: &Share<'_>, socket: &mut impl Socket)
-        -> Result<(), Self::Error> { ... }
-}
+```sh
+nix develop .#host -c cargo test -p mining-protocol
 ```
 
-`stratum-client` consumes the trait via `run_stratum_client`; firmwares
-never touch this crate directly.
+## Documentation
 
-## See also
-
-- `stratum-v1`, `stratum-v2` — adapter implementations
-- `stratum-client` — driver that hosts the trait object
+The crate doc in `src/lib.rs` states what the crate defines. The rustdoc
+of `MiningClient` in `src/client.rs` states the trait that an adapter
+implements.
