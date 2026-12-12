@@ -179,44 +179,21 @@ series name and how a push site builds a metric. The module doc of
 text that a scrape shows for it. `ubos/ubos-metrics/src/catalog.rs`
 holds each name and each label that more than one site uses.
 
-## Voltage
+## Supply, chip voltage and power target
 
-Code: `ubos/ubos-psu/src/supply.rs`,
-`ubos/ubos-mining/src/chain.rs`,
-`ubos/ubos-thermal/src/chain.rs`.
+The crate doc of `ubos-psu` states the series of the supply under
+"Series": `psu_set_voltage_volts`, `psu_voltage_volts`,
+`psu_power_watts` and `psu_status`.
 
-`psu_set_voltage_volts` is the voltage the supply landed the last
-commanded hashboard rail on, which is the request rounded to the supply's
-step.
-`psu_voltage_volts` is a physical reading of that rail. Its `type` label
-is `psu` for the supply's own readback and `feedback` for a
-separate monitor on the rail, and a board that has both exports one series
-for each. A zero value on a board without a voltage sensor means
-unavailable.
 `chip_voltage_volts` is the on-die core voltage of one chip. The chain
 reads it through the chip driver and pushes it when the chip answers.
-There is no unlabelled miner voltage series: the confirmed setpoint is
-`psu_set_voltage_volts` and it has no duplicate.
-
-## Supply power and status
-
-Code: `ubos/ubos-psu/src/supply.rs`.
-
-`psu_power_watts` is the power of the supply. Its `type` label is
-`input` or `output`. A sum over `type` adds the input to the output, so
-a query selects one type. The PSU task reads the two one after the
-other, a third of a second apart, so a query that subtracts one from the
-other joins the values of two moments.
+The code is in `ubos/ubos-mining/src/chain.rs`.
 
 `tuner_power_target_watts` is the input power that a power tuning plans
 for, after the miner scaled it to the present chains. The code is in
 `ubos/ubos-mining/src/control.rs`. The series reads 0 while no power
 tuning runs: under a fixed tuning, and while the rail is cut. A panel
 compares it with `psu_power_watts{type="input"}`.
-
-`psu_status{flag="..."}` carries one series for each status flag of the
-supply: `current_limit`, `thermal_shutdown`, `overvoltage` and
-`undervoltage`. A series reads 1 while the supply raises its flag.
 
 ## Miner lifecycle
 

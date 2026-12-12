@@ -34,6 +34,30 @@
 //! It keeps its bus in a [`Bounded`], which ends every transfer inside
 //! [`TRANSFER_TIMEOUT`], and it brings its device up behind an
 //! [`InitGate`] on the first call that needs it.
+//!
+//! # Series
+//!
+//! The task pushes each value when a read of its round measures it, so
+//! each series gets a value once for each [`POWER_STATS_INTERVAL`].
+//!
+//! - `psu_set_voltage_volts` is the voltage that the supply landed the
+//!   last commanded rail on, which is the request rounded to the step of
+//!   the supply. It is the only series of the setpoint.
+//! - `psu_voltage_volts` is a measured voltage of that rail. Its `type`
+//!   label is the [`VoltageSource`] of the read, and a board that has
+//!   both sources has one series for each.
+//! - `psu_power_watts` is the power of the supply, and its `type` label
+//!   is `input` or `output`. A sum over `type` adds the input to the
+//!   output, so a query selects one type. The two reads of a round are
+//!   one [`READ_INTERVAL`] apart, so a query that subtracts one from the
+//!   other joins the values of two moments.
+//! - `psu_status` has one series for each status flag of the supply
+//!   under the label `flag`: `current_limit`, `thermal_shutdown`,
+//!   `overvoltage` and `undervoltage`. A series reads 1 while the supply
+//!   raises its flag.
+//!
+//! The temperature of a supply that has a sensor goes to thermal as a
+//! reading, and thermal pushes its series.
 
 #![cfg_attr(not(test), no_std)]
 // Embassy executors do not require `Send`; adding the bound to
