@@ -902,7 +902,7 @@
         "type": "object"
       },
       "FanMode": {
-        "description": "How the cooling loop decides the fan duty.\n\n`Auto` runs the PID against `target`; `Fixed` holds the fan at\n`fixed_fan_pwm` and ignores the temperature. Neither mode disables\nthe dangerous temperature flag, which forces the fan to full in both\nwhile the hashboard rail is on. A rail that stays off puts the fan at\nthe floor, `min_fan_pwm`, in both.",
+        "description": "How the cooling loop decides the fan duty.\n\n`Auto` runs the PID against `target`. `Balance` takes the duty that\ncarries the measured power away at `target`, from a heat balance\nthat the loop estimates as it runs. `Fixed` holds the fan at\n`fixed_fan_pwm` and ignores the temperature. No mode disables the\ndangerous temperature flag, which forces the fan to full in each\nwhile the hashboard rail is on. A rail that stays off puts the fan at\nthe floor, `min_fan_pwm`, in each.",
         "oneOf": [
           {
             "const": "auto",
@@ -912,6 +912,11 @@
           {
             "const": "fixed",
             "description": "Operator-selected constant duty.",
+            "type": "string"
+          },
+          {
+            "const": "balance",
+            "description": "The duty of the heat balance at the thermal setpoint. The\ntemperature can pass the setpoint for some minutes after a boot or\na change of it, so a setpoint within 10 C of a dangerous limit can\nstop the mining.",
             "type": "string"
           }
         ]

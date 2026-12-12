@@ -22,7 +22,7 @@
 //! reads: the gains and the smoothers. The fan floor, which is all that
 //! the PID section then holds, moves up into the cooling section. It
 //! also adds the switch that lets a machine mine with a chain that
-//! failed.
+//! failed, and the fan mode that takes the duty from the heat balance.
 
 mod config;
 mod cooling;
@@ -30,11 +30,10 @@ mod miner;
 mod thermal;
 
 pub use super::v2::{
-    ApiConfig, DNS_SERVERS, FanMode, FrequencyVoltageTarget, HOSTNAME_MAX, MAX_POOLS,
-    NAME_CAPACITY, NetworkConfig, NetworkMode, PidTarget, PoolEntry, PowerTarget, ProtocolKind,
-    Statistic, Tuning,
+    ApiConfig, DNS_SERVERS, FrequencyVoltageTarget, HOSTNAME_MAX, MAX_POOLS, NAME_CAPACITY,
+    NetworkConfig, NetworkMode, PidTarget, PoolEntry, PowerTarget, ProtocolKind, Statistic, Tuning,
 };
 pub use config::Config;
-pub use cooling::CoolingConfig;
+pub use cooling::{CoolingConfig, FanMode};
 pub use miner::MinerConfig;
 pub use thermal::{Source, TemperatureDescriptor, ThermalConfig};

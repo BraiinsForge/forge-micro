@@ -44,7 +44,7 @@ pub struct Config {
 }
 
 impl Versioned for Config {
-    const HASH: [u8; 8] = [0x42, 0xC8, 0x2A, 0x5C, 0x6C, 0x65, 0x0B, 0xE4];
+    const HASH: [u8; 8] = [0x31, 0xA6, 0x43, 0x34, 0xAC, 0x01, 0x6E, 0x0F];
 }
 
 const _: () = assert!(
@@ -98,7 +98,7 @@ impl Step for v2::Config {
                 cooldown_temp: thermal.cooldown_temp,
             },
             cooling: CoolingConfig {
-                mode: cooling.mode,
+                mode: cooling.mode.into(),
                 target: cooling.target,
                 fixed_fan_pwm: cooling.fixed_fan_pwm,
                 min_fan_pwm: cooling.pid.min_fan_pwm,
@@ -154,7 +154,7 @@ impl Step for v2::Config {
                 cooldown_temp,
             },
             cooling: v2::CoolingConfig {
-                mode: cooling.mode,
+                mode: cooling.mode.into(),
                 target,
                 fixed_fan_pwm: cooling.fixed_fan_pwm,
                 pid: v2::PidConfig {

@@ -151,8 +151,8 @@ successors! {
         Follow(Regulate),
         /// A reading of the target without a temperature.
         Lose(NoMeasurement),
-        /// The config changed the kind or the statistic of the target,
-        /// and no reading of the new target has arrived.
+        /// The config changed the kind or the statistic of the target, or
+        /// changed to the other law, and no reading of it has arrived.
         Replace(NoMeasurement),
         /// The config changed to fixed mode.
         Fix(Fixed),
@@ -168,8 +168,8 @@ successors! {
     pub(crate) enum FixedNext {
         /// A step that leaves the config in fixed mode.
         Stay(Fixed),
-        /// The config changed to auto mode, and no reading of it has
-        /// arrived.
+        /// The config changed to auto or balance mode, and no reading of
+        /// it has arrived.
         Release(NoMeasurement),
         /// The dangerous temperature flag is set. It overrides the fixed
         /// duty as it overrides the PID, so a low fixed duty costs
@@ -252,7 +252,7 @@ impl FanMachine {
     /// The state a mode is in before a reading of it arrives.
     pub(crate) fn before_a_reading(mode: FanMode) -> Self {
         match mode {
-            FanMode::Auto => Self::NoMeasurement(NoMeasurement),
+            FanMode::Auto | FanMode::Balance => Self::NoMeasurement(NoMeasurement),
             FanMode::Fixed => Self::Fixed(Fixed),
         }
     }
@@ -310,8 +310,10 @@ impl<'a> State<Step<'a>> for NoMeasurement {
     async fn run(self, step: &mut Step<'a>) -> NoMeasurementNext {
         match step.event {
             Event::Config(new) => match step.context.take_config(new) {
-                Change::Mode => return NoMeasurementNext::Fix(Fixed),
-                Change::Target | Change::Neither => {}
+                Change::Mode if step.context.is_fixed() => {
+                    return NoMeasurementNext::Fix(Fixed);
+                }
+                Change::Mode | Change::Target | Change::Neither => {}
             },
             // A fan that keeps its duty for want of a measurement still
             // takes a raised floor.
@@ -333,8 +335,8 @@ impl<'a> State<Step<'a>> for Regulate {
     async fn run(self, step: &mut Step<'a>) -> RegulateNext {
         match step.event {
             Event::Config(new) => match step.context.take_config(new) {
-                Change::Mode => return RegulateNext::Fix(Fixed),
-                Change::Target => return RegulateNext::Replace(NoMeasurement),
+                Change::Mode if step.context.is_fixed() => return RegulateNext::Fix(Fixed),
+                Change::Mode | Change::Target => return RegulateNext::Replace(NoMeasurement),
                 Change::Neither => {}
             },
             Event::Tick => step.context.raise_to_floor(),
@@ -393,8 +395,8 @@ impl<'a> State<Step<'a>> for Dangerous {
                 step.context.take_fixed_duty();
                 DangerousNext::Fix(Fixed)
             }
-            (FanMode::Auto, None) => DangerousNext::Blind(NoMeasurement),
-            (FanMode::Auto, Some(temp)) => {
+            (FanMode::Auto | FanMode::Balance, None) => DangerousNext::Blind(NoMeasurement),
+            (FanMode::Auto | FanMode::Balance, Some(temp)) => {
                 DangerousNext::Recover(Regulate::enter(step.context, temp))
             }
         }
@@ -412,7 +414,7 @@ impl<'a> State<Step<'a>> for Hold {
             Event::Rail(Rail::On) => {
                 log_rail_on();
                 return match step.context.config().mode {
-                    FanMode::Auto => HoldNext::Resume(NoMeasurement),
+                    FanMode::Auto | FanMode::Balance => HoldNext::Resume(NoMeasurement),
                     FanMode::Fixed => {
                         step.context.take_fixed_duty();
                         HoldNext::Fix(Fixed)
@@ -441,7 +443,7 @@ impl<'a> State<Step<'a>> for Idle {
             Event::Rail(Rail::On) => {
                 log_rail_on();
                 return match step.context.config().mode {
-                    FanMode::Auto => IdleNext::Resume(NoMeasurement),
+                    FanMode::Auto | FanMode::Balance => IdleNext::Resume(NoMeasurement),
                     FanMode::Fixed => {
                         step.context.take_fixed_duty();
                         IdleNext::Fix(Fixed)

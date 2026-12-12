@@ -82,7 +82,7 @@ impl Context {
     pub(crate) fn new(config: &Config, tuning: PidTuning) -> Self {
         let cooling = config.cooling.clone();
         let pwm = match cooling.mode {
-            FanMode::Auto => FanPwm::from_percent(cooling.min_fan_pwm),
+            FanMode::Auto | FanMode::Balance => FanPwm::from_percent(cooling.min_fan_pwm),
             FanMode::Fixed => fixed_pwm(&cooling),
         };
         Self {
@@ -149,6 +149,11 @@ impl Context {
     /// Advance the PID by `temp` and take its output as the duty.
     pub(crate) fn follow(&mut self, temp: Temperature) {
         self.pwm = self.control.update(temp);
+    }
+
+    /// Whether the config holds the fan at the fixed duty.
+    pub(crate) fn is_fixed(&self) -> bool {
+        self.config.mode == FanMode::Fixed
     }
 
     /// Take the cooling section of a published config, which is the part

@@ -359,8 +359,8 @@ const VERSION_2_RECORD: &[u8] = &[
 /// A record of version 3: the same config without the unread PID fields,
 /// and with the switch for a failed chain, which is off.
 const VERSION_3_RECORD: &[u8] = &[
-    66, 200, 42, 92, 108, 101, 11, 228, // schema hash of version 3
-    1,   // pool: length 1
+    49, 166, 67, 52, 172, 1, 110, 15, // schema hash of version 3
+    1,  // pool: length 1
     19, 115, 116, 114, 97, 116, 117, 109, 46, 98, 114, 97, 105, 105, 110, 115, 46, 99, 111,
     109, // pool[0].host = "stratum.braiins.com"
     133, 26, // pool[0].port = 3333

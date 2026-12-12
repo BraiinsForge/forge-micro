@@ -240,7 +240,7 @@ rusty_fork_test! {
         let mut context = context(&runner);
         let mut new = default_config();
         new.cooling.mode = match new.cooling.mode {
-            FanMode::Fixed => FanMode::Auto,
+            FanMode::Fixed | FanMode::Balance => FanMode::Auto,
             FanMode::Auto => FanMode::Fixed,
         };
 

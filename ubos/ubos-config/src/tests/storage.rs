@@ -105,15 +105,15 @@ fn corrupted_payload_returns_corrupt() {
 /// factory defaults; setting any override shifts the encoded payload.
 // Schema hash for ubos_config::Config as of this commit.
 // Update this when Config's shape changes.
-const EXPECTED_HASH: [u8; 8] = [66, 200, 42, 92, 108, 101, 11, 228];
+const EXPECTED_HASH: [u8; 8] = [49, 166, 67, 52, 172, 1, 110, 15];
 
 // Postcard encoding of default_config() with the schema-hash prefix.
 // 102 bytes total: 8-byte hash + 92-byte pre-network payload + 2-byte
 // network section.
 // Update this when Config's default values or shape changes.
 const EXPECTED_BLOB: &[u8] = &[
-    66, 200, 42, 92, 108, 101, 11, 228, // schema hash
-    1,   // pool: heapless::Vec<PoolEntry, 3> (length=1)
+    49, 166, 67, 52, 172, 1, 110, 15, // schema hash
+    1,  // pool: heapless::Vec<PoolEntry, 3> (length=1)
     19, 115, 116, 114, 97, 116, 117, 109, 46, 98, 114, 97, 105, 105, 110, 115, 46, 99, 111,
     109, // pool[0].host = "stratum.braiins.com" (len 19)
     133, 26, // pool[0].port = 3333 (varint)
