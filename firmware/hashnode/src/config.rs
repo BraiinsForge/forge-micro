@@ -85,9 +85,10 @@ pub struct Board {
     pub fan_pwm_pin_c: Peri<'static, PIN_43>,
     /// Fan tachometer inputs, one per connector: GPIO24 (`RP_TACH_A`),
     /// GPIO25 (`RP_TACH_B`), GPIO23 (`RP_TACH_C`), GPIO38 (`RP_TACH_D`),
-    /// GPIO44 (`RP_TACH_E`, the `FAN_CONTROL` header). None map to a `PWM`
-    /// `ChannelB`, so the slice edge counter is unusable; each is measured
-    /// by a PIO state machine instead.
+    /// GPIO44 (`RP_TACH_E`, the `FAN_CONTROL` header). Only GPIO23 and
+    /// GPIO25 map to a `PWM` `ChannelB`, so the slice edge counter cannot
+    /// count the other three; each is measured by a PIO state machine
+    /// instead.
     pub fan_tach_pin_a: Peri<'static, PIN_24>,
     pub fan_tach_pin_b: Peri<'static, PIN_25>,
     pub fan_tach_pin_c: Peri<'static, PIN_23>,
