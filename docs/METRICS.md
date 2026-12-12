@@ -69,21 +69,8 @@ of the clock.
 `ubos-http` counts each request once. The module doc of
 `ubos/ubos-http/src/requests.rs` states the counter and its label.
 
-`events_recorded` is the number of records that the event ring wrote
-since boot, for each value `info`, `warn` and `error` of the label
-`severity`. `ubos-events` pushes the count of a severity at each record
-of that severity. A ring that survived a warm reset holds records of the
-boot before, and the counts do not include them. Do not compare the sum
-of the three series with the `seq` of a record.
-
-A record before the install of the store pushes nothing. The next record
-of that severity carries the full count, and it repairs a dropped push
-the same way. A severity with no record after the install has no series.
-The push comes after the ring releases its lock, so interrupts are not
-off during it. Two cores that record at the same time can then push
-their counts in the wrong order, and the next record of that severity
-repairs that too.
-The three series keep three slots of the map for the whole run.
+The crate doc of `ubos-events` states what `events_recorded` counts
+and when a count is pushed.
 
 The module doc of `ubos/ubos-metrics/src/store.rs` states what
 `metrics_dropped` counts and how to read it.

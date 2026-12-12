@@ -179,6 +179,25 @@
 //! board can hold more entries than the catalog of another, because a board
 //! adds its own entries. A record whose code is not in the catalog has no
 //! message, and a client shows its code.
+//!
+//! # The `events_recorded` series
+//!
+//! `events_recorded` is the number of records that the event ring wrote
+//! since boot, one series for each value `info`, `warn` and `error` of
+//! the label `severity`. A ring that survived a warm reset holds records
+//! of the boot before, and the counts leave them out, so the sum of the
+//! three series is no match for the `seq` of a record.
+//!
+//! The ring pushes the count of a severity at each record of that
+//! severity, as a constant. A record before the install of the store
+//! pushes nothing. The next record of that severity carries the full
+//! count, so it repairs that gap and a dropped push the same way, and a
+//! severity with no record after the install has no series.
+//!
+//! The push comes after the ring releases its lock. Two cores that
+//! record at the same time can then push their counts in the wrong
+//! order, and the next record of that severity repairs that too. The
+//! three series keep three slots of the series map for the whole run.
 
 #![cfg_attr(not(feature = "std"), no_std)]
 
