@@ -24,18 +24,35 @@
 //! listener. This module owns the handler dispatch and the response
 //! streaming through `edge-http`'s `Connection` state machine.
 //!
-//! - `GET /` returns the HTML dashboard, which is fully static: every
-//!   time-varying field is filled in client-side from the API surface.
-//! - `HEAD /` mirrors it with no body, which is how the page refreshes
-//!   its single-use CSRF token without downloading the HTML again.
-//! - `GET /login`, `POST /login` and `POST /logout` drive the session
-//!   cookie the page carries to the API surface.
-//! - `GET /dashboard-logo.svg` and `GET /login-logo.svg` stay separate
-//!   cacheable assets so the page responses fit their buffers. The tab icon goes the other way and is
-//!   inlined into each page, for the reason `build.rs` records on
-//!   `icon_data_uri`.
+//! # Pages
 //!
-//! Any other path returns 404, and a wrong method on a known path 405.
+//! In the `Auth` column, **none** is an anonymous request and
+//! **session** is a request that carries the session cookie.
+//!
+//! | Method | Path                  | Auth    | Description                                                            |
+//! |--------|-----------------------|---------|------------------------------------------------------------------------|
+//! | GET    | `/`                   | session | Dashboard SPA; gzipped; issues a fresh `X-CSRF-Token` header           |
+//! | HEAD   | `/`                   | session | `GET /` with no body; issues a fresh `X-CSRF-Token` header             |
+//! | GET    | `/login`              | none    | Login form; gzipped                                                    |
+//! | POST   | `/login`              | none    | Form `username=&password=`; sets the `session=` cookie on success      |
+//! | POST   | `/logout`             | none    | Invalidates the session, clears the cookie                             |
+//! | GET    | `/dashboard-logo.svg` | none    | The wordmark of the dashboard; `Cache-Control: public, max-age=86400`  |
+//! | GET    | `/login-logo.svg`     | none    | The wordmark of the login page; `Cache-Control: public, max-age=86400` |
+//!
+//! An anonymous `GET /` or `HEAD /` is answered with `302 Found` to
+//! `/login`. A Basic-authenticated one gets the page with no
+//! `X-CSRF-Token` header. Any other path returns 404, and a wrong method
+//! on a known path 405.
+//!
+//! The dashboard is fully static: every time-varying field is filled in
+//! client-side from the API surface. `HEAD /` is how the page refreshes
+//! its single-use CSRF token without downloading the HTML again. The
+//! login and logout routes drive the session cookie the page carries to
+//! the API surface.
+//!
+//! The two logos stay separate cacheable assets so the page responses
+//! fit their buffers. The tab icon goes the other way and is inlined
+//! into each page, for the reason `build.rs` records on `icon_data_uri`.
 
 use core::fmt::Write as _;
 

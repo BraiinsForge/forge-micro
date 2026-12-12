@@ -23,6 +23,12 @@
 //! API surface (`/api/*`) shares the listener and lives in `ubos-api`,
 //! and the listener's own tuning lives in `ubos-http`. mDNS announces
 //! `_http._tcp` via `WEBUI_SERVICE`.
+//!
+//! This crate owns the pages and the logos. The module doc of `build.rs`
+//! describes how the build compresses the pages, and its `icon_data_uri`
+//! why the tab icon rides inside each page. The module doc of
+//! [`dashboard`] lists the routes. `brand/README.md` at the workspace
+//! root gives the cost that the Forge brand accepts on Safari.
 #![no_std]
 
 // The host test binary links std for the `rusty-fork` macro.
