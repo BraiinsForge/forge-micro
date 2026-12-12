@@ -5,6 +5,10 @@ Visual reference for the stratum stack. This file is the picture;
 aligned with the code in `ubos/stratum-client` — when the two
 disagree, the code wins and this file needs a patch.
 
+The pictures span six crates: `mining-protocol`, `stratum-v1`,
+`stratum-v2`, `stratum-client`, `ubos-mining` and `host-runner`. The
+rustdoc of each crate states the facts of that crate.
+
 ## System overview
 
 ```
@@ -69,17 +73,17 @@ disagree, the code wins and this file needs a patch.
    │     slot = job_ring.next_slot()     slot = job_ring.current()?      │
    │     merkle.compute(en2 = zeros)     slot.ntime_offset += 1          │
    │       → slot.merkle_root              (capped NTIME_ROLL_MAX_SECS)  │
-   │     slot.prev_hash = *job.ph        work_id = next_work_id++        │
+   │     slot.prev_hash = *job.ph        id = next_assignment_id++       │
    │     slot.target    = *job.target    work_ring.put(OutstandingWork{  │
-   │     slot.{version, nbits} = ...       work_id, slot.job_id,         │
+   │     slot.{version, nbits} = ...       id, slot.job_id,              │
    │     slot.ntime_base = job.ntime       extranonce_2 = zeros })       │
    │     slot.ntime_offset = 0           asic.publish_work(              │
-   │     slot.valid = true                 WorkAssignment{ work_id,      │
+   │     slot.valid = true                 WorkAssignment{ id,           │
    │     if clean_jobs:                      prev_hash, merkle_root,     │
    │       job_ring.invalidate_previous()    target, version, nbits,     │
    │                                         ntime = base + offset })    │
    │   handle_solution (chip found something):                           │
-   │     work = work_ring.lookup(sol.work_id)?   else drop (rotated)     │
+   │     work = work_ring.lookup(sol.assignment_id)? else drop (rotated) │
    │     job_ring.is_valid(work.job_id)?         else drop (clean_jobs)  │
    │     client.submit(&Share{ id: work.job_id,                          │
    │       nonce: sol.nonce, ntime: sol.ntime,                           │
@@ -91,7 +95,7 @@ disagree, the code wins and this file needs a patch.
    │   ┌──────────────────────┐    ┌──────────────────────────────┐      │
    │   │ JobRing<2> rotating  │    │ WorkRing<8>  FIFO            │      │
    │   │ pool's last 2 jobs   │    │ outstanding ASIC work        │      │
-   │   │ JobSlot:             │    │   work_id u32 → {            │      │
+   │   │ JobSlot:             │    │   assignment_id u32 → {      │      │
    │   │   job_id, valid      │    │     job_id: JobId,           │      │
    │   │   prev_hash[32]      │    │     extranonce_2: hl::Vec }  │      │
    │   │   target[32]         │    │                              │      │
@@ -107,7 +111,7 @@ disagree, the code wins and this file needs a patch.
                          │   → work[slot] (unconditional)         │
                          ▼                                        │
    ┌─────────────────────────────────────────────────────────────────────┐
-   │        AsicSession<N>   (one channel pair per pool slot)            │
+   │        AsicSession<N, CHAINS>   (one channel pair per pool slot)    │
    │      [in stratum-client; passed as &'static to both sides;          │
    │       each session sees only its slot through a PoolHandle]         │
    │                                                                     │
@@ -140,7 +144,7 @@ disagree, the code wins and this file needs a patch.
    │         h = sha256d(header_with_nonce)                              │
    │         if h <= current.target {                                    │
    │             solutions.try_send(Solution {                           │
-   │                 work_id: current.work_id,                           │
+   │                 assignment_id: current.assignment_id,               │
    │                 nonce,                                              │
    │                 ntime: current.ntime,                               │
    │                 version_bits: 0,                                    │
@@ -247,8 +251,8 @@ be overwritten). `CriticalSectionRawMutex` makes both ends safe to
 share across cores, which is how dual-core boards run the serial
 task on core 1.
 
-Multipool multiplies the seam, not the loop: `AsicSession<N>` holds
-one work/solution pair per pool slot, every configured pool runs its
+Multipool multiplies the seam, not the loop: `AsicSession<N, CHAINS>`
+holds one work/solution pair per pool slot, every configured pool runs its
 own unchanged `run_stratum_client` session against its `PoolHandle`,
 and so does the fee pool a board runs, at its last slot after the
 operator's (the fee slot section of `docs/MULTIPOOL_DESIGN.md`),
@@ -376,5 +380,5 @@ No coinbase-sized data lives across the borrow boundary. The
 merkle root is computed once, before the borrow ends; the
 WorkRing slot carries the per-share submit context (job_id,
 extranonce_2) so a returning Solution can reconstruct the full wire
-submit via its `work_id`, with `ntime` and `version_bits` echoed by
+submit via its `assignment_id`, with `ntime` and `version_bits` echoed by
 the ASIC in the Solution itself.
