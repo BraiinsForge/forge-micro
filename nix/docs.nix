@@ -21,25 +21,16 @@
 #
 # `cargo doc` cannot cover the workspace in one run, because the crates
 # pin different targets and one run unites the features of all of them.
-# A row names one crate, its universe and its features. A universe on
-# nix/units.nix builds the pages of each row as one doc unit, which
-# reads the units of the other checks, and one derivation joins them
-# with the search index. A universe on crane runs `cargo doc --no-deps`
-# once for each row in one derivation. The site is one directory for
-# each universe, joined by a front page.
+# A row names one crate, its universe and its features. The pages of
+# each row are one doc unit of nix/units.nix, which reads the units of
+# the other checks, and one derivation for each universe joins them
+# with the search index. The site is one directory for each universe,
+# joined by a front page.
 #
 # `doctest-host` in nix/checks.nix builds the doc tests.
 { pkgs }:
 let
   inherit (pkgs) lib;
-
-  rowFlags =
-    row:
-    lib.concatStringsSep " " (
-      lib.optional (row.privateItems or false) "--document-private-items"
-      ++ lib.optional (row.noDefaultFeatures or false) "--no-default-features"
-      ++ lib.optional (row ? features) "--features ${lib.concatStringsSep "," row.features}"
-    );
 
   # Rustdoc names the directory of a crate after its library, which
   # has underscores where the package has hyphens.
@@ -153,42 +144,27 @@ in
 rec {
   inherit hostUniverse armV8;
 
-  # The three kinds of row, each one run of `cargo doc`. A row names
-  # its `crate` and its `universe`, and takes `dir`, the directory the
-  # run starts in, `env`, the environment the build reads, `features`,
-  # `noDefaultFeatures`, `privateItems`, which shows the private items,
-  # `spec`, which names the package where its name is ambiguous, and
-  # `workspaceEnv`, which is that of `boardPlan` in nix/units.nix.
+  # The three kinds of row, each the docs of one crate. A row names its
+  # `crate` and its `universe`, and takes `features`,
+  # `noDefaultFeatures` and `workspaceEnv`, which is that of `boardPlan`
+  # in nix/units.nix. A doc unit shows the private items of a binary, as
+  # cargo does, so a row does not ask for them.
   #
-  # `hostEnv` is what the host builds of the tree read, `boardEnv`
-  # gives the environment of one board, and `boardFee` the fee state of
-  # its checks, which a universe on nix/units.nix plans the board in.
+  # `boardFee` gives the fee state of the checks of one board, which
+  # its plan is made in.
   rowKinds =
+    { boardFee }:
     {
-      hostEnv,
-      boardEnv,
-      boardFee,
-    }:
-    {
-      # The fee is on, as in every other host gate; see nix/fee.nix.
       host = crate: {
         universe = hostUniverse;
         inherit crate;
-        env = hostEnv // fee.on;
       };
-      # A firmware binary runs in the directory of its crate, so cargo
-      # reads the config of the board, and it shows its private items,
-      # because nothing else documents it.
       board = universe: crate: {
         inherit universe crate;
-        dir = "firmware/${crate}";
-        env = boardEnv crate;
         fee = boardFee crate;
-        privateItems = true;
       };
       library = universe: crate: {
         inherit universe crate;
-        env = fee.on;
       };
     };
 
@@ -290,8 +266,7 @@ rec {
         }
       )
       (library armV8 "rp-bootloader" // { features = [ "embassy-rp/rp235xa" ]; })
-      # The firmware crate shares its name with the PAC crate.
-      (board xtensa "esp32s3" // { spec = "esp32s3@0.1.0"; })
+      (board xtensa "esp32s3")
     ];
 
   # The check that every member has a row, so a new crate cannot stay
@@ -314,11 +289,11 @@ rec {
   # The site: one directory for each universe, and a front page that
   # links the crates of each. `universes` maps a target, or
   # `hostUniverse`, to `plan`, which gives the plan of nix/units.nix
-  # for a row and for what the row says of its docs, or to `craneLib`,
-  # `cargoArgs`, `cargoVendorDir`, `env` and `nativeBuildInputs`. `sites` names the sites of other trees, each
-  # with its `rows`, its `sections` and its built `site`, which the
-  # front page links beside the universes. A section is a `title` over
-  # `links`, each an `href` and its `text`, and `guidesOf` makes one.
+  # for a row and for what the row says of its docs. `sites` names the
+  # sites of other trees, each with its `rows`, its `sections` and its
+  # built `site`, which the front page links beside the universes. A
+  # section is a `title` over `links`, each an `href` and its `text`,
+  # and `guidesOf` makes one.
   #
   # A universe documents its own rows alone, and rustdoc writes a link
   # into another crate only when the directory of that crate exists. So
@@ -326,7 +301,6 @@ rec {
   # crate that another universe or another site documents.
   mkSite =
     {
-      src,
       rows,
       universes,
       sites ? { },
@@ -342,71 +316,17 @@ rec {
         );
       homes = lib.concatMapAttrs (name: other: homesIn "${name}/" other.rows) sites // homesIn "" rows;
       foreignOf = name: removeAttrs homes (map (row: libName row.crate) (rowsOf name));
-      docsOf =
-        name: u:
-        let
-          docRows = rowsOf name;
-          foreignDirs = lib.concatMapStringsSep " " (crate: "${outDir}/${crate}") (
-            lib.attrNames (foreignOf name)
-          );
-          isHost = name == hostUniverse;
-          outDir = if isHost then "target/doc" else "target/${name}/doc";
-          targetFlags = lib.optionalString (!isHost) "--target ${name}";
-          run = lib.concatMapStringsSep "\n" (row: ''
-            (
-              ${lib.concatStringsSep "\n" (
-                lib.mapAttrsToList (k: v: "export ${k}=${lib.escapeShellArg v}") (row.env or { })
-              )}
-              cd ${row.dir or "."}
-              cargo doc --no-deps -p ${row.spec or row.crate} ${targetFlags} ${u.cargoArgs or ""} ${rowFlags row}
-            )
-          '') docRows;
-        in
-        u.craneLib.mkCargoDerivation (
-          {
-            inherit src;
-            pname = "ubos-doc";
-            version = "0";
-            pnameSuffix = "-${name}";
-            cargoArtifacts = null;
-            doInstallCargoArtifacts = false;
-            RUSTDOCFLAGS = "-D warnings --default-theme ${defaultTheme}";
-            buildPhaseCargoCommand = ''
-              export CARGO_TARGET_DIR="$PWD/target"
-              # Rustdoc links a crate of another row only when the directory
-              # of that crate exists, so each one exists before the first row.
-              mkdir -p ${
-                lib.concatMapStringsSep " " (row: "${outDir}/${libName row.crate}") docRows
-              } ${foreignDirs}
-              ${run}
-              ${lib.optionalString (foreignDirs != "") ''
-                # The site puts a link in the place of each of these.
-                rmdir ${foreignDirs} || {
-                  echo "A crate of this universe wrote into the directory of a crate that another universe documents." >&2
-                  exit 1
-                }
-              ''}
-            '';
-            installPhaseCommand = ''
-              cp -r ${outDir} "$out"
-            '';
-          }
-          // lib.optionalAttrs (u ? env) u.env
-          // lib.optionalAttrs (u ? cargoVendorDir) { inherit (u) cargoVendorDir; }
-          // lib.optionalAttrs (u ? nativeBuildInputs) { inherit (u) nativeBuildInputs; }
-        );
-      # What a row says of its docs to its plan. Each crate of the site
+      # What the site says of the docs to each plan. Each crate of the site
       # is a sibling, because the site puts a link to the crates of the
       # other universes in the directory of this one, and rustdoc
       # writes a relative address of another kind wrongly.
-      docOf = name: row: {
+      doc = {
         flags = [
           "-D"
           "warnings"
           "--default-theme"
           defaultTheme
-        ]
-        ++ lib.optional (row.privateItems or false) "--document-private-items";
+        ];
         siblings = lib.attrNames homes;
       };
       # The pages of the doc units of a universe, with the search index
@@ -416,7 +336,7 @@ rec {
       joinOf =
         name: u:
         let
-          plans = map (row: u.plan row (docOf name row)) (rowsOf name);
+          plans = map (row: u.plan row doc) (rowsOf name);
           docUnits = lib.concatMap (plan: lib.attrValues plan.docs) plans;
         in
         pkgs.runCommand "ubos-doc-${name}" { RUSTC_BOOTSTRAP = "1"; } ''
@@ -429,7 +349,7 @@ rec {
             ${lib.concatMapStringsSep " " (unit: "--read-doc-meta-dir ${unit}/meta") docUnits}
         '';
       built = lib.filterAttrs (name: _: rowsOf name != [ ]) universes;
-      parts = lib.mapAttrs (name: u: if u ? plan then joinOf name u else docsOf name u) built;
+      parts = lib.mapAttrs joinOf built;
       # Rustdoc of stable writes no page that lists the crates, and its
       # own pages link to one.
       cratesOf =
@@ -515,16 +435,6 @@ rec {
           );
     };
 
-  # A universe of an ARM target, which builds the C of `secp256k1-sys`
-  # with the arm-none-eabi gcc.
-  armUniverse =
-    { craneLib, helpers }:
-    target: {
-      inherit craneLib;
-      env = helpers.armCc target;
-      nativeBuildInputs = [ pkgs.gcc-arm-embedded ];
-    };
-
   # The host universe on `units`, the plans of nix/units.nix. The fee is
   # on, as in every other host gate, and no test is planned, because a
   # doc unit reads none.
@@ -560,25 +470,11 @@ rec {
   # The rows and the site of the open tree, from the tree at `root`.
   # Both flakes of the pair call it, so the open site has one recipe.
   openSite =
-    {
-      root,
-      srcFor,
-      units,
-      craneLib,
-      espCraneLib,
-      espCargoVendorDir,
-      xtensaEspToolchain,
-      helpers,
-      webuiEnv,
-      webuiHostEnv,
-    }:
+    { root, units }:
     let
       rows = openRows (rowKinds {
-        hostEnv = webuiHostEnv;
-        boardEnv = name: webuiEnv name // boardFee name;
-        inherit boardFee;
+        boardFee = name: fee.envFor (root + "/firmware/${name}");
       });
-      boardFee = name: fee.envFor (root + "/firmware/${name}");
       sections = [
         (guidesOf {
           title = "Guides across crates";
@@ -590,18 +486,16 @@ rec {
     {
       inherit rows sections;
       site = mkSite {
-        src = srcFor (map (row: row.crate) rows);
         inherit rows sections;
-        universes = lib.genAttrs [ armV8 armV6 ] (boardDocs units) // {
-          ${hostUniverse} = hostDocs units;
-          ${xtensa} = {
-            craneLib = espCraneLib;
-            cargoArgs = "-Z build-std=core";
-            cargoVendorDir = espCargoVendorDir;
-            env = helpers.espCrossEnv // helpers.espRustflags;
-            nativeBuildInputs = [ xtensaEspToolchain ];
+        universes =
+          lib.genAttrs [
+            armV8
+            armV6
+            xtensa
+          ] (boardDocs units)
+          // {
+            ${hostUniverse} = hostDocs units;
           };
-        };
       };
     };
 

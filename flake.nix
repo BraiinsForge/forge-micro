@@ -239,17 +239,7 @@
           docs = import ./nix/docs.nix { inherit pkgs; };
           openDocs = docs.openSite {
             root = ./.;
-            inherit
-              srcFor
-              units
-              craneLib
-              espCraneLib
-              espCargoVendorDir
-              xtensaEspToolchain
-              helpers
-              webuiEnv
-              webuiHostEnv
-              ;
+            inherit units;
           };
 
           # The output rows of the RP boards; see nix/rp-image.nix.
