@@ -94,6 +94,77 @@ rec {
 
   espCraneLib = (crane.mkLib pkgs).overrideToolchain espToolchain;
 
+  espTarget = "xtensa-esp32s3-none-elf";
+
+  # `core` and `compiler_builtins` for the Xtensa target, which no
+  # release of the toolchain ships, built once so nix/units.nix plans
+  # the target as it plans one that has them. The release profile of
+  # the workspace links with fat LTO, so the libraries hold bitcode,
+  # and they take the optimisation level, the codegen units and the
+  # debug level of that profile, read from the manifest so those three
+  # cannot drift from it.
+  workspaceRelease = (pkgs.lib.importTOML ../Cargo.toml).profile.release;
+  espCore = pkgs.stdenv.mkDerivation {
+    name = "esp-rust-core-${espToolchainVersion}";
+    dontUnpack = true;
+    # The strip of this machine does not read an Xtensa library.
+    dontFixup = true;
+    nativeBuildInputs = [ espToolchain ];
+    # The toolchain takes `-Z` flags only as a nightly.
+    RUSTC_BOOTSTRAP = "1";
+    RUSTFLAGS = "-Cembed-bitcode=yes";
+    CARGO_PROFILE_RELEASE_OPT_LEVEL = toString workspaceRelease.opt-level;
+    CARGO_PROFILE_RELEASE_CODEGEN_UNITS = toString workspaceRelease.codegen-units;
+    CARGO_PROFILE_RELEASE_DEBUG = toString workspaceRelease.debug;
+    buildPhase = ''
+      # Cargo resolves the lock file of the whole standard library.
+      export CARGO_HOME="$TMPDIR/cargo-home"
+      mkdir -p "$CARGO_HOME"
+      cp ${
+        espCraneLib.vendorMultipleCargoDeps {
+          cargoLockList = [ "${espToolchain}/lib/rustlib/src/rust/library/Cargo.lock" ];
+        }
+      }/config.toml "$CARGO_HOME/config.toml"
+      mkdir -p empty/src
+      printf '[package]\nname = "empty"\nversion = "0.0.0"\nedition = "2021"\n' > empty/Cargo.toml
+      printf '#![no_std]\n' > empty/src/lib.rs
+      cargo build --manifest-path empty/Cargo.toml --release --offline \
+        -Z build-std=core --target ${espTarget}
+    '';
+    # This cargo keeps the metadata of a library in a file beside it.
+    installPhase = ''
+      lib="$out/lib/rustlib/${espTarget}/lib"
+      mkdir -p "$lib"
+      find empty/target/${espTarget}/release \
+        \( -name 'libcore-*.rlib' -o -name 'libcore-*.rmeta' \
+        -o -name 'libcompiler_builtins-*.rlib' -o -name 'libcompiler_builtins-*.rmeta' \) \
+        -exec cp {} "$lib/" \;
+      test -n "$(find "$lib" -name 'libcore-*.rlib')"
+    '';
+  };
+
+  # The toolchain with `espCore` in its sysroot, for nix/units.nix. A
+  # compiler finds its sysroot beside the library that it loads, which
+  # a link does not move, so each compiler is told this one.
+  espUnitToolchain = pkgs.runCommand "esp-rust-xtensa-units-${espToolchainVersion}" { } ''
+    mkdir -p "$out/bin" "$out/lib/rustlib"
+    for entry in ${espToolchain}/lib/*; do
+      [ "$entry" = ${espToolchain}/lib/rustlib ] || ln -s "$entry" "$out/lib/"
+    done
+    ln -s ${espToolchain}/lib/rustlib/* "$out/lib/rustlib/"
+    ln -s ${espCore}/lib/rustlib/${espTarget} "$out/lib/rustlib/"
+    for tool in ${espToolchain}/bin/*; do
+      name=''${tool##*/}
+      case $name in
+        rustc | rustdoc | clippy-driver)
+          printf '#!${pkgs.runtimeShell}\nexec %s "$@" --sysroot %s\n' "$tool" "$out" > "$out/bin/$name"
+          chmod +x "$out/bin/$name"
+          ;;
+        *) ln -s "$tool" "$out/bin/" ;;
+      esac
+    done
+  '';
+
   # Xtensa GCC toolchain for `secp256k1-sys` and any other C
   # dependency in the esp32s3 build. `secp256k1-sys` arrives via
   # the unconditional `ii-sv2` dep. Nixpkgs doesn't ship
