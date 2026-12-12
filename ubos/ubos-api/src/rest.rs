@@ -103,10 +103,10 @@
 //! split that the scheduler delivers.
 //!
 //! The rustdoc of [`ubos_cooling`] says what the fan does with the cooling
-//! values: under each mode, at a switch between the modes, while a
-//! failsafe holds the fan at full, while the fan keeps its duty because
-//! the PID temperature is missing, and while the rail is off. The crate
-//! documentation of [`ubos_cooling`] names the item that
+//! values: under each mode, at a switch between the modes, while the fan
+//! keeps its duty because the PID temperature is missing, while the
+//! dangerous temperature flag holds the fan at full, and while the rail is
+//! off. The crate documentation of [`ubos_cooling`] names the item that
 //! holds each rule.
 
 use edge_http::io::Error as HttpError;
