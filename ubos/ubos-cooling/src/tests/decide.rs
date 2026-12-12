@@ -29,7 +29,7 @@ use crate::machine::Rail;
 use embassy_time::Instant;
 use ubos_config::{Config, CoolingConfig, FanMode};
 use ubos_config::{PidTarget, Source, Statistic};
-use ubos_core::units::{FanPwm, Temperature};
+use ubos_core::units::{FanPwm, Power, Temperature};
 use ubos_machine::PidTuning;
 
 use super::CONTROL_INTERVAL;
@@ -73,6 +73,8 @@ struct Driven {
     cooling: Cooling,
     /// The time of each step.
     now: Instant,
+    /// The power of the rail that each reading comes with.
+    power: Option<Power>,
 }
 
 impl Driven {
@@ -80,6 +82,7 @@ impl Driven {
         Self {
             cooling: Cooling::new(config, tuning),
             now: Instant::MIN,
+            power: None,
         }
     }
 
@@ -107,7 +110,7 @@ impl Driven {
     }
 
     fn on_reading(&mut self, reading: PidTemperature) -> FanPwm {
-        finish(self.cooling.on_reading(reading, None, None, self.now))
+        finish(self.cooling.on_reading(reading, self.power, None, self.now))
     }
 
     fn on_tick(&mut self) -> FanPwm {
@@ -795,11 +798,68 @@ fn a_rail_that_comes_on_under_the_dangerous_flag_ends_in_dangerous() {
     );
 }
 
+/// So far below the default target that the balance holds the floor.
+const COLD: Temperature = Temperature::from_millicelsius(30_000);
+
 /// A config with the heat balance on the fan.
 fn balance() -> Config {
     let mut config = default_config();
     config.cooling.mode = FanMode::Balance;
     config
+}
+
+#[test]
+fn balance_starts_at_the_floor_and_a_temperature_hands_the_fan_to_the_balance() {
+    let config = balance();
+    let mut cooling = Driven::new(&config, PidTuning::FACTORY);
+    assert_eq!(cooling.pwm(), floor(&config));
+    assert_eq!(cooling.state(), FanMachine::NoMeasurement(NoMeasurement));
+
+    let step = cooling.on_reading(followed(&cooling, Some(COLD)));
+    assert_eq!(step, floor(&config));
+    assert_eq!(
+        cooling.state(),
+        FanMachine::Regulate(Regulate { measured: COLD })
+    );
+    assert_eq!(
+        cooling.pid_input(),
+        Some(PidInput {
+            target: config.cooling.target,
+            measured: COLD,
+        })
+    );
+}
+
+#[test]
+fn balance_without_a_power_follows_the_temperature() {
+    let config = balance();
+    let above = Temperature::from_millicelsius(config.cooling.target.temp.millicelsius() + 5000);
+    let mut cooling = Driven::new(&config, PidTuning::FACTORY);
+    let mut duty = floor(&config);
+    for _ in 0..30 {
+        duty = cooling.on_reading(followed(&cooling, Some(above)));
+    }
+    assert!(duty > floor(&config));
+    for _ in 0..120 {
+        duty = cooling.on_reading(followed(&cooling, Some(COLD)));
+    }
+    assert_eq!(duty, floor(&config));
+}
+
+#[test]
+fn balance_takes_its_duty_from_the_power_of_the_reading() {
+    let config = balance();
+    let at_target = config.cooling.target.temp;
+    let mut cooling = Driven::new(&config, PidTuning::FACTORY);
+    cooling.power = Some(Power::from_watts_f64(100.0));
+    let settled = (0..30)
+        .map(|_| cooling.on_reading(followed(&cooling, Some(at_target))))
+        .last()
+        .expect("BUG: the range is not empty");
+    // Twice the power at the same temperature needs more duty on the next
+    // sample.
+    cooling.power = Some(Power::from_watts_f64(200.0));
+    assert!(cooling.on_reading(followed(&cooling, Some(at_target))) > settled);
 }
 
 #[test]
@@ -836,5 +896,30 @@ fn balance_changes_to_fixed_and_back() {
     cooling.reconfigure(&fixed(30));
     assert_eq!(cooling.state(), FanMachine::Fixed(Fixed));
     cooling.reconfigure(&balance());
+    assert_eq!(cooling.state(), FanMachine::NoMeasurement(NoMeasurement));
+}
+
+#[test]
+fn a_reading_under_the_cleared_flag_hands_the_fan_back_to_the_balance() {
+    let mut cooling = Driven::new(&balance(), PidTuning::FACTORY);
+    cooling.on_reading(followed(&cooling, Some(COOL)));
+    assert_eq!(cooling.on_danger(), FanPwm::FULL);
+    assert_eq!(cooling.state(), FanMachine::Dangerous(Dangerous));
+
+    cooling.on_reading(followed(&cooling, Some(COOL)));
+    assert_eq!(
+        cooling.state(),
+        FanMachine::Regulate(Regulate { measured: COOL })
+    );
+}
+
+#[test]
+fn a_rail_cut_holds_the_duty_of_the_balance_and_the_rail_gives_it_back() {
+    let mut cooling = Driven::new(&balance(), PidTuning::FACTORY);
+    cooling.on_reading(followed(&cooling, Some(COOL)));
+    cooling.at(EDGE).on_rail(Rail::Cut);
+    assert!(matches!(cooling.state(), FanMachine::Hold(_)));
+
+    cooling.on_rail(Rail::On);
     assert_eq!(cooling.state(), FanMachine::NoMeasurement(NoMeasurement));
 }
