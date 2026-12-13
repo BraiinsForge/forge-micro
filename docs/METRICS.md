@@ -7,6 +7,12 @@ Each firmware built with the `metrics` feature exposes a Prometheus
 text endpoint on `http://<board-ip>:<Prometheus::PORT>/`. A Prometheus
 server scrapes it on an interval.
 
+This file holds what spans crates. `ubos-metrics` is the store,
+`ubos-prometheus` answers the scrape, and each other crate pushes its
+own series. The rules of a push site, the `metrics` feature, the model
+of the CPU busy ratio and the path of a temperature reading are here.
+The catalogue names the rustdoc that states each series.
+
 ## Endpoint model
 
 A sample crosses three kinds of crate. The crate that owns a value
@@ -24,7 +30,7 @@ The rustdoc of `ubos-metrics` states the facts of the store:
 
 `ubos-metrics` is a leaf. It pushes no series of another module, and it
 reads no state of another module. The module that owns a state
-calculates it, holds it and pushes it. See "State series".
+calculates it, holds it and pushes it. See "Catalogue".
 
 These rules bind every push site:
 
@@ -32,8 +38,7 @@ These rules bind every push site:
   the value.
 - No task and no function exists only to export a value of another
   crate.
-- `ubos-metrics` exports only its own series, which the table of
-  "State series" lists under the store.
+- `ubos-metrics` exports only its own series, `metrics_dropped`.
 - If a value changes too fast for a push on each change, its owner
   pushes it on a ticker. A count of shares is one example.
 
@@ -45,35 +50,7 @@ the series does not expire between two changes.
 A publisher uses a ticker only when the value changes too fast for a
 push on each change. A count of shares and a count of HTTP requests are
 two examples. The ticker pushes the value on an interval, as a state
-series or as a measured series with a TTL. See "State series".
-
-### State series
-
-A state series is one of the three kinds of a metric. The module doc of
-`ubos/ubos-metrics/src/metrics.rs` states the kinds.
-
-Each series below has one owner, and the owner pushes it.
-
-| Series | Owner | Push |
-|--------|-------|------|
-| `uptime_seconds` | `ubos-net`, `ubos/ubos-net/src/net.rs` | each second, a state with a TTL of 3 seconds |
-| `ntp_synced` | `ubos-net`, `ubos/ubos-net/src/net.rs` | the same ticker. The value is 1 after the first NTP sync. |
-| `http_requests{port}` | `ubos-http`, `ubos/ubos-http/src/requests.rs` | each second, a state with a TTL of 3 seconds |
-| `events_recorded{severity}` | `ubos-events`, `ubos/ubos-events/src/counts.rs` | a constant, at each record of the severity |
-| `metrics_dropped` | the store, `run_ingest` | a constant, written after each receive when the count changed |
-
-`ubos-net` owns the clock. The rustdoc of `run_ntp_sync` in
-`ubos/ubos-net/src/net.rs` states how the task exports the two series
-of the clock.
-
-`ubos-http` counts each request once. The module doc of
-`ubos/ubos-http/src/requests.rs` states the counter and its label.
-
-The crate doc of `ubos-events` states what `events_recorded` counts
-and when a count is pushed.
-
-The module doc of `ubos/ubos-metrics/src/store.rs` states what
-`metrics_dropped` counts and how to read it.
+series or as a measured series with a TTL.
 
 ### Expiry and constants
 
@@ -179,19 +156,29 @@ series name and how a push site builds a metric. The module doc of
 text that a scrape shows for it. `ubos/ubos-metrics/src/catalog.rs`
 holds each name and each label that more than one site uses.
 
-## Supply, chip voltage and power target
+## Catalogue
 
-The crate doc of `ubos-psu` states the series of the supply under
-"Series": `psu_set_voltage_volts`, `psu_voltage_volts`,
-`psu_power_watts` and `psu_status`.
+Each series has one owner, and the rustdoc of the owner states what the
+series holds. A series with labels shows them in braces.
 
-The crate doc of `ubos-mining` states `chip_voltage_volts` under "One
-chain" and `tuner_power_target_watts` under "The miner".
-
-## Miner lifecycle
-
-The crate doc of `ubos-mining` states the series `miner_state` under
-"The miner".
+| Series | Owner | Rustdoc |
+|--------|-------|---------|
+| `uptime_seconds`, `ntp_synced` | `ubos-net` | `run_ntp_sync` in `ubos/ubos-net/src/net.rs` |
+| `http_requests{port}` | `ubos-http` | module doc of `ubos/ubos-http/src/requests.rs` |
+| `events_recorded{severity}` | `ubos-events` | crate doc, "The `events_recorded` series" |
+| `metrics_dropped` | `ubos-metrics` | module doc of `ubos/ubos-metrics/src/store.rs` |
+| `cpu_busy_ratio{cpu}` | `ubos-rp`, `ubos-esp32` | "CPU busy ratio" in this file |
+| `psu_set_voltage_volts`, `psu_voltage_volts{type}`, `psu_power_watts{type}`, `psu_status{flag}` | `ubos-psu` | crate doc, "Series" |
+| `miner_state{state}`, `tuner_power_target_watts` | `ubos-mining` | crate doc, "The miner" |
+| `hashboard_present`, `frequency_hertz`, `uart_desync_bytes`, `uart_errors`, `uart_messages{type}`, `hashrate_hps`, `hashboard_shares{type}`, `chips_discovered`, each with `{hashboard}` | `ubos-mining` | crate doc, "One chain" |
+| `pool_work_shares{hashboard,pool}`, `chip_voltage_volts{hashboard,chip_addr}` | `ubos-mining` | crate doc, "One chain" |
+| `chips_expected`, `voltage_domains`, `hashboards` | `ubos-mining` | "Machine facts" in this file |
+| `application_version_details{commit,built}` | `ubos-firmware`, `host-runner` | "Machine facts" in this file |
+| `pool_submits{pool,type}`, `pool_shares{pool,type}`, `pool_difficulty{pool}`, `pool_reconnects{pool}`, `pool_stale_solutions{pool}` | `stratum-client` | module doc of `ubos/stratum-client/src/asic_session.rs` |
+| `pcb_temperature_celsius{hashboard,id}`, `chip_temperature_celsius{hashboard,chip_addr}`, `ambient_temperature_celsius`, `control_board_temperature_celsius`, `psu_temperature_celsius`, `mcu_temperature_celsius` | `ubos-thermal` | module doc of `ubos/ubos-thermal/src/metrics.rs` |
+| `chain_hottest_chip_temperature_celsius{hashboard}`, `chain_mean_chip_temperature_celsius{hashboard}` | `ubos-thermal` | "Board temperature" in this file |
+| `temperature_sensor_failures{id}`, `temperature_sensor_down{id}` | `ubos-temperature` | module doc of `ubos/ubos-temperature/src/temp_sensor.rs` |
+| `fan_speed_control`, `fan_rpm{fan}`, `pid_temperature_celsius{type}`, `pid_source{source,stat}`, `cooling_conductance_wpc` | `ubos-cooling` | `publish_state`, `publish_pid` and `publish_balance` in `ubos/ubos-cooling/src/run.rs` |
 
 ## Board temperature
 
@@ -201,7 +188,7 @@ Code: `ubos/ubos-thermal/src/metrics.rs`,
 `ubos/ubos-temperature/src/source.rs`.
 
 The series in this section carry a temperature. One more is the
-temperature the cooling PID follows, under "Cooling and fans".
+temperature that the cooling PID follows, `pid_temperature_celsius`.
 
 Each kind of reading has a series name of its own, and
 `ubos_thermal::Thermal::run` writes the series of every reading. If the
@@ -260,41 +247,6 @@ of each kind of reading and its labels.
 The module doc of `ubos/ubos-temperature/src/temp_sensor.rs` states the
 two series of a sensor, and the events of its outage.
 
-## Cooling and fans
-
-Code: `ubos/ubos-cooling/src/run.rs`.
-
-`ubos_cooling::run_cooling` writes `fan_speed_control`, `fan_rpm`,
-`pid_temperature_celsius` and `pid_source` on every step of the cooling
-loop. The rustdoc of `publish_state` and `publish_pid` in that file
-says what each series holds. It also says when the PID series read 0
-and when they leave the exposition.
-
-The loop also writes `cooling_conductance_wpc` while the heat balance
-drives the fan. The rustdoc of `publish_balance` in that
-file and of `balance.rs` says what the series holds, how far to trust
-it and when it has no value.
-
-## Per-pool series
-
-Code: `ubos/stratum-client/src/asic_session.rs`,
-`ubos/ubos-mining/src/chain.rs`.
-
-The session of a pool slot pushes seven series, each with the slot in
-the label `pool`. The module doc of
-`ubos/stratum-client/src/asic_session.rs` states them.
-
-The actor of each chain pushes one more series, `pool_work_shares`, and
-no stratum session writes it. The crate doc of `ubos-mining` states it
-under "One chain".
-
-## Per-hashboard series
-
-Code: `ubos/ubos-mining/src/chain.rs`, `ubos/ubos-mining/src/chain/handle.rs`.
-
-The crate doc of `ubos-mining` states the series of one chain under
-"One chain", and when a chain pushes them under "When a chain pushes".
-
 ## Per-chip PVT series
 
 The reading of each die is under `chip_temperature_celsius`, and its
@@ -309,7 +261,8 @@ series.
 
 ## Machine facts
 
-Code: `ubos/ubos-mining/src/miner.rs`, `ubos/ubos-metrics/src/metrics.rs`.
+Code: `ubos/ubos-mining/src/miner.rs`, `ubos/ubos-firmware/src/serve.rs`,
+`host/host-runner/src/main.rs`.
 
 Five series state a fact that does not change while the machine runs.
 Each is a constant, so it has no timestamp and it does not expire. The
