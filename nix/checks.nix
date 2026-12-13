@@ -621,8 +621,9 @@ hostClippyChecks
   };
 
   # The per-unit plan of nix/units.nix leaves doc tests out, because
-  # rustdoc compiles and runs them, so they build through crane in one
-  # derivation. A crate that gains a runnable example joins the list.
+  # rustdoc compiles and runs them, so they build through crane. A crate
+  # that gains a runnable example joins the list, unless it links
+  # another time driver, as `doctest-stratum-client` says.
   doctest-host = mkDocTest {
     crates = [
       "ubos-tuner"
@@ -634,6 +635,14 @@ hostClippyChecks
     # No default features, because the default `defmt` of ubos-metrics
     # reaches crates of this set that have no defmt of their own.
     features = "--no-default-features --features ubos-events/std";
+  };
+
+  # A derivation of its own, because its dev-dependencies select the
+  # mock time driver and those of ubos-metrics select the std one, and
+  # one build links one time driver.
+  doctest-stratum-client = mkDocTest {
+    crates = [ "stratum-client" ];
+    features = "--no-default-features";
   };
 
   # Derived from the test table, so a new test row joins automatically.

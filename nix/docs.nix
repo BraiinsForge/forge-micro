@@ -27,7 +27,7 @@
 # with the search index. The site is one directory for each universe,
 # joined by a front page.
 #
-# `doctest-host` in nix/checks.nix builds the doc tests.
+# The `doctest-*` checks in nix/checks.nix build the doc tests.
 { pkgs }:
 let
   inherit (pkgs) lib;

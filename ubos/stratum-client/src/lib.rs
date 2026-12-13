@@ -24,8 +24,45 @@
 //! the visitor impl that drives both. Generic over `MiningClient`,
 //! so V1 and V2 share the same integration code.
 //!
-//! How the two rings translate between the pool's and the ASIC's
-//! coordinate systems: `../../../docs/STRATUM_ARCHITECTURE.md`.
+//! How the two rings translate between the coordinate systems of the
+//! pool and of the ASIC is the module doc of [`state`]. The picture of
+//! the whole stack: `../../../docs/STRATUM_ARCHITECTURE.md`.
+//!
+//! # Usage
+//!
+//! A firmware holds one [`AsicSession`] in a `static`. The task of a
+//! pool slot builds an adapter and a [`PoolConnector`], and runs one
+//! session until it ends with an error. The chip side takes the work of a slot
+//! from [`AsicSession::work_receiver`] and returns each solution through
+//! [`AsicSession::submit_solution`].
+//!
+//! ```
+//! use mining_protocol::MiningClient;
+//! use stratum_client::{
+//!     AsicSession, NoExtension, NtimeRoll, PoolConnector, SessionError, StratumState,
+//!     run_stratum_session,
+//! };
+//!
+//! static ASIC_SESSION: AsicSession = AsicSession::new();
+//! const SLOT: usize = 0;
+//!
+//! async fn session<P, C>(connector: &mut P, client: &mut C) -> Result<(), SessionError>
+//! where
+//!     P: PoolConnector,
+//!     C: MiningClient,
+//! {
+//!     let mut state = StratumState::new(SLOT);
+//!     run_stratum_session(
+//!         connector,
+//!         client,
+//!         ASIC_SESSION.pool_handle(SLOT),
+//!         &mut state,
+//!         NtimeRoll::Host.period_secs(),
+//!         &mut NoExtension,
+//!     )
+//!     .await
+//! }
+//! ```
 
 #![no_std]
 

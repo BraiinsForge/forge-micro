@@ -1,34 +1,18 @@
 # stratum-client
 
-What this crate owns: the crate docs in `src/lib.rs`.
+`stratum-client` runs one pool session over a `MiningClient` adapter and
+gives its work to the chip side through an `AsicSession`. It is `no_std`
+and uses no `alloc`.
 
-`no_std`, no `alloc`. The protocol adapter is plugged in as a
-`MiningClient` impl; the chip-side is anything that drives the
-`AsicSession`.
+## Build and test
 
-## Usage
+Run the command from the workspace root:
 
-Firmware boot wires three statics and spawns one task per side:
-
-```rust
-static ASIC_SESSION: AsicSession = AsicSession::new();
-static SV1_CONFIG: stratum_v1::Sv1Config = stratum_v1::Sv1Config { user, password };
-
-async fn stratum_task(stack: Stack<'static>) -> ! {
-    let mut client = stratum_v1::StratumV1Client::new(&SV1_CONFIG);
-    let mut state = StratumState::new();
-    let mut socket = TcpSocket::new(stack, rx, tx);
-    socket.connect(pool_addr).await.unwrap();
-    run_stratum_client(&mut client, &mut socket, &ASIC_SESSION, &mut state).await
-}
+```sh
+nix develop .#host -c cargo test -p stratum-client
 ```
 
-The chip side reads `ASIC_SESSION.work_receiver()` and pushes solutions
-via `ASIC_SESSION.submit_solution(...)`. The firmware drives the BM1362
-hashboard via `ubos-mining`; `host-runner` contains an inline CPU mock
-used as a fallback when no hashboard is present.
+## Documentation
 
-## See also
-
-- `mining-protocol` — `MiningClient` trait the adapter implements
-- `ubos-mining` — BM1362 driver that consumes `AsicSession` on real hardware
+The crate doc in `src/lib.rs` states what the crate owns. Its "Usage"
+section has an example that the tests compile.
