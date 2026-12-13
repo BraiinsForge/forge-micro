@@ -50,6 +50,91 @@
 //! bare metal there is no `Handle::shutdown`, so if either task ever returns the
 //! task idles for 60 s between log lines, keeping the rest of the firmware
 //! (network, metrics, watchdog) alive so logs can be pulled.
+//!
+//! # Series
+//!
+//! The miner and the actor of each chain push the series below. The
+//! item that pushes a series holds its rule, and this section says what
+//! each value means to a reader of the exposition.
+//!
+//! ## The miner
+//!
+//! `miner_state{state="..."}` has one series for each [`MiningState`],
+//! spelled as [`MiningState::as_api_str`] spells it. The current state
+//! reads 1 and the others 0. The miner pushes every series as a constant
+//! at each change of its state, so no series exists before its first
+//! state. `running` becomes 1 after the present chains start to receive
+//! work. The docs of the states `NoTemperature` and `ChainFailed` say
+//! what holds the rail off while their series reads 1.
+//!
+//! `tuner_power_target_watts` is the input power that a power tuning
+//! plans for, after the miner scaled it to the present chains. It reads
+//! 0 while no power tuning runs: under a fixed tuning, and while the
+//! rail is cut. A panel compares it with `psu_power_watts{type="input"}`.
+//!
+//! ## One chain
+//!
+//! Each chain pushes these series under its `hashboard` label. No series
+//! has an unlabelled duplicate, so a board total is a sum over the
+//! label.
+//!
+//! - `hashboard_present` is 1 when the presence of the chain is
+//!   `Present`, and 0 for a chain that is absent, faulted or not yet
+//!   enumerated.
+//! - `frequency_hertz` is the last frequency that the actor of the
+//!   chain confirmed. Each chain has its own clock, so no series holds a
+//!   frequency of the machine. A chain held in reset keeps its last
+//!   frequency until the actor resets it during bring-up, so a reader
+//!   takes it with `hashboard_present`.
+//! - `uart_desync_bytes` counts the UART bytes that the driver
+//!   discarded, on a failed CRC or to find the start of a frame.
+//! - `uart_errors` counts each failed read, write and flush, and each
+//!   line error such as a framing error or an overrun.
+//! - `uart_messages{type="tx"}` counts each frame that the driver wrote,
+//!   and `uart_messages{type="rx"}` each response frame whose check
+//!   passed. The driver reports the `rx` count through
+//!   `ChipDriver::take_frames`, so it stays 0 for a driver that does not
+//!   count its frames.
+//! - `hashrate_hps` is the smoothed hashrate of the estimator of the
+//!   chain, which `hashrate.rs` holds.
+//! - `hashboard_shares{type="valid"}` counts the chip shares of the
+//!   chain since boot. `valid` is the only type, because a chain counts
+//!   only the shares that it found.
+//! - `pool_work_shares{pool="..."}` counts the chip shares for the pool
+//!   slot that supplied the work. The ratio between the slots is the
+//!   work split that the dispatch scheduler delivered. A chain pushes it
+//!   for every slot the board compiles in, so a slot with no pool in the
+//!   config has the series too.
+//! - `chip_voltage_volts{chip_addr="..."}` is the core voltage on the
+//!   die of one chip. The chain reads it through the chip driver and
+//!   pushes it when the chip answers.
+//! - `chips_discovered` is the number of chips that answered the last
+//!   enumeration of the chain.
+//!
+//! `hashrate_hps`, `hashboard_shares` and `pool_work_shares` describe
+//! chip output and not pool credit. A share is 2^32 expected hashes. A
+//! chip solution found against a filter of difficulty `d` adds `d` to
+//! the counter, so `rate(...) * 2^32` is a hashrate in hashes per second
+//! whatever difficulty the chip filters at.
+//!
+//! ## When a chain pushes
+//!
+//! `hashboard_present` and `frequency_hertz` change seldom, so each is a
+//! constant that its writer pushes on each change: the miner where it
+//! decides the presence, and the actor where it confirms a frequency.
+//! The actor pushes the counters on an interval, because a chain counts
+//! a share far too often for a push on each change, and also when it
+//! starts, when it resets the chain and when it stops. Each chain has
+//! its own phase in the interval, so the chains of a machine do not push
+//! in one burst. `chips_discovered` is a constant too, which the bring-up
+//! of the chain pushes once.
+//!
+//! The actor must not wait for the ingest task, because an actor that
+//! waits cannot park. It therefore pushes with `Metric::try_push`, and
+//! it sends the two constants again with the counters, so the next
+//! interval repairs a constant that a full channel dropped. A parked or
+//! stopped actor pushes nothing more, so its last push is a hashrate of
+//! zero.
 
 #![no_std]
 #![allow(clippy::missing_errors_doc)]

@@ -185,32 +185,13 @@ The crate doc of `ubos-psu` states the series of the supply under
 "Series": `psu_set_voltage_volts`, `psu_voltage_volts`,
 `psu_power_watts` and `psu_status`.
 
-`chip_voltage_volts` is the on-die core voltage of one chip. The chain
-reads it through the chip driver and pushes it when the chip answers.
-The code is in `ubos/ubos-mining/src/chain.rs`.
-
-`tuner_power_target_watts` is the input power that a power tuning plans
-for, after the miner scaled it to the present chains. The code is in
-`ubos/ubos-mining/src/control.rs`. The series reads 0 while no power
-tuning runs: under a fixed tuning, and while the rail is cut. A panel
-compares it with `psu_power_watts{type="input"}`.
+The crate doc of `ubos-mining` states `chip_voltage_volts` under "One
+chain" and `tuner_power_target_watts` under "The miner".
 
 ## Miner lifecycle
 
-`miner_state{state="..."}` carries one series per `MiningState`,
-spelled as `MiningState::as_api_str` does; the current state reads 1
-and the others 0. The miner pushes every series as a constant at each
-change of its state, so no series exists before its first state.
-`miner_state{state="running"}` becomes 1 after present chains start
-to receive work.
-`miner_state{state="noTemperature"}` reads 1 while the miner holds the
-rail off because the PID temperature is missing. See "The missing
-temperature stop" in the rustdoc of `ubos_mining::miner`.
-`miner_state{state="chainFailed"}` reads 1 while the miner holds the
-rail off because a chain failed. See "The failed chain stop" in
-the rustdoc of `ubos_mining::miner`.
-OTA waits for the `Stopped` state, the `NoTemperature` state or the
-`ChainFailed` state of the miner, independent of this metric.
+The crate doc of `ubos-mining` states the series `miner_state` under
+"The miner".
 
 ## Board temperature
 
@@ -303,83 +284,22 @@ The session of a pool slot pushes seven series, each with the slot in
 the label `pool`. The module doc of
 `ubos/stratum-client/src/asic_session.rs` states them.
 
-The actor of each chain pushes one more series, and no stratum session
-writes it:
-
-- `pool_work_shares{hashboard=...,pool=...}` — chip shares
-  for the slot that supplied the work, in the unit below. The ratio
-  between these series is the work split that the dispatch scheduler
-  delivered. The `hashboard` label names the hashboard that found the
-  shares, because a board can own more than one. See
-  `ubos_mining::stats`.
-
-It pushes this series for every slot the board compiles in, so a slot
-with no pool in the config still has it.
-
-A share is 2^32 expected hashes. A chip solution found against a
-difficulty `d` filter adds `d` to the counter, so the counter times
-2^32 is the expected hash count on every chip family, and
-`rate(...) * 2^32` is a hashrate in H/s whatever difficulty the chip
-filters at.
+The actor of each chain pushes one more series, `pool_work_shares`, and
+no stratum session writes it. The crate doc of `ubos-mining` states it
+under "One chain".
 
 ## Per-hashboard series
 
 Code: `ubos/ubos-mining/src/chain.rs`, `ubos/ubos-mining/src/chain/handle.rs`.
 
-Seven series are labelled `hashboard="i"`, and each chain pushes its
-own. `hashboard_present` and `frequency_hertz` change seldom, so each is
-a constant that its writer pushes on each change: the miner where it
-decides the presence, and the actor of the chain where it confirms a
-frequency. The actor pushes the other series every two seconds, because
-a chain counts a share far too often for a push on each change. It
-also pushes them when it starts, when it resets the chain and when it
-stops. A parked or stopped actor pushes nothing more, so it pushes a
-hashrate of zero. An actor that parks pushes that series alone, because
-every chain parks at the same moment and the ingest task does not run
-then, and it keeps its estimate, because a park can end after one flash
-write. The actor must not wait for the ingest task, because an actor
-that waits cannot park. Thus it pushes with `Metric::try_push`, and it
-sends the two constants again with the other series, so the next
-interval repairs a constant that a full channel dropped. Each chain has
-its own phase in the two seconds, so the chains of a machine do not
-push in one burst. `chips_discovered` is a constant that bring-up of
-the chain pushes, as "Machine facts" says:
-
-- `hashboard_present` — 1 when `ChainStats::presence()` is `Present`,
-  0 otherwise (absent, faulted, or not yet enumerated).
-- `frequency_hertz` — the last frequency the chain's serial
-  actor confirmed. This is the only frequency series; there is no
-  unlabelled machine-wide one, because each chain carries its own clock.
-  Read it with `hashboard_present`: a chain held in reset keeps its
-  last frequency until the actor resets it during bring-up.
-- `uart_desync_bytes` — the chain's lifetime count of UART
-  bytes that the driver discarded, on a failed CRC or to find the start
-  of a frame.
-- `uart_errors` — the chain's lifetime count of UART errors: each
-  failed read, write and flush, and each line error such as a framing
-  error or an overrun.
-- `uart_messages{type="tx"}` and `uart_messages{type="rx"}` — the
-  chain's lifetime counts of the messages on its serial line. `tx`
-  counts each frame that the driver wrote, and `rx` counts each
-  response frame whose check passed. The driver reports the `rx` count
-  through `ChipDriver::take_frames`, so `rx` stays 0 for a driver that
-  does not count its frames.
-- `hashrate_hps` — the smoothed hashrate of the chain's own
-  estimator.
-- `hashboard_shares{type="valid"}` — the chain's lifetime chip shares,
-  in the same unit as `pool_work_shares`. `valid` is the only type,
-  because a chain counts only the shares that it found.
-
-No series here has an unlabelled duplicate. A board total is `sum(...)`
-over the `hashboard` label, as for the per-pool series above.
-`hashrate_hps` and `hashboard_shares` describe chip output, not
-pool credit.
+The crate doc of `ubos-mining` states the series of one chain under
+"One chain", and when a chain pushes them under "When a chain pushes".
 
 ## Per-chip PVT series
 
-The reading of each die is under `chip_temperature_celsius`. The chain
-reads the core voltage of a chip through the chip driver and pushes it as
-`chip_voltage_volts` when the chip answers. Both series carry the labels
+The reading of each die is under `chip_temperature_celsius`, and its
+core voltage is under `chip_voltage_volts`, which the crate doc of
+`ubos-mining` states. Both series carry the labels
 `hashboard` and `chip_addr`, and both keep the default TTL. A chip that
 stops is absent after that time. The thermal task exports the hottest
 and the mean die of each chain, see "Board temperature". No crate
@@ -430,23 +350,3 @@ need a workaround:
 - The serial number of a hashboard and the device ID. A serial has up to
   39 bytes on some boards, and a label value holds 24. The REST API
   reports the serials.
-
-## Hashrate
-
-Code: `ubos/ubos-mining/src/hashrate.rs`, `ubos/ubos-mining/src/stats.rs`.
-
-`HashrateEstimator::record_share` feeds a solution's difficulty into an
-EWMA-smoothed bucketed estimator over 1-second buckets with α = 1/8
-(~8 s smoothing window), and adds the same difficulty, in shares of
-2^32 hashes, to the share counter. `hashrate` reads the smoothed value
-and applies read-side decay so the displayed rate drops toward zero
-when solutions stop arriving. Each board hashboard chain owns one
-estimator, inside that chain's `ChainStats`; the ubos-mining serial
-actor calls `record_share` on its own chain's `ChainStats` for every
-chip solution it consumes.
-The actor of each chain publishes the snapshot of its chain at each
-publish interval, and a consumer reads the snapshot of every chain
-through `ubos_mining::Handle::chains`.
-`Chains::machine_hashrate` and `Chains::machine_share_count` add the
-chains of that snapshot. The REST API and the OLED display show those
-totals.

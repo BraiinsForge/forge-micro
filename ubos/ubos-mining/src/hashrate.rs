@@ -19,7 +19,11 @@
 
 //! Bucketed EWMA hashrate accounting, instantiated once per estimator.
 //!
-//! Metrics: `../../../docs/METRICS.md`.
+//! Each chain owns one estimator, inside its `ChainStats`, and the actor
+//! of the chain credits it with every chip solution it consumes.
+//! `Chains::machine_hashrate` and `Chains::machine_share_count` add the
+//! chains of one snapshot, and the REST API and the display show those
+//! totals.
 
 use embassy_time::Instant;
 use portable_atomic::{AtomicBool, AtomicU64, Ordering};
