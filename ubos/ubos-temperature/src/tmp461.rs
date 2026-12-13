@@ -128,6 +128,14 @@ impl Tmp461 {
 
     /// The remote diode is intended to be the ASIC die, so this is the
     /// authoritative reading for die-temperature protection.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::I2c`] when a transfer fails, [`Error::OpenCircuit`] when
+    /// the status of the part reports an open diode,
+    /// [`Error::ShortCircuit`] or [`Error::Saturated`] for a value at
+    /// that rail, and [`Error::OutOfRange`] for a value outside the
+    /// range of the part.
     pub async fn read_remote_temperature<I, E>(&self, i2c: &mut I) -> Result<Temperature, Error<E>>
     where
         I: I2c<Error = E>,

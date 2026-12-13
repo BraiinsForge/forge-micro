@@ -208,8 +208,13 @@ impl Tmp464 {
     /// The remote diode is intended to be an ASIC die; this is the
     /// authoritative thermal reading for die-temperature protection.
     ///
-    /// Returns `Err` on a bus error, when the channel's open-status bit
-    /// is set, or when the decoded value is outside the operating range.
+    /// # Errors
+    ///
+    /// [`Error::I2c`] when a transfer fails, [`Error::OpenCircuit`] when
+    /// the open-status bit of the channel is set,
+    /// [`Error::ShortCircuit`] for a value at the short-circuit rail of
+    /// −256 °C, and [`Error::OutOfRange`] for a value outside the range
+    /// of the part.
     pub async fn read_remote_temperature<I, E>(
         &self,
         i2c: &mut I,
@@ -250,8 +255,11 @@ impl Tmp464 {
     ///
     /// Useful for ambient context alongside the remote die readings.
     ///
-    /// Returns `Err` on a bus error or when the decoded value is outside
-    /// the operating range.
+    /// # Errors
+    ///
+    /// [`Error::I2c`] when the transfer fails, [`Error::ShortCircuit`]
+    /// for a value at the short-circuit rail of −256 °C, and
+    /// [`Error::OutOfRange`] for a value outside the range of the part.
     pub async fn read_local_temperature<I, E>(&self, i2c: &mut I) -> Result<Temperature, Error<E>>
     where
         I: I2c<Error = E>,

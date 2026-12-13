@@ -28,8 +28,6 @@
 //! every reading.
 
 #![no_std]
-#![allow(clippy::missing_errors_doc)]
-#![allow(clippy::missing_panics_doc)]
 
 #[cfg(test)]
 extern crate std;
