@@ -39,6 +39,11 @@
 //! ambient reading of [`Run::air`] and its own last duty. It sees no
 //! other value of the machine.
 
+#![expect(
+    clippy::missing_panics_doc,
+    reason = "a check panics on purpose: that is how the test of a machine fails"
+)]
+
 use std::collections::VecDeque;
 use std::vec::Vec;
 

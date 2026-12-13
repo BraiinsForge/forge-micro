@@ -48,8 +48,6 @@
 //! `publish_balance`.
 
 #![no_std]
-#![allow(clippy::missing_errors_doc)]
-#![allow(clippy::missing_panics_doc)]
 #![allow(clippy::module_name_repetitions)]
 
 // The host test binary links std for the config store, which writes files,
