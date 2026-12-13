@@ -82,6 +82,10 @@ mod sample;
 mod stats;
 mod temps;
 
+/// The filter that [`Handle::ambient`] reads through, for a simulator of
+/// a consumer that gives it the readings of a sensor.
+#[cfg(any(test, feature = "test-util"))]
+pub use ambient::AmbientFilter;
 pub use chain_readings::ChainReadings;
 pub use handle::{FlagSubscription, Handle, PidTemperatureSubscription, Runner};
 pub use reading::{Reading, TempSource};

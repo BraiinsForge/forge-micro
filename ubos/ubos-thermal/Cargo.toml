@@ -20,7 +20,7 @@ defmt   = [
     "ubos-metrics/defmt",
 ]
 # Lets the tests of a consumer publish on the watches as the thermal task
-# does.
+# does, and filter an ambient reading as it does.
 test-util = []
 
 [dependencies]
