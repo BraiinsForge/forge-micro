@@ -39,39 +39,6 @@ mod tests;
 /// PSU bus of the open machines answers at.
 pub const STANDARD_BUS_FREQUENCY: Frequency = Frequency::from_khz(100);
 
-/// How the cooling PID of a machine answers a temperature.
-///
-/// A gain counts in thousandths of a percent of fan duty for each degree
-/// of error, so the integers hold a gain of -0.15 exactly. The error is
-/// the setpoint less the reading, so a gain is negative: a hotter machine
-/// needs more duty. A half-decay time counts in thermal samples, which are
-/// seconds, because the sample interval of thermal is one second.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PidTuning {
-    /// Gain on the error of the current sample.
-    pub proportional: i32,
-    /// Gain on the error summed over the samples.
-    pub integral: i32,
-    /// Gain on the change of the smoothed error between two samples.
-    pub derivative: i32,
-    /// Half-decay time of the smoother on the derivative.
-    pub derivative_half_decay_secs: u32,
-    /// Half-decay time of the smoother on the temperature the PID reads.
-    /// Zero passes the reading through.
-    pub input_half_decay_secs: u32,
-}
-
-impl PidTuning {
-    /// The tuning of a machine whose fans have no measured tuning.
-    pub const FACTORY: Self = Self {
-        proportional: -5000,
-        integral: -150,
-        derivative: -100_000,
-        derivative_half_decay_secs: 10,
-        input_half_decay_secs: 0,
-    };
-}
-
 /// A complete miner: the control board plus the hashboard and the PSU
 /// it drives.
 ///
@@ -101,10 +68,6 @@ pub struct MachineDescriptor<B> {
     /// The clock of the I2C bus that the PSU is on. The firmware builds
     /// the bus at this clock, so the slowest part on the bus fixes it.
     pub psu_bus_frequency: Frequency,
-    /// The tuning the cooling loop runs its PID on. It is a fact of the
-    /// whole machine, because the fans, the heatsinks and the airflow
-    /// between them fix it together.
-    pub cooling_pid: PidTuning,
 }
 
 impl<B> MachineDescriptor<B> {
@@ -172,7 +135,6 @@ impl MachineDescriptor<BmmPsu> {
             num_chains: CHAINS,
             psu: BMM_PSU,
             psu_bus_frequency: STANDARD_BUS_FREQUENCY,
-            cooling_pid: PidTuning::FACTORY,
         }
     }
 }
@@ -211,7 +173,6 @@ pub const HASHNODE: MachineDescriptor<BfmPsu> = MachineDescriptor {
     num_chains: 1,
     psu: BFM_PSU,
     psu_bus_frequency: STANDARD_BUS_FREQUENCY,
-    cooling_pid: PidTuning::FACTORY,
 };
 const _: () = assert!(
     HASHNODE.num_chains <= MAX_CHAINS,

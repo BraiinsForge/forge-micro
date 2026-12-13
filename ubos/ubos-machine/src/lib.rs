@@ -81,9 +81,6 @@
 //!   hashboard and PSU asserts it at build time.
 //! - A PSU reads its own temperature through its driver, and the PSU task
 //!   submits the reading to thermal. The path is in `docs/METRICS.md`.
-//! - [`MachineDescriptor::cooling_pid`] is the tuning of the cooling PID.
-//!   The firmware gives it to the cooling task, and the cooling loop reads
-//!   no gain from the stored config.
 //!
 //! # The data / binding boundary
 //!
