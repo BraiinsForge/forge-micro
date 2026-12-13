@@ -337,8 +337,18 @@
 //! # What no run answered
 //!
 //! - No board ran a step of the power, or a PSU whose power reading
-//!   stops. Only the simulator ran a change of the load that the PSU
-//!   does not show.
+//!   stops, and no board has a way to stop its reading. Only the
+//!   simulator ran a change of the load that the PSU does not show.
+//! - On the simulated board of 38 W, a load that drops to 5 percent for
+//!   2 minutes or for 20 minutes and returns, all with no power reading,
+//!   goes 0.3 C above the target. A reading that returns with the load
+//!   goes 0.4 C and 1.0 C above.
+//! - On the same board, a load that returns after a last reading of
+//!   zero watts goes 0.3 C above the target, and the fan leaves its
+//!   floor 20 seconds after the load returns.
+//! - On the same board, a load that grows by 30 percent with no power
+//!   reading goes 3.3 C above the target. With the reading, a step of
+//!   20 percent goes 1.6 C above.
 //! - The exponent of the fan curve is from runs that held each duty for
 //!   four minutes. The later fit of the board of 38 W gives 1.8 where the
 //!   law holds 1.13.
