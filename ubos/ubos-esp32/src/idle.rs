@@ -39,6 +39,8 @@ pub struct IdleAccounting<const CPU_INDEX: usize> {
 }
 
 impl<const CPU_INDEX: usize> IdleAccounting<CPU_INDEX> {
+    /// The accounting of one core, which is not idle yet. An index past the
+    /// count of cores fails the build.
     #[must_use]
     pub const fn new() -> Self {
         const {

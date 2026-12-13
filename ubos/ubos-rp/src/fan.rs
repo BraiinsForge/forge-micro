@@ -42,12 +42,15 @@ use embassy_time::Instant;
 use ubos_cooling::{FanOutput, TachReader};
 use ubos_core::units::{FanPwm, FanRpm};
 
+/// Fan drive over PWM slice 4, channel A, on `PIN_8`.
 pub struct BoardFan {
     pwm: Pwm<'static>,
     top: u16,
 }
 
 impl BoardFan {
+    /// Takes the slice and the pin. `top` is the counter top that gives the PWM
+    /// rate.
     #[must_use]
     pub fn new(slice: Peri<'static, PWM_SLICE4>, pin: Peri<'static, PIN_8>, top: u16) -> Self {
         let mut pwm_config = PwmConfig::default();
@@ -80,6 +83,8 @@ pub struct BoardTach {
 }
 
 impl BoardTach {
+    /// Takes the slice and the pin. `pulses_per_rev` is the count of tach
+    /// pulses in one turn of the fan.
     #[must_use]
     pub fn new(
         slice: Peri<'static, PWM_SLICE7>,

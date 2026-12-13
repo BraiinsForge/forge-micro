@@ -31,6 +31,8 @@ pub struct BoardWatchdog {
 }
 
 impl BoardWatchdog {
+    /// Holds the peripheral and the timeout. The watchdog starts when the feed
+    /// loop calls `init`.
     #[must_use]
     pub fn new(watchdog: Watchdog, timeout: Duration) -> Self {
         Self { watchdog, timeout }

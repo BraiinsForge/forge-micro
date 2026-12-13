@@ -121,6 +121,7 @@ pub struct ResetLink {
 }
 
 impl ResetLink {
+    /// A link with no request pending.
     #[must_use]
     pub const fn new() -> Self {
         Self {
@@ -143,6 +144,8 @@ pub struct RemoteResetPin {
 }
 
 impl RemoteResetPin {
+    /// The chain end of `link`. One line has one such end, because the answers
+    /// carry the tags of one counter.
     #[must_use]
     pub const fn new(link: &'static ResetLink) -> Self {
         Self { link, next_tag: 0 }

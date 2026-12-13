@@ -27,13 +27,21 @@
 /// use it, and the listeners get the whole set.
 #[derive(Clone, Copy)]
 pub struct Handles {
+    /// Submits readings to the thermal task and reads the state it publishes.
     pub thermal: ubos_thermal::Handle,
+    /// Sends stop and start intents to the manager and reads the stop mask.
     pub manager: ubos_manager::Handle,
+    /// Reads the fan state that the cooling task publishes.
     pub cooling: ubos_cooling::Handle,
+    /// Controls the mining task and reads its statistics.
     pub mining: ubos_mining::Handle,
+    /// Reads the network state that the publisher writes.
     pub net: ubos_net::net::Handle,
+    /// Reads the stored configuration and sends changes to its task.
     pub config: ubos_config::Handle,
+    /// Reads the supply state and sends commands to the supply task.
     pub psu: ubos_psu::Handle,
+    /// Reads the share counters of each pool.
     pub stratum: stratum_client::PoolCountersHandle,
 }
 
@@ -43,13 +51,21 @@ pub struct Handles {
 /// share, is not `Copy`, so the compiler rejects a second task for one
 /// subsystem.
 pub struct Runners {
+    /// Runs the task that filters the readings.
     pub thermal: ubos_thermal::Runner,
+    /// Runs the task that reads the temperature sensors.
     pub temperature: ubos_temperature::Runner,
+    /// Runs the task that routes the commands.
     pub manager: ubos_manager::Runner,
+    /// Runs the task that drives the fans.
     pub cooling: ubos_cooling::Runner,
+    /// Runs the miner, which owns the work-dispatch loop.
     pub mining: ubos_mining::Runner,
+    /// Publishes the network state. It is the one field that is `Copy`.
     pub net: ubos_net::net::Publisher,
+    /// Runs the task that stores and publishes the configuration.
     pub config: ubos_config::Runner,
+    /// Runs the task of the PSU, which borrows it.
     pub psu: ubos_psu::Runner,
 }
 

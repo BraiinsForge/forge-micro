@@ -44,6 +44,8 @@ pub struct MinerUart {
 }
 
 impl MinerUart {
+    /// Wraps the UART as the board configured it. The chain driver changes the
+    /// baud rate later.
     #[must_use]
     pub fn new(uart: BufferedUart) -> Self {
         Self { inner: uart }

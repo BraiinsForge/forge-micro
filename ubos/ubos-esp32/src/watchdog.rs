@@ -32,6 +32,8 @@ pub struct BoardWatchdog {
 }
 
 impl BoardWatchdog {
+    /// Holds the timer and the timeout. The watchdog starts when the feed loop
+    /// calls `init`.
     #[must_use]
     pub fn new(wdt: Wdt<TIMG1<'static>>, timeout: Duration) -> Self {
         Self { wdt, timeout }
