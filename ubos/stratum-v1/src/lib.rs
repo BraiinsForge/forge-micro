@@ -29,9 +29,6 @@
 //!   builds on top of `wire`.
 
 #![no_std]
-// Error types are self-documenting via Debug; panic paths don't exist in this
-// no-std/no-alloc crate so these docs add no value.
-#![allow(clippy::missing_errors_doc, clippy::missing_panics_doc)]
 // Spec-aligned names (ParseError, EncodeError, etc.) repeat the module name
 // by design; renaming would diverge from the Stratum V1 terminology.
 #![allow(clippy::module_name_repetitions)]
