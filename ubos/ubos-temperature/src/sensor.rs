@@ -38,13 +38,18 @@ mod tests;
 /// One sensor's board topology, supplied by the board as const data.
 #[derive(Clone, Copy)]
 pub enum SensorDescriptor {
+    /// A sensor that the [`lm75a`] driver reads.
     Lm75a(Lm75a),
+    /// A sensor that the [`tmp102`] driver reads.
     Tmp102(Tmp102),
+    /// A sensor that the [`tmp461`] driver reads.
     Tmp461(Tmp461),
+    /// A sensor that the [`tmp464`] driver reads.
     Tmp464(Tmp464),
 }
 
 impl SensorDescriptor {
+    /// The 7-bit I2C address that the board gives the sensor.
     #[must_use]
     pub const fn address(&self) -> SevenBitAddress {
         match self {
@@ -111,6 +116,7 @@ pub struct I2cSensor<Bus> {
 }
 
 impl<Bus> I2cSensor<Bus> {
+    /// The sensor of `descriptor` on `bus`, which the sensor owns from here on.
     #[must_use]
     pub const fn new(descriptor: &'static SensorDescriptor, bus: Bus) -> Self {
         Self { descriptor, bus }
@@ -150,11 +156,18 @@ pub(crate) fn add_source<E, F: Into<SensorFault<E>>>(
 /// `Error` enum.
 #[derive(Debug, PartialEq, Eq)]
 pub enum SensorFault<E> {
+    /// The bus transfer failed, with the error of the bus.
     I2c(E),
+    /// The decoded value, which is outside the range that the driver accepts.
     OutOfRange(Temperature),
+    /// The remote diode is open, which is its state while the chip that it
+    /// senses has no power.
     OpenCircuit,
+    /// The remote diode is shorted.
     ShortCircuit,
+    /// The channel is at full scale, which a diode with no bias gives.
     Saturated,
+    /// Every bit read as one, so no part drove the bus.
     Undriven,
 }
 
@@ -201,9 +214,13 @@ impl<E> From<tmp464::Error<E>> for SensorFault<E> {
     }
 }
 
+/// A channel that gave no reading in one sample: what it measures and why it
+/// failed.
 #[derive(Debug, PartialEq, Eq)]
 pub struct ReadingError<E> {
+    /// What the channel would have measured.
     pub source: TempSource,
+    /// Why the channel gave no reading.
     pub fault: SensorFault<E>,
 }
 

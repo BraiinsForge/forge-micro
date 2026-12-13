@@ -57,6 +57,8 @@ const UNDRIVEN_WORD: [u8; 2] = [0xFF; 2];
 const MILLICELSIUS_NUMERATOR: i32 = 125;
 const MILLICELSIUS_DENOMINATOR: i32 = 2;
 
+/// One sensor with a single channel and a 0.0625 °C step: its address and what
+/// it measures.
 #[derive(Clone, Copy)]
 pub struct Tmp102 {
     pub(crate) address: SevenBitAddress,
@@ -83,6 +85,13 @@ impl Tmp102 {
         self.local
     }
 
+    /// Read the temperature register once.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::I2c`] when the transfer fails, [`Error::Undriven`] for a
+    /// word of all ones, and [`Error::OutOfRange`] for a value outside
+    /// the range the part is rated for.
     pub async fn read_temperature<I, E>(&self, i2c: &mut I) -> Result<Temperature, Error<E>>
     where
         I: I2c<Error = E>,
@@ -110,9 +119,12 @@ impl Tmp102 {
     }
 }
 
+/// Why a read of the sensor gave no temperature.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Error<E> {
+    /// The bus transfer failed, with the error of the bus.
     I2c(E),
+    /// The decoded value, which is outside the range the part is rated for.
     OutOfRange(Temperature),
     /// Every bit read as one, so no part drove the bus.
     Undriven,

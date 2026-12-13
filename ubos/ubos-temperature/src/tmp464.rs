@@ -88,9 +88,13 @@ const MILLICELSIUS_DENOMINATOR: i32 = 2;
 /// result register and its own bit in the open-status register.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum RemoteChannel {
+    /// The channel of result register `0x01`.
     One,
+    /// The channel of result register `0x02`.
     Two,
+    /// The channel of result register `0x03`.
     Three,
+    /// The channel of result register `0x04`.
     Four,
 }
 

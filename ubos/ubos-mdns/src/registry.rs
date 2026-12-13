@@ -43,23 +43,29 @@ pub struct ServiceEntry {
 /// Declare an mDNS service entry from the crate that owns the port.
 ///
 /// Expands to a plain `const ServiceEntry` for the firmware to reference
-/// in the slice it passes to [`run_mdns`](crate::run_mdns).
+/// in the slice it passes to [`run_mdns`](crate::run_mdns). The
+/// constant takes the doc comment and the attributes that stand before
+/// its visibility.
 ///
 /// # Example
 ///
 /// ```rust
 /// const HTTP_PORT: u16 = 80;
 ///
-/// ubos_mdns::declare_service!(pub HTTP_API_SERVICE = ubos_mdns::ServiceEntry {
-///     service: "_http",
-///     port: HTTP_PORT,
-///     txt_keys: &["path"],
-///     txt_values: &["/"],
-/// });
+/// ubos_mdns::declare_service!(
+///     /// The dashboard, which a browser finds as an HTTP service.
+///     pub HTTP_API_SERVICE = ubos_mdns::ServiceEntry {
+///         service: "_http",
+///         port: HTTP_PORT,
+///         txt_keys: &["path"],
+///         txt_values: &["/"],
+///     }
+/// );
 /// ```
 #[macro_export]
 macro_rules! declare_service {
-    ($vis:vis $name:ident = $value:expr) => {
+    ($(#[$meta:meta])* $vis:vis $name:ident = $value:expr) => {
+        $(#[$meta])*
         $vis const $name: $crate::ServiceEntry = $value;
     };
 }

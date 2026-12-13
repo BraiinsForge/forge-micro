@@ -80,6 +80,8 @@ const FRACTION_SHIFT: u32 = 4;
 const FRACTION_STEP_NUMERATOR: i32 = 625;
 const FRACTION_STEP_DENOMINATOR: i32 = 10;
 
+/// One sensor with a local channel and one remote diode: its address and what
+/// each measures.
 #[derive(Clone, Copy)]
 pub struct Tmp461 {
     pub(crate) address: SevenBitAddress,
@@ -116,6 +118,8 @@ impl Tmp461 {
         self.remote
     }
 
+    /// Read the local channel and then the remote diode, each as a reading of
+    /// its source or the fault that kept it from one.
     pub async fn read_temperatures<I: I2c>(&self, i2c: &mut I) -> Readings<I::Error> {
         let local = add_source(self.local, self.read_local_temperature(i2c).await);
         let remote = add_source(self.remote, self.read_remote_temperature(i2c).await);
@@ -179,6 +183,13 @@ impl Tmp461 {
         Ok(config & CONFIG_EXTENDED_RANGE != 0)
     }
 
+    /// Read the temperature of the package of the sensor.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::I2c`] when a transfer fails, [`Error::ShortCircuit`] or
+    /// [`Error::Saturated`] for a value at that rail, and
+    /// [`Error::OutOfRange`] for a value outside the range of the part.
     pub async fn read_local_temperature<I, E>(&self, i2c: &mut I) -> Result<Temperature, Error<E>>
     where
         I: I2c<Error = E>,
@@ -222,8 +233,10 @@ impl Tmp461 {
     }
 }
 
+/// Why a read of one channel gave no temperature.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Error<E> {
+    /// The bus transfer failed, with the error of the bus.
     I2c(E),
     /// Remote diode open-circuit, which is the expected state while the
     /// sensed ASIC is unpowered.
@@ -233,6 +246,7 @@ pub enum Error<E> {
     /// Channel railed to full scale, which an unbiased or floating diode
     /// does.
     Saturated,
+    /// The decoded value, which is outside the range of the part.
     OutOfRange(Temperature),
 }
 

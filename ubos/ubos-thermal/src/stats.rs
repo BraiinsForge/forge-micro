@@ -32,7 +32,9 @@ mod tests;
 /// The hottest and the mean of one kind of reading in one sample.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TempStats {
+    /// The hottest reading of the kind in the sample.
     pub max: Temperature,
+    /// The mean of the readings of the kind, in whole millidegrees.
     pub mean: Temperature,
 }
 

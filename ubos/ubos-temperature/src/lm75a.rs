@@ -49,6 +49,8 @@ const MAX_TEMPERATURE: Temperature = Temperature::from_millicelsius(125_000);
 /// a dead sensor would otherwise read as just under 0 °C.
 const UNDRIVEN_WORD: [u8; 2] = [0xFF; 2];
 
+/// One sensor with a single channel and a 0.125 °C step: its address and what
+/// it measures.
 #[derive(Clone, Copy)]
 pub struct Lm75a {
     pub(crate) address: SevenBitAddress,
@@ -75,6 +77,13 @@ impl Lm75a {
         self.local
     }
 
+    /// Read the temperature register once.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::I2c`] when the transfer fails, [`Error::Undriven`] for a
+    /// word of all ones, and [`Error::OutOfRange`] for a value outside
+    /// the range the part is rated for.
     pub async fn read_temperature<I, E>(&self, i2c: &mut I) -> Result<Temperature, Error<E>>
     where
         I: I2c<Error = E>,
@@ -102,9 +111,12 @@ impl Lm75a {
     }
 }
 
+/// Why a read of the sensor gave no temperature.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Error<E> {
+    /// The bus transfer failed, with the error of the bus.
     I2c(E),
+    /// The decoded value, which is outside the range the part is rated for.
     OutOfRange(Temperature),
     /// Every bit read as one, so no part drove the bus.
     Undriven,

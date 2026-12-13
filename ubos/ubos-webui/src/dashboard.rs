@@ -74,6 +74,7 @@ use ubos_http::{
 mod tests;
 
 ubos_mdns::declare_service!(
+    /// The dashboard, advertised as `_http` so a browser finds it at `/`.
     pub WEBUI_SERVICE = ubos_mdns::ServiceEntry {
         service: "_http",
         port: ubos_http::consts::Http::PORT,

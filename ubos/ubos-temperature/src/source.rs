@@ -41,6 +41,8 @@ mod tests;
 /// sources after it would never be sampled.
 #[allow(async_fn_in_trait)]
 pub trait ReadingSource {
+    /// Read once and submit each reading to the handle of `ubos-thermal`. A
+    /// read that fails submits nothing.
     async fn sample(&mut self);
 }
 

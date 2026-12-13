@@ -33,11 +33,20 @@ use ubos_logging::warn;
 /// oversize credential header reads as `None`, so the route falls
 /// through to its unauthenticated branch.
 pub struct RequestParts {
+    /// The method of the request line.
     pub method: Method,
+    /// The request target with its query string. It is empty when the target is
+    /// longer than the capacity.
     pub path: String<128>,
+    /// The raw `Authorization` value, scheme included.
     pub authorization: Option<String<128>>,
+    /// The raw `Cookie` value, with every cookie of the request.
     pub cookie: Option<String<256>>,
+    /// The `X-CSRF-Token` value, or `None` when it is absent or longer than the
+    /// capacity.
     pub csrf: Option<String<64>>,
+    /// The body length in bytes from `Content-Length`, or `None` when the
+    /// request has no such header.
     pub content_length: Option<u64>,
     /// `X-OTA-Offset`, read only by the OTA chunk upload.
     pub ota_offset: Option<String<20>>,

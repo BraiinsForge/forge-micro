@@ -70,6 +70,7 @@ use embassy_time::Duration;
 
 use ubos_core::consts::Net;
 
+/// Namespace of the listener limits that every board shares.
 pub struct Http;
 impl Http {
     /// One origin for the SPA and the JSON endpoints, so a browser sends

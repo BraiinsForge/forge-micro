@@ -46,6 +46,8 @@ impl Prometheus {
 }
 
 ubos_mdns::declare_service!(
+    /// The scrape listener, advertised as `_prometheus` with the path a
+    /// scraper reads.
     pub PROMETHEUS_SERVICE = ubos_mdns::ServiceEntry {
         service: "_prometheus",
         port: Prometheus::PORT,

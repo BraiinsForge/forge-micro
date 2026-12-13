@@ -38,7 +38,7 @@ mod tests;
 
 const MAX_TOKENS: usize = 16;
 
-pub const CSRF_TTL_SECS: u64 = 3_600;
+const CSRF_TTL_SECS: u64 = 3_600;
 
 struct CsrfMeta {
     /// A consume from another session is rejected even on a matching

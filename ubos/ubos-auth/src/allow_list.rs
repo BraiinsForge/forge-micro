@@ -25,13 +25,17 @@ use core::net::{IpAddr, Ipv4Addr};
 #[path = "tests/allow_list.rs"]
 mod tests;
 
+/// An IPv4 network that the allow-list admits.
 pub struct Cidr {
     /// Host bits must be zero.
     pub base: Ipv4Addr,
+    /// Count of leading network bits, 0 to 32. A prefix of 0 admits every
+    /// address.
     pub prefix: u8,
 }
 
 impl Cidr {
+    /// Whether `addr` has the network bits of `base`.
     #[must_use]
     pub fn contains(&self, addr: Ipv4Addr) -> bool {
         if self.prefix == 0 {

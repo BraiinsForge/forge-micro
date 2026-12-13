@@ -155,6 +155,8 @@ use crate::system::{Dashboard, DispatchOutcome, Endpoint, Upload, route};
 pub const PATH_PREFIX: &str = "/api/";
 
 ubos_mdns::declare_service!(
+    /// The REST API, advertised as `_ubos` with [`PATH_PREFIX`] as its
+    /// `path`.
     pub REST_API_SERVICE = ubos_mdns::ServiceEntry {
         service: "_ubos",
         port: ubos_http::consts::Http::PORT,

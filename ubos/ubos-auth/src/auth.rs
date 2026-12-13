@@ -46,8 +46,8 @@ use ubos_logging::warn;
 #[path = "tests/auth.rs"]
 mod tests;
 
-pub const DEFAULT_USERNAME: &str = "root";
-pub const DEFAULT_PASSWORD: &str = "root";
+const DEFAULT_USERNAME: &str = "root";
+const DEFAULT_PASSWORD: &str = "root";
 
 const CREDENTIAL_MAX_LEN: usize = 32;
 
@@ -69,7 +69,9 @@ const BASIC_AUTH_DECODE_BUFFER_LEN: usize = CREDENTIAL_MAX_LEN * 2 + 1;
 /// A username and password pair.
 #[derive(Clone)]
 pub struct Credentials {
+    /// Compared byte for byte, so the case matters.
     pub username: String<CREDENTIAL_MAX_LEN>,
+    /// Held in the clear, because Basic authentication compares the clear text.
     pub password: String<CREDENTIAL_MAX_LEN>,
 }
 
@@ -212,15 +214,19 @@ pub fn current_credentials() -> Credentials {
 /// How a request authenticated. Handlers branch on it: a `Basic` request
 /// skips CSRF.
 pub enum AuthCtx {
+    /// A valid `Authorization: Basic` header, checked on this request.
     Basic,
     /// Carries the token for the CSRF check and the logout handler.
     Session(String<32>),
+    /// No header and no live session cookie.
     Anonymous,
 }
 
+/// Why an `Authorization: Basic` header did not authenticate.
 pub enum AuthError {
     /// Not valid base64, or no `:` separator.
     BadFormat,
+    /// The header parsed, and the pair does not match the stored one.
     BadCredentials,
 }
 

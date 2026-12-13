@@ -23,6 +23,8 @@
 
 use core::fmt::{self, Write};
 
+/// A cursor over a caller-owned byte slice that formats a response body in
+/// place.
 pub struct BufferWriter<'buffer> {
     buffer: &'buffer mut [u8],
     position: usize,
@@ -30,6 +32,7 @@ pub struct BufferWriter<'buffer> {
 }
 
 impl<'buffer> BufferWriter<'buffer> {
+    /// A writer at the start of `buffer`, whose length is the capacity.
     pub fn new(buffer: &'buffer mut [u8]) -> Self {
         Self {
             buffer,
@@ -38,11 +41,13 @@ impl<'buffer> BufferWriter<'buffer> {
         }
     }
 
+    /// Count of bytes written so far. A write that overflowed adds none.
     #[must_use]
     pub fn len(&self) -> usize {
         self.position
     }
 
+    /// Whether no write has stored a byte yet.
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.position == 0

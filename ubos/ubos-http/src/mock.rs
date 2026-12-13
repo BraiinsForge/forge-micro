@@ -235,9 +235,12 @@ impl<'req> MockSocket<'req> {
 /// One response, split at the blank line after its headers.
 #[derive(Debug)]
 pub struct Reply {
+    /// The three-digit code of the status line, as a number.
     pub status: u16,
     /// The status line and the headers.
     pub head: std::string::String,
+    /// The bytes after the blank line as the handler wrote them, so a
+    /// compressed body is still compressed.
     pub body: std::vec::Vec<u8>,
 }
 

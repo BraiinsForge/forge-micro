@@ -37,8 +37,11 @@ mod tests;
 /// A [`Service`] that hands each request to one of two others by path
 /// prefix. Neither sees a path on the other's side.
 pub struct PrefixRouter<M, F> {
+    /// The start of each path that `matched` serves, compared byte for byte.
     pub prefix: &'static str,
+    /// The service for a path that starts with `prefix`.
     pub matched: M,
+    /// The service for every other path.
     pub fallback: F,
 }
 

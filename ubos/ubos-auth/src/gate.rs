@@ -34,12 +34,19 @@ mod tests;
 /// Per-request policy: the REST API admits no anonymous request, while
 /// the dashboard must let a browser reach `/login`.
 pub struct Policy {
+    /// Whether a request with no identity passes [`gate_identity`] as
+    /// [`AuthCtx::Anonymous`].
     pub allow_anonymous: bool,
 }
 
+/// Why the gate turned a request away, for the listener to map to a status.
 pub enum Rejection {
+    /// The peer address is off the allow-list.
     NotAllowed,
+    /// The request carries no identity and the policy admits none.
     Unauthorized,
+    /// A session request whose CSRF token is missing, unknown, expired or of
+    /// another session.
     CsrfInvalid,
 }
 
