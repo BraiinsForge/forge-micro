@@ -152,3 +152,13 @@ fn a_group_of_one_member_follows_its_reading_down_in_steps() {
     }
     assert_eq!(max(&peak), celsius(60));
 }
+
+#[test]
+fn a_peak_is_in_its_first_pass_until_a_member_answers_again() {
+    let mut peak = Peak::new();
+    assert!(peak.in_first_pass());
+    pass(&mut peak, &[60, 80]);
+    assert!(peak.in_first_pass());
+    peak.record(0, celsius(70));
+    assert!(!peak.in_first_pass());
+}

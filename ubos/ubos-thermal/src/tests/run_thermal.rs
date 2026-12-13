@@ -532,6 +532,53 @@ rusty_fork_test! {
     }
 
     #[test]
+    fn a_die_of_a_diode_leaves_the_chip_temperature_on_the_third_tick_without_a_die() {
+        let _clock = clock();
+        MockDriver::get().reset();
+        let (mut thermal_runner, thermal_handle) = crate::Handle::take();
+        let (mut config_runner, config) = ubos_config::Handle::take();
+        let store = StoreDir::new();
+        let mut config_task = pin!(run_config(&store, &mut config_runner));
+        settle(&mut config_task);
+        let mut thermal = pin!(Thermal::new(&mut thermal_runner, config).run());
+        prime(&mut thermal);
+        let chip = || Some(thermal_handle.filtered()?.chip?.max);
+        // The second die of the sensor ends its first pass.
+        thermal_handle.submit(chip_reading(70));
+        thermal_handle.submit(chip_reading(70));
+        tick(&mut thermal);
+        let seventy = Some(Temperature::from_celsius(70));
+        assert_eq!(chip(), seventy, "the tick that took the dies");
+        for _ in 0..2 {
+            tick(&mut thermal);
+            assert_eq!(chip(), seventy, "a tick without a die");
+        }
+        tick(&mut thermal);
+        assert_eq!(chip(), None, "the third tick without a die");
+    }
+
+    #[test]
+    fn the_dies_of_a_sweep_hold_the_chip_temperature_until_the_work_starts() {
+        let _clock = clock();
+        MockDriver::get().reset();
+        let (mut thermal_runner, thermal_handle) = crate::Handle::take();
+        let (mut config_runner, config) = ubos_config::Handle::take();
+        let store = StoreDir::new();
+        let mut config_task = pin!(run_config(&store, &mut config_runner));
+        settle(&mut config_task);
+        let mut thermal = pin!(Thermal::new(&mut thermal_runner, config).run());
+        prime(&mut thermal);
+        let chip = || Some(thermal_handle.filtered()?.chip?.max);
+        for (member, celsius) in [(0, 60), (1, 64), (2, 62)] {
+            thermal_handle.submit(die_reading(HashboardIndex(0), member, celsius));
+        }
+        for _ in 0..crate::chain::SWEEP_TO_WORK.as_ticks() / SAMPLE_INTERVAL.as_ticks() {
+            tick(&mut thermal);
+            assert_eq!(chip(), Some(Temperature::from_celsius(64)));
+        }
+    }
+
+    #[test]
     fn a_rail_cut_drops_the_dies_on_the_next_tick() {
         let _clock = clock();
         MockDriver::get().reset();

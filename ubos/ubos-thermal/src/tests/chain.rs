@@ -62,6 +62,12 @@ fn hottest(sensor: &mut ChainTemperature) -> Option<i32> {
     sensor.sample().map(|dies| dies.max.millicelsius())
 }
 
+// The second die of a chip ends the first pass of its chain.
+fn record_past_the_first_pass(sensor: &mut ChainTemperature, chain: HashboardIndex, die: i32) {
+    sensor.record(chain, CHIP, celsius(die));
+    sensor.record(chain, CHIP, celsius(die));
+}
+
 #[test]
 fn a_board_whose_chains_report_no_die_gives_no_sample() {
     let (_clock, mut sensor, _readings) = sensor();
@@ -209,4 +215,91 @@ fn a_hotter_die_raises_the_sample_at_once() {
     advance(Duration::from_secs(1));
     sensor.record(FIRST, CHIP, celsius(57));
     assert_eq!(hottest(&mut sensor), Some(57_000));
+}
+
+#[test]
+fn a_chain_gives_its_peak_on_the_tick_that_follows_a_die() {
+    let (_clock, mut sensor, readings) = sensor();
+    record_past_the_first_pass(&mut sensor, FIRST, 61);
+    assert_eq!(hottest(&mut sensor), Some(61_000));
+    assert_eq!(readings.hottest(FIRST), Some(celsius(61)));
+}
+
+#[test]
+fn a_chain_past_its_first_pass_gives_nothing_on_a_tick_without_a_die() {
+    let (_clock, mut sensor, _readings) = sensor();
+    record_past_the_first_pass(&mut sensor, FIRST, 61);
+    assert_eq!(hottest(&mut sensor), Some(61_000));
+    assert_eq!(sensor.sample(), None);
+}
+
+#[test]
+fn a_first_pass_gives_its_peak_until_the_allowance_ends() {
+    let (_clock, mut sensor, readings) = sensor();
+    // The sweep of a bring-up reads each chip once.
+    sensor.record(FIRST, CHIP, celsius(50));
+    sensor.record(FIRST, NEXT_CHIP, celsius(52));
+    let step = Duration::from_secs(1);
+    let mut silence = Duration::from_secs(0);
+    while silence < FIRST_PASS_ALLOWANCE {
+        assert_eq!(hottest(&mut sensor), Some(52_000), "after {silence:?}");
+        advance(step);
+        silence += step;
+    }
+    assert_eq!(sensor.sample(), None);
+    assert_eq!(readings.hottest(FIRST), None);
+}
+
+#[test]
+fn the_second_die_of_a_chip_ends_the_allowance() {
+    let (_clock, mut sensor, _readings) = sensor();
+    sensor.record(FIRST, CHIP, celsius(50));
+    sensor.record(FIRST, NEXT_CHIP, celsius(52));
+    assert_eq!(hottest(&mut sensor), Some(52_000));
+    assert_eq!(hottest(&mut sensor), Some(52_000));
+
+    sensor.record(FIRST, CHIP, celsius(50));
+    assert_eq!(hottest(&mut sensor), Some(52_000));
+    assert_eq!(sensor.sample(), None);
+}
+
+#[test]
+fn the_hottest_of_a_chain_stays_for_two_samples_without_a_die() {
+    let (_clock, mut sensor, readings) = sensor();
+    record_past_the_first_pass(&mut sensor, FIRST, 70);
+    assert_eq!(hottest(&mut sensor), Some(70_000));
+    for _ in 1..SAMPLES {
+        assert_eq!(sensor.sample(), None);
+        assert_eq!(readings.hottest(FIRST), Some(celsius(70)));
+    }
+    assert_eq!(sensor.sample(), None);
+    assert_eq!(readings.hottest(FIRST), None);
+}
+
+#[test]
+fn a_chain_that_stops_leaves_the_sample_and_the_other_chain_stays() {
+    let (_clock, mut sensor, readings) = sensor();
+    record_past_the_first_pass(&mut sensor, FIRST, 60);
+    record_past_the_first_pass(&mut sensor, SECOND, 70);
+    assert_eq!(hottest(&mut sensor), Some(70_000));
+
+    for _ in 0..SAMPLES {
+        sensor.record(FIRST, CHIP, celsius(60));
+        assert_eq!(hottest(&mut sensor), Some(60_000));
+    }
+    assert_eq!(readings.hottest(FIRST), Some(celsius(60)));
+    assert_eq!(readings.hottest(SECOND), None);
+}
+
+#[test]
+fn a_die_after_a_long_gap_starts_a_first_pass() {
+    let (_clock, mut sensor, _readings) = sensor();
+    record_past_the_first_pass(&mut sensor, FIRST, 90);
+    let _ = sensor.sample();
+
+    advance(RESTART_PAUSE);
+    sensor.record(FIRST, CHIP, celsius(40));
+    assert_eq!(hottest(&mut sensor), Some(40_000));
+    // No die follows, and the allowance keeps the peak.
+    assert_eq!(hottest(&mut sensor), Some(40_000));
 }
