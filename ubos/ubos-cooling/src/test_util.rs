@@ -101,6 +101,12 @@ impl Machine {
         self.full_conductance * libm::pow(part, self.curve_exponent)
     }
 
+    /// The air in which `duty` holds the board at `target` degrees at
+    /// `power`, in degrees Celsius.
+    fn air_for(self, power: f64, target: f64, duty: FanPwm) -> f64 {
+        target - power / self.link_conductance - power / self.air_conductance(duty)
+    }
+
     /// What the ambient sensor reads of the air, in degrees Celsius.
     fn ambient_reading(self) -> f64 {
         if self.ambient_step <= 0.0 {
@@ -269,6 +275,13 @@ impl Run {
         Temperature::from_millicelsius((libm::round(self.sensed / step) * step * 1000.0) as i32)
     }
 
+    /// Move the air of the machine to `ambient` degrees, which its sensor
+    /// reads when it has one.
+    fn move_air(&mut self, ambient: f64) {
+        self.case = self.case.in_air(ambient);
+        self.air = self.case.air();
+    }
+
     /// Run for `seconds` at `power`, with the power reading that `seen`
     /// gives of it.
     fn run(&mut self, seconds: usize, power: f64, seen: Option<f64>) -> Vec<Second> {
@@ -332,6 +345,15 @@ fn highest_duty(seconds: &[Second]) -> u8 {
         .unwrap_or(0)
 }
 
+/// The lowest duty of a run, in percent.
+fn lowest_duty(seconds: &[Second]) -> u8 {
+    seconds
+        .iter()
+        .map(|second| second.duty.percent())
+        .min()
+        .unwrap_or(0)
+}
+
 /// How many times the duty turned from a rise to a fall or back.
 fn reversals(seconds: &[Second]) -> usize {
     let moves = seconds
@@ -365,6 +387,27 @@ fn assert_settled(settled: &[Second], target: f64, within: f64) {
         hottest(settled),
     );
 }
+
+/// The duty at which a machine stands in hot air, in percent.
+const HOT_DUTY: u8 = 90;
+
+/// The part of one step of the ambient sensor by which hot air swings to
+/// each side of an edge of the sensor.
+const HOT_AIR_SWING: f64 = 0.25;
+
+/// The seconds of one swing of hot air, so the sensor changes its
+/// reading some times in a minute.
+const HOT_AIR_PERIOD: f64 = 20.0;
+
+/// The seconds that a machine runs in hot air.
+const HOT_SECONDS: usize = 2100;
+
+/// The seconds in hot air after which the duty of a machine is settled.
+const HOT_SETTLED_AFTER: usize = 1500;
+
+/// The most percent between the lowest and the highest settled duty in
+/// hot air, where one degree of the air moves the duty by more.
+const HOT_SPAN: u8 = 2;
 
 /// The seconds of a boot after which its temp is judged. A board that
 /// boots at its target stands above it before the law has a sample.
@@ -661,16 +704,49 @@ pub fn settled_fan_does_not_swing(case: Case) {
     let mut run = case.cold();
     case.run(&mut run, 1500, 1.0);
     let settled = case.run(&mut run, 600, 1.0);
-    let lowest = settled
-        .iter()
-        .map(|second| second.duty.percent())
-        .min()
-        .unwrap_or(0);
+    let lowest = lowest_duty(&settled);
     assert!(
         highest_duty(&settled) - lowest <= 2,
         "the settled duty of {} W swings from {lowest} to {}",
         case.power,
         highest_duty(&settled),
+    );
+}
+
+/// The settled duty of a machine keeps inside [`HOT_SPAN`] in hot air
+/// that swings across an edge of the ambient sensor.
+pub fn settled_fan_does_not_swing_in_hot_air(case: Case) {
+    let step = case.machine.ambient_step;
+    assert!(case.sensor, "the case has no ambient sensor");
+    assert!(step > 0.0, "the ambient sensor of the case has no step");
+    let hot = case
+        .machine
+        .air_for(case.power, case.target(), FanPwm::from_percent(HOT_DUTY));
+    // The air at which the sensor changes from one reading to the next,
+    // below `hot` by more than the swing, so the fan keeps under full duty.
+    let edge = (libm::floor(hot / step) - 0.5) * step;
+    let mut run = case.in_air(edge).cold();
+    let seconds = (0..HOT_SECONDS)
+        .map(|second| {
+            #[allow(clippy::cast_precision_loss)]
+            let turn = second as f64 / HOT_AIR_PERIOD;
+            let swing = libm::sin(core::f64::consts::TAU * turn);
+            run.move_air(edge + HOT_AIR_SWING * step * swing);
+            case.run(&mut run, 1, 1.0)[0]
+        })
+        .collect::<Vec<_>>();
+    let settled = &seconds[HOT_SETTLED_AFTER..];
+    let lowest = lowest_duty(settled);
+    assert!(
+        highest_duty(settled) < 100,
+        "the fan of {} W stands at full duty, which cannot swing",
+        case.power,
+    );
+    assert!(
+        highest_duty(settled) - lowest <= HOT_SPAN,
+        "the settled duty of {} W swings from {lowest} to {} in hot air",
+        case.power,
+        highest_duty(settled),
     );
 }
 

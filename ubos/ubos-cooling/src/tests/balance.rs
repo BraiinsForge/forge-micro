@@ -144,6 +144,9 @@ const BENCH_BOOT: (f64, f64) = (48.3, 38.6);
 /// supply gives a new reading each second sample.
 const BENCH_POWER_STEP: f64 = 1.05;
 
+/// The step of an ambient sensor that reads whole degrees.
+const AMBIENT_STEP_C: f64 = 1.0;
+
 /// The floor of the duty in the config of a new board, in percent.
 const FLOOR: u8 = 20;
 
@@ -259,6 +262,19 @@ fn target_step_settles_with_few_turns_of_the_fan() {
 #[test]
 fn settled_fan_does_not_swing() {
     test_util::settled_fan_does_not_swing(BENCH);
+}
+
+#[test]
+fn settled_fan_does_not_swing_in_hot_air() {
+    // The bench board has no ambient sensor, so this one is invented.
+    test_util::settled_fan_does_not_swing_in_hot_air(Case {
+        machine: Machine {
+            ambient_step: AMBIENT_STEP_C,
+            ..BENCH_MACHINE
+        },
+        sensor: true,
+        ..BENCH
+    });
 }
 
 #[test]
