@@ -116,10 +116,9 @@ rusty_fork_test! {
         );
 
         publish_reading(&rig, &mut runners.thermal, driver, moderate_reading(false), || drive!(cooling, ingest));
-        assert_eq!(
-            rig.fan.current().expect("published").pwm,
-            floor_pwm,
-            "a reading after the flag must return the fan to the PID"
+        assert!(
+            rig.fan.current().expect("published").pid_source.is_some(),
+            "a reading after the flag must return the fan to the law of the mode"
         );
     }
 

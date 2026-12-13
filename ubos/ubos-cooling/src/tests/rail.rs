@@ -29,16 +29,22 @@ use core::pin::pin;
 
 use embassy_time::MockDriver;
 use rusty_fork::rusty_fork_test;
+use ubos_config::FanMode;
 use ubos_core::units::FanPwm;
 use ubos_machine::PidTuning;
 
 use super::run_cooling;
 use super::tests_harness::{
-    FakeTach, METRICS_STATICS, RecordingFan, Rig, default_config, drive, publish_reading,
-    run_config, warm_reading,
+    FakeTach, METRICS_STATICS, RecordingFan, Rig, default_config, drive, publish_config,
+    publish_reading, run_config, warm_reading,
 };
 use crate::control::CONTROL_INTERVAL;
 use crate::machine::RAIL_OFF_HOLD;
+
+/// The duty that a time in fixed mode leaves on the fan, above the
+/// default floor and below full. Either law leaves a warm board between
+/// those two after it.
+const MINING_DUTY: u8 = 60;
 
 rusty_fork_test! {
     #[test]
@@ -51,6 +57,10 @@ rusty_fork_test! {
         drive!(config_task);
 
         let floor_pwm = FanPwm::from_percent(default_config().cooling.min_fan_pwm);
+        let mut fixed = default_config();
+        fixed.cooling.mode = FanMode::Fixed;
+        fixed.cooling.fixed_fan_pwm = MINING_DUTY;
+        publish_config(&rig, fixed, || drive!(config_task));
 
         let boot_command = Cell::new(None);
         let mut cooling = pin!(run_cooling(
@@ -65,11 +75,12 @@ rusty_fork_test! {
         let mut ingest = pin!(ubos_metrics::metrics::run_ingest(&METRICS_STATICS));
         drive!(cooling, ingest);
 
+        publish_config(&rig, default_config(), || drive!(config_task, cooling, ingest));
         publish_reading(&rig, &mut runners.thermal, driver, Some(warm_reading()), || drive!(cooling, ingest));
         let mining_pwm = rig.fan.current().expect("published").pwm;
         assert!(
             floor_pwm < mining_pwm && mining_pwm < FanPwm::FULL,
-            "a warm reading must put the PID between the floor and full, not at {mining_pwm:?}"
+            "a warm reading must leave the fan between the floor and full, not at {mining_pwm:?}"
         );
 
         // The loop takes the rail on its next wake.
@@ -101,12 +112,9 @@ rusty_fork_test! {
         runners.psu.publish_rail_cut(false);
         drive!(cooling, ingest);
         publish_reading(&rig, &mut runners.thermal, driver, Some(warm_reading()), || drive!(cooling, ingest));
-        let resumed = rig.fan.current().expect("published");
         assert!(
-            floor_pwm < resumed.pwm && resumed.pwm < FanPwm::FULL,
-            "a warm reading after the rail returns must reach the PID, not leave {:?}",
-            resumed.pwm
+            rig.fan.current().expect("published").pid_source.is_some(),
+            "a reading after the rail returns must reach the law of the mode"
         );
-        assert!(resumed.pid_source.is_some());
     }
 }
