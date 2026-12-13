@@ -206,9 +206,13 @@ Every producer submits through
 reading when it takes it. How thermal filters the readings and reduces
 the dies of the chains is the crate doc of
 `ubos/ubos-thermal/src/lib.rs`. On each tick thermal writes the
-hottest and the mean die of each chain as
+hottest and the mean die of each chain inside its window as
 `chain_hottest_chip_temperature_celsius{hashboard="0"}` and
-`chain_mean_chip_temperature_celsius{hashboard="0"}`.
+`chain_mean_chip_temperature_celsius{hashboard="0"}`. A chain leaves
+its window three ticks after its last die, and thermal then writes
+neither series for it. The module doc of
+`ubos/ubos-thermal/src/chain.rs` states the window and the longer time
+of a chain that the miner brings up.
 
 The other producers submit their readings as follows:
 
