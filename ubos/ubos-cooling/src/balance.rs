@@ -76,7 +76,9 @@
 //!
 //! **Why the fan moves before the temperature does.** The power, the
 //! target and the air are in the arithmetic of the second paragraph. A
-//! change of one of them gives a new duty in the same second.
+//! change of the power or of the target gives a new duty in the same
+//! second. Thermal smooths the reading of the air, so a change of the
+//! air moves the duty as [`ubos_thermal::Handle::ambient`] follows it.
 //!
 //! Two things help to read the sections below. The sensor shows the board
 //! [`SENSOR_DELAY`] samples late, so the filter predicts and compares for
@@ -110,6 +112,9 @@
 //! ```text
 //! airflow = ratio * inner * power / (target - ambient - inner * power)
 //! ```
+//!
+//! The denominator is the room: the degrees that stay for the heatsink
+//! above the air.
 //!
 //! # The fan curve
 //!
@@ -159,8 +164,10 @@
 //! # The feedback
 //!
 //! The duty comes from the two scales and the present power, by the
-//! formula of the first section. A change of the power, of the target or
-//! of the air thus moves the duty on the same sample.
+//! formula of the first section. A change of the power or of the target
+//! thus moves the duty on the same sample. A change of the air moves it
+//! as fast as the ambient of thermal follows the air, see
+//! [`ubos_thermal::Handle::ambient`].
 //!
 //! The inner rise is the one state that drifts fast. A temperature that
 //! the model cannot explain moves it, and the duty with it, until the
@@ -200,6 +207,20 @@
 //! - The duty has steps of one percent. At a low duty one step can move a
 //!   board by more than a degree, so a steady temperature can stand that
 //!   far from the target.
+//! - An error of one degree in the ambient, or in the inner rise times
+//!   the power, changes the airflow by one part in the room. In cool air
+//!   the room is large, and such an error moves the duty by less than one
+//!   percent. In the hottest air that the machine can hold, the room is
+//!   small, and the same error moves the duty by some percent.
+//! - An ambient sensor can read in steps of one degree. With the air
+//!   near a step, its reading changes between two values many times in a
+//!   minute. The filter of thermal keeps most of that error from the
+//!   duty. Its cost is that the ambient stands behind air that heats,
+//!   by the lag of [`ubos_thermal::Handle::ambient`], and the inner rise
+//!   takes that error.
+//! - The noise of the board sensor moves the inner rise by
+//!   [`INNER_DRIFT`], and no filter of the ambient changes that. In a
+//!   small room the duty thus varies more than in a large one.
 //!
 //! After a gap in the samples the filter takes its two temperatures
 //! again from the next reading and keeps its scales, see
