@@ -680,10 +680,15 @@ impl Register for UartRelayReg {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum CoreRegister {
+    /// Core register `0x00`, the clock delay of each core.
     ClockDelayCtrl,
+    /// Core register `0x02`, which bring-up writes with a fixed value.
     CoreReg2,
+    /// Core register `0x05`, the hash clock of each core.
     HashClockCtrl,
+    /// Core register `0x0b`, which the BM1370 bring-up clears to zero.
     CoreRegB,
+    /// An address with no name here, kept in the low 5 bits.
     Unknown(u8),
 }
 
@@ -1299,11 +1304,17 @@ pub const MIDSTATE_CAL_BRINGUP_BASELINE: u32 = 0x9000_FFFF;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum DomainSelect {
+    /// No selector bit is set, the idle state of the register.
     None = 0x0,
+    /// Selector bit 0.
     Domain0 = 0x1,
+    /// Selector bit 1, the one that bring-up pulses on each chip.
     Domain1 = 0x2,
+    /// Selector bit 2.
     Domain2 = 0x4,
+    /// Selector bit 3.
     Domain3 = 0x8,
+    /// All four selector bits.
     All = 0xF,
 }
 

@@ -26,6 +26,8 @@ use std::path::{Path, PathBuf};
 
 use crate::storage::Storage;
 
+/// A [`Storage`] that keeps each key as one file in a directory of the
+/// host.
 pub struct FileStorage {
     dir: PathBuf,
 }

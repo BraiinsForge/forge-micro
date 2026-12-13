@@ -133,6 +133,8 @@ pub struct CoolingBounds {
     pub fixed_fan_pwm: RangeInclusive<u8>,
 }
 
+/// The ranges that the validation of a cooling config accepts, each
+/// duty as a percent.
 pub const BOUNDS: CoolingBounds = CoolingBounds {
     target_temp: Temperature::from_celsius(30)..=Temperature::from_celsius(85),
     min_fan_pwm: 0..=100,
@@ -152,4 +154,5 @@ pub struct CoolingInfo {
     pub bounds: &'static CoolingBounds,
 }
 
+/// The body that the API serves for the bounds of the cooling section.
 pub const INFO: CoolingInfo = CoolingInfo { bounds: &BOUNDS };

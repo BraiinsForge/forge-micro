@@ -175,9 +175,13 @@ fn check_erased(bytes: &[u8]) -> Result<(), Error> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum HardwareType {
+    /// The record holds `HB` in `hw_type`.
     Hashboard,
+    /// The record holds `PSU` in `hw_type`.
     Psu,
+    /// The record holds `CB` in `hw_type`.
     ControlBoard,
+    /// The record holds `FP` in `hw_type`.
     FrontPanel,
 }
 
@@ -273,6 +277,8 @@ pub type Rgb = [u8; 3];
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum ControlBoardEepromLayout {
+    /// The MAC address, the brand color, then the brand name and the
+    /// device name as text of 32 bytes each.
     V1,
 }
 
@@ -326,6 +332,8 @@ const _: () = assert!(
 pub struct ControlBoardEeprom<'a> {
     /// The MAC address of the board, from the range that its maker bought.
     pub mac_address: [u8; 6],
+    /// The color that the brand gives the machine, with the pad byte of
+    /// the stored field removed.
     pub brand_color: Rgb,
     /// The brand the machine ships under, or `None` when the field is
     /// empty or not ASCII.

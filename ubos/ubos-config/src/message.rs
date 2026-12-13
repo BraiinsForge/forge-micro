@@ -27,10 +27,13 @@ use crate::{Config, NetworkConfig, StagedConfig};
 #[derive(Clone, Debug)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum Message {
+    /// Store the config and publish it as the committed one. The sender
+    /// validates it and builds it from the committed config.
     Update(Config),
     /// Apply a network change; `ubos-net` switches the stack from the
     /// publish.
     ApplyNetwork {
+        /// The network config that goes on the live stack.
         network: NetworkConfig,
         /// Arm the confirm-or-revert window instead of persisting at once.
         confirm: bool,

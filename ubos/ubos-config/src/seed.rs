@@ -78,7 +78,9 @@ pub struct SeedField<T> {
 pub struct Seed {
     /// The pool list, in failover order.
     pub pool: Option<SeedField<heapless::Vec<PoolEntry, { pool::MAX_POOLS }>>>,
+    /// The user name and the password of the HTTP API.
     pub api: Option<SeedField<ApiConfig>>,
+    /// The IP assignment alone, so the hostname of the config stays.
     pub network_mode: Option<SeedField<NetworkMode>>,
 }
 

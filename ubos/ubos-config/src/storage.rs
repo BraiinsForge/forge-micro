@@ -49,21 +49,27 @@ pub(crate) const TAKEN_BUFFER_SIZE: usize = 18;
 /// Map key of the record of the seed fingerprints the store last took.
 pub const SEED_KEY: u8 = 1;
 
+/// Why a stored record gave no config. `E` is the failure of the
+/// [`Storage`] under it.
 #[derive(Debug)]
 pub enum LoadError<E> {
     /// The prefix differs from [`Config::SCHEMA_HASH`]: the firmware was
     /// updated across a schema change.
     SchemaMismatch {
+        /// The schema hash at the start of the record.
         stored: [u8; 8],
+        /// The schema hash of the config of this firmware.
         expected: [u8; 8],
     },
     /// The payload does not deserialize, as after a partial write.
     Corrupt,
+    /// The storage under the record failed.
     Io(E),
 }
 
 /// Async key-value storage; the framing sits above it.
 pub trait Storage {
+    /// The failure of the medium, such as a flash fault.
     type Error;
 
     /// `Ok(None)` when `key` was never written. A value larger than
@@ -75,6 +81,8 @@ pub trait Storage {
         buffer: &'b mut [u8],
     ) -> Result<Option<&'b [u8]>, Self::Error>;
 
+    /// Write `data` as the whole value of `key`, in place of the value
+    /// it held.
     async fn store(&mut self, key: u8, data: &[u8]) -> Result<(), Self::Error>;
 }
 

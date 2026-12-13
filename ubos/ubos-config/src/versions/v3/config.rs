@@ -29,6 +29,7 @@ use super::{
 };
 use crate::HashboardDefaults;
 
+/// The whole stored configuration, one section for each consumer.
 #[derive(
     Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, postcard_schema::Schema,
 )]
@@ -36,10 +37,16 @@ use crate::HashboardDefaults;
 pub struct Config {
     /// Tried in order.
     pub pool: heapless::Vec<PoolEntry, MAX_POOLS>,
+    /// The thresholds of the thermal monitor.
     pub thermal: ThermalConfig,
+    /// The fan mode, its setpoint and its duties.
     pub cooling: CoolingConfig,
+    /// The tuning of the hashboards.
     pub miner: MinerConfig,
+    /// The credentials of the API.
     pub api: ApiConfig,
+    /// The IP assignment and the hostname, read at boot before the
+    /// network stack starts.
     pub network: NetworkConfig,
 }
 

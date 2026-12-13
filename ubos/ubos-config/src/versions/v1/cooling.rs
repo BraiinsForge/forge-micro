@@ -45,8 +45,12 @@ pub enum Statistic {
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct PidTarget {
+    /// The kind of reading the PID follows.
     pub source: Source,
+    /// How the readings of that kind become one value.
     pub statistic: Statistic,
+    /// The setpoint the PID holds that value at, in millidegrees Celsius on
+    /// the wire.
     pub temp: Temperature,
 }
 

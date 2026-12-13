@@ -70,6 +70,7 @@ pub struct PoolEntry {
     pub weight: u32,
 }
 
+/// The most bytes a pool host or a worker name holds.
 pub const NAME_CAPACITY: usize = 128;
 
 /// Pool slots. Sizes the error-message tables of [`crate::pool`] too, so

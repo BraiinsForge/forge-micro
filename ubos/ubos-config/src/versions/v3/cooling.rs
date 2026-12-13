@@ -78,6 +78,7 @@ impl From<FanMode> for v2::FanMode {
 )]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub struct CoolingConfig {
+    /// What decides the fan duty while the hashboard rail is on.
     pub mode: FanMode,
     /// The only reading the PID and the balance follow, so a sample that
     /// lacks its kind gives them nothing to follow. Ignored in

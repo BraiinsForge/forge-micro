@@ -115,10 +115,16 @@ impl PendingStatus {
 
 static PENDING_STATUS: PendingStatus = PendingStatus::new();
 
+/// A receiver of each published [`Config`]. A task takes one from
+/// [`Handle::subscribe`] and keeps it for its whole life.
 pub type ConfigSubscription = Receiver<'static, CSMutex, Config, WATCH_CAPACITY>;
 
+/// A receiver of each network config that goes on the live stack, from
+/// [`Handle::subscribe_network`].
 pub type NetworkSubscription = Receiver<'static, CSMutex, NetworkConfig, NETWORK_WATCH_CAPACITY>;
 
+/// A receiver of the update generation, a counter that moves after each
+/// stored update, from [`Handle::subscribe_generation`].
 pub type GenerationSubscription = Receiver<'static, CSMutex, u32, GENERATION_WATCH_CAPACITY>;
 
 static TAKEN: ubos_core::take_once::TakeOnce = ubos_core::take_once::TakeOnce::new("config");
@@ -255,6 +261,12 @@ impl Handle {
             .expect("BUG: Handle receiver slots exhausted; raise WATCH_CAPACITY")
     }
 
+    /// The published configuration, or the first one when none is
+    /// published yet. It holds a receiver slot for the time of the call.
+    ///
+    /// # Panics
+    ///
+    /// When the `Watch` has no free receiver slot.
     pub async fn changed(&self) -> Config {
         let mut subscription = self.subscribe();
         subscription.changed().await
@@ -273,6 +285,8 @@ impl Handle {
             .expect("BUG: NETWORK_WATCH receiver slots exhausted; raise NETWORK_WATCH_CAPACITY")
     }
 
+    /// Queue `message` for the config task, and wait while the channel is
+    /// full.
     pub async fn send(&self, message: Message) {
         COMMAND_CHANNEL.send(message).await;
     }

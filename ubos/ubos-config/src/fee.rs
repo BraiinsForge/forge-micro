@@ -37,6 +37,8 @@ use crate::pubkey;
 use core::fmt::Debug;
 use embassy_sync::once_lock::OnceLock;
 
+/// The denominator of a fee share: a share is a count of thousandths of
+/// the delivered work.
 pub const FEE_DEN: i64 = 1000;
 
 /// The fewest session slots a board needs to run the fee: one operator
@@ -133,6 +135,7 @@ static USER_OVERRIDE: Option<Fixed> = match option_env!("DEVFEE_POOL_USER") {
 /// with [`Self::with_overrides`].
 #[derive(Debug, Clone, Copy)]
 pub struct FeePool {
+    /// The DNS name or the IPv4 literal of the server.
     pub host: &'static str,
     /// The SV2 port.
     pub port: u16,
@@ -277,7 +280,10 @@ impl FeePool {
 /// operator slots.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FeeSlot {
+    /// The pool with the overrides of the build applied.
     pub pool: FeePool,
+    /// The index of the session slot, which equals the count of the
+    /// operator slots of the board.
     pub slot: usize,
 }
 

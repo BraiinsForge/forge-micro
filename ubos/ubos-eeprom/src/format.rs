@@ -37,6 +37,8 @@ use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout, Unaligned};
 #[path = "tests/format.rs"]
 pub(crate) mod tests;
 
+/// The length in bytes of a hashboard EEPROM dump: the board section,
+/// then the firmware section.
 pub const EEPROM_LEN: usize = BOARD_INFO_LEN + FIRMWARE_INFO_LEN;
 
 const BOARD_INFO_LEN: usize = 192;
@@ -154,19 +156,38 @@ pub enum Error {
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub struct BoardInfoSection<'a> {
+    /// The product name, at most 16 ASCII bytes. Each text field of the
+    /// section reads `"INVALID"` when its bytes are not ASCII.
     pub product_name: &'a str,
+    /// The hardware revision of the product, at most 16 ASCII bytes.
     pub product_version: &'a str,
+    /// The production batch of the board, at most 16 ASCII bytes.
     pub product_batch: &'a str,
+    /// The serial number that the factory gave the board, at most 16
+    /// ASCII bytes.
     pub serial_number: &'a str,
+    /// The chip model on the board, at most 10 ASCII bytes.
     pub asic_type: &'a str,
+    /// The bin that the factory sorted the chips of the board into, at
+    /// most 10 ASCII bytes.
     pub asic_bin: &'a str,
+    /// The number of chips on the board.
     pub asic_count: u8,
+    /// The number of voltage domains that the chips are divided into.
     pub domains_count: u8,
+    /// The number of temperature sensors on the board.
     pub temperature_sensors_count: u8,
+    /// The factory default supply voltage, stored in units of 10 mV.
     pub voltage: Voltage,
+    /// The factory default chip frequency, stored in whole megahertz.
     pub frequency: Frequency,
+    /// The hashrate at the factory default operating point, in GH/s.
     pub hashrate_gh: u32,
+    /// The power at the factory default operating point, stored in whole
+    /// watts.
     pub power: Power,
+    /// The temperature of the factory default operating point, stored in
+    /// whole degrees Celsius.
     pub temperature: Temperature,
 }
 
@@ -174,9 +195,15 @@ pub struct BoardInfoSection<'a> {
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub struct FirmwareInfoSection<'a> {
+    /// The version of the firmware of the board MCU, at most 8 ASCII
+    /// bytes, or `"INVALID"` when the bytes are not ASCII.
     pub version: &'a str,
+    /// The date the firmware was compiled, at most 11 ASCII bytes, or
+    /// `"INVALID"` when the bytes are not ASCII.
     pub compilation_date: &'a str,
+    /// The device identifier of the board MCU, as the raw stored bytes.
     pub device_id: [u8; 3],
+    /// The serial number of the board MCU, as the raw stored bytes.
     pub serial_number: [u8; 10],
 }
 
@@ -185,7 +212,9 @@ pub struct FirmwareInfoSection<'a> {
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub struct HashboardEepromData<'a> {
+    /// The board section, which opens the dump.
     pub board_info: BoardInfoSection<'a>,
+    /// The firmware section, which closes the dump.
     pub firmware_info: FirmwareInfoSection<'a>,
 }
 

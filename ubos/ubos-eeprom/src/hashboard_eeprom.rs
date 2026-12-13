@@ -32,6 +32,7 @@ mod tests;
 /// bus/chip; [`format::HashboardEepromData::parse`] consumes the bytes
 /// this produces without needing to know how they were fetched.
 pub trait HashboardEeprom {
+    /// The failure of the bus that the bytes come over.
     type Error;
 
     /// Read `buf.len()` bytes starting at address 0 into `buf`.

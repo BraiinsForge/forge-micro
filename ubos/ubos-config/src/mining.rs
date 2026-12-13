@@ -42,11 +42,17 @@ pub use crate::versions::live::{FrequencyVoltageTarget, PowerTarget};
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum TunerInfo {
     /// Reads a fixed tuning, both its frequency and its voltage.
-    Fixed { name: &'static str },
+    Fixed {
+        /// The name the mining form shows for the tuner.
+        name: &'static str,
+    },
     /// Reads a power tuning: its input power, and its efficiency when
     /// `readsEfficiency` is set.
     Power {
+        /// The name the mining form shows for the tuner.
         name: &'static str,
+        /// Whether the tuner holds the efficiency of the target, or the
+        /// input power alone.
         reads_efficiency: bool,
     },
 }
@@ -73,6 +79,7 @@ pub enum DefaultTuning {
     /// The given PSU input power in mW, at the board's default
     /// efficiency.
     Power {
+        /// The PSU input power, in milliwatts on the wire.
         #[serde(rename = "inputPowerMw")]
         input_power: Power,
     },

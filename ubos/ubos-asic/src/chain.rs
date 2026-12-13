@@ -409,7 +409,10 @@ pub enum ResultMode {
     /// `period`, the shortest interval the family wants between two
     /// reads of one chip. A pass over a long chain may take longer, and
     /// then the wire sets the pace.
-    Poll { period: embassy_time::Duration },
+    Poll {
+        /// The shortest interval between two reads of one chip.
+        period: embassy_time::Duration,
+    },
 }
 
 /// A vendor-neutral mining job handed to [`ChipDriver::send_work`].
@@ -484,7 +487,11 @@ pub type SolutionBatch = Vec<ChainSolution, MAX_SOLUTIONS_PER_BATCH>;
 /// Whether a poll chunk finished the current sweep.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PollProgress {
+    /// The sweep has chips left, so the consumer polls again with no
+    /// wait for the ticker.
     More,
+    /// The sweep reached the last chip, so the next poll waits for the
+    /// ticker.
     Complete,
 }
 
@@ -492,8 +499,11 @@ pub enum PollProgress {
 /// The target travels with the results because closing a snapshot or changing
 /// frequency may already have advanced the driver's current hardware target.
 pub struct PollBatch {
+    /// The finds of this chunk, in the order the driver read them.
     pub solutions: SolutionBatch,
+    /// The hardware target that the chips held when they made the finds.
     pub difficulty: ShareTarget,
+    /// Whether the consumer polls again before the next tick.
     pub progress: PollProgress,
 }
 

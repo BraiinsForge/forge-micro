@@ -19,6 +19,7 @@
 
 //! The network config of version 1.
 
+/// The most bytes a hostname holds.
 pub const HOSTNAME_MAX: usize = 32;
 
 /// Most DNS resolver addresses a static configuration holds.

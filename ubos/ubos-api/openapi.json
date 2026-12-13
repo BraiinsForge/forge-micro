@@ -793,7 +793,7 @@
               "Power": {
                 "properties": {
                   "inputPowerMw": {
-                    "description": "A power in mW.",
+                    "description": "The PSU input power, in milliwatts on the wire.",
                     "format": "uint32",
                     "minimum": 0,
                     "type": "integer"
@@ -1399,13 +1399,15 @@
         "description": "What the cooling PID holds: one statistic of one kind of reading, at\none temperature. That kind is the only reading the PID follows.",
         "properties": {
           "source": {
-            "$ref": "#/components/schemas/Source"
+            "$ref": "#/components/schemas/Source",
+            "description": "The kind of reading the PID follows."
           },
           "statistic": {
-            "$ref": "#/components/schemas/Statistic"
+            "$ref": "#/components/schemas/Statistic",
+            "description": "How the readings of that kind become one value."
           },
           "temp": {
-            "description": "A temperature in millidegrees Celsius.",
+            "description": "The setpoint the PID holds that value at, in millidegrees Celsius on\nthe wire.",
             "format": "int32",
             "type": "integer"
           }
@@ -2220,6 +2222,7 @@
               "Fixed": {
                 "properties": {
                   "name": {
+                    "description": "The name the mining form shows for the tuner.",
                     "type": "string"
                   }
                 },
@@ -2241,9 +2244,11 @@
               "Power": {
                 "properties": {
                   "name": {
+                    "description": "The name the mining form shows for the tuner.",
                     "type": "string"
                   },
                   "readsEfficiency": {
+                    "description": "Whether the tuner holds the efficiency of the target, or the\ninput power alone.",
                     "type": "boolean"
                   }
                 },

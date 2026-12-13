@@ -44,6 +44,8 @@ pub struct I2cEeprom<'bus, I> {
 }
 
 impl<'bus, I: I2c> I2cEeprom<'bus, I> {
+    /// A reader of the EEPROM that answers at the 7-bit `address` on
+    /// `bus`.
     #[must_use]
     pub fn new(address: u8, bus: &'bus mut I) -> Self {
         Self { address, bus }

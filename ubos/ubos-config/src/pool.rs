@@ -115,7 +115,8 @@ pub const DEVFEE: bool = match option_env!("DEVFEE") {
     }
 };
 
-pub const FEE_SLOTS: usize = if DEVFEE { 1 } else { 0 };
+/// The session slots the fee takes: one on a build with [`DEVFEE`] on.
+pub(crate) const FEE_SLOTS: usize = if DEVFEE { 1 } else { 0 };
 
 /// The operator's list plus the fee slot. Sizes the receiver budget
 /// every session slot draws on.
