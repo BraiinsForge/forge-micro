@@ -50,19 +50,26 @@
 //!
 //! **A way to learn the two numbers.** Nobody gives them to the law, so a
 //! Kalman filter learns them while the machine runs. The filter holds
-//! four beliefs: the temperature of the board, the temperature of the
-//! heatsink, and the two numbers. Beside each belief it holds how sure it
-//! is of it. Each second it does three things:
+//! five beliefs: the temperature of the board, the temperature of the
+//! heatsink, the two numbers and the power. Beside each belief it holds
+//! how sure it is of it. Each second it does three things:
 //!
-//! 1. It predicts. From its beliefs and from the power, the duty and the
-//!    air of that second, it computes the temperature that the sensor
-//!    will show. It also becomes a little less sure, because the picture
-//!    is not exact.
+//! 1. It predicts. From its beliefs and from the duty and the air of
+//!    that second, it computes the temperature that the sensor will
+//!    show. It also becomes a little less sure, because the picture is
+//!    not exact.
 //! 2. It compares. The difference between the reading of the sensor and
 //!    the prediction is its error.
-//! 3. It corrects. It divides the error among the four beliefs. A belief
+//! 3. It corrects. It divides the error among the five beliefs. A belief
 //!    that it is not sure of takes a large part, and a belief that it is
 //!    sure of takes a small part.
+//!
+//! The supply reads the power, so the filter is sure of it and gives it
+//! no part of the error. When that reading stops, the power is the
+//! belief that the filter is least sure of, and it takes most of the
+//! error. The filter thus follows a load that it cannot see by the
+//! temperature of the board, and it keeps the two numbers that it
+//! learned.
 //!
 //! After a boot the filter knows nothing of `inner`, so the first errors
 //! go to `inner` almost whole. The law thus learns the machine during the
@@ -136,24 +143,34 @@
 //! | `SINK` | the temperature of the heatsink | the first reading | half of the rise of the board above the air |
 //! | `INNER` | the inner rise for each watt | zero | [`UNKNOWN`], which is large beside each value |
 //! | `RATIO` | the logarithm of the ratio | zero, so a ratio of one | [`RATIO_SPAN`], a factor of two |
-//! | `LOAD` | the power of the rail | the first power of the supply | zero |
+//! | `LOAD` | the power of the rail | zero | zero |
 //!
 //! The sensor shows the board [`SENSOR_DELAY`] samples late. The filter
 //! thus keeps the inputs of that many samples, and each step runs on the
 //! oldest of them, where the reading is true. One sample is four steps:
 //!
-//! 1. [`Filter::correct`] takes the power of the sample with a noise of
-//!    zero, so the load is that power.
+//! 1. The variance of the load grows by the square of [`LOAD_DRIFT`] of
+//!    [`Filter::peak`]. [`Filter::correct`] then takes the power of the
+//!    sample with a noise of zero, so the load is that power and has no
+//!    variance. A sample with no power reading has no such correction.
 //! 2. [`Filter::predict`] moves the two temperatures by one step of the
 //!    model, and the covariance by the Jacobian of that step. It then adds
 //!    the noise of one sample: [`MODEL_ERROR_C`] to each temperature,
-//!    [`INNER_DRIFT`] to the inner rise, see [`Input::drifting`], and
-//!    [`RATIO_DRIFT`] to the ratio.
+//!    [`INNER_DRIFT`] to the inner rise on a sample with a power
+//!    reading, and [`RATIO_DRIFT`] to the ratio.
 //! 3. [`Filter::correct`] takes the reading of the board. The gain of each
 //!    state is its covariance with the board over the variance of the
 //!    difference, which is that of the board plus [`SENSOR_NOISE_C`]
 //!    squared. Each state moves by its gain times the difference.
-//! 4. [`Filter::bound`] keeps the inner rise at zero or above.
+//! 4. [`Filter::bound`] keeps the inner rise and the load at zero or
+//!    above.
+//!
+//! The model uses the inner rise and the load only as their product, so
+//! one reading of the board cannot move both. With a power reading the
+//! load is known, and the inner rise is the state that drifts. With no
+//! reading the load is the state that drifts, and the inner rise stands.
+//! The filter then keeps what it learned of the machine, and a reading
+//! that returns finds the inner rise that it left.
 //!
 //! The filter counts the power in watts, so it takes no sample before
 //! the supply gave a power above zero, and the fan runs at full until
@@ -162,11 +179,12 @@
 //! The scales have no dynamics of their own. Only a correction moves
 //! them, and only as far as the covariance ties them to the board.
 //!
-//! The filter is an extended one: the Jacobian in the first step is the
+//! The filter is an extended one: the Jacobian in the second step is the
 //! model as a straight line at the present estimate. The model is such a
-//! line in the two temperatures and in the inner rise. Only the ratio
-//! bends it, and what the line drops is a hundredth of [`MODEL_ERROR_C`]
-//! in one sample.
+//! line in the two temperatures. It holds the inner rise and the load as
+//! their product, which is a line in the one of the two that drifts
+//! while the other stands. Only the ratio bends it beyond that, and what
+//! the line drops is a hundredth of [`MODEL_ERROR_C`] in one sample.
 //!
 //! # The feedback
 //!
@@ -181,6 +199,18 @@
 //! temperature is at the target. One drifting state for one sensor is
 //! what brings a loop to its target with no offset, so the law has no
 //! other feedback and no margin on its estimate.
+//!
+//! On a sample with no power reading the present power is
+//! [`Filter::unread_power`], and the load is the one state that drifts fast. A
+//! load that changes moves the temperature, the temperature moves the
+//! estimate of the load, and the estimate moves the duty. A reading of
+//! zero watts that stops is thus no reason for the floor: the fan leaves
+//! the floor when the board shows a load.
+//!
+//! With no power reading and no inner rise the filter cannot estimate a
+//! load, because neither of the two moves the prediction while the other
+//! is zero. The fan then runs at full, as it does before the first
+//! power.
 //!
 //! [`Filter::airflow_for`] is the steady state of the model that
 //! [`Filter::predict`] steps. The two must stay one model: the filter
@@ -210,10 +240,16 @@
 //! - A supply that never gives a power above zero leaves the law with no
 //!   duty to give and the fan at full, so the balance needs a supply
 //!   that measures its output.
-//! - When the reading of the power stops, the law runs on the last
-//!   power, and a change of the load is then a change of the inner rise.
-//!   The duty moves only after the temperature does, by the drift of
-//!   [`Input::drifting`].
+//! - With no power reading the estimate of the load is [`SENSOR_DELAY`]
+//!   samples behind the board, so the duty moves only after the
+//!   temperature does. The duty of the sample at which the reading
+//!   stops is thus that of the power of [`SENSOR_DELAY`] samples before.
+//! - With no power reading each error of the model goes to the load: a
+//!   change of the air that the ambient does not show, or of the
+//!   machine, reads as a change of the power.
+//! - A reading that stops before the load is at its usual value leaves
+//!   a small [`Filter::peak`]. The estimate then follows a larger load
+//!   more slowly.
 //! - The duty has steps of one percent. At a low duty one step can move a
 //!   board by more than a degree, so a steady temperature can stand that
 //!   far from the target.
@@ -420,11 +456,17 @@ const SENSOR_NOISE_C: f64 = 0.3;
 /// model lacks moves the temperatures of the filter and not its scales.
 const MODEL_ERROR_C: f64 = 0.5;
 
-/// The part of [`Input::drifting`] by which the inner rise can drift in
-/// one sample. It is the one state that takes what the model cannot
-/// explain, and one in a hundred lets it follow the power and the air in a
-/// minute.
+/// The part of itself by which the inner rise can drift in one sample
+/// with a power reading. It is then the one state that takes what the
+/// model cannot explain, and one in a hundred lets it follow the power
+/// and the air in a minute.
 const INNER_DRIFT: f64 = 1e-2;
+
+/// The part of [`Filter::peak`] by which the load can change in one
+/// sample with no power reading. The board shows a change of the load in
+/// [`BOARD_SAMPLES`] samples, so the estimate follows the load in that
+/// time.
+const LOAD_DRIFT: f64 = 1.0 / BOARD_SAMPLES;
 
 /// The part of itself by which the ratio can drift in one sample. The
 /// ratio belongs to the heatsink and the fan, which change in days, and
@@ -466,31 +508,18 @@ type State = [f64; STATES];
 /// What drove the machine in one sample.
 #[derive(Clone, Copy)]
 struct Input {
-    power: f64,
-    /// Whether the supply measured `power` in this sample.
-    measured: bool,
+    /// The power that the supply measured in this sample, in watts.
+    power: Option<f64>,
     airflow: f64,
     ambient: f64,
-}
-
-impl Input {
-    /// The inner rise that drifts by [`INNER_DRIFT`] in this sample, with
-    /// the board at `board` degrees. A power that the supply did not
-    /// measure hides a change of the load in the inner rise, which heat
-    /// that flows down bounds by the rise of the board above the air.
-    fn drifting(self, inner: f64, board: f64) -> f64 {
-        if self.measured || self.power <= 0.0 {
-            return inner;
-        }
-        inner.max((board - self.ambient) / self.power)
-    }
 }
 
 /// The extended Kalman filter of the model of the module doc.
 ///
 /// It runs [`SENSOR_DELAY`] samples in the past, where the reading of
 /// the sensor is true, with the inputs of that time. The duty needs the
-/// two scales only, and they do not move in that time.
+/// two scales, which do not move in that time, and with no power reading
+/// the load, which is then that many samples old.
 #[derive(Clone, Copy)]
 struct Filter {
     state: State,
@@ -502,6 +531,9 @@ struct Filter {
     /// Whether the temperatures of `state` are those of the machine. They
     /// are not before the first reading and after a gap.
     seated: bool,
+    /// The largest power that the supply measured, in watts. It is the
+    /// scale of a load that no supply measures.
+    peak: f64,
 }
 
 impl Filter {
@@ -513,13 +545,13 @@ impl Filter {
             state: [0.0; STATES],
             covariance,
             past: [Input {
-                power: 0.0,
-                measured: false,
+                power: None,
                 airflow: 0.0,
                 ambient: 0.0,
             }; SENSOR_DELAY],
             held: 0,
             seated: false,
+            peak: 0.0,
         }
     }
 
@@ -551,6 +583,7 @@ impl Filter {
     /// Take one sample: the reading of the sensor and the input of the
     /// machine in the same sample.
     fn update(&mut self, temp: f64, input: Input) {
+        self.peak = input.power.map_or(self.peak, |power| self.peak.max(power));
         if self.held < SENSOR_DELAY {
             self.past[self.held] = input;
             self.held += 1;
@@ -563,12 +596,15 @@ impl Filter {
             self.seat(temp, shown.ambient);
             return;
         }
-        // The loop gives the power of each sample, so the filter knows
-        // nothing of the load before the correction and all of it after.
-        self.covariance[LOAD][LOAD] = UNKNOWN;
-        self.correct(LOAD, shown.power, 0.0);
+        let drift = LOAD_DRIFT * self.peak;
+        self.covariance[LOAD][LOAD] += drift * drift;
+        if let Some(power) = shown.power {
+            self.correct(LOAD, power, 0.0);
+        }
         self.predict(shown);
         self.correct(BOARD, temp, SENSOR_NOISE_C * SENSOR_NOISE_C);
+        self.bound(INNER);
+        self.bound(LOAD);
     }
 
     /// Move the state and its covariance by one sample of the model.
@@ -619,8 +655,12 @@ impl Filter {
         }
         covariance[BOARD][BOARD] += MODEL_ERROR_C * MODEL_ERROR_C;
         covariance[SINK][SINK] += MODEL_ERROR_C * MODEL_ERROR_C;
-        let drift = INNER_DRIFT * input.drifting(inner, next[BOARD]);
-        covariance[INNER][INNER] += drift * drift;
+        // With no power reading the load is the state that takes what the
+        // model cannot explain, so the inner rise stands.
+        if input.power.is_some() {
+            let drift = INNER_DRIFT * inner;
+            covariance[INNER][INNER] += drift * drift;
+        }
         // A steady fan shows the filter nothing of the ratio, so its
         // drift stops at the first variance.
         covariance[RATIO][RATIO] =
@@ -629,9 +669,13 @@ impl Filter {
     }
 
     /// Correct the state by a reading of `value` for the state `read`,
-    /// whose variance is `noise`.
+    /// whose variance is `noise`. A state with no variance and a reading
+    /// with no noise leave nothing to correct.
     fn correct(&mut self, read: usize, value: f64, noise: f64) {
         let spread = self.covariance[read][read] + noise;
+        if spread <= 0.0 {
+            return;
+        }
         let residual = value - self.state[read];
         let seen = self.covariance[read];
         for row in 0..STATES {
@@ -641,22 +685,28 @@ impl Filter {
                 self.covariance[row][column] -= gain * seen[column];
             }
         }
-        self.bound();
     }
 
-    /// Move a negative inner rise to zero, and each other state by what
-    /// the covariance ties to that move. Power cools no board, and a
-    /// cut of the inner rise alone leaves the other states to explain it.
-    fn bound(&mut self) {
-        let below = self.state[INNER];
-        let spread = self.covariance[INNER][INNER];
+    /// Move a negative `bounded` state to zero, and each other state by
+    /// what the covariance ties to that move. Power cools no board and no
+    /// rail gives heat back, and a cut of one state alone leaves the
+    /// other states to explain it.
+    fn bound(&mut self, bounded: usize) {
+        let below = self.state[bounded];
+        let spread = self.covariance[bounded][bounded];
         if below >= 0.0 || spread <= 0.0 {
             return;
         }
         for row in 0..STATES {
-            self.state[row] -= self.covariance[row][INNER] / spread * below;
+            self.state[row] -= self.covariance[row][bounded] / spread * below;
         }
-        self.state[INNER] = 0.0;
+        self.state[bounded] = 0.0;
+    }
+
+    /// The power of a sample with no reading, in watts. It is the
+    /// estimate and no reading that the sensor does not show yet.
+    fn unread_power(&self) -> f64 {
+        self.state[LOAD]
     }
 
     /// The rise from the air to the heatsink at full duty for each watt.
@@ -677,17 +727,10 @@ impl Filter {
 pub(crate) enum Load {
     /// The supply measured it in this sample.
     Measured(Power),
-    /// The last power that the supply measured, which stands for a
-    /// reading that it stopped.
-    Held(Power),
-}
-
-impl Load {
-    fn watts(self) -> f64 {
-        match self {
-            Self::Measured(power) | Self::Held(power) => power.as_watts(),
-        }
-    }
+    /// The supply measured a power before and gave none in this sample.
+    Lost,
+    /// The supply gave no power above zero yet.
+    Unread,
 }
 
 /// The heat balance with a setpoint and the floor of the duty.
@@ -729,52 +772,56 @@ impl HeatBalance {
             .then(|| ThermalConductance::from_watts_per_celsius_f64(airflow(duty) / resistance))
     }
 
-    /// The next duty from the latest sample, or full for a sample with no
-    /// `load`, where `duty` is the duty that the fan ran at since the
-    /// sample before. Called once for each sample of thermal, because the
-    /// filter counts its times in samples.
+    /// The next duty from the latest sample, where `duty` is the duty
+    /// that the fan ran at since the sample before. `None` is a sample
+    /// that gives the balance no power to count a duty by, and the
+    /// caller then runs the fan at full.
     pub(crate) fn update(
         &mut self,
         temp: Temperature,
-        load: Option<Load>,
+        load: Load,
         ambient: Temperature,
         duty: FanPwm,
-    ) -> FanPwm {
-        // The load of a board with no power reading is not known, and
-        // full is the one duty that is safe at each load.
-        let Some(load) = load else {
-            return FanPwm::FULL;
+    ) -> Option<FanPwm> {
+        let measured = match load {
+            // The load of a board with no power reading is not known,
+            // and full is the one duty that is safe at each load.
+            Load::Unread => return None,
+            Load::Lost => None,
+            Load::Measured(power) => Some(power.as_watts()),
         };
         let ambient = ambient.celsius_f64();
-        let power = load.watts();
         self.filter.update(
             temp.celsius_f64(),
             Input {
-                power,
-                measured: matches!(load, Load::Measured(_)),
+                power: measured,
                 airflow: airflow(duty),
                 ambient,
             },
         );
 
         if self.filter.state[INNER] <= 0.0 {
+            // With no inner rise the filter cannot estimate a load, so a
+            // lost reading then has the case of a board with none.
+            measured?;
             // A board that is no warmer than the air shows the filter no
             // rise at any duty, so the fan takes the floor and the board
             // warms until it shows one.
             if temp.celsius_f64() <= ambient {
-                return self.min_fan_pwm;
+                return Some(self.min_fan_pwm);
             }
             // A filter with no inner rise has no duty to give, so the fan
             // keeps the duty it has: the full one of the wait, or the one
             // of the law before.
-            return duty.max(self.min_fan_pwm);
+            return Some(duty.max(self.min_fan_pwm));
         }
         let floor = f64::from(self.min_fan_pwm.percent());
         let rise = self.target.celsius_f64() - ambient;
+        let power = measured.unwrap_or_else(|| self.filter.unread_power());
         let needed = self.filter.airflow_for(power, rise);
         let percent = needed.map_or(FULL_DUTY, duty_for).clamp(floor, FULL_DUTY);
         // Clamped to the floor and 100 above, so the cast is safe.
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        FanPwm::from_percent(libm::round(percent) as u8)
+        Some(FanPwm::from_percent(libm::round(percent) as u8))
     }
 }

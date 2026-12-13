@@ -290,7 +290,8 @@ impl Run {
                 self.heat(power);
                 let air = self.sample_air();
                 let (load, ambient) = self.inputs.take(seen.map(Power::from_watts_f64), air);
-                self.duty = self.balance.update(self.read(), load, ambient, self.duty);
+                let duty = self.balance.update(self.read(), load, ambient, self.duty);
+                self.duty = duty.unwrap_or(FanPwm::FULL);
                 Second {
                     temp: self.sensed,
                     duty: self.duty,

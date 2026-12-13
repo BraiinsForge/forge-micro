@@ -70,10 +70,11 @@ fn selection(target: ControlTarget) -> (Source, Statistic) {
 /// machine, and the balance still brings the temperature to the target.
 pub(crate) const AMBIENT: Temperature = Temperature::from_celsius(25);
 
-/// What the loop last read of the rail and of the air, which stands for
-/// a reading that a sample lacks.
+/// What the loop keeps of the rail and of the air between samples, which
+/// decides what a sample with no reading gives the balance.
 pub(crate) struct Inputs {
-    power: Option<Power>,
+    /// Whether the supply gave a power above zero in this run.
+    powered: bool,
     /// The air changes in hours, so the last reading stands for one that
     /// left the window of thermal.
     ambient: Option<Temperature>,
@@ -82,7 +83,7 @@ pub(crate) struct Inputs {
 impl Inputs {
     pub(crate) const fn new() -> Self {
         Self {
-            power: None,
+            powered: false,
             ambient: None,
         }
     }
@@ -93,13 +94,17 @@ impl Inputs {
         &mut self,
         power: Option<Power>,
         ambient: Option<Temperature>,
-    ) -> (Option<Load>, Temperature) {
+    ) -> (Load, Temperature) {
         // A supply with no power sensor reads zero on each sample, so a
         // zero is a measured power only after a power above it.
-        let measured = power.filter(|power| self.power.is_some() || power.as_watts() > 0.0);
-        self.power = measured.or(self.power);
+        let measured = power.filter(|power| self.powered || power.as_watts() > 0.0);
+        self.powered |= measured.is_some();
         self.ambient = ambient.or(self.ambient);
-        let load = measured.map(Load::Measured).or(self.power.map(Load::Held));
+        let load = match measured {
+            Some(power) => Load::Measured(power),
+            None if self.powered => Load::Lost,
+            None => Load::Unread,
+        };
         (load, self.ambient.unwrap_or(AMBIENT))
     }
 }
@@ -194,8 +199,9 @@ impl Context {
     /// Advance the balance by `sample` and take its output as the duty.
     pub(crate) fn follow(&mut self, sample: Sample) {
         let (load, ambient) = self.inputs.take(sample.power, sample.ambient);
-        self.log_wait(load.is_none());
-        self.pwm = self.balance.update(sample.temp, load, ambient, self.pwm);
+        let duty = self.balance.update(sample.temp, load, ambient, self.pwm);
+        self.log_wait(duty.is_none());
+        self.pwm = duty.unwrap_or(FanPwm::FULL);
     }
 
     /// Say why the fan of the balance runs at full, and when that ends.
@@ -205,9 +211,11 @@ impl Context {
         }
         self.waits = waits;
         if waits {
-            info!("cooling: the supply gave no power above zero, so the fan runs at full");
+            info!(
+                "cooling: the heat balance has no power that it can use, so the fan runs at full"
+            );
         } else {
-            info!("cooling: the supply gave a power, so the heat balance has the fan");
+            info!("cooling: the heat balance has a power that it can use, so it has the fan");
         }
     }
 
