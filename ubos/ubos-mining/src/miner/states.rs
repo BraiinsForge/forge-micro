@@ -300,6 +300,7 @@ where
         // Every present chain is enumerated, configured and clocked;
         // from here it only hashes. A board that addresses it
         // differently for the two moves its mode line now.
+        info!("mining: entering work mode");
         for chain in miner.chains {
             if chain.is_present() {
                 chain.enter_work_mode().await;
