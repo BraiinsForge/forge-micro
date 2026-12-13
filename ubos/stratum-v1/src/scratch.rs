@@ -41,16 +41,17 @@ pub const MAX_EXTRANONCE_1: usize = 8;
 /// `MiningJob<'_>::merkle::Prepared` and the `prev_hash` field point
 /// in here for the duration of the visitor call.
 pub struct DecodeScratch {
-    pub prev_hash: [u8; 32],
-    pub coinbase_1: [u8; MAX_COINBASE_PART],
-    pub coinbase_1_len: usize,
-    pub coinbase_2: [u8; MAX_COINBASE_PART],
-    pub coinbase_2_len: usize,
-    pub branches: [[u8; 32]; MAX_MERKLE_BRANCHES],
-    pub branch_count: usize,
+    pub(crate) prev_hash: [u8; 32],
+    pub(crate) coinbase_1: [u8; MAX_COINBASE_PART],
+    pub(crate) coinbase_1_len: usize,
+    pub(crate) coinbase_2: [u8; MAX_COINBASE_PART],
+    pub(crate) coinbase_2_len: usize,
+    pub(crate) branches: [[u8; 32]; MAX_MERKLE_BRANCHES],
+    pub(crate) branch_count: usize,
 }
 
 impl DecodeScratch {
+    /// Makes a scratch with each slot zeroed and each length at zero.
     #[must_use]
     pub const fn new() -> Self {
         Self {

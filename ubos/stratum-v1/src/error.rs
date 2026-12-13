@@ -19,12 +19,21 @@
 
 //! Parse and encode error types.
 
+/// A reason why one line from the pool gives no [`Rpc`](crate::Rpc).
 #[derive(Debug)]
 pub enum ParseError<'a> {
+    /// The line, or one value in it, is not the JSON that the message needs.
     Json(serde_json_core::de::Error),
+    /// The line names a method that this client does not handle. The value
+    /// is the method name, borrowed from the line.
     UnknownMethod(&'a str),
+    /// A field or an array element that the message needs is absent or has
+    /// no usable value. The value is the name of that field.
     MissingField(&'static str),
+    /// The line has neither an `id` nor a `method`, or a response has
+    /// neither a result nor an error.
     InvalidShape,
+    /// The line buffer is full and holds no newline.
     LineTooLong,
 }
 
@@ -34,7 +43,9 @@ impl From<serde_json_core::de::Error> for ParseError<'_> {
     }
 }
 
+/// A reason why an encoder wrote no request.
 #[derive(Debug)]
 pub enum EncodeError {
+    /// The buffer cannot hold the request and its newline.
     BufferFull,
 }

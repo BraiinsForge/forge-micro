@@ -17,9 +17,8 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-// Test: connect to Braiins Pool, use Stratum V1
-// handshake, print incoming RPC,
-// submit one fake share to the first job.
+//! Connects to Braiins Pool, does the Stratum V1 handshake, prints each
+//! incoming RPC and submits one fake share to the first job.
 
 use std::io::{Read, Write};
 use std::net::TcpStream;

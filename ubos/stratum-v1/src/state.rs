@@ -55,15 +55,21 @@ pub const PENDING_DEPTH: usize = 8;
 /// Kind + metadata of an outstanding JSON-RPC request.
 #[derive(Debug, Clone, Copy)]
 pub enum PendingRequestKind {
+    /// A `mining.configure` request. Its result carries the version-rolling
+    /// mask, and a result with no mask ends the session.
     Configure,
+    /// A `mining.subscribe` request. Its result carries the extranonce of
+    /// the session, and a refusal ends the session.
     Subscribe,
+    /// A `mining.authorize` request. A refusal ends the session.
     Authorize,
-    /// The pool difficulty, in diff-1-share units, in force when the
-    /// share was queued. Snapshotted because `mining.set_difficulty`
-    /// may change it before the response arrives, and the share's
-    /// worth is what was in force when it was found; surfaced as
-    /// `SubmitResult::Accepted`'s `work` value.
+    /// A `mining.submit` request for one share.
     Submit {
+        /// The pool difficulty, in diff-1-share units, in force when the
+        /// share was queued. Snapshotted because `mining.set_difficulty`
+        /// may change it before the response arrives, and the share's
+        /// worth is what was in force when it was found; surfaced as
+        /// `SubmitResult::Accepted`'s `work` value.
         pool_difficulty: u64,
     },
 }
@@ -85,6 +91,7 @@ pub struct PendingRequests<const N: usize> {
 }
 
 impl<const N: usize> PendingRequests<N> {
+    /// Makes an empty map whose first id is 1.
     #[must_use]
     pub const fn new() -> Self {
         Self {
@@ -211,6 +218,9 @@ impl SessionState {
         true
     }
 
+    /// Makes the state of a fresh session, with no extranonce. The target
+    /// is the permissive one that holds until the first
+    /// `mining.set_difficulty`.
     #[must_use]
     pub const fn new() -> Self {
         Self {

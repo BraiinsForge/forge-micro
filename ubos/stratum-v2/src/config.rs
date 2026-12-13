@@ -50,8 +50,8 @@ pub struct UserTooLong;
 /// hold it in a `StaticCell` or pass it by reference without fighting
 /// `'static` lifetimes for the worker identity.
 pub struct Sv2Config {
-    pub user: String<MAX_USER_LEN>,
-    pub pool_pubkey: Option<[u8; 32]>,
+    pub(crate) user: String<MAX_USER_LEN>,
+    pub(crate) pool_pubkey: Option<[u8; 32]>,
 }
 
 impl Sv2Config {

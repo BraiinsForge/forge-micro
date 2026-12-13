@@ -25,12 +25,15 @@ use crate::error::ParseError;
 #[path = "tests/line_buffer.rs"]
 mod tests;
 
+/// A buffer of `N` bytes that splits a byte stream into lines at `\n`.
+/// `N` is the longest line it accepts, newline included.
 pub struct LineBuffer<const N: usize> {
     buf: [u8; N],
     used: usize,
 }
 
 impl<const N: usize> LineBuffer<N> {
+    /// Makes a buffer that holds no bytes.
     #[must_use]
     pub const fn new() -> Self {
         LineBuffer {
@@ -39,19 +42,26 @@ impl<const N: usize> LineBuffer<N> {
         }
     }
 
-    // Returns the unused portion of the internal buffer for the transport to fill.
+    /// Returns the unused part of the buffer for the transport to fill.
     pub fn writable(&mut self) -> &mut [u8] {
         &mut self.buf[self.used..]
     }
 
-    // Marks n bytes written into the buffer by a previous writable() fill.
+    /// Marks `n` bytes as written after a fill of [`writable`](Self::writable).
+    /// `n` is at most the length of that slice.
     pub fn advance(&mut self, n: usize) {
         debug_assert!(self.used + n <= N);
         self.used += n;
     }
 
-    // Returns the next complete line without its trailing '\n', compacting
-    // the buffer after the borrow is dropped.
+    /// Returns the next complete line without its `\n`, or `None` while no
+    /// newline has arrived. The line stays in the buffer until
+    /// [`consume`](Self::consume).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ParseError::LineTooLong`] when the buffer is full and
+    /// holds no newline.
     pub fn next_line(&mut self) -> Result<Option<&[u8]>, ParseError<'static>> {
         if let Some(position) = self.buf[..self.used].iter().position(|&byte| byte == b'\n') {
             return Ok(Some(&self.buf[..position]));
@@ -62,8 +72,8 @@ impl<const N: usize> LineBuffer<N> {
         Ok(None)
     }
 
-    // Consumes the most recently returned line and compacts the buffer.
-    // Call this after processing the slice returned by next_line().
+    /// Removes the line that [`next_line`](Self::next_line) returned last
+    /// and moves the rest to the front. Call it after that line is handled.
     pub fn consume(&mut self) {
         if let Some(position) = self.buf[..self.used].iter().position(|&byte| byte == b'\n') {
             let remaining = self.used - (position + 1);

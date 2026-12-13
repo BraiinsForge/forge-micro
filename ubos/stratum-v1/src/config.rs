@@ -35,7 +35,9 @@ pub const MAX_PASS_LEN: usize = 128;
 /// the fixed-size buffer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FieldTooLong {
+    /// The user is longer than [`MAX_USER_LEN`] bytes.
     User,
+    /// The password is longer than [`MAX_PASS_LEN`] bytes.
     Password,
 }
 
@@ -43,8 +45,8 @@ pub enum FieldTooLong {
 /// config carries no borrow on its source; callers can construct it
 /// from a `ubos_config::PoolEntry` each reconnect attempt.
 pub struct Sv1Config {
-    pub user: String<MAX_USER_LEN>,
-    pub password: String<MAX_PASS_LEN>,
+    pub(crate) user: String<MAX_USER_LEN>,
+    pub(crate) password: String<MAX_PASS_LEN>,
 }
 
 impl Sv1Config {
