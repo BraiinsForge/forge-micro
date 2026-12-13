@@ -40,6 +40,8 @@
 //! each reading in `metrics`, filters the readings by kind, and publishes
 //! the filtered temperatures on each tick of a timer of its own. The API
 //! reads them through [`Handle::filtered`] and [`Handle::ambient`].
+//! The ambient temperature has a filter of its own, a low-pass that
+//! `ambient` describes, so each consumer reads one smoothed value.
 //! Cooling subscribes to the one temperature that its PID follows,
 //! through [`Handle::subscribe_pid_temperature`], and reads
 //! [`Handle::ambient`] for its heat balance.
@@ -65,6 +67,7 @@ extern crate std;
 #[cfg(all(feature = "test-util", target_os = "none"))]
 compile_error!("`test-util` makes test helpers public. Do not enable it for a bare-metal target.");
 
+mod ambient;
 mod chain;
 mod chain_readings;
 mod danger;

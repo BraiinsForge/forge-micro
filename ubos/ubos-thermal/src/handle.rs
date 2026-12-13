@@ -169,9 +169,11 @@ impl Handle {
         ChainReadings::board()
     }
 
-    /// The air around the board, or `None` when no ambient reading is
-    /// inside the window. A board without an ambient sensor always answers
-    /// `None`, and so does every board before the first tick.
+    /// The air around the board, smoothed by the low-pass that the
+    /// `ambient` module describes, or `None` when no ambient reading is
+    /// inside the window. A board without an
+    /// ambient sensor always answers `None`, and so does every board
+    /// before the first tick.
     #[must_use]
     pub fn ambient(&self) -> Option<Temperature> {
         WATCHES.ambient.try_get().flatten()

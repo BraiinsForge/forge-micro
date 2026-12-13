@@ -81,14 +81,6 @@ impl TempFilter {
         }
     }
 
-    /// Fold `value` into the pane of this sample.
-    pub(crate) fn update(&mut self, value: Temperature) {
-        self.update_stats(TempStats {
-            max: value,
-            mean: value,
-        });
-    }
-
     /// Fold the maximum and the mean of one sample into its pane, as one
     /// reading. A source that already holds both hands them over whole,
     /// so the filter takes one value where the source read many.

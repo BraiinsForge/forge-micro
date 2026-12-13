@@ -25,6 +25,16 @@ const fn degrees(celsius: i32) -> Temperature {
     Temperature::from_celsius(celsius)
 }
 
+impl TempFilter {
+    /// Fold one reading into the pane of this sample.
+    fn update(&mut self, value: Temperature) {
+        self.update_stats(TempStats {
+            max: value,
+            mean: value,
+        });
+    }
+}
+
 #[test]
 fn a_burst_of_four_sensors_gives_the_hottest_and_the_mean() {
     let mut filter = TempFilter::new();
