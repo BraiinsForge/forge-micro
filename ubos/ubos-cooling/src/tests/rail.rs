@@ -48,7 +48,7 @@ const MINING_DUTY: u8 = 60;
 
 rusty_fork_test! {
     #[test]
-    fn the_fan_idles_after_the_hold_and_follows_the_pid_when_the_rail_returns() {
+    fn the_fan_idles_after_the_hold_and_follows_the_balance_when_the_rail_returns() {
         let (rig, mut runners) = Rig::take();
         let driver = MockDriver::get();
         driver.reset();
@@ -89,7 +89,7 @@ rusty_fork_test! {
         drive!(cooling, ingest);
         let held = rig.fan.current().expect("published");
         assert_eq!(held.pwm, mining_pwm, "a rail cut must keep the duty for the hold");
-        assert_eq!(held.pid_source, None, "the PID follows nothing while the rail is off");
+        assert_eq!(held.pid_source, None, "the balance follows nothing while the rail is off");
 
         driver.advance(RAIL_OFF_HOLD);
         drive!(cooling, ingest);
@@ -112,9 +112,14 @@ rusty_fork_test! {
         runners.psu.publish_rail_cut(false);
         drive!(cooling, ingest);
         publish_reading(&rig, &mut runners.thermal, driver, Some(warm_reading()), || drive!(cooling, ingest));
+        let resumed = rig.fan.current().expect("published");
         assert!(
-            rig.fan.current().expect("published").pid_source.is_some(),
-            "a reading after the rail returns must reach the law of the mode"
+            resumed.pid_source.is_some(),
+            "a reading after the rail returns must reach the balance"
+        );
+        assert_eq!(
+            resumed.pwm, floor_pwm,
+            "a balance with no inner rise must keep the duty of the idle fan"
         );
     }
 }

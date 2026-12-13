@@ -26,7 +26,6 @@ use ubos_config::{Config, CoolingConfig, PidTarget};
 use ubos_core::units::{FanPwm, Power, Temperature, ThermalConductance};
 use ubos_thermal::PidTemperature;
 
-use crate::PidTuning;
 use crate::context::Context;
 use crate::machine::{Event, FanMachine, Rail, Regulate, Sample, Step};
 
@@ -39,7 +38,7 @@ mod tests;
 /// temperature flag and a new fixed duty.
 pub(crate) const CONTROL_INTERVAL: Duration = Duration::from_secs(1);
 
-/// What the PID follows on a reading: its target and the value that
+/// What the balance follows on a reading: its target and the value that
 /// thermal measured for it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct PidInput {
@@ -58,8 +57,8 @@ pub(crate) struct Cooling {
 
 impl Cooling {
     /// Start in the state a mode is in before a reading of it arrives.
-    pub(crate) fn new(config: &Config, tuning: PidTuning) -> Self {
-        let context = Context::new(config, tuning);
+    pub(crate) fn new(config: &Config) -> Self {
+        let context = Context::new(config);
         let machine = FanMachine::before_a_reading(context.config().mode);
         Self { context, machine }
     }
@@ -72,8 +71,8 @@ impl Cooling {
         self.context.pwm()
     }
 
-    /// What the PID or the balance follows, for the metrics. `None` in
-    /// every state but [`Regulate`].
+    /// What the balance follows, for the metrics. `None` in every state
+    /// but [`Regulate`].
     pub(crate) fn pid_input(&self) -> Option<PidInput> {
         let FanMachine::Regulate(Regulate { measured }) = self.machine else {
             return None;
@@ -85,9 +84,8 @@ impl Cooling {
     }
 
     /// The conductance that the balance holds, for the metrics. `None`
-    /// while a state other than [`Regulate`] or a mode other than the
-    /// balance drives the fan, and before the balance has one, so the
-    /// series shows what drives the fan.
+    /// while a state other than [`Regulate`] drives the fan, and before
+    /// the balance has one, so the series shows what drives the fan.
     pub(crate) fn conductance(&self) -> Option<ThermalConductance> {
         let FanMachine::Regulate(_) = self.machine else {
             return None;

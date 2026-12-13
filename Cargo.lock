@@ -4297,7 +4297,6 @@ dependencies = [
  "embassy-time",
  "embedded-hal-async",
  "embedded-hal-mock",
- "heapless 0.9.4",
  "libm",
  "rusty-fork",
  "transitions",

@@ -543,8 +543,8 @@ show_in_thousandths!(ThermalConductance, |value| value.mw_per_celsius());
 /// compares a temperature in. A raw number appears only where a value
 /// leaves the firmware: [`millicelsius`](Self::millicelsius) for the
 /// event log, [`celsius_i32`](Self::celsius_i32) for the API, and
-/// [`celsius_f64`](Self::celsius_f64) for the PID loop in `ubos-cooling`,
-/// which operates in the unit its gains are tuned in.
+/// [`celsius_f64`](Self::celsius_f64) for the heat balance in
+/// `ubos-cooling`, which computes in degrees Celsius.
 ///
 /// It serializes as its integer millicelsius, so a config that holds it
 /// stores and exchanges the same number the type holds.

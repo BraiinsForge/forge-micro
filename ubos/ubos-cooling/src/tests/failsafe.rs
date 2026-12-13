@@ -80,13 +80,13 @@ rusty_fork_test! {
         assert_eq!(
             boot_command.get(),
             Some(floor_pwm),
-            "auto mode must start the fan on the PID floor, not the fixed duty"
+            "auto mode must start the fan on the floor, not the fixed duty"
         );
 
         let settled_state = rig.fan.current().expect("run_cooling publishes");
         assert_eq!(
             settled_state.pwm, floor_pwm,
-            "the seeded reading is well below target, so PID control settles the \
+            "the seeded reading is well below target, so the balance leaves the \
              fan on the min_fan_pwm floor"
         );
 
@@ -116,9 +116,15 @@ rusty_fork_test! {
         );
 
         publish_reading(&rig, &mut runners.thermal, driver, moderate_reading(false), || drive!(cooling, ingest));
+        let resumed = rig.fan.current().expect("published");
         assert!(
-            rig.fan.current().expect("published").pid_source.is_some(),
-            "a reading after the flag must return the fan to the law of the mode"
+            resumed.pid_source.is_some(),
+            "a reading after the flag must return the fan to the balance"
+        );
+        assert_eq!(
+            resumed.pwm,
+            FanPwm::FULL,
+            "a balance with no inner rise must keep the duty that the flag left"
         );
     }
 

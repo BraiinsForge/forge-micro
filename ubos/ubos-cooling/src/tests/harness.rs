@@ -44,7 +44,7 @@ use ubos_config::{
     Runner as ConfigRunner, ThermalInfo, TunerInfo,
 };
 use ubos_core::index::HashboardIndex;
-use ubos_core::units::{FanPwm, FanRpm, Temperature};
+use ubos_core::units::{FanPwm, FanRpm, Power, Temperature};
 use ubos_metrics::metric;
 use ubos_thermal::{Handle as ThermalHandle, Runner as ThermalRunner, SAMPLE_INTERVAL};
 use ubos_thermal::{Reading as TempReading, TempSource};
@@ -82,6 +82,10 @@ impl Thermal {
     }
 }
 
+/// The power of a supply that measures its output, which the balance
+/// needs before it takes the fan.
+const POWER: Power = Power::from_mw(100_000);
+
 impl Rig {
     pub(crate) fn take() -> (Self, Runners) {
         let dir = std::env::temp_dir().join(format!(
@@ -95,6 +99,7 @@ impl Rig {
         let (fan_runner, fan) = Handle::take();
         let (thermal_runner, thermal) = ThermalHandle::take();
         let (psu_runner, psu) = ubos_psu::Handle::take();
+        psu_runner.publish_power(POWER);
         let (config_runner, config) = ConfigHandle::take();
         let rig = Self {
             fan,
@@ -275,8 +280,8 @@ impl TachReader<1> for FakeTach {
 /// The I2C address of the sensor that the readings of the tests name.
 const SENSOR: u8 = 0x48;
 
-/// A hashboard reading well below the default 67°C target, so the PID
-/// drives the PWM toward its floor and not toward FULL. With `no_reading`
+/// A hashboard reading well below the default 67°C target, so the
+/// balance leaves the PWM at its floor. With `no_reading`
 /// it is the answer of a board that has nothing to measure.
 pub(crate) fn moderate_reading(no_reading: bool) -> Option<TempReading> {
     let reading = TempReading {
@@ -286,8 +291,8 @@ pub(crate) fn moderate_reading(no_reading: bool) -> Option<TempReading> {
     (!no_reading).then_some(reading)
 }
 
-/// A hashboard reading above the default 67°C target, so the PID drives
-/// the PWM above its floor and below FULL.
+/// A hashboard reading above the default 67°C target, as a board that
+/// mines gives.
 pub(crate) fn warm_reading() -> TempReading {
     TempReading {
         source: TempSource::hashboard(HashboardIndex(0), SENSOR),

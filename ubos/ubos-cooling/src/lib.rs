@@ -26,17 +26,17 @@
 //! whose fans sit behind a fan controller chip takes its driver from
 //! here: [`emc2302_1`] drives the EMC2302-1.
 //!
-//! The duty comes from the PID under `FanMode::Auto`, from the heat
-//! balance of `balance.rs` under `FanMode::Balance`, and from the
-//! configured constant under `FanMode::Fixed`. The dangerous temperature
+//! The duty comes from the heat balance of `balance.rs` under
+//! `FanMode::Auto` and `FanMode::Balance`, and from the configured
+//! constant under `FanMode::Fixed`. The dangerous temperature
 //! flag is not part of that choice: it forces the fan to full in every
 //! mode while the rail is on. A reading with no measurement leaves the
 //! fan at the duty it has.
 //!
 //! The task reads from the PSU handle whether the rail is cut, and the
 //! output power for the heat balance. It reads from the thermal handle
-//! the temperature that its law follows, and the ambient temperature for
-//! the heat balance. After a
+//! the temperature that the balance follows, and the ambient
+//! temperature. After a
 //! cut that the PSU confirmed, the fan keeps its duty for `RAIL_OFF_HOLD`
 //! and then runs at the floor in either mode, until an enable starts.
 //! A rail cut under the dangerous temperature flag keeps full for that
@@ -66,7 +66,6 @@ pub mod emc2302_1;
 mod fan;
 mod handle;
 mod machine;
-mod pid;
 mod run;
 #[cfg(any(test, feature = "test-util"))]
 pub mod test_util;
@@ -81,10 +80,6 @@ pub use ubos_machine::PidTuning;
 #[cfg(test)]
 #[path = "tests/harness.rs"]
 mod tests_harness;
-
-#[cfg(test)]
-#[path = "tests/pid.rs"]
-mod tests_pid;
 
 #[cfg(test)]
 #[path = "tests/failsafe.rs"]

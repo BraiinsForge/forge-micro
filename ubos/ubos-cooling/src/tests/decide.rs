@@ -30,7 +30,6 @@ use embassy_time::Instant;
 use ubos_config::{Config, CoolingConfig, FanMode};
 use ubos_config::{PidTarget, Source, Statistic};
 use ubos_core::units::{FanPwm, Power, Temperature, ThermalConductance};
-use ubos_machine::PidTuning;
 
 use super::CONTROL_INTERVAL;
 use super::{Cooling, PidInput};
@@ -40,19 +39,12 @@ use crate::machine::{
 use crate::tests_harness::default_config;
 use ubos_thermal::PidTemperature;
 
-/// Well below the default target, so the PID drives the duty toward its
-/// floor rather than toward full.
+/// Well below the default target, so the balance does not raise the duty.
 const COOL: Temperature = Temperature::from_millicelsius(50_000);
 
-/// A proportional-only tuning whose duty reads back the temperature the
-/// PID saw, behind a smoother that blends a jump of the reading.
-const READS_BACK: PidTuning = PidTuning {
-    proportional: -1000,
-    integral: 0,
-    derivative: 0,
-    input_half_decay_secs: 10,
-    ..PidTuning::FACTORY
-};
+/// The power of a supply that measures its output, which the balance
+/// needs before it takes the fan.
+const POWER: Power = Power::from_mw(100_000);
 
 /// The output of `future`, which one poll finishes because no fan state
 /// waits.
@@ -78,11 +70,11 @@ struct Driven {
 }
 
 impl Driven {
-    fn new(config: &Config, tuning: PidTuning) -> Self {
+    fn new(config: &Config) -> Self {
         Self {
-            cooling: Cooling::new(config, tuning),
+            cooling: Cooling::new(config),
             now: Instant::MIN,
-            power: None,
+            power: Some(POWER),
         }
     }
 
@@ -147,7 +139,7 @@ fn floor(config: &Config) -> FanPwm {
     FanPwm::from_percent(config.cooling.min_fan_pwm)
 }
 
-/// A config with the fan taken off the PID at `duty` percent.
+/// A config with the fan taken off the balance at `duty` percent.
 fn fixed(duty: u8) -> Config {
     let mut config = default_config();
     config.cooling.mode = FanMode::Fixed;
@@ -169,32 +161,22 @@ fn with_duty(config: &Config, duty: u8) -> Driven {
     let mut start = config.clone();
     start.cooling.mode = FanMode::Fixed;
     start.cooling.fixed_fan_pwm = duty;
-    let mut cooling = Driven::new(&start, PidTuning::FACTORY);
+    let mut cooling = Driven::new(&start);
     cooling.reconfigure(config);
     cooling
 }
 
-/// A config whose duty reads back the temperature the PID saw, with
-/// [`READS_BACK`] as its tuning: the target is zero and the floor is
-/// zero.
-fn reads_back() -> Config {
-    let mut config = default_config();
-    config.cooling.target.temp = Temperature::from_millicelsius(0);
-    config.cooling.min_fan_pwm = 0;
-    config
-}
-
 #[test]
-fn auto_starts_at_the_floor_and_a_temperature_hands_the_fan_to_the_pid() {
+fn auto_starts_at_the_floor_and_a_temperature_hands_the_fan_to_the_balance() {
     let config = default_config();
-    let mut cooling = Driven::new(&config, PidTuning::FACTORY);
+    let mut cooling = Driven::new(&config);
     assert_eq!(cooling.pwm(), floor(&config));
     assert_eq!(cooling.state(), FanMachine::NoMeasurement(NoMeasurement));
 
     // A control tick before any reading keeps the floor.
     assert_eq!(cooling.on_tick(), floor(&config));
 
-    // A cool temperature leaves the PID at its floor.
+    // A cool temperature leaves the balance at its floor.
     let step = cooling.on_reading(followed(&cooling, Some(COOL)));
     assert_eq!(step, floor(&config));
     assert_eq!(
@@ -235,7 +217,7 @@ fn no_pid_temperature_keeps_the_duty_until_one_arrives() {
 #[test]
 fn the_dangerous_flag_holds_full_until_it_clears_and_a_reading_follows() {
     for config in [default_config(), fixed(30)] {
-        let mut cooling = Driven::new(&config, PidTuning::FACTORY);
+        let mut cooling = Driven::new(&config);
         cooling.on_reading(followed(&cooling, Some(COOL)));
 
         assert_eq!(cooling.on_danger(), FanPwm::FULL);
@@ -254,7 +236,7 @@ fn the_dangerous_flag_holds_full_until_it_clears_and_a_reading_follows() {
 fn no_pid_temperature_after_the_dangerous_flag_keeps_full() {
     // The flag arrives in `NoMeasurement`, and the fan stays at full
     // with no PID temperature after the flag.
-    let mut cooling = Driven::new(&default_config(), PidTuning::FACTORY);
+    let mut cooling = Driven::new(&default_config());
     cooling.on_reading(followed(&cooling, None));
     assert_eq!(cooling.state(), FanMachine::NoMeasurement(NoMeasurement));
     assert_eq!(cooling.on_danger(), FanPwm::FULL);
@@ -265,10 +247,14 @@ fn no_pid_temperature_after_the_dangerous_flag_keeps_full() {
 }
 
 #[test]
-fn a_temperature_after_the_dangerous_flag_returns_the_fan_to_the_pid() {
-    let mut cooling = Driven::new(&default_config(), PidTuning::FACTORY);
+fn a_temperature_after_the_dangerous_flag_returns_the_fan_to_the_balance() {
+    let mut cooling = Driven::new(&default_config());
     cooling.on_danger();
-    cooling.on_reading(followed(&cooling, Some(COOL)));
+    // The balance has no inner rise yet, so it keeps the duty of the flag.
+    assert_eq!(
+        cooling.on_reading(followed(&cooling, Some(COOL))),
+        FanPwm::FULL
+    );
     assert_eq!(
         cooling.state(),
         FanMachine::Regulate(Regulate { measured: COOL })
@@ -277,7 +263,7 @@ fn a_temperature_after_the_dangerous_flag_returns_the_fan_to_the_pid() {
 
 #[test]
 fn the_dangerous_flag_in_fixed_mode_ends_in_fixed() {
-    let mut cooling = Driven::new(&fixed(30), PidTuning::FACTORY);
+    let mut cooling = Driven::new(&fixed(30));
     cooling.on_danger();
     assert_eq!(
         cooling.on_reading(followed(&cooling, None)),
@@ -289,7 +275,7 @@ fn the_dangerous_flag_in_fixed_mode_ends_in_fixed() {
 #[test]
 fn a_reading_of_another_target_does_not_end_dangerous() {
     let mut config = default_config();
-    let mut cooling = Driven::new(&config, PidTuning::FACTORY);
+    let mut cooling = Driven::new(&config);
     let hashboard = followed(&cooling, Some(COOL));
     config.cooling.target.source = Source::Chip;
     cooling.reconfigure(&config);
@@ -306,7 +292,7 @@ fn a_config_change_does_not_end_dangerous() {
     let mut chip = default_config();
     chip.cooling.target.source = Source::Chip;
     for changed in [fixed(0), chip] {
-        let mut cooling = Driven::new(&default_config(), PidTuning::FACTORY);
+        let mut cooling = Driven::new(&default_config());
         cooling.on_reading(followed(&cooling, Some(COOL)));
         cooling.on_danger();
 
@@ -317,46 +303,9 @@ fn a_config_change_does_not_end_dangerous() {
 }
 
 #[test]
-fn a_temperature_after_no_measurement_reaches_the_pid_unsmoothed() {
-    // The smoother would blend 80 into 40.
-    let mut cooling = Driven::new(&reads_back(), READS_BACK);
-    assert_eq!(
-        cooling.on_reading(followed(&cooling, Some(Temperature::from_celsius(40)))),
-        FanPwm::from_percent(40)
-    );
-    assert_eq!(
-        cooling.on_reading(followed(&cooling, None)),
-        FanPwm::from_percent(40)
-    );
-    assert_eq!(
-        cooling.on_reading(followed(&cooling, Some(Temperature::from_celsius(80)))),
-        FanPwm::from_percent(80)
-    );
-}
-
-#[test]
-fn a_temperature_of_a_new_kind_reaches_the_pid_unsmoothed() {
-    let mut config = reads_back();
-    let mut cooling = Driven::new(&config, READS_BACK);
-    assert_eq!(
-        cooling.on_reading(followed(&cooling, Some(Temperature::from_celsius(80)))),
-        FanPwm::from_percent(80)
-    );
-
-    // The die reading reaches the PID whole, not blended into the
-    // hashboard reading the smoother held.
-    config.cooling.target.source = Source::Chip;
-    cooling.reconfigure(&config);
-    assert_eq!(
-        cooling.on_reading(followed(&cooling, Some(Temperature::from_celsius(30)))),
-        FanPwm::from_percent(30)
-    );
-}
-
-#[test]
 fn a_temperature_for_a_replaced_target_steers_nothing() {
     let mut config = default_config();
-    let mut cooling = Driven::new(&config, PidTuning::FACTORY);
+    let mut cooling = Driven::new(&config);
     let hashboard = followed(&cooling, Some(COOL));
     cooling.on_reading(hashboard);
 
@@ -377,7 +326,7 @@ fn a_temperature_for_a_replaced_target_steers_nothing() {
 #[test]
 fn a_fixed_duty_ignores_the_temperature_and_the_lack_of_one() {
     let duty = FanPwm::from_percent(30);
-    let mut cooling = Driven::new(&fixed(30), PidTuning::FACTORY);
+    let mut cooling = Driven::new(&fixed(30));
     assert_eq!(cooling.pwm(), duty);
     assert_eq!(cooling.state(), FanMachine::Fixed(Fixed));
 
@@ -397,7 +346,7 @@ fn a_fixed_duty_ignores_the_temperature_and_the_lack_of_one() {
 
 #[test]
 fn a_fixed_duty_change_lands_on_the_next_tick() {
-    let mut cooling = Driven::new(&fixed(30), PidTuning::FACTORY);
+    let mut cooling = Driven::new(&fixed(30));
     cooling.reconfigure(&fixed(60));
     assert_eq!(cooling.on_tick(), FanPwm::from_percent(60));
 }
@@ -405,7 +354,7 @@ fn a_fixed_duty_change_lands_on_the_next_tick() {
 #[test]
 fn a_change_to_fixed_mode_without_a_measurement_ends_in_fixed() {
     let config = default_config();
-    let mut cooling = Driven::new(&config, PidTuning::FACTORY);
+    let mut cooling = Driven::new(&config);
     assert_eq!(cooling.state(), FanMachine::NoMeasurement(NoMeasurement));
 
     // The tick is what carries the fixed duty to the fan.
@@ -418,13 +367,13 @@ fn a_change_to_fixed_mode_without_a_measurement_ends_in_fixed() {
 #[test]
 fn leaving_fixed_mode_raises_the_fan_to_the_floor_on_the_next_tick() {
     let auto = default_config();
-    // A fixed duty below the floor, which the PID would not command.
-    let mut cooling = Driven::new(&fixed(0), PidTuning::FACTORY);
+    // A fixed duty below the floor, which the balance would not command.
+    let mut cooling = Driven::new(&fixed(0));
     assert_eq!(cooling.on_tick(), FanPwm::from_percent(0));
 
     cooling.reconfigure(&auto);
     assert_eq!(cooling.state(), FanMachine::NoMeasurement(NoMeasurement));
-    // The PID commands nothing until the next reading, so the tick is
+    // The balance commands nothing until the next reading, so the tick is
     // what lifts the fan off the fixed duty.
     assert_eq!(cooling.on_tick(), floor(&auto));
 }
@@ -437,7 +386,7 @@ fn the_pid_input_names_its_target_while_a_temperature_arrives() {
         statistic: Statistic::Mean,
         temp: config.cooling.target.temp,
     };
-    let mut cooling = Driven::new(&config, PidTuning::FACTORY);
+    let mut cooling = Driven::new(&config);
     assert_eq!(cooling.pid_input(), None);
 
     cooling.on_reading(followed(&cooling, Some(COOL)));
@@ -449,12 +398,12 @@ fn the_pid_input_names_its_target_while_a_temperature_arrives() {
         })
     );
 
-    // Thermal published no temperature of the target's kind, so the PID
+    // Thermal published no temperature of the target's kind, so the balance
     // follows nothing.
     cooling.on_reading(followed(&cooling, None));
     assert_eq!(cooling.pid_input(), None);
 
-    // Once thermal publishes one again, the PID follows it.
+    // Once thermal publishes one again, the balance follows it.
     cooling.on_reading(followed(&cooling, Some(COOL)));
     assert!(cooling.pid_input().is_some());
 }
@@ -462,7 +411,7 @@ fn the_pid_input_names_its_target_while_a_temperature_arrives() {
 #[test]
 fn a_new_setpoint_reaches_the_pid_input_at_once() {
     let mut config = default_config();
-    let mut cooling = Driven::new(&config, PidTuning::FACTORY);
+    let mut cooling = Driven::new(&config);
     cooling.on_reading(followed(&cooling, Some(COOL)));
 
     config.cooling.target.temp = Temperature::from_celsius(70);
@@ -483,7 +432,7 @@ fn a_new_setpoint_reaches_the_pid_input_at_once() {
 #[test]
 fn a_new_target_has_no_pid_input_until_a_reading_of_it_arrives() {
     let mut config = default_config();
-    let mut cooling = Driven::new(&config, PidTuning::FACTORY);
+    let mut cooling = Driven::new(&config);
     cooling.on_reading(followed(&cooling, Some(COOL)));
 
     config.cooling.target.source = Source::Chip;
@@ -496,25 +445,23 @@ fn a_new_target_has_no_pid_input_until_a_reading_of_it_arrives() {
 }
 
 #[test]
-fn a_new_statistic_has_no_pid_input_and_reaches_the_pid_unsmoothed() {
-    let mut config = reads_back();
-    let mut cooling = Driven::new(&config, READS_BACK);
-    cooling.on_reading(followed(&cooling, Some(Temperature::from_celsius(80))));
+fn a_new_statistic_has_no_pid_input_until_a_reading_of_it_arrives() {
+    let mut config = default_config();
+    let mut cooling = Driven::new(&config);
+    cooling.on_reading(followed(&cooling, Some(COOL)));
 
     config.cooling.target.statistic = Statistic::Mean;
     cooling.reconfigure(&config);
     cooling.on_tick();
     assert_eq!(cooling.pid_input(), None);
-    assert_eq!(
-        cooling.on_reading(followed(&cooling, Some(Temperature::from_celsius(30)))),
-        FanPwm::from_percent(30)
-    );
+    cooling.on_reading(followed(&cooling, Some(COOL)));
+    assert!(cooling.pid_input().is_some());
 }
 
 #[test]
 fn auto_mode_has_no_pid_input_after_a_spell_in_fixed_mode() {
     let config = default_config();
-    let mut cooling = Driven::new(&config, PidTuning::FACTORY);
+    let mut cooling = Driven::new(&config);
     cooling.on_reading(followed(&cooling, Some(COOL)));
 
     cooling.reconfigure(&fixed(30));
@@ -528,16 +475,9 @@ fn auto_mode_has_no_pid_input_after_a_spell_in_fixed_mode() {
 
 #[test]
 fn a_fixed_duty_has_no_pid_input() {
-    let mut cooling = Driven::new(&fixed(30), PidTuning::FACTORY);
+    let mut cooling = Driven::new(&fixed(30));
     cooling.on_reading(followed(&cooling, Some(COOL)));
     assert_eq!(cooling.pid_input(), None);
-}
-
-/// A config with a floor that a duty can be below and above.
-fn floored() -> Config {
-    let mut config = balance();
-    config.cooling.min_fan_pwm = 20;
-    config
 }
 
 /// The time of the rail cut of each case.
@@ -567,8 +507,8 @@ fn idle(cooling: &mut Driven) {
 
 #[test]
 fn a_rail_cut_without_a_measurement_keeps_the_duty() {
-    let config = floored();
-    let mut cooling = Driven::new(&config, PidTuning::FACTORY);
+    let config = default_config();
+    let mut cooling = Driven::new(&config);
     assert_eq!(cooling.state(), FanMachine::NoMeasurement(NoMeasurement));
 
     assert_eq!(cooling.at(EDGE).on_rail(Rail::Cut), floor(&config));
@@ -576,8 +516,8 @@ fn a_rail_cut_without_a_measurement_keeps_the_duty() {
 }
 
 #[test]
-fn a_rail_cut_takes_the_fan_off_the_pid_and_keeps_the_duty() {
-    let mut cooling = with_duty(&floored(), 60);
+fn a_rail_cut_takes_the_fan_off_the_balance_and_keeps_the_duty() {
+    let mut cooling = with_duty(&default_config(), 60);
     let duty = cooling.on_reading(followed(&cooling, Some(COOL)));
     assert_eq!(duty, FanPwm::from_percent(60));
 
@@ -588,7 +528,7 @@ fn a_rail_cut_takes_the_fan_off_the_pid_and_keeps_the_duty() {
 
 #[test]
 fn the_fan_keeps_its_duty_for_the_hold_and_then_runs_at_the_floor() {
-    let config = floored();
+    let config = default_config();
     let mut cooling = with_duty(&config, 60);
     let duty = cooling.on_reading(followed(&cooling, Some(COOL)));
     cooling.at(EDGE).on_rail(Rail::Cut);
@@ -605,7 +545,7 @@ fn a_fixed_duty_below_the_floor_and_above_it_ends_at_the_floor_after_the_hold() 
     for percent in [0, 60] {
         let config = fixed(percent);
         let duty = FanPwm::from_percent(percent);
-        let mut cooling = Driven::new(&config, PidTuning::FACTORY);
+        let mut cooling = Driven::new(&config);
         assert_eq!(cooling.on_tick(), duty);
 
         assert_eq!(cooling.at(EDGE).on_rail(Rail::Cut), duty);
@@ -621,7 +561,7 @@ fn a_fixed_duty_below_the_floor_and_above_it_ends_at_the_floor_after_the_hold() 
 
 #[test]
 fn a_second_off_does_not_move_the_start_of_the_hold() {
-    let config = floored();
+    let config = default_config();
     let mut cooling = with_duty(&config, 60);
     cooling.on_reading(followed(&cooling, Some(COOL)));
     cooling.at(EDGE).on_rail(Rail::Cut);
@@ -634,7 +574,7 @@ fn a_second_off_does_not_move_the_start_of_the_hold() {
 #[test]
 fn a_rail_that_comes_on_while_it_is_on_changes_nothing() {
     for config in [default_config(), fixed(30)] {
-        let mut cooling = Driven::new(&config, PidTuning::FACTORY);
+        let mut cooling = Driven::new(&config);
         cooling.on_reading(followed(&cooling, Some(COOL)));
         let state = cooling.state();
         let duty = cooling.pwm();
@@ -645,9 +585,9 @@ fn a_rail_that_comes_on_while_it_is_on_changes_nothing() {
 }
 
 #[test]
-fn a_temperature_does_not_reach_the_pid_while_the_rail_is_off() {
-    let config = floored();
-    let mut cooling = Driven::new(&config, PidTuning::FACTORY);
+fn a_temperature_does_not_reach_the_balance_while_the_rail_is_off() {
+    let config = default_config();
+    let mut cooling = Driven::new(&config);
     let hot = Some(Temperature::from_celsius(80));
 
     cooling.at(EDGE).on_rail(Rail::Cut);
@@ -665,7 +605,7 @@ fn a_temperature_does_not_reach_the_pid_while_the_rail_is_off() {
 
 #[test]
 fn a_reading_after_the_hold_ends_it_as_a_tick_does() {
-    let config = floored();
+    let config = default_config();
     let mut cooling = with_duty(&config, 60);
     let duty = cooling.on_reading(followed(&cooling, Some(COOL)));
     cooling.at(EDGE).on_rail(Rail::Cut);
@@ -682,7 +622,7 @@ fn a_reading_after_the_hold_ends_it_as_a_tick_does() {
 #[test]
 fn a_rail_that_comes_on_in_auto_mode_waits_for_a_temperature() {
     for hold_passes in [false, true] {
-        let mut cooling = with_duty(&floored(), 60);
+        let mut cooling = with_duty(&default_config(), 60);
         cooling.on_reading(followed(&cooling, Some(COOL)));
         cooling.at(EDGE).on_rail(Rail::Cut);
         if hold_passes {
@@ -704,7 +644,7 @@ fn a_rail_that_comes_on_in_auto_mode_waits_for_a_temperature() {
 #[test]
 fn a_rail_that_comes_on_in_fixed_mode_ends_in_fixed() {
     for hold_passes in [false, true] {
-        let mut cooling = Driven::new(&fixed(60), PidTuning::FACTORY);
+        let mut cooling = Driven::new(&fixed(60));
         cooling.at(EDGE).on_rail(Rail::Cut);
         if hold_passes {
             cooling.at(after_the_hold()).on_tick();
@@ -722,7 +662,7 @@ fn a_rail_that_comes_on_in_fixed_mode_ends_in_fixed() {
 
 #[test]
 fn a_config_change_inside_the_hold_keeps_the_duty() {
-    let mut config = floored();
+    let mut config = default_config();
     let mut cooling = with_duty(&config, 60);
     let duty = cooling.on_reading(followed(&cooling, Some(COOL)));
     cooling.at(EDGE).on_rail(Rail::Cut);
@@ -736,8 +676,8 @@ fn a_config_change_inside_the_hold_keeps_the_duty() {
 
 #[test]
 fn a_config_change_reaches_an_idle_fan() {
-    let mut config = floored();
-    let mut cooling = Driven::new(&config, PidTuning::FACTORY);
+    let mut config = default_config();
+    let mut cooling = Driven::new(&config);
     idle(&mut cooling);
 
     // A new floor lands with the config, and no tick has to carry it.
@@ -757,7 +697,7 @@ fn a_config_change_reaches_an_idle_fan() {
 #[test]
 fn a_rail_cut_under_the_dangerous_flag_holds_full_and_then_idles() {
     for config in [default_config(), fixed(60)] {
-        let mut cooling = Driven::new(&config, PidTuning::FACTORY);
+        let mut cooling = Driven::new(&config);
         assert_eq!(cooling.on_danger(), FanPwm::FULL);
         assert_eq!(cooling.state(), FanMachine::Dangerous(Dangerous));
 
@@ -778,7 +718,7 @@ fn a_rail_cut_under_the_dangerous_flag_holds_full_and_then_idles() {
 #[test]
 fn a_rail_cut_seen_before_the_dangerous_flag_ends_the_same_way() {
     for config in [default_config(), fixed(30)] {
-        let mut cooling = Driven::new(&config, PidTuning::FACTORY);
+        let mut cooling = Driven::new(&config);
         cooling.on_reading(followed(&cooling, Some(COOL)));
         let duty = cooling.pwm();
         assert!(duty < FanPwm::FULL);
@@ -795,7 +735,7 @@ fn a_rail_cut_seen_before_the_dangerous_flag_ends_the_same_way() {
 #[test]
 fn the_dangerous_flag_changes_nothing_on_an_idle_fan() {
     let config = default_config();
-    let mut cooling = Driven::new(&config, PidTuning::FACTORY);
+    let mut cooling = Driven::new(&config);
     idle(&mut cooling);
 
     assert_eq!(cooling.on_danger(), floor(&config));
@@ -804,7 +744,7 @@ fn the_dangerous_flag_changes_nothing_on_an_idle_fan() {
 
 #[test]
 fn a_rail_that_comes_on_under_the_dangerous_flag_ends_in_dangerous() {
-    let mut cooling = Driven::new(&default_config(), PidTuning::FACTORY);
+    let mut cooling = Driven::new(&default_config());
     idle(&mut cooling);
     cooling.on_danger();
 
@@ -820,28 +760,24 @@ fn a_rail_that_comes_on_under_the_dangerous_flag_ends_in_dangerous() {
     );
 }
 
-/// So far below the default target that the balance holds the floor.
-const COLD: Temperature = Temperature::from_millicelsius(30_000);
-
 #[test]
 fn balance_starts_at_the_floor_and_a_temperature_hands_the_fan_to_the_balance() {
     let config = balance();
-    let mut cooling = Driven::new(&config, PidTuning::FACTORY);
+    let mut cooling = Driven::new(&config);
     assert_eq!(cooling.pwm(), floor(&config));
     assert_eq!(cooling.state(), FanMachine::NoMeasurement(NoMeasurement));
 
-    cooling.power = Some(Power::from_watts_f64(100.0));
-    let step = cooling.on_reading(followed(&cooling, Some(COLD)));
+    let step = cooling.on_reading(followed(&cooling, Some(COOL)));
     assert_eq!(step, floor(&config));
     assert_eq!(
         cooling.state(),
-        FanMachine::Regulate(Regulate { measured: COLD })
+        FanMachine::Regulate(Regulate { measured: COOL })
     );
     assert_eq!(
         cooling.pid_input(),
         Some(PidInput {
             target: config.cooling.target,
-            measured: COLD,
+            measured: COOL,
         })
     );
 }
@@ -850,7 +786,8 @@ fn balance_starts_at_the_floor_and_a_temperature_hands_the_fan_to_the_balance() 
 fn balance_without_a_power_runs_the_fan_at_full() {
     let config = balance();
     let above = Temperature::from_millicelsius(config.cooling.target.temp.millicelsius() + 5000);
-    let mut cooling = Driven::new(&config, PidTuning::FACTORY);
+    let mut cooling = Driven::new(&config);
+    cooling.power = None;
     for _ in 0..30 {
         assert_eq!(
             cooling.on_reading(followed(&cooling, Some(above))),
@@ -861,7 +798,8 @@ fn balance_without_a_power_runs_the_fan_at_full() {
 
 #[test]
 fn the_first_power_above_zero_hands_the_fan_of_the_wait_to_the_balance() {
-    let mut cooling = Driven::new(&balance(), PidTuning::FACTORY);
+    let mut cooling = Driven::new(&balance());
+    cooling.power = None;
     cooling.on_reading(followed(&cooling, Some(COOL)));
 
     // A zero is no first power, see `Inputs::take`.
@@ -880,10 +818,31 @@ fn the_first_power_above_zero_hands_the_fan_of_the_wait_to_the_balance() {
 }
 
 #[test]
+fn a_temperature_after_no_measurement_reaches_the_balance_as_a_first_reading() {
+    let config = default_config();
+    let target = config.cooling.target.temp.millicelsius();
+    let above = Temperature::from_millicelsius(target + 5000);
+    let mut cooling = Driven::new(&config);
+    let learned = (0..30)
+        .map(|_| cooling.on_reading(followed(&cooling, Some(above))))
+        .last()
+        .expect("BUG: the range is not empty");
+    assert!(floor(&config) < learned && learned < FanPwm::FULL);
+
+    cooling.on_reading(followed(&cooling, None));
+    assert_eq!(cooling.state(), FanMachine::NoMeasurement(NoMeasurement));
+
+    // A filter that kept its temperatures would take the jump as an error
+    // of its scales, and it would raise the duty.
+    let hot = Temperature::from_millicelsius(target + 25_000);
+    assert_eq!(cooling.on_reading(followed(&cooling, Some(hot))), learned);
+}
+
+#[test]
 fn balance_takes_its_duty_from_the_power_of_the_reading() {
     let config = balance();
     let at_target = config.cooling.target.temp;
-    let mut cooling = Driven::new(&config, PidTuning::FACTORY);
+    let mut cooling = Driven::new(&config);
     cooling.power = Some(Power::from_watts_f64(100.0));
     let settled = (0..30)
         .map(|_| cooling.on_reading(followed(&cooling, Some(at_target))))
@@ -897,7 +856,7 @@ fn balance_takes_its_duty_from_the_power_of_the_reading() {
 
 #[test]
 fn a_change_between_auto_and_balance_waits_for_a_reading_of_the_new_mode() {
-    let mut cooling = Driven::new(&default_config(), PidTuning::FACTORY);
+    let mut cooling = Driven::new(&default_config());
     cooling.on_reading(followed(&cooling, Some(COOL)));
     assert_eq!(
         cooling.state(),
@@ -923,7 +882,7 @@ fn a_change_between_auto_and_balance_waits_for_a_reading_of_the_new_mode() {
 
 #[test]
 fn balance_changes_to_fixed_and_back() {
-    let mut cooling = Driven::new(&balance(), PidTuning::FACTORY);
+    let mut cooling = Driven::new(&balance());
     cooling.on_reading(followed(&cooling, Some(COOL)));
 
     cooling.reconfigure(&fixed(30));
@@ -934,7 +893,7 @@ fn balance_changes_to_fixed_and_back() {
 
 #[test]
 fn a_reading_under_the_cleared_flag_hands_the_fan_back_to_the_balance() {
-    let mut cooling = Driven::new(&balance(), PidTuning::FACTORY);
+    let mut cooling = Driven::new(&balance());
     cooling.on_reading(followed(&cooling, Some(COOL)));
     assert_eq!(cooling.on_danger(), FanPwm::FULL);
     assert_eq!(cooling.state(), FanMachine::Dangerous(Dangerous));
@@ -948,7 +907,7 @@ fn a_reading_under_the_cleared_flag_hands_the_fan_back_to_the_balance() {
 
 #[test]
 fn a_rail_cut_holds_the_duty_of_the_balance_and_the_rail_gives_it_back() {
-    let mut cooling = Driven::new(&balance(), PidTuning::FACTORY);
+    let mut cooling = Driven::new(&balance());
     cooling.on_reading(followed(&cooling, Some(COOL)));
     cooling.at(EDGE).on_rail(Rail::Cut);
     assert!(matches!(cooling.state(), FanMachine::Hold(_)));
@@ -961,7 +920,8 @@ fn a_rail_cut_holds_the_duty_of_the_balance_and_the_rail_gives_it_back() {
 fn balance_shows_its_conductance_only_while_it_drives_the_fan() {
     let config = balance();
     let at_target = config.cooling.target.temp;
-    let mut cooling = Driven::new(&config, PidTuning::FACTORY);
+    let mut cooling = Driven::new(&config);
+    cooling.power = None;
     assert_eq!(cooling.conductance(), None);
 
     // No power, so the airflow at balance carries no known heat.

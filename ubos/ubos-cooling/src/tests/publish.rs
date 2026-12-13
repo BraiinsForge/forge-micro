@@ -90,7 +90,7 @@ rusty_fork_test! {
         assert_eq!(
             sources().filter(|line| line.ends_with(" 1")).count(),
             1,
-            "the PID follows one pair in:\n{text}"
+            "the balance follows one pair in:\n{text}"
         );
     }
 }

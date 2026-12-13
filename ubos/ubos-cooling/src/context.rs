@@ -17,21 +17,20 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! The context of the fan states: the config, the two laws and the duty.
+//! The context of the fan states: the config, the heat balance and the
+//! duty.
 
 use ubos_config::{Config, CoolingConfig, FanMode, PidTarget, Source, Statistic};
 use ubos_core::units::{FanPwm, Power, Temperature, ThermalConductance};
 use ubos_logging::info;
 use ubos_thermal::PidTemperature;
 
-use crate::PidTuning;
 use crate::balance::{HeatBalance, Load};
 use crate::machine::Sample;
-use crate::pid::TempControl;
 
 /// The configured percent flows straight through, so a fixed 0 stops
 /// the fan while the rail is on: [`ubos_config::CoolingConfig::min_fan_pwm`]
-/// bounds the PID output and is the duty of an idle fan.
+/// bounds the duty of the balance and is the duty of an idle fan.
 fn fixed_pwm(config: &CoolingConfig) -> FanPwm {
     FanPwm::from_percent(config.fixed_fan_pwm)
 }
@@ -105,12 +104,11 @@ impl Inputs {
     }
 }
 
-/// What the fan states borrow to do their work: the config, the PID,
-/// the heat balance and the duty. Each write of the duty is a method here, so the states
-/// name what they do to the fan and hold none of its parts.
+/// What the fan states borrow to do their work: the config, the heat
+/// balance and the duty. Each write of the duty is a method here, so the
+/// states name what they do to the fan and hold none of its parts.
 pub(crate) struct Context {
     config: CoolingConfig,
-    control: TempControl,
     balance: HeatBalance,
     inputs: Inputs,
     /// Whether the balance waits for a power since the fan last came to
@@ -125,14 +123,13 @@ impl Context {
     /// Start at the configured floor, or at the fixed duty. Either
     /// percent flows straight through, so a configured 0 holds the fan
     /// stopped until the first reading.
-    pub(crate) fn new(config: &Config, tuning: PidTuning) -> Self {
+    pub(crate) fn new(config: &Config) -> Self {
         let cooling = config.cooling.clone();
         let pwm = match cooling.mode {
             FanMode::Auto | FanMode::Balance => FanPwm::from_percent(cooling.min_fan_pwm),
             FanMode::Fixed => fixed_pwm(&cooling),
         };
         Self {
-            control: TempControl::from_config(&cooling, tuning),
             balance: HeatBalance::from_config(&cooling),
             inputs: Inputs::new(),
             waits: false,
@@ -152,14 +149,14 @@ impl Context {
     /// Whether `reading` answers the target that the loop follows.
     /// Thermal and this loop take a config change on their own schedules,
     /// so a reading can answer a target this loop has already left, and
-    /// its value would reach the PID as an input of another kind.
+    /// its value would reach the balance as an input of another kind.
     pub(crate) fn follows(&self, reading: PidTemperature) -> bool {
         (reading.source, reading.statistic) == selection(self.config.target)
     }
 
     /// Raise the duty to the floor, which a tick in auto mode does. The
-    /// PID commands nothing until the next reading, so a low fixed duty
-    /// would otherwise hold for a whole sample interval after the
+    /// balance commands nothing until the next reading, so a low fixed
+    /// duty would otherwise hold for a whole sample interval after the
     /// operator left fixed mode.
     pub(crate) fn raise_to_floor(&mut self) {
         self.pwm = self.pwm.max(self.floor());
@@ -187,28 +184,18 @@ impl Context {
         self.pwm = FanPwm::FULL;
     }
 
-    /// Restart what each law holds of its input, which a state does when
-    /// it hands the fan to the law of the mode: the input smoother and
-    /// the derivative of the PID, and the temperatures of the balance. A
-    /// stale value in the PID would drive the fan on every tick until its
-    /// smoother caught up.
+    /// Restart the temperatures that the balance holds, which a state
+    /// does when it hands the fan to the balance.
     pub(crate) fn restart_input(&mut self) {
-        self.control.forget_input();
         self.balance.forget_input();
         self.waits = false;
     }
 
-    /// Advance the law of the mode by `sample` and take its output as the
-    /// duty.
+    /// Advance the balance by `sample` and take its output as the duty.
     pub(crate) fn follow(&mut self, sample: Sample) {
         let (load, ambient) = self.inputs.take(sample.power, sample.ambient);
-        self.pwm = match self.config.mode {
-            FanMode::Balance => {
-                self.log_wait(load.is_none());
-                self.balance.update(sample.temp, load, ambient, self.pwm)
-            }
-            FanMode::Auto | FanMode::Fixed => self.control.update(sample.temp),
-        };
+        self.log_wait(load.is_none());
+        self.pwm = self.balance.update(sample.temp, load, ambient, self.pwm);
     }
 
     /// Say why the fan of the balance runs at full, and when that ends.
@@ -229,12 +216,8 @@ impl Context {
         self.config.mode == FanMode::Fixed
     }
 
-    /// The conductance that the balance holds at the present duty, in
-    /// balance mode.
+    /// The conductance that the balance holds at the present duty.
     pub(crate) fn conductance(&self) -> Option<ThermalConductance> {
-        if self.config.mode != FanMode::Balance {
-            return None;
-        }
         self.balance.conductance(self.pwm)
     }
 
@@ -249,14 +232,6 @@ impl Context {
         }
         let mode_changed = new.mode != old.mode;
         let target_changed = selection(new.target) != selection(old.target);
-        // The accumulated integral describes a loop that a new mode or
-        // floor ends, so either rebuilds the controller. Anything else
-        // only moves the setpoint.
-        if mode_changed || new.min_fan_pwm != old.min_fan_pwm {
-            self.control.reconfigure(new);
-        } else {
-            self.control.set_target(new.target.temp);
-        }
         self.balance.reconfigure(new);
         log_cooling("cooling: updated", new);
         self.config = new.clone();

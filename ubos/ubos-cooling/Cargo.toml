@@ -37,7 +37,6 @@ ubos-thermal    = { workspace = true, default-features = false }
 ubos-metrics    = { workspace = true, default-features = false }
 ubos-logging    = { workspace = true }
 libm            = "0.2"
-heapless        = { workspace = true }
 transitions     = { workspace = true }
 
 [dev-dependencies]

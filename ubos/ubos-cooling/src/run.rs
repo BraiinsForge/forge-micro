@@ -24,7 +24,7 @@ use embassy_time::{Duration, Instant, Ticker, with_timeout};
 use ubos_config::Handle as ConfigHandle;
 use ubos_config::{Source, Statistic};
 use ubos_core::units::{FanPwm, FanRpm, Power, ThermalConductance};
-use ubos_logging::{Debug2Format, info, warn};
+use ubos_logging::warn;
 use ubos_metrics::catalog::{STAT_LABEL, TYPE_LABEL};
 use ubos_metrics::metric;
 use ubos_metrics::value::Flag;
@@ -143,12 +143,12 @@ fn publish_state<const N: usize>(
     publish_pid(pid);
 }
 
-/// Push what the PID follows: its value and its setpoint while it runs,
-/// as the `type="measured"` and `type="target"` series of one gauge, and
-/// a `pid_source` series for each kind and statistic, 1 on the one
-/// it follows. Every `pid_source` series is pushed on each step,
-/// so a pair the PID stopped following reads 0, and all four read 0
-/// while the PID does not run, as `miner_state` marks the miner's
+/// Push what the balance follows: its value and its setpoint while it
+/// runs, as the `type="measured"` and `type="target"` series of one
+/// gauge, and a `pid_source` series for each kind and statistic, 1 on
+/// the one it follows. Every `pid_source` series is pushed on each step,
+/// so a pair the balance stopped following reads 0, and all four read 0
+/// while the balance does not run, as `miner_state` marks the miner's
 /// state. The gauge has no push then, so both of its series leave the
 /// exposition when their TTL passes.
 fn publish_pid(pid: Option<PidInput>) {
@@ -217,14 +217,14 @@ pub async fn run_cooling<F, T, const N: usize>(
     thermal_handle: ThermalHandle,
     psu_handle: PsuHandle,
     config_handle: ConfigHandle,
-    tuning: PidTuning,
+    _tuning: PidTuning,
 ) -> !
 where
     F: FanOutput,
     T: TachReader<N>,
 {
     let mut config_subscription = config_handle.subscribe();
-    let mut cooling = Cooling::new(&config_handle.current().await, tuning);
+    let mut cooling = Cooling::new(&config_handle.current().await);
 
     let tach_labels = T::LABELS;
 
@@ -236,9 +236,6 @@ where
     let mut last_rpms = io.read().await;
     publish_state(runner, cooling.pwm(), None, &last_rpms, &tach_labels);
     log_cooling("cooling: started", cooling.config());
-    // The stored config holds no gain, so this line is the only place
-    // an operator reads the tuning the loop runs on.
-    info!("cooling: tuning {:?}", Debug2Format(&tuning));
 
     let mut subscription = thermal_handle.subscribe_pid_temperature();
     let mut ticker = Ticker::every(CONTROL_INTERVAL);

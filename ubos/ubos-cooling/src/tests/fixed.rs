@@ -40,8 +40,9 @@ use super::tests_harness::{
 };
 use crate::control::CONTROL_INTERVAL;
 
-/// Duty the operator picks first. Below the default 20% PID floor, which is
-/// the point: the floor bounds PID output and must not clamp a fixed duty.
+/// Duty the operator picks first. Below the default 20% floor, which is the
+/// point: the floor bounds the duty of the balance and must not clamp a
+/// fixed duty.
 const FIRST_DUTY: u8 = 15;
 
 /// Duty the operator switches to mid-run, and the case that proves a fixed 0
@@ -91,16 +92,16 @@ rusty_fork_test! {
         assert_eq!(
             first_command.get(),
             Some(FanPwm::from_percent(FIRST_DUTY)),
-            "fixed mode must start the fan on the configured duty, not the PID floor"
+            "fixed mode must start the fan on the configured duty, not the floor"
         );
 
         // The seeded reading is well below target and the duty is below the
-        // floor, so neither the PID nor its clamp could produce this value.
+        // floor, so neither the balance nor its clamp could produce this value.
         let settled_state = rig.fan.current().expect("run_cooling publishes");
         assert_eq!(
             settled_state.pwm,
             FanPwm::from_percent(FIRST_DUTY),
-            "fixed mode must command the configured duty, not the PID output"
+            "fixed mode must command the configured duty, not the output of the balance"
         );
 
         // No thermal reading arrives in between, so the control tick alone
@@ -149,28 +150,28 @@ rusty_fork_test! {
             "a reading after the flag must return the fan to the fixed duty"
         );
 
-        // The reading is well below target, so the floor shows the rebuilt
-        // controller is in charge, not the fixed duty.
+        // The reading is well below target, so the floor shows the
+        // balance is in charge, not the fixed duty.
         publish_config(&rig, default_config.clone(), || drive!(config_task, cooling, ingest));
         publish_reading(&rig, &mut runners.thermal, driver, moderate_reading(false), || drive!(config_task, cooling, ingest));
         drive!(config_task, cooling, ingest);
         assert_eq!(
             rig.fan.current().expect("published").pwm,
             floor_pwm,
-            "returning to auto must resume PID control"
+            "returning to auto must resume the balance"
         );
 
         // Every phase above entered fixed mode as the initial config, so this
-        // one exercises `refresh_control` and the tick taking the fan off the
-        // PID. The fan is on the floor and the duty is below it, so the PID
-        // cannot produce this value.
+        // one exercises the tick taking the fan off the balance. The fan is on
+        // the floor and the duty is below it, so the balance cannot produce
+        // this value.
         publish_config(&rig, fixed_config(FIRST_DUTY), || drive!(config_task, cooling, ingest));
         driver.advance(CONTROL_INTERVAL);
         drive!(config_task, cooling, ingest);
         assert_eq!(
             rig.fan.current().expect("published").pwm,
             FanPwm::from_percent(FIRST_DUTY),
-            "entering fixed mode at runtime must take the fan off the PID"
+            "entering fixed mode at runtime must take the fan off the balance"
         );
 
         // No reading is published here and the fan is below the floor, so only

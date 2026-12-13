@@ -25,12 +25,27 @@
 
 use portable_atomic::Ordering;
 
-use super::{Runner, STATE};
+use ubos_core::units::{Power, Voltage};
+
+use super::{PsuReading, Runner, STATE};
 
 #[allow(clippy::unused_self)]
 impl Runner {
     /// Record a rail cut, or the end of one, as a rail command does.
     pub fn publish_rail_cut(&self, cut: bool) {
         STATE.rail_cut.store(cut, Ordering::SeqCst);
+    }
+
+    /// Publish a reading with `power` on both sides of the supply, as a
+    /// round whose reads all succeeded does.
+    pub fn publish_power(&self, power: Power) {
+        STATE.reading.sender().send(PsuReading {
+            input_power: power,
+            output_power: power,
+            output_voltage_set: Voltage::from_mv(0),
+            output_voltage_measured: Voltage::from_mv(0),
+            timestamp_ms: 0,
+            sensor_fault: false,
+        });
     }
 }

@@ -91,16 +91,17 @@ pub(crate) struct Step<'a> {
 }
 
 /// Auto or balance mode with no temperature of the PID target, so
-/// neither law commands and the fan keeps its duty above the floor. A board is in this
-/// state from its boot or from a rail that came on to its first
-/// temperature, and whenever the reading of the target is missing.
+/// the balance commands nothing and the fan keeps its duty above the
+/// floor. A board is in this state from its boot or from a rail that came
+/// on to its first temperature, and whenever the reading of the target is
+/// missing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct NoMeasurement;
 
-/// Auto or balance mode with the law of the mode on the fan.
+/// Auto or balance mode with the heat balance on the fan.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Regulate {
-    /// The temperature of the last step of the law, for the metrics.
+    /// The temperature of the last step of the balance, for the metrics.
     pub(crate) measured: Temperature,
 }
 
@@ -159,12 +160,13 @@ successors! {
 successors! {
     /// What [`Regulate`] may lead to.
     pub(crate) enum RegulateNext {
-        /// A step that leaves the law on the fan.
+        /// A step that leaves the balance on the fan.
         Follow(Regulate),
         /// A reading of the target without a temperature.
         Lose(NoMeasurement),
         /// The config changed the kind or the statistic of the target, or
-        /// changed to the other law, and no reading of it has arrived.
+        /// changed between auto and balance mode, and no reading of it
+        /// has arrived.
         Replace(NoMeasurement),
         /// The config changed to fixed mode.
         Fix(Fixed),
@@ -184,7 +186,7 @@ successors! {
         /// it has arrived.
         Release(NoMeasurement),
         /// The dangerous temperature flag is set. It overrides the fixed
-        /// duty as it overrides the PID, so a low fixed duty costs
+        /// duty as it overrides the balance, so a low fixed duty costs
         /// hashrate, not the board.
         Danger(Dangerous),
         /// The rail went off.
@@ -221,7 +223,7 @@ successors! {
         /// The rail came on in auto mode. The fan keeps its duty until the
         /// first temperature, as it keeps the floor from a boot, and that
         /// temperature takes [`NoMeasurementNext::Measure`], which
-        /// restarts the input smoother.
+        /// restarts the input of the balance.
         Resume(NoMeasurement),
         /// The rail came on in fixed mode.
         Fix(Fixed),
@@ -272,13 +274,13 @@ impl FanMachine {
 }
 
 impl Regulate {
-    /// Hand the fan to the law of the mode from another state.
+    /// Hand the fan to the balance from another state.
     fn enter(context: &mut Context, sample: Sample) -> Self {
         context.restart_input();
         Self::follow(context, sample)
     }
 
-    /// Advance the law of the mode by `sample`.
+    /// Advance the balance by `sample`.
     fn follow(context: &mut Context, sample: Sample) -> Self {
         context.follow(sample);
         Self {
@@ -370,9 +372,7 @@ impl<'a> State<Step<'a>> for Regulate {
 impl<'a> State<Step<'a>> for Fixed {
     type Next = FixedNext;
 
-    /// Take the fixed duty on a reading or a tick. The change back to
-    /// auto mode rebuilds the controller, so the PID carries nothing
-    /// across this state.
+    /// Take the fixed duty on a reading or a tick.
     async fn run(self, step: &mut Step<'a>) -> FixedNext {
         match step.event {
             Event::Config(new) => match step.context.take_config(new) {
