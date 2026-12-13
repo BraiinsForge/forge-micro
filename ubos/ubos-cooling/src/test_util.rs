@@ -391,6 +391,10 @@ fn assert_settled(settled: &[Second], target: f64, within: f64) {
 /// The duty at which a machine stands in hot air, in percent.
 const HOT_DUTY: u8 = 90;
 
+/// The least degrees of hot air above the air that the loop takes with
+/// no reading, so a loop that goes back to that air moves the duty.
+const BLIND_MARGIN_C: f64 = 10.0;
+
 /// The part of one step of the ambient sensor by which hot air swings to
 /// each side of an edge of the sensor.
 const HOT_AIR_SWING: f64 = 0.25;
@@ -762,7 +766,17 @@ pub fn duty_does_not_jump_when_the_power_reading_stops(case: Case) {
 /// Judge the time with no ambient reading, in air hotter than the ambient
 /// the model assumes.
 pub fn duty_holds_when_the_ambient_reading_stops(case: Case) {
-    let case = case.in_air(AMBIENT.celsius_f64() + 20.0);
+    // Hot air is far from the air that the loop takes with no reading,
+    // and each machine can hold its target in it.
+    let hot = case
+        .machine
+        .air_for(case.power, case.target(), FanPwm::from_percent(HOT_DUTY));
+    assert!(
+        hot > AMBIENT.celsius_f64() + BLIND_MARGIN_C,
+        "the hot air of {} W is too near the air that the loop takes with no reading",
+        case.power,
+    );
+    let case = case.in_air(hot);
     let mut run = case.cold();
     let before = case.run(&mut run, 1500, 1.0);
     run.air = None;
