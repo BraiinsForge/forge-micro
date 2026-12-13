@@ -235,6 +235,26 @@ fn load_that_returns_after_the_power_reading_stops_stays_under_the_limit() {
 }
 
 #[test]
+fn load_drop_with_no_power_reading_stays_under_the_limit() {
+    test_util::load_drop_with_no_power_reading_stays_under_the_limit(BENCH);
+}
+
+#[test]
+fn power_reading_that_returns_after_a_blind_load_change_stays_under_the_limit() {
+    test_util::power_reading_that_returns_after_a_blind_load_change_stays_under_the_limit(BENCH);
+}
+
+#[test]
+fn load_that_returns_after_a_held_zero_stays_under_the_limit() {
+    test_util::load_that_returns_after_a_held_zero_stays_under_the_limit(BENCH);
+}
+
+#[test]
+fn load_growth_with_no_power_reading_stays_under_the_limit() {
+    test_util::load_growth_with_no_power_reading_stays_under_the_limit(BENCH);
+}
+
+#[test]
 fn temperature_stays_under_the_limit_after_a_rail_at_zero_watts() {
     test_util::temperature_stays_under_the_limit_after_a_rail_at_zero_watts(BENCH);
 }

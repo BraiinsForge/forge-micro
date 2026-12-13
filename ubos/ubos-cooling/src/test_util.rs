@@ -688,6 +688,124 @@ pub fn load_that_returns_after_the_power_reading_stops_stays_under_the_limit(cas
     assert_settled(&back[1200..], case.target(), SETTLED_C);
 }
 
+/// The part of its load to which a machine drops with no power reading.
+const DROP_LOAD: f64 = 0.05;
+
+/// The seconds of a drop that ends with the heatsink still warm.
+const SHORT_DROP_SECONDS: usize = 120;
+
+/// The seconds of a drop that ends with the machine near its air.
+const LONG_DROP_SECONDS: usize = 1200;
+
+/// The times that a machine stands at [`DROP_LOAD`] with no power
+/// reading.
+const DROPS: [usize; 2] = [SHORT_DROP_SECONDS, LONG_DROP_SECONDS];
+
+/// The seconds that a machine runs at its load before a fault of its
+/// power reading, and after it.
+const FAULT_LOAD_SECONDS: usize = 1500;
+
+/// The seconds after such a fault at which the temp is settled.
+const FAULT_SETTLED_AFTER: usize = 1200;
+
+/// The seconds that a machine stands at a reading of zero watts before
+/// the reading stops.
+const ZERO_SECONDS: usize = 600;
+
+/// Judge the load that drops to a small part of itself and returns, both
+/// with no power reading, after a short and a long drop.
+pub fn load_drop_with_no_power_reading_stays_under_the_limit(case: Case) {
+    for seconds in DROPS {
+        let mut run = case.cold();
+        case.run(&mut run, FAULT_LOAD_SECONDS, 1.0);
+        run.run(seconds, case.power * DROP_LOAD, None);
+        let back = run.run(FAULT_LOAD_SECONDS, case.power, None);
+        assert!(
+            hottest(&back) < case.target() + case.overshoot,
+            "{} W rose to {} when its load returned after {seconds} s",
+            case.power,
+            hottest(&back),
+        );
+        assert_settled(&back[FAULT_SETTLED_AFTER..], case.target(), SETTLED_C);
+    }
+}
+
+/// Judge the load that returns with its power reading after a drop with
+/// none, by the limit and by a fan that keeps above its floor.
+pub fn power_reading_that_returns_after_a_blind_load_change_stays_under_the_limit(case: Case) {
+    for seconds in DROPS {
+        let mut run = case.cold();
+        case.run(&mut run, FAULT_LOAD_SECONDS, 1.0);
+        run.run(seconds, case.power * DROP_LOAD, None);
+        let back = case.run(&mut run, FAULT_LOAD_SECONDS, 1.0);
+        assert!(
+            hottest(&back) < case.target() + case.overshoot,
+            "{} W rose to {} when its load and its reading returned after {seconds} s",
+            case.power,
+            hottest(&back),
+        );
+        // The drop went to the load of the filter, so the inner rise is
+        // that of the machine and gives the returned power its duty.
+        assert!(
+            lowest_duty(&back) > case.floor,
+            "the fan of {} W fell to its floor when its reading returned after {seconds} s",
+            case.power,
+        );
+        assert_settled(&back[FAULT_SETTLED_AFTER..], case.target(), SETTLED_C);
+    }
+}
+
+/// Judge the load that returns with no power reading after the last
+/// reading was zero watts, by the limit and by when the fan leaves its
+/// floor.
+pub fn load_that_returns_after_a_held_zero_stays_under_the_limit(case: Case) {
+    let mut run = case.cold();
+    case.run(&mut run, FAULT_LOAD_SECONDS, 1.0);
+    run.run(ZERO_SECONDS, 0.0, Some(0.0));
+    let back = run.run(FAULT_LOAD_SECONDS, case.power, None);
+    assert!(
+        hottest(&back) < case.target() + case.overshoot,
+        "{} W rose to {} when its load returned after a reading of zero watts",
+        case.power,
+        hottest(&back),
+    );
+    let floor = back
+        .iter()
+        .take_while(|second| second.duty.percent() <= case.floor)
+        .count();
+    // A fan that leaves its floor on the first sample leaves no time at
+    // the floor to judge.
+    assert!(
+        floor > 0,
+        "the fan of {} W left its floor before the board showed a load",
+        case.power,
+    );
+    assert!(
+        hottest(&back[..floor]) < case.target(),
+        "the fan of {} W kept its floor until the board passed its target",
+        case.power,
+    );
+    assert_settled(&back[FAULT_SETTLED_AFTER..], case.target(), SETTLED_C);
+}
+
+/// The part of its load to which a machine grows with no power reading.
+const GROWN_LOAD: f64 = 1.3;
+
+/// Judge the load that grows with no power reading, where the duty
+/// moves only after the temperature does.
+pub fn load_growth_with_no_power_reading_stays_under_the_limit(case: Case) {
+    let mut run = case.cold();
+    case.run(&mut run, FAULT_LOAD_SECONDS, 1.0);
+    let grown = run.run(FAULT_LOAD_SECONDS, case.power * GROWN_LOAD, None);
+    assert!(
+        hottest(&grown) < case.target() + case.overshoot,
+        "{} W rose to {} when its load grew with no power reading",
+        case.power,
+        hottest(&grown),
+    );
+    assert_settled(&grown[FAULT_SETTLED_AFTER..], case.target(), SETTLED_C);
+}
+
 /// Judge the load that returns after a time with a power reading of zero
 /// watts.
 pub fn temperature_stays_under_the_limit_after_a_rail_at_zero_watts(case: Case) {
