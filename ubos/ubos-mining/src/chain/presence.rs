@@ -49,9 +49,8 @@
 //! chain is what starts that chain in the thermal task, which reads no
 //! presence and knows a chain from its dies alone. A failed bring-up step
 //! keeps the rule that a chain the tuner sees has one reading of its own
-//! behind it. How the task measures the silence of a chain and when it
-//! forgets a chain is the module doc of
-//! `ubos/ubos-thermal/src/chain.rs`.
+//! behind it. How long the task holds the dies of a chain is the module
+//! doc of `ubos/ubos-thermal/src/chain.rs`.
 //!
 //! A stop depends on the dies too. A rail cut ends the dies of every
 //! chain, so a board whose chips are its thermometer becomes silent when
@@ -67,15 +66,15 @@
 //! chain is written as `Present`, `Absent` or `Faulted` only by the
 //! bring-up loop and by the rail cut, so once the machine is mining there
 //! is no path that moves a chain out of the ramp. Two runtime faults
-//! therefore take the whole machine down, with the field on or off:
+//! therefore have these results, with the field on or off:
 //!
 //! - **A chain that reported a die and goes silent.** The thermal task
-//!   takes no dies while such a chain is silent for its budget. The chip
-//!   filter then becomes empty. If the fan control follows the chips,
-//!   thermal sets the missing control temperature flag, and `ubos-mining`
-//!   cuts the rail and stops. The other chains hash and stop with it,
-//!   because an unread die is the greater risk. A chain that never
-//!   reported a die is not watched.
+//!   judges each chain alone. The silent chain leaves the chip
+//!   temperature, and the chains that report stay in it, so the machine
+//!   mines on and nothing reads the dies of the silent chain. When every
+//!   chain is silent, the chip filter becomes empty. If the fan control
+//!   follows the chips, thermal then sets the missing control temperature
+//!   flag, and `ubos-mining` cuts the rail and stops.
 //!
 //!   See "The missing temperature stop" in [`crate::miner`].
 //! - **A present chain that refuses a ramp step.** The plan executor

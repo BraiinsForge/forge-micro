@@ -426,9 +426,8 @@ where
     /// machine is down. The store is a direct write rather than a
     /// command of the chain, so it holds for a chain that did not answer.
     ///
-    /// Thermal is told last, so it expects a die from no chain until the
-    /// next bring-up, and a chain that does not come up then is not taken
-    /// for one that fell silent.
+    /// Thermal is told last, so no die from before the cut stays in the
+    /// chip temperature or in the peak of a chain.
     async fn cut_rail(&mut self) {
         self.hold_chains_in_reset().await;
         for chain in &self.chains {

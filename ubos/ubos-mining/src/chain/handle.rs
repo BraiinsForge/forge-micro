@@ -500,8 +500,8 @@ impl Handle {
     /// budget, and publish the presence the attempts settled on.
     ///
     /// A configured chain has every chip's temperature and core voltage
-    /// read once, so the thermal loop is not blind through the ramp that
-    /// follows; a short count, a refused configuration, or a sweep no
+    /// read once, so the thermal loop has a die of each chip until the
+    /// work starts; a short count, a refused configuration, or a sweep no
     /// chip answered spends one attempt of the budget instead. Each
     /// retry pulses the chain's hardware reset before the next attempt,
     /// because a refused configuration can leave the chip on the fast
@@ -598,10 +598,9 @@ impl Handle {
     /// voltage once.
     ///
     /// A sweep that no chip answered fails here rather than passing, so
-    /// the caller spends an attempt on it. Presence is what the thermal
-    /// loop measures a chain's silence from, and a chain that reached
-    /// `Present` with nothing read would have the loop hold the reading
-    /// from before its last rail cut through the whole ramp.
+    /// the caller spends an attempt on it. The dies of this sweep are the
+    /// temperature of the chain until the work starts, and a chain that
+    /// reached `Present` with nothing read would have none.
     async fn configure_and_sweep(&self) -> Result<(), MinerError> {
         self.configure().await?;
         self.pvt_sweep().await?;

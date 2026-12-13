@@ -1309,8 +1309,8 @@ where
     /// chip once. A family with no die sensor has nothing to read, so
     /// its sweep passes.
     ///
-    /// Thermal holds the reading of this sweep through the ramp that
-    /// follows, so a sweep that no chip answered is a timeout and the
+    /// Thermal holds the dies of this sweep for the allowance of a first
+    /// pass, so a sweep that no chip answered is a timeout and the
     /// miner spends a bring-up attempt on it.
     async fn sensor_sweep(&mut self) -> Result<(), ErrorKind> {
         if !self.driver.descriptor().reads_die_temp {
