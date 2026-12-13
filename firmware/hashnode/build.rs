@@ -17,9 +17,12 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-/// The RP2350 takes its `IMAGE_DEF` block from embassy-rp's default
-/// secure-exe imagedef rather than a BOOT2 section, so `link-rp.x` is not
-/// linked and `ubos_build::cortex_m_board` alone is enough.
+//! Links the memory layout of the board and stamps the build id.
+//!
+//! The RP2350 takes its `IMAGE_DEF` block from embassy-rp's default
+//! secure-exe imagedef rather than a BOOT2 section, so `link-rp.x` is not
+//! linked and `ubos_build::cortex_m_board` alone is enough.
+
 fn main() {
     ubos_build::cortex_m_board();
     ubos_build::open_board_build_id();

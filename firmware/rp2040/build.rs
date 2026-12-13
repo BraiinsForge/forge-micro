@@ -17,9 +17,12 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-/// No `link-rp.x`: it only places `.boot2` into the `BOOT2` region, and this
-/// application links into the ACTIVE partition, which has none. The
-/// bootloader carries boot2.
+//! Links the memory layout of the board and stamps the build id.
+//!
+//! `link-rp.x` only places `.boot2` into the `BOOT2` region, and this
+//! application links into the ACTIVE partition, which has none, so the
+//! script leaves it out. The bootloader carries boot2.
+
 fn main() {
     ubos_build::cortex_m_board();
     ubos_build::open_board_build_id();

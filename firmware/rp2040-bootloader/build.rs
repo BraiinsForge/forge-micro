@@ -17,6 +17,8 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
+//! Passes the linker scripts of the RP2040 bootloader to its binary.
+
 use std::env;
 
 /// `ubos_build::cortex_m_board` does not fit a bootloader: this one links its

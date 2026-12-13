@@ -17,6 +17,8 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
+//! Passes the linker scripts of the RP2350 bootloader to its binary.
+
 use std::env;
 
 /// For why this is not `ubos_build::cortex_m_board`, see

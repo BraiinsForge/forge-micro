@@ -17,7 +17,8 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-/// Stamp the build id the REST API reports, as every board does.
+//! Stamp the build id the REST API reports, as every board does.
+
 fn main() {
     ubos_build::open_board_build_id();
 }

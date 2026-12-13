@@ -17,6 +17,9 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
+//! Adds the stack floor guard to the link of the ESP32-S3 image and stamps
+//! the build id.
+
 use std::fs;
 use std::path::PathBuf;
 
