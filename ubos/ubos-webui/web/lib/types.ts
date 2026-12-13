@@ -78,7 +78,7 @@ export interface Temperature {
   hashboardMean: number | null;
   /** Ambient temperature near the board. `null` on a board without a sensor for it. */
   ambient: number | null;
-  /** The kind the cooling PID follows; `null` under a fixed duty or while a failsafe holds the fan at full. */
+  /** The kind the fan follows; `null` under a fixed duty or while a failsafe holds the fan at full. */
   pidSource: Source | null;
 }
 
@@ -169,10 +169,10 @@ export interface ThermalConfig {
   dangerous_chip_temp: number | null;
 }
 
-// The fan runs the PID against the target under `auto`, takes the duty
-// of the heat balance at the target under `balance`, and holds the fixed
-// duty under `fixed`, the three wire names of the config enum.
-export type FanMode = 'auto' | 'balance' | 'fixed';
+// The fan takes the duty of the heat balance at the target under `auto`
+// and holds the fixed duty under `fixed`, the two wire names of the
+// config enum.
+export type FanMode = 'auto' | 'fixed';
 
 /** What a temperature reading measures. */
 export type Source = 'chip' | 'hashboard';
@@ -181,8 +181,8 @@ export const SOURCES: Source[] = ['chip', 'hashboard'];
 export const SOURCE_LABEL: Record<Source, string> = { chip: 'Chip', hashboard: 'Hashboard' };
 
 /**
- * What the PID holds: one statistic of one kind of reading, at `temp` in
- * millicelsius. That kind is the only reading the PID follows.
+ * What the fan holds in auto mode: one statistic of one kind of reading,
+ * at `temp` in millicelsius. That kind is the only reading it follows.
  */
 export interface PidTarget {
   source: Source;

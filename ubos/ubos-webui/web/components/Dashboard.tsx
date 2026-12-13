@@ -8,7 +8,7 @@ import { MC_PER_C, MINING_STATE_CLASS, MINING_STATE_LABEL, STOP_LABEL, SOURCE_LA
 import type { ChainInfo, CoolingConfig, Info, Source, Statistic } from '../lib/types';
 
 // The colour of each kind's temperature line. The temperature card puts
-// a dot of it before the reading the PID follows.
+// a dot of it before the reading the fan follows.
 // Neither hue reads as hot or as a status, so a line never looks like
 // the green or red that the card gives a reading.
 const TEMP_COLOR: Record<Source, string> = { chip: '#d946ef', hashboard: '#0891b2' };
@@ -172,8 +172,8 @@ export default function Dashboard({ shown }: DashboardProps) {
       label: `${SOURCE_LABEL[kind]} Temp. (°C)`,
       tip: `${SOURCE_LABEL[kind]} ${statisticOf(kind)} (°C)`,
     }));
-  // The kind the PID follows, or the target's kind while the PID does not
-  // run, which then has no target in force.
+  // The kind the fan follows, or the target's kind while it follows none,
+  // which then has no target in force.
   const active = temperature?.pidSource;
   const cardKind = active ?? pidTarget?.source;
   const cardTemp = cardKind ? temperature?.[tempKey(cardKind, statisticOf(cardKind))] : null;

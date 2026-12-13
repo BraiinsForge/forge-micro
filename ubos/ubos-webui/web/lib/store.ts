@@ -31,7 +31,7 @@ export interface Dash {
   link: boolean;
   hr: Sample[];
   // One buffer for each kind and statistic, so the chart draws each kind
-  // at the statistic the PID follows it at. The board sends `null` for a kind
+  // at the statistic the fan follows it at. The board sends `null` for a kind
   // that a sample did not read, so a stale kind breaks its line.
   temp: Record<TempKey, Sample[]>;
   pin: Sample[];

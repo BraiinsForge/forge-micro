@@ -51,7 +51,7 @@ export default function ConfigThermal({ thermal, cooling, thermalBounds, cooling
   );
   // The kind and the statistic of the target. Only a machine that reads
   // both kinds offers the kind, and the target's kind is the only reading
-  // the PID follows.
+  // the fan follows.
   const [input, setInput] = useState(cooling?.target);
   const [minFanPwm, setMinFanPwm] = useState<string | number>(() =>
     cooling && cooling.min_fan_pwm != null ? cooling.min_fan_pwm : '',
@@ -71,7 +71,7 @@ export default function ConfigThermal({ thermal, cooling, thermalBounds, cooling
   const fixed: Partial<Range> = coolingBounds.fixedFanPwm || {};
   const isFixed = mode === 'fixed';
 
-  // The floor bounds PID output and the input and the target are what it
+  // The floor bounds the duty of auto and the input and the target are what it
   // follows, so all are dead under fixed, and the fixed duty is dead under
   // auto. All of them stay visible, enabled, and keep their value across
   // a toggle, and the dead ones are dimmed so the eye lands on the live ones:
@@ -169,14 +169,12 @@ export default function ConfigThermal({ thermal, cooling, thermalBounds, cooling
           <div class="fld">
             <span class="fldText">
               <span class="fldLabel">Fan mode</span>
+              <span class="fldDesc">Auto can pass the target for some minutes after a boot or a change of the target</span>
             </span>
             <span class="fldCtl">
               <div class="seg">
                 <button type="button" class={mode === 'auto' ? 'active' : ''} onClick={() => setMode('auto')}>
                   Auto
-                </button>
-                <button type="button" class={mode === 'balance' ? 'active' : ''} onClick={() => setMode('balance')}>
-                  Balance
                 </button>
                 <button type="button" class={isFixed ? 'active' : ''} onClick={() => setMode('fixed')}>
                   Fixed
@@ -187,7 +185,7 @@ export default function ConfigThermal({ thermal, cooling, thermalBounds, cooling
           {input && hasHashboard && hasChip && (
             <div class={'fld' + (isFixed ? ' off' : '')}>
               <span class="fldText">
-                <span class="fldLabel">PID follows</span>
+                <span class="fldLabel">Fan follows</span>
               </span>
               <span class="fldCtl">
                 <div class="seg">
