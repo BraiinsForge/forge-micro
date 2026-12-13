@@ -17,10 +17,12 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! Hardware reset for the BM1362 chip chain.
+//! Hardware reset for a chip chain.
 //!
-//! Active-low on the BMM101: backends drive the pin LOW to assert
-//! reset and HIGH to release it. Methods are infallible: a failed
+//! Active-low: backends drive the reset line LOW to assert reset and
+//! HIGH to release it. A chain of [`ModeResetPin`] also hashes with
+//! that line LOW, so the level alone tells that such a chain is in
+//! reset only while its mode line is HIGH. Methods are infallible: a failed
 //! toggle is unrecoverable from the caller, so it is logged internally
 //! and left for the next chip operation to surface.
 //!
@@ -42,10 +44,11 @@ mod tests;
 /// enumeration.
 #[allow(async_fn_in_trait)]
 pub trait ResetPin {
-    /// Hold the chip in reset (drive the line LOW).
+    /// Hold the chips in reset.
     async fn enter_reset(&mut self);
 
-    /// Release the chip from reset (drive the line HIGH).
+    /// Release the chips from reset, in the state they are enumerated
+    /// in.
     async fn exit_reset(&mut self);
 
     /// Called once the chain is enumerated, configured and clocked, and
@@ -59,17 +62,16 @@ pub trait ResetPin {
     ///
     /// [`Self::exit_reset`] is the other half of that pair: a board with
     /// a mode line leaves it in the configuring state there and moves it
-    /// here.
+    /// here, with the reset line when the chips hash at a level of it.
     async fn enter_work_mode(&mut self) {}
 }
 
 /// A reset line driven straight from one GPIO output.
 ///
-/// The `ResetPin` trait carries no timings, so a board whose reset line is
-/// a plain push-pull pad needs nothing beyond two level writes. Every such
-/// board wraps its HAL output in this type instead of writing the same
-/// impl again. A board whose line needs settle times or a mode line writes
-/// its own impl.
+/// The `ResetPin` trait carries no timings, so every board whose reset
+/// line is a plain push-pull pad wraps its HAL output in this type. A
+/// board with a mode line beside its reset line takes [`ModeResetPin`],
+/// and a board whose lines fit neither writes its own impl.
 ///
 /// The pin writes are infallible on every HAL this crate targets, so a
 /// reported error is dropped, as the trait doc says.
@@ -93,5 +95,36 @@ impl<P: OutputPin> ResetPin for OutputResetPin<P> {
 
     async fn exit_reset(&mut self) {
         let _ = self.pin.set_high();
+    }
+}
+
+/// A reset line and a mode line, each on one GPIO output.
+///
+/// A board builds the pair by field name, because both lines are often
+/// one pin type and a swapped pair would compile.
+pub struct ModeResetPin<Mode: OutputPin, Reset: OutputPin> {
+    /// HIGH while the chain is in reset, enumerated and configured, and
+    /// LOW while it hashes.
+    pub mode: Mode,
+    /// LOW while the chain is in reset and again while it hashes,
+    /// because the chips of such a chain take that line as a level they
+    /// hash at.
+    pub reset: Reset,
+}
+
+impl<Mode: OutputPin, Reset: OutputPin> ResetPin for ModeResetPin<Mode, Reset> {
+    async fn enter_reset(&mut self) {
+        let _ = self.mode.set_high();
+        let _ = self.reset.set_low();
+    }
+
+    async fn exit_reset(&mut self) {
+        let _ = self.mode.set_high();
+        let _ = self.reset.set_high();
+    }
+
+    async fn enter_work_mode(&mut self) {
+        let _ = self.mode.set_low();
+        let _ = self.reset.set_low();
     }
 }
