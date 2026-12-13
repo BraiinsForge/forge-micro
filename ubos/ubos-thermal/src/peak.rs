@@ -104,6 +104,11 @@ impl Peak {
         self.max = self.max.map(|max| release(max, pass.max));
     }
 
+    /// Whether no member answered a second time yet, so no pass ended.
+    pub(crate) fn in_first_pass(&self) -> bool {
+        self.mean.is_none()
+    }
+
     /// The peak, and the mean of the last complete pass or, before the
     /// first pass ends, of the readings so far. `None` until a member
     /// answers.

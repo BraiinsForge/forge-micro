@@ -24,59 +24,92 @@
 //! filter, and every so often logs each chain's summary, so no task
 //! exists for that alone.
 //!
-//! A chain is known from its dies alone. It starts with its first die,
-//! and it gives its peak until it is silent for [`MAX_SILENCE`]. Each
-//! chain is judged alone: a silent chain leaves the sample, and the
-//! chains that report stay in it. A board with nothing powered has no
-//! dies, which is no fault: "Chain presence" in
-//! `ubos_mining::chain::presence`.
+//! # The window
+//!
+//! The dies have the window of the chip filter, [`SAMPLES`] ticks. A
+//! chain gives its peak to the filter only on a tick that follows one of
+//! its dies, so the peak leaves the chip temperature [`SAMPLES`] ticks
+//! after the last die. [`ChainReadings`] and the two series of the chain
+//! keep the peak for the same time.
 //!
 //! Freshness is the chain's, not the chip's. A chip's turn comes round
-//! once per pass, minutes on a long chain, so judging each chip against
-//! a clock either stops a healthy board or needs a window too wide to
-//! mean anything. One chip falling silent among answering neighbours
-//! fades from the peak of its chain within a few passes.
+//! once per pass, and each die of a chain renews the peak of the whole
+//! chain. One chip falling silent among answering neighbours fades from
+//! the peak of its chain within a few passes.
 //!
-//! The filter takes the hottest and the mean die of the chains on every
-//! sample, because a chip that answers once in a pass would leave its
-//! window between two turns.
+//! # The first pass
+//!
+//! A chain reads each chip once in its bring-up, and its next die comes
+//! only when the miner starts the work, after the slowest chain is up.
+//! A chain is in its first pass until one of its chips answers a second
+//! time, and a first pass gives its peak on every tick for
+//! [`FIRST_PASS_ALLOWANCE`] after its last die. A first pass starts with
+//! the first die of a chain, with the first die after a rail cut, and
+//! with a die that follows a gap of [`RESTART_PAUSE`].
+//!
+//! # A chain that stops
+//!
+//! Each chain is judged alone. A chain that stops leaves the sample, and
+//! the chains that report stay in it, so nothing reads the dies of that
+//! chain and nothing stops the board for them. The log has one warning
+//! for each chain that leaves. When every chain stops,
+//! the chip filter empties and the missing control temperature flag
+//! follows. A board with nothing powered has no dies, which is no fault:
+//! "Chain presence" in `ubos_mining::chain::presence`.
 
 use crate::chain_readings::ChainReadings;
+use crate::filter::SAMPLES;
 use crate::metrics::publish_chain;
 use crate::peak::Peak;
 use crate::stats::{Accumulator, TempStats};
 use embassy_time::{Duration, Instant};
 use ubos_core::index::{ChipAddress, HashboardIndex, MAX_CHAINS};
 use ubos_core::units::Temperature;
-use ubos_logging::debug;
+use ubos_logging::{debug, warn};
 
 #[cfg(test)]
 #[path = "tests/chain.rs"]
 mod tests;
 
-/// Longest a started chain may go without a reading before it is silent.
-/// It must outlast the walk from a bring-up reading to the end of the
-/// tuner's ramp, measured at 36 s, which is the longest stretch in which
-/// nothing drives the chain.
-pub(crate) const MAX_SILENCE: Duration = Duration::from_secs(60);
+/// The longest measured time from the bring-up reading of a chain to
+/// the first die of the work, in which nothing reads the chain.
+pub(crate) const SWEEP_TO_WORK: Duration = Duration::from_secs(36);
+
+/// How long a first pass gives its peak after its last die, which
+/// outlasts [`SWEEP_TO_WORK`].
+const FIRST_PASS_ALLOWANCE: Duration = Duration::from_secs(60);
+
+const _: () = assert!(SWEEP_TO_WORK.as_ticks() < FIRST_PASS_ALLOWANCE.as_ticks());
 
 /// A pause in the dies of a chain after which its next die starts the
 /// peak anew, so a chain that was silent for a whole outage does not
-/// keep the peak from before. It is the silence of an outage, so the
-/// tuner's ramp and a sensor read at the slowest sample interval never
-/// restart the peak.
-pub(crate) const RESTART_PAUSE: Duration = MAX_SILENCE;
+/// keep the peak from before. A sensor read at the slowest sample
+/// interval never restarts the peak.
+pub(crate) const RESTART_PAUSE: Duration = FIRST_PASS_ALLOWANCE;
 
 const REPORT_INTERVAL: Duration = Duration::from_secs(10);
 
+/// What one chain gives to a sample.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Standing {
+    /// Its peak counts in the chip filter.
+    Fresh,
+    /// Its peak stays in [`ChainReadings`] and counts in no filter.
+    Held,
+    /// It is outside the window.
+    Outside,
+}
+
 /// The thermal loop's view of a board whose chips are its thermometer.
-/// Each started chain's own hottest chip is written into
+/// The hottest chip of each chain inside the window is written into
 /// [`ChainReadings`].
 pub(crate) struct ChainTemperature {
     dies: [Peak; MAX_CHAINS],
-    /// When a chip of each chain last answered. A chain is started once
-    /// it holds an answer.
+    /// When a chip of each chain last answered, and `None` before the
+    /// first die of a chain and after a rail cut.
     last_answer: [Option<Instant>; MAX_CHAINS],
+    /// The samples in a row that found no new die of each chain.
+    quiet_samples: [u8; MAX_CHAINS],
     readings: ChainReadings,
     /// When the next summary of the chains is due.
     report_due: Instant,
@@ -87,19 +120,21 @@ impl ChainTemperature {
         Self {
             dies: [const { Peak::new() }; MAX_CHAINS],
             last_answer: [None; MAX_CHAINS],
+            quiet_samples: [0; MAX_CHAINS],
             readings: ChainReadings::board(),
             report_due: Instant::now() + REPORT_INTERVAL,
         }
     }
 
     /// Fold `die`, which `chip` of `chain` read, into the dies of
-    /// `chain`, which starts the chain if this is its first die. A chain
-    /// past the slots of a machine has no place for it.
+    /// `chain`. A chain past the slots of a machine has no place for it.
     pub(crate) fn record(&mut self, chain: HashboardIndex, chip: ChipAddress, die: Temperature) {
         let slot = chain.slot();
-        let (Some(dies), Some(last_answer)) =
-            (self.dies.get_mut(slot), self.last_answer.get_mut(slot))
-        else {
+        let (Some(dies), Some(last_answer), Some(quiet_samples)) = (
+            self.dies.get_mut(slot),
+            self.last_answer.get_mut(slot),
+            self.quiet_samples.get_mut(slot),
+        ) else {
             return;
         };
         let now = Instant::now();
@@ -112,6 +147,7 @@ impl ChainTemperature {
         #[allow(clippy::cast_possible_truncation)]
         dies.record(chip.slot() as u8, die);
         *last_answer = Some(now);
+        *quiet_samples = 0;
     }
 
     /// Drop everything that is known of every chain. A rail cut ends the
@@ -125,48 +161,68 @@ impl ChainTemperature {
         }
     }
 
-    /// Whether `chain` gave a die less than [`MAX_SILENCE`] before `now`.
-    fn reports(&self, chain: HashboardIndex, now: Instant) -> bool {
-        self.last_answer[chain.slot()]
-            .is_some_and(|last| now.saturating_duration_since(last) < MAX_SILENCE)
+    /// Count one sample for `chain` and judge it by the window and by
+    /// the allowance of a first pass.
+    fn standing(&mut self, chain: HashboardIndex, now: Instant) -> Standing {
+        let slot = chain.slot();
+        let Some(last) = self.last_answer[slot] else {
+            return Standing::Outside;
+        };
+        let quiet = self.quiet_samples[slot];
+        self.quiet_samples[slot] = quiet.saturating_add(1);
+        let allowed = self.dies[slot].in_first_pass()
+            && now.saturating_duration_since(last) < FIRST_PASS_ALLOWANCE;
+        if quiet == 0 || allowed {
+            Standing::Fresh
+        } else if usize::from(quiet) < SAMPLES {
+            Standing::Held
+        } else {
+            Standing::Outside
+        }
     }
 
-    /// Every [`REPORT_INTERVAL`], one summary line of each chain that
-    /// reports.
-    fn report(&mut self, now: Instant) {
+    /// Whether the summary of the chains is due, every
+    /// [`REPORT_INTERVAL`].
+    fn report_is_due(&mut self, now: Instant) -> bool {
         if now < self.report_due {
-            return;
+            return false;
         }
         // The next deadline is a full interval from now, so a stalled
         // loop cannot make this fire repeatedly to catch up.
         self.report_due = now + REPORT_INTERVAL;
-        for chain in HashboardIndex::range(MAX_CHAINS) {
-            if !self.reports(chain, now) {
-                continue;
-            }
-            if let Some(dies) = self.dies[chain.slot()].stats() {
-                debug!(
-                    "chain {} pvt: hottest {} °C, mean {} °C",
-                    chain, dies.max, dies.mean
-                );
-            }
-        }
+        true
     }
 
-    /// The hottest and the mean die of the chains that report now, and
-    /// `None` when no chain reports.
+    /// The hottest and the mean die of the chains that gave a die since
+    /// the last sample or are in the allowance of a first pass, and
+    /// `None` when no chain is.
     pub(crate) fn sample(&mut self) -> Option<TempStats> {
         let now = Instant::now();
-        self.report(now);
+        let report = self.report_is_due(now);
         let mut chips: Option<Accumulator> = None;
         for chain in HashboardIndex::range(MAX_CHAINS) {
+            let standing = self.standing(chain, now);
             let summary = self.dies[chain.slot()]
                 .stats()
-                .filter(|_| self.reports(chain, now));
+                .filter(|_| standing != Standing::Outside);
+            // A rail cut clears the reading first, so this is a chain that
+            // stopped while its rail is on.
+            if summary.is_none() && self.readings.hottest(chain).is_some() {
+                warn!("thermal: chain {} gives no die and left its window", chain);
+            }
             self.readings
                 .set_hottest(chain, summary.map(|summary| summary.max));
-            if let Some(summary) = summary {
-                publish_chain(chain, summary);
+            let Some(summary) = summary else {
+                continue;
+            };
+            publish_chain(chain, summary);
+            if report {
+                debug!(
+                    "chain {} pvt: hottest {} °C, mean {} °C",
+                    chain, summary.max, summary.mean
+                );
+            }
+            if standing == Standing::Fresh {
                 chips = chips
                     .map(|acc| acc.include(summary))
                     .or_else(|| Some(summary.into()));

@@ -68,7 +68,7 @@ fn a_board_whose_chains_report_no_die_gives_no_sample() {
     // This is a board before its first bring-up, and a board whose chips
     // report no die. Nothing owes a reading, however long it lasts.
     assert_eq!(sensor.sample(), None);
-    advance(MAX_SILENCE * 3);
+    advance(FIRST_PASS_ALLOWANCE * 3);
     assert_eq!(sensor.sample(), None);
 }
 
@@ -131,7 +131,7 @@ fn the_sample_is_the_hottest_and_the_mean_die_of_every_started_chain() {
 fn a_chain_that_never_reported_does_not_hold_the_others_back() {
     let (_clock, mut sensor, readings) = sensor();
     sensor.record(FIRST, CHIP, celsius(60));
-    advance(MAX_SILENCE);
+    advance(FIRST_PASS_ALLOWANCE);
     sensor.record(FIRST, CHIP, celsius(61));
 
     // Chain 1 has no die at all, so it was never started, and its
@@ -148,8 +148,10 @@ fn a_board_that_stops_gives_no_sample_and_starts_clean() {
     assert_eq!(hottest(&mut sensor), Some(90_000));
 
     // A rail cut ends the dies of every chain.
-    advance(MAX_SILENCE);
-    assert_eq!(sensor.sample(), None);
+    advance(FIRST_PASS_ALLOWANCE);
+    for _ in 0..SAMPLES {
+        assert_eq!(sensor.sample(), None);
+    }
     assert_eq!(readings.hottest(HashboardIndex(0)), None);
 
     sensor.record(FIRST, CHIP, celsius(30));
@@ -169,7 +171,7 @@ fn a_chain_that_gives_no_die_after_a_rail_cut_does_not_hold_the_other_chain() {
 
     // Only the first chain comes up again.
     sensor.record(FIRST, CHIP, celsius(30));
-    advance(MAX_SILENCE);
+    advance(FIRST_PASS_ALLOWANCE);
     sensor.record(FIRST, CHIP, celsius(30));
     assert_eq!(hottest(&mut sensor), Some(30_000));
     assert_eq!(hottest(&mut sensor), Some(30_000));

@@ -50,8 +50,8 @@
 //! filter when they arrive, because a chain reads each chip and the
 //! sampling task each sensor once in a pass. The task folds each into the
 //! peak of its chain or its hashboard, in `peak`, and on each tick it
-//! takes the hottest and the mean of each, in `chain` for the chains that
-//! have reported a die and in `temps` for the hashboards. It keeps the
+//! takes the hottest and the mean of each, in `chain` for the chains
+//! inside the window and in `temps` for the hashboards. It keeps the
 //! hottest die of each chain in [`ChainReadings`], which the API and the
 //! tuner read through [`Handle::chains`].
 //!

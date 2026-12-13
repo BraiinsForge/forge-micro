@@ -72,8 +72,9 @@ impl ChainReadings {
         self.table.len()
     }
 
-    /// The hottest die of `chain`, or `None` until a reading lands and
-    /// for a slot past the table.
+    /// The hottest die of `chain`, or `None` while the chain is outside
+    /// its window and for a slot past the table. The module doc of
+    /// `chain` holds the window.
     #[must_use]
     pub fn hottest(&self, chain: HashboardIndex) -> Option<Temperature> {
         let stored = self

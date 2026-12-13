@@ -31,7 +31,7 @@ pub struct ChainReadings {
     /// The frequency last set on the chain.
     pub frequency: Frequency,
     /// The hottest die temperature reported, `None` before the first
-    /// reading.
+    /// reading and while the chain reports no die.
     pub hottest: Option<Temperature>,
     /// Smoothed hashrate.
     pub hashrate: Hashrate,

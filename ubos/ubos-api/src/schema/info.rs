@@ -156,7 +156,8 @@ pub struct ApiInfoChain {
     /// The chain's smoothed hashrate in hashes per second.
     pub hashrate: Hashrate,
     /// The chain's hottest die in whole degrees Celsius, or `null` before
-    /// a reading lands and while the chain is not present.
+    /// a reading lands, while the chain is not present and while it
+    /// reports no die.
     pub hottest_chip_c: Option<i32>,
     /// The pool slot the chain mines for, or `null` when it mines for none.
     pub pool: Option<u8>,
