@@ -748,21 +748,29 @@ where
     /// Serve the chain until its line is lost; see the module doc for the
     /// dispatch and accounting policy.
     ///
-    /// Returns `Err(BrokenPipe)` on serial EOF. Other read errors are
-    /// absorbed inside the `SerialIo` transport and the read arm, so a
-    /// transient FIFO overrun does not kill mining for the rest of the
-    /// run. A test ends the run with a command, and it then returns
-    /// `Ok(())`.
+    /// Every read error is absorbed inside the `SerialIo` transport and
+    /// the read arm, so a transient FIFO overrun does not kill mining for
+    /// the rest of the run. A test ends the run with a command, and it
+    /// then returns `Ok(())`.
     ///
     /// CAUTION: the run consumes the chain, so a return drops the reset
     /// pin with it. The lines of the pin are then released while the
     /// rail can still be on, and no task can drive them again.
     ///
+    /// # Errors
+    ///
+    /// [`ErrorKind::BrokenPipe`] on a chip that pushes its results, when
+    /// the serial line reports its end, a read of zero bytes.
+    ///
     /// # Panics
     ///
     /// Panics when the board and the driver of [`Self::new`] describe two
     /// chips, so a board wired to the wrong driver does not tune the
-    /// frequency envelope of another chip.
+    /// frequency envelope of another chip. Panics also when a second run
+    /// takes the same [`Handle`] while the first is still running, or
+    /// when `session` has no free receiver for a pool slot: each is a
+    /// wiring bug of the board. Panics also when work starts on a driver
+    /// that states a poll period of zero.
     pub async fn run<const N: usize, const CHAINS: usize>(
         mut self,
         park: &'static Park,

@@ -174,6 +174,10 @@ pub struct Handle {
 impl Handle {
     /// Construct a `Handle` for hashboard index `chain` of `chains` total
     /// chains the board wires up.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `chains` is zero.
     #[must_use]
     pub const fn new(chain: HashboardIndex, chains: usize) -> Self {
         // The actor divides the publish interval by the count.
@@ -196,6 +200,11 @@ impl Handle {
     /// zero, and the loop then writes each its own index. Only the index
     /// is assigned, so nothing the repeat built is overwritten whole and
     /// const evaluation has no value to drop.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `N` is more than 256. An `N` of zero fails the build,
+    /// by the assertion of [`Self::new`].
     #[must_use]
     pub const fn table<const N: usize>() -> [Self; N] {
         let mut slots = [const { Self::new(HashboardIndex(0), N) }; N];
