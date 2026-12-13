@@ -68,6 +68,10 @@ fn checksum(payload: &[u8]) -> [u8; 4] {
 }
 
 /// Encode a raw 32-byte key as its SV2 base58check string.
+#[expect(
+    clippy::missing_panics_doc,
+    reason = "the base58 text of each key is 51 characters, so no input panics"
+)]
 #[must_use]
 pub fn encode(key: &[u8; 32]) -> heapless::String<64> {
     let mut payload = [0u8; PAYLOAD_LEN];

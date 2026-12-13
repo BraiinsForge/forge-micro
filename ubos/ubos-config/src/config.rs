@@ -33,6 +33,11 @@ impl Config {
     /// Not a `const fn` because [`ApiConfig`]'s default cannot be `const`
     /// (heapless 0.9 `String::push_str` is not `const fn`). The value is
     /// computed once at boot; it is cheap.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the build set `POOL_HOST` or `POOL_USER` to a value
+    /// longer than the capacity of that field in [`PoolEntry`].
     #[must_use]
     pub fn for_board(defaults: &HashboardDefaults, default_tuning: DefaultTuning) -> Self {
         let mut host = heapless::String::new();
