@@ -370,6 +370,32 @@ let
   # The export name of SCHEMA_HASH_SYMBOL in ubos-config's versions module.
   schemaHashSymbol = "UBOS_CONFIG_SCHEMA_HASH";
 
+  # The doc tests of `crates`, built together with `features`.
+  mkDocTest =
+    { crates, features }:
+    let
+      args = {
+        CARGO_PROFILE = "";
+        cargoExtraArgs = "${lib.concatMapStringsSep " " (crate: "-p ${crate}") crates} ${features}";
+      };
+    in
+    craneLib.cargoDocTest (
+      args
+      // {
+        src = srcFor crates;
+        # See `checkBag` in nix/deps.nix for why the overlay follows the
+        # stubbing.
+        cargoArtifacts = craneLib.buildDepsOnly (
+          args
+          // {
+            inherit src;
+            extraDummyScript = patchedCratesOverlay;
+          }
+        );
+        doInstallCargoArtifacts = false;
+      }
+    );
+
   # cargo check and cargo clippy stop short of linking the final ELF for
   # a binary crate, so they miss .bss and flash overflows; the guard
   # objcopies the ELF a board plan links and enforces the OTA slot budget.
@@ -597,37 +623,18 @@ hostClippyChecks
   # The per-unit plan of nix/units.nix leaves doc tests out, because
   # rustdoc compiles and runs them, so they build through crane in one
   # derivation. A crate that gains a runnable example joins the list.
-  doctest-host =
-    let
-      args = {
-        CARGO_PROFILE = "";
-        # No default features, because the default `defmt` of ubos-metrics
-        # reaches crates of this set that have no defmt of their own.
-        cargoExtraArgs = "-p ubos-tuner -p ubos-events -p ubos-metrics -p ubos-mdns -p transitions --no-default-features --features ubos-events/std";
-      };
-    in
-    craneLib.cargoDocTest (
-      args
-      // {
-        src = srcFor [
-          "ubos-tuner"
-          "ubos-events"
-          "ubos-metrics"
-          "ubos-mdns"
-          "transitions"
-        ];
-        # See `checkBag` in nix/deps.nix for why the overlay follows the
-        # stubbing.
-        cargoArtifacts = craneLib.buildDepsOnly (
-          args
-          // {
-            inherit src;
-            extraDummyScript = patchedCratesOverlay;
-          }
-        );
-        doInstallCargoArtifacts = false;
-      }
-    );
+  doctest-host = mkDocTest {
+    crates = [
+      "ubos-tuner"
+      "ubos-events"
+      "ubos-metrics"
+      "ubos-mdns"
+      "transitions"
+    ];
+    # No default features, because the default `defmt` of ubos-metrics
+    # reaches crates of this set that have no defmt of their own.
+    features = "--no-default-features --features ubos-events/std";
+  };
 
   # Derived from the test table, so a new test row joins automatically.
   # The web/host-runner tests sit in web-host instead, because they need
