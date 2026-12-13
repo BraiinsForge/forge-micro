@@ -74,13 +74,12 @@ and drives the mining handle from the stop reasons it aggregates;
 hardware and protocol crates sit beside the chain without participating
 in it. `ubos-machine`'s pure descriptor data sits below the crates
 that read it: `ubos-mining` depends on
-`ubos-machine` for the machine descriptor, `ubos-cooling` depends on it
-for `PidTuning`, and `MAX_CHAINS`, which `ubos-core` defines, reaches them
-through `ubos-machine` or `ubos-core`. `ubos-cooling` depends on
+`ubos-machine` for the machine descriptor, and `MAX_CHAINS`, which
+`ubos-core` defines, reaches them through `ubos-machine` or `ubos-core`. `ubos-cooling` depends on
 `transitions` for the machine of its fan states, and on `ubos-psu` for
 the PSU handle, where it reads whether the rail is cut and the output
 power that the heat balance takes. It depends on `ubos-thermal` for the
-temperature that its law follows and for the ambient temperature.
+temperature that the heat balance follows and for the ambient temperature.
 
 Each crate holds the state that it produces, and a consumer reads that
 state through the handle of the crate. `ubos-mining` holds the hashrate
@@ -132,7 +131,7 @@ typed `TaskPool` static and so rejects generic task functions.
 | `ubos-display`     | SH1106 OLED driver and render task                 |
 | `ubos-logging`     | `defmt`/`log` macro facade                         |
 | `ubos-thermal`     | the loop that filters the readings, window filter, the series of every temperature reading, the `Reading` and `TempSource` types, the one input channel with its `Handle::submit`, `ThermalHandle` publisher of the filtered temperatures, the hottest die of each chain, the peak of the dies of each chain and of the sensors of each hashboard, thermal guard. It reads no sensor |
-| `ubos-cooling`     | fan control task, PID, heat balance or fixed duty, `FanOutput` HAL trait, EMC2302-1 fan controller driver |
+| `ubos-cooling`     | fan control task, heat balance or fixed duty, `FanOutput` HAL trait, EMC2302-1 fan controller driver |
 | `ubos-mining`      | BM13xx chip-serial actor, miner state machine, `MiningHandle`, the hashrate estimator, the accounting of each chain and its snapshot on the handle |
 | `ubos-asic`        | pure chip-protocol library: the vendor-neutral `ChipDriver` seam plus the BM13xx chip family |
 | `ubos-tuner`       | the tuner trait and the types it takes and returns. No loop and no tuner |
@@ -150,7 +149,7 @@ typed `TaskPool` static and so rejects generic task functions.
 | `transitions`      | state machine types: states own their data and name the states they lead to, checked for unreachable states and dead ends |
 | `ubos-psu`         | async PSU drivers over I2C, the `PsuDescriptor` of each supply with the builder of its driver, and the PSU task every other task reaches through its handle |
 | `ubos-temperature` | LM75A, TMP102, TMP461 and TMP464 drivers, the sensor descriptor types a board declares its topology with, the `Sensor` trait of a driver, the `TempSensor` that samples one driver and tells when it is down, the descriptor-driven `SensorArray`, the `ReadingSource` trait, and the task that samples the sources. It produces the readings and reads nothing back: it depends on `ubos-thermal`. Its metrics are the two series of each sensor |
-| `ubos-machine`     | the `HashboardDescriptor` consts, and the per-board `MachineDescriptor` consts composing the hashboard and PSU descriptors with a control-board and platform descriptor; pure const data read by firmware and the host runner, the re-exported `MAX_CHAINS` ceiling, and the `PidTuning` of the cooling PID |
+| `ubos-machine`     | the `HashboardDescriptor` consts, and the per-board `MachineDescriptor` consts composing the hashboard and PSU descriptors with a control-board and platform descriptor; pure const data read by firmware and the host runner, and the re-exported `MAX_CHAINS` ceiling |
 | `ubos-rp`          | per-platform support for the RP2040 and RP2350 control boards: the `#[panic_handler]` and `HardFault` symbols, reset diagnostic, `BoardWatchdog`, fan PWM and tachometer, the shared I2C bus aliases, `MinerUart`, the WS2812 adapter for the breathing status LED, the boot glue for the MAC, the seeds, the in-place view of a flash partition and the WIZnet bring-up, the Cortex-M executor shell `run_cortex_m_executor`, the idle counter of each core, the `cpu_load_task!` macro, the `embassy-boot` OTA backend, and the `spawn_miner_core1!` macro |
 | `rp-bootloader`    | the `embassy-boot-rp` swap sequence shared by `rp2040-bootloader` and `rp2350-bootloader`; no `ubos` library above it |
 | `ubos-esp32`       | per-platform support for the ESP32-S3 control board: reset diagnostic, idle-accounting executor callbacks, the persistent event ring, `BoardWatchdog`, `MinerUart`, fan PWM and tachometer, the shared I2C bus aliases, the expander-driven reset pin, the idle counter of each core, the esp-idf OTA backend, the `cpu_load_task!` macro, and the `spawn_miner_core1!` macro |

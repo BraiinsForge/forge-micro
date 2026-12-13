@@ -107,7 +107,7 @@ pure helpers. Firmware `main.rs` files should remain wiring code.
 Cover with mocks or pure tests:
 
 - PSU state transitions, register encoding, miniminer heartbeat behavior.
-- Fan PID behavior and tach/RPM conversion.
+- Fan control behavior and tach/RPM conversion.
 - Thermal thresholds and stop reasons.
 - BM1362 frame parsing, reset sequencing, and serial actor error handling.
 - Config validation, persistence format, and migration/default behavior.

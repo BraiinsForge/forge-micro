@@ -188,7 +188,7 @@ Code: `ubos/ubos-thermal/src/metrics.rs`,
 `ubos/ubos-temperature/src/source.rs`.
 
 The series in this section carry a temperature. One more is the
-temperature that the cooling PID follows, `pid_temperature_celsius`.
+temperature that the fan control follows, `pid_temperature_celsius`.
 
 Each kind of reading has a series name of its own, and
 `ubos_thermal::Thermal::run` writes the series of every reading. If the

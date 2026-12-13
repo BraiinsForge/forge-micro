@@ -84,7 +84,7 @@ map and the dependency direction.
 7. **Snapshots at boundaries, mutation inside.** Pass `Config`
    snapshots. Do not share a `Mutex<Config>`.
 8. **Safety is separate from control.** The thermal safety trip is
-   not the same module as the fan PID loop.
+   not the same module as the fan control loop.
 9. **Typed units at module APIs.** `Frequency`, `Voltage`, `Power`,
    `Current`, `Efficiency`, `FanPwm`, `FanRpm`, `Temperature`,
    `ThermalConductance`, `Shares`, `Hashes`, `Difficulty`, and
