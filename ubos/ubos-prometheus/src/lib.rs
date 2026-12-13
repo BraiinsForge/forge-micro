@@ -45,6 +45,10 @@
 //! No auth, no allow-list. Any other path → `404`; any other method on
 //! `/metrics` → `405 Allow: GET`.
 //!
+//! Each response carries `Access-Control-Allow-Origin: *`, the errors
+//! included. The dashboard on port 80 reads this endpoint from another
+//! origin, and the wildcard is safe on a listener with no authentication.
+//!
 //! # Buffer sizes
 //!
 //! [`Prometheus`] holds the sizes, and the rustdoc of each constant gives

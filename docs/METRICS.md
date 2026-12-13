@@ -193,13 +193,6 @@ minutes after its last timestamp. A TTL below five minutes does not
 shorten this. The TTL matters for a series before the first NTP sync,
 for a reader that is not Prometheus, and for the size of the exposition.
 
-Every response, including 404 and 405, carries
-`Access-Control-Allow-Origin: *` so the dashboard on port 80 can read
-the endpoint cross-origin for the state snapshot download and sees the
-real HTTP status of an error instead of an opaque CORS failure. The
-wildcard is safe because the listener is unauthenticated, and it
-requires the browser to fetch without credentials.
-
 ### Constants
 
 A constant of the store is in `ubos/ubos-metrics/src/consts.rs`, and
