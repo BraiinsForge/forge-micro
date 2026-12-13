@@ -42,7 +42,6 @@ pub const MAX_EXTRANONCE_1: usize = 8;
 /// in here for the duration of the visitor call.
 pub struct DecodeScratch {
     pub prev_hash: [u8; 32],
-    pub target: [u8; 32],
     pub coinbase_1: [u8; MAX_COINBASE_PART],
     pub coinbase_1_len: usize,
     pub coinbase_2: [u8; MAX_COINBASE_PART],
@@ -56,7 +55,6 @@ impl DecodeScratch {
     pub const fn new() -> Self {
         Self {
             prev_hash: [0; 32],
-            target: [0; 32],
             coinbase_1: [0; MAX_COINBASE_PART],
             coinbase_1_len: 0,
             coinbase_2: [0; MAX_COINBASE_PART],
