@@ -152,6 +152,10 @@
 //!    squared. Each state moves by its gain times the difference.
 //! 3. [`Filter::bound`] keeps the inner rise at zero or above.
 //!
+//! The filter counts the power in watts, so it takes no sample before
+//! the supply gave a power above zero, and the fan runs at full until
+//! then.
+//!
 //! The scales have no dynamics of their own. Only a correction moves
 //! them, and only as far as the covariance ties them to the board.
 //!
@@ -200,10 +204,13 @@
 //!   change that the model lacks goes into the two temperatures. A lower
 //!   value makes the scales follow faster, and it also makes a step of
 //!   the power in one sample look like a change of the machine.
-//! - Without a reading of the power the law runs on [`UNIT_POWER`] or on
-//!   the last power, and a change of the load is then a change of the
-//!   inner rise. The duty moves only after the temperature does, by the
-//!   drift of [`Input::drifting`].
+//! - A supply that never gives a power above zero leaves the law with no
+//!   duty to give and the fan at full, so the balance needs a supply
+//!   that measures its output.
+//! - When the reading of the power stops, the law runs on the last
+//!   power, and a change of the load is then a change of the inner rise.
+//!   The duty moves only after the temperature does, by the drift of
+//!   [`Input::drifting`].
 //! - The duty has steps of one percent. At a low duty one step can move a
 //!   board by more than a degree, so a steady temperature can stand that
 //!   far from the target.
@@ -290,9 +297,9 @@
 //!
 //! # What no run answered
 //!
-//! - No board ran a step of the power, or a PSU with no power reading.
-//!   Only the simulator ran a change of the load that the PSU does not
-//!   show.
+//! - No board ran a step of the power, or a PSU whose power reading
+//!   stops. Only the simulator ran a change of the load that the PSU
+//!   does not show.
 //! - The exponent of the fan curve is from runs that held each duty for
 //!   four minutes. The later fit of the board of 38 W gives 1.8 where the
 //!   law holds 1.13.
@@ -398,7 +405,7 @@ const SINK_SAMPLES: f64 = 20.0;
 
 /// The samples before the sensor shows a change of the board, from the
 /// same runs.
-const SENSOR_DELAY: usize = 8;
+pub(crate) const SENSOR_DELAY: usize = 8;
 
 /// The deviation of the sensor from the model on one sample, in degrees.
 /// The filter uses it only in ratio to [`MODEL_ERROR_C`] and to the
@@ -657,10 +664,6 @@ impl Filter {
     }
 }
 
-/// The power that the model runs on before the supply gives one, so a
-/// supply that never gives one counts as one unit of power.
-const UNIT_POWER: f64 = 1.0;
-
 /// The power of the rail in one sample, as the loop knows it.
 #[derive(Clone, Copy)]
 pub(crate) enum Load {
@@ -669,16 +672,12 @@ pub(crate) enum Load {
     /// The last power that the supply measured, which stands for a
     /// reading that it stopped.
     Held(Power),
-    /// The supply gave no power yet.
-    Unknown,
 }
 
 impl Load {
-    /// The watts of the rail, when the supply ever gave them.
-    fn watts(self) -> Option<f64> {
+    fn watts(self) -> f64 {
         match self {
-            Self::Measured(power) | Self::Held(power) => Some(power.as_watts()),
-            Self::Unknown => None,
+            Self::Measured(power) | Self::Held(power) => power.as_watts(),
         }
     }
 }
@@ -688,9 +687,6 @@ pub(crate) struct HeatBalance {
     target: Temperature,
     min_fan_pwm: FanPwm,
     filter: Filter,
-    /// Whether the filter counts the power in watts. Before the first
-    /// power of the supply it counts in [`UNIT_POWER`].
-    in_watts: bool,
 }
 
 impl HeatBalance {
@@ -699,7 +695,6 @@ impl HeatBalance {
             target: config.target.temp,
             min_fan_pwm: FanPwm::from_percent(config.min_fan_pwm),
             filter: Filter::new(),
-            in_watts: false,
         }
     }
 
@@ -719,32 +714,31 @@ impl HeatBalance {
     }
 
     /// The conductance from the heatsink to the air at `duty`, or `None`
-    /// before the supply gave a power and the filter an inner rise.
+    /// before the filter has an inner rise.
     pub(crate) fn conductance(&self, duty: FanPwm) -> Option<ThermalConductance> {
         let resistance = self.filter.air_rise();
-        (self.in_watts && resistance > 0.0)
+        (resistance > 0.0)
             .then(|| ThermalConductance::from_watts_per_celsius_f64(airflow(duty) / resistance))
     }
 
-    /// The next duty from the latest sample, where `duty` is the duty that
-    /// the fan ran at since the sample before. Called once for each sample
-    /// of thermal, because the filter counts its times in samples.
+    /// The next duty from the latest sample, or full for a sample with no
+    /// `load`, where `duty` is the duty that the fan ran at since the
+    /// sample before. Called once for each sample of thermal, because the
+    /// filter counts its times in samples.
     pub(crate) fn update(
         &mut self,
         temp: Temperature,
-        load: Load,
+        load: Option<Load>,
         ambient: Temperature,
         duty: FanPwm,
     ) -> FanPwm {
+        // The load of a board with no power reading is not known, and
+        // full is the one duty that is safe at each load.
+        let Some(load) = load else {
+            return FanPwm::FULL;
+        };
         let ambient = ambient.celsius_f64();
-        let watts = load.watts();
-        // The filter learned its inner rise for one unit of a load that
-        // the supply did not read, so it starts again in watts.
-        if watts.is_some() && !self.in_watts {
-            self.filter = Filter::new();
-            self.in_watts = true;
-        }
-        let power = watts.unwrap_or(UNIT_POWER);
+        let power = load.watts();
         self.filter.update(
             temp.celsius_f64(),
             Input {
@@ -755,9 +749,16 @@ impl HeatBalance {
             },
         );
 
-        // A filter with no inner rise has no duty to give, so the fan
-        // keeps the duty of the law before.
         if self.filter.state[INNER] <= 0.0 {
+            // A board that is no warmer than the air shows the filter no
+            // rise at any duty, so the fan takes the floor and the board
+            // warms until it shows one.
+            if temp.celsius_f64() <= ambient {
+                return self.min_fan_pwm;
+            }
+            // A filter with no inner rise has no duty to give, so the fan
+            // keeps the duty it has: the full one of the wait, or the one
+            // of the law before.
             return duty.max(self.min_fan_pwm);
         }
         let floor = f64::from(self.min_fan_pwm.percent());

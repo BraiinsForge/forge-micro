@@ -94,17 +94,13 @@ impl Inputs {
         &mut self,
         power: Option<Power>,
         ambient: Option<Temperature>,
-    ) -> (Load, Temperature) {
+    ) -> (Option<Load>, Temperature) {
         // A supply with no power sensor reads zero on each sample, so a
         // zero is a measured power only after a power above it.
         let measured = power.filter(|power| self.power.is_some() || power.as_watts() > 0.0);
         self.power = measured.or(self.power);
         self.ambient = ambient.or(self.ambient);
-        let load = match (measured, self.power) {
-            (Some(power), _) => Load::Measured(power),
-            (None, Some(last)) => Load::Held(last),
-            (None, None) => Load::Unknown,
-        };
+        let load = measured.map(Load::Measured).or(self.power.map(Load::Held));
         (load, self.ambient.unwrap_or(AMBIENT))
     }
 }
@@ -117,6 +113,9 @@ pub(crate) struct Context {
     control: TempControl,
     balance: HeatBalance,
     inputs: Inputs,
+    /// Whether the balance waits for a power since the fan last came to
+    /// the law, which the log says once for each change.
+    waits: bool,
     /// Survives between steps: a control tick in auto raises it to the
     /// floor and otherwise leaves it.
     pwm: FanPwm,
@@ -136,6 +135,7 @@ impl Context {
             control: TempControl::from_config(&cooling, tuning),
             balance: HeatBalance::from_config(&cooling),
             inputs: Inputs::new(),
+            waits: false,
             config: cooling,
             pwm,
         }
@@ -195,6 +195,7 @@ impl Context {
     pub(crate) fn restart_input(&mut self) {
         self.control.forget_input();
         self.balance.forget_input();
+        self.waits = false;
     }
 
     /// Advance the law of the mode by `sample` and take its output as the
@@ -202,9 +203,25 @@ impl Context {
     pub(crate) fn follow(&mut self, sample: Sample) {
         let (load, ambient) = self.inputs.take(sample.power, sample.ambient);
         self.pwm = match self.config.mode {
-            FanMode::Balance => self.balance.update(sample.temp, load, ambient, self.pwm),
+            FanMode::Balance => {
+                self.log_wait(load.is_none());
+                self.balance.update(sample.temp, load, ambient, self.pwm)
+            }
             FanMode::Auto | FanMode::Fixed => self.control.update(sample.temp),
         };
+    }
+
+    /// Say why the fan of the balance runs at full, and when that ends.
+    fn log_wait(&mut self, waits: bool) {
+        if waits == self.waits {
+            return;
+        }
+        self.waits = waits;
+        if waits {
+            info!("cooling: the supply gave no power above zero, so the fan runs at full");
+        } else {
+            info!("cooling: the supply gave a power, so the heat balance has the fan");
+        }
     }
 
     /// Whether the config holds the fan at the fixed duty.

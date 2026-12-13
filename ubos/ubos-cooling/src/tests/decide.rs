@@ -819,6 +819,7 @@ fn balance_starts_at_the_floor_and_a_temperature_hands_the_fan_to_the_balance() 
     assert_eq!(cooling.pwm(), floor(&config));
     assert_eq!(cooling.state(), FanMachine::NoMeasurement(NoMeasurement));
 
+    cooling.power = Some(Power::from_watts_f64(100.0));
     let step = cooling.on_reading(followed(&cooling, Some(COLD)));
     assert_eq!(step, floor(&config));
     assert_eq!(
@@ -835,19 +836,36 @@ fn balance_starts_at_the_floor_and_a_temperature_hands_the_fan_to_the_balance() 
 }
 
 #[test]
-fn balance_without_a_power_follows_the_temperature() {
+fn balance_without_a_power_runs_the_fan_at_full() {
     let config = balance();
     let above = Temperature::from_millicelsius(config.cooling.target.temp.millicelsius() + 5000);
     let mut cooling = Driven::new(&config, PidTuning::FACTORY);
-    let mut duty = floor(&config);
     for _ in 0..30 {
-        duty = cooling.on_reading(followed(&cooling, Some(above)));
+        assert_eq!(
+            cooling.on_reading(followed(&cooling, Some(above))),
+            FanPwm::FULL
+        );
     }
-    assert!(duty > floor(&config));
-    for _ in 0..120 {
-        duty = cooling.on_reading(followed(&cooling, Some(COLD)));
-    }
-    assert_eq!(duty, floor(&config));
+}
+
+#[test]
+fn the_first_power_above_zero_hands_the_fan_of_the_wait_to_the_balance() {
+    let mut cooling = Driven::new(&balance(), PidTuning::FACTORY);
+    cooling.on_reading(followed(&cooling, Some(COOL)));
+
+    // A zero is no first power, see `Inputs::take`.
+    cooling.power = Some(Power::from_watts_f64(0.0));
+    assert_eq!(
+        cooling.on_reading(followed(&cooling, Some(COOL))),
+        FanPwm::FULL
+    );
+
+    cooling.power = Some(Power::from_watts_f64(100.0));
+    let handed = (0..30)
+        .map(|_| cooling.on_reading(followed(&cooling, Some(COOL))))
+        .last()
+        .expect("BUG: the range is not empty");
+    assert!(handed < FanPwm::FULL);
 }
 
 #[test]

@@ -215,23 +215,23 @@ fn temperature_stays_under_the_limit_through_a_power_step() {
 }
 
 #[test]
-fn machine_with_no_power_reading_settles_at_the_target() {
-    test_util::machine_with_no_power_reading_settles_at_the_target(BENCH);
+fn balance_waits_for_the_first_power_reading() {
+    test_util::balance_waits_for_the_first_power_reading(BENCH);
 }
 
 #[test]
-fn load_after_an_idle_hour_with_no_power_reading_stays_under_the_limit() {
-    test_util::load_after_an_idle_hour_with_no_power_reading_stays_under_the_limit(BENCH);
+fn full_fan_of_a_long_wait_ends_after_the_first_power_reading() {
+    test_util::full_fan_of_a_long_wait_ends_after_the_first_power_reading(BENCH);
+}
+
+#[test]
+fn full_fan_of_a_wait_ends_on_a_board_colder_than_the_assumed_air() {
+    test_util::full_fan_of_a_wait_ends_on_a_board_colder_than_the_assumed_air(BENCH);
 }
 
 #[test]
 fn load_that_returns_after_the_power_reading_stops_stays_under_the_limit() {
     test_util::load_that_returns_after_the_power_reading_stops_stays_under_the_limit(BENCH);
-}
-
-#[test]
-fn settled_fan_does_not_swing_with_no_power_reading() {
-    test_util::settled_fan_does_not_swing_with_no_power_reading(BENCH);
 }
 
 #[test]
@@ -242,11 +242,6 @@ fn temperature_stays_under_the_limit_after_a_rail_at_zero_watts() {
 #[test]
 fn load_after_an_idle_start_at_zero_watts_stays_under_the_limit() {
     test_util::load_after_an_idle_start_at_zero_watts_stays_under_the_limit(BENCH);
-}
-
-#[test]
-fn duty_holds_on_the_first_power_reading_under_load() {
-    test_util::duty_holds_on_the_first_power_reading_under_load(BENCH);
 }
 
 #[test]

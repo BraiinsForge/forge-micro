@@ -916,7 +916,7 @@
           },
           {
             "const": "balance",
-            "description": "The duty of the heat balance at the thermal setpoint. The\ntemperature can pass the setpoint for some minutes after a boot or\na change of it, so a setpoint within 10 C of a dangerous limit can\nstop the mining.",
+            "description": "The duty of the heat balance at the thermal setpoint, on a supply\nthat measures its output: the fan runs at full until the supply\nmeasures a power above zero. The temperature can pass the setpoint\nfor some minutes after a boot or a change of it, so a setpoint\nwithin 10 C of a dangerous limit can stop the mining.",
             "type": "string"
           }
         ]

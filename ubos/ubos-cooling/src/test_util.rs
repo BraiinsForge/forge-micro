@@ -52,7 +52,7 @@ use ubos_config::{CoolingConfig, FanMode, PidTarget, Source, Statistic};
 use ubos_core::units::{FanPwm, Power, Temperature};
 use ubos_thermal::AmbientFilter;
 
-use crate::balance::HeatBalance;
+use crate::balance::{HeatBalance, SENSOR_DELAY};
 use crate::context::{AMBIENT, Inputs};
 
 /// The thermal model of one machine: the board that holds the sensor, the
@@ -417,8 +417,18 @@ const HOT_SPAN: u8 = 2;
 /// boots at its target stands above it before the law has a sample.
 const BOOT_JUDGED_AFTER: usize = 100;
 
-/// The part of its load that an idle machine draws.
-const IDLE_PART: f64 = 0.05;
+/// The seconds that a machine runs at its load before its supply gives
+/// the first power reading.
+const WAIT_SECONDS: usize = 30;
+
+/// The seconds of a wait in which a machine at its load comes to rest
+/// under the full fan.
+const LONG_WAIT_SECONDS: usize = 600;
+
+/// The most seconds that the fan stays at full after the first power
+/// reading: the samples that the filter holds, then twelve for its seat
+/// and to learn an inner rise.
+const HANDOVER_SECONDS: usize = SENSOR_DELAY + 12;
 
 /// The factor within which the balance learns the air conductance of a
 /// machine whose fan curve is not the one of the model.
@@ -576,25 +586,88 @@ pub fn temperature_stays_under_the_limit_through_a_power_step(case: Case) {
     assert_settled(&transient[600..], case.target(), SETTLED_C);
 }
 
-/// Judge the rise from cold with no power reading, then the settled time
-/// that follows.
-pub fn machine_with_no_power_reading_settles_at_the_target(case: Case) {
+/// Judge the wait for the first power reading under load, then the
+/// warm-up that follows it.
+pub fn balance_waits_for_the_first_power_reading(case: Case) {
     let mut run = case.cold();
-    let rise = run.run(1200, case.power, None);
-    assert!(hottest(&rise) < case.target() + case.overshoot);
-    assert_settled(&run.run(300, case.power, None), case.target(), SETTLED_C);
+    let waited = run.run(WAIT_SECONDS, case.power, None);
+    assert!(waited.iter().all(|second| second.duty == FanPwm::FULL));
+    assert!(run.balance.conductance(run.duty).is_none());
+    let seen = case.run(&mut run, 1200, 1.0);
+    assert!(
+        hottest(&seen) < case.target() + case.overshoot,
+        "{} W rose to {} after it waited for its first power reading",
+        case.power,
+        hottest(&seen),
+    );
+    assert_settled(&seen[900..], case.target(), SETTLED_C);
 }
 
-/// Judge the load that follows the idle hour, both with no power reading.
-pub fn load_after_an_idle_hour_with_no_power_reading_stays_under_the_limit(case: Case) {
+/// Judge the seconds that the fan stays at full after the first power
+/// reading, which follows a long wait under load.
+pub fn full_fan_of_a_long_wait_ends_after_the_first_power_reading(case: Case) {
     let mut run = case.cold();
-    run.run(3600, case.power * IDLE_PART, None);
-    let load = run.run(1500, case.power, None);
+    let waited = run.run(LONG_WAIT_SECONDS, case.power, None);
+    assert!(waited.iter().all(|second| second.duty == FanPwm::FULL));
+    let seen = case.run(&mut run, 1200, 1.0);
+    let full = seen
+        .iter()
+        .take_while(|second| second.duty == FanPwm::FULL)
+        .count();
     assert!(
-        hottest(&load) < case.target() + case.overshoot,
-        "{} W rose to {} after an idle hour",
+        full > 0 && full < HANDOVER_SECONDS,
+        "{} W kept the full fan for {full} s after its first power reading",
         case.power,
-        hottest(&load),
+    );
+    assert_settled(&seen[900..], case.target(), SETTLED_C);
+}
+
+/// The part of its load at which a machine in cold air stays colder under
+/// the full fan than the air that the loop takes for it.
+const COLD_LOAD: f64 = 0.3;
+
+/// How far below the air that the loop takes for it a board at its whole
+/// load stands under the full fan, in degrees.
+const COLD_MARGIN_C: f64 = 5.0;
+
+/// Judge the end of the full fan after a long wait in air that is colder
+/// than the loop takes it to be: at a part of the load, and at the whole
+/// load with a floor of zero, which stops the fan of a board under load.
+pub fn full_fan_of_a_wait_ends_on_a_board_colder_than_the_assumed_air(case: Case) {
+    let case = Case {
+        sensor: false,
+        ..case
+    };
+    cold_wait_hands_the_fan_over(case.in_air(5.0), COLD_LOAD);
+    let rise = case.machine.coldest_at(case.power) - case.machine.ambient;
+    let stopped = Case { floor: 0, ..case };
+    cold_wait_hands_the_fan_over(
+        stopped.in_air(AMBIENT.celsius_f64() - rise - COLD_MARGIN_C),
+        1.0,
+    );
+}
+
+/// Judge the full fan of a long wait at `load` parts of the load, and
+/// the time after the first power reading ends it on a board that the
+/// wait left colder than the assumed air.
+fn cold_wait_hands_the_fan_over(case: Case, load: f64) {
+    let mut run = case.cold();
+    let waited = run.run(LONG_WAIT_SECONDS, case.power * load, None);
+    assert!(waited.iter().all(|second| second.duty == FanPwm::FULL));
+    assert!(run.sensed < AMBIENT.celsius_f64());
+    let seen = case.run(&mut run, 1500, load);
+    assert!(
+        seen[HANDOVER_SECONDS..]
+            .iter()
+            .all(|second| second.duty < FanPwm::FULL),
+        "{} W in cold air kept the full fan after its first power reading",
+        case.power * load,
+    );
+    assert!(
+        hottest(&seen) < case.target() + case.overshoot,
+        "{} W in cold air rose to {} after its first power reading",
+        case.power * load,
+        hottest(&seen),
     );
 }
 
@@ -612,14 +685,6 @@ pub fn load_that_returns_after_the_power_reading_stops_stays_under_the_limit(cas
         hottest(&back),
     );
     assert_settled(&back[1200..], case.target(), SETTLED_C);
-}
-
-/// Judge the settled time after a load from cold, with no power reading.
-pub fn settled_fan_does_not_swing_with_no_power_reading(case: Case) {
-    let mut run = case.cold();
-    run.run(1500, case.power, None);
-    let settled = run.run(600, case.power, None);
-    assert!(reversals(&settled) <= TURNS);
 }
 
 /// Judge the load that returns after a time with a power reading of zero
@@ -640,7 +705,8 @@ pub fn temperature_stays_under_the_limit_after_a_rail_at_zero_watts(case: Case) 
 /// Judge the load that follows a start from cold at zero watts.
 pub fn load_after_an_idle_start_at_zero_watts_stays_under_the_limit(case: Case) {
     let mut run = case.cold();
-    run.run(1800, 0.0, Some(0.0));
+    let idle = run.run(1800, 0.0, Some(0.0));
+    assert!(idle.iter().all(|second| second.duty == FanPwm::FULL));
     let load = case.run(&mut run, 1500, 1.0);
     assert!(
         hottest(&load) < case.target() + case.overshoot,
@@ -649,16 +715,6 @@ pub fn load_after_an_idle_start_at_zero_watts_stays_under_the_limit(case: Case) 
         hottest(&load),
     );
     assert_settled(&load[1200..], case.target(), SETTLED_C);
-}
-
-/// Judge the second in which the power reading starts, after a load with
-/// none.
-pub fn duty_holds_on_the_first_power_reading_under_load(case: Case) {
-    let mut run = case.cold();
-    let blind = run.run(1500, case.power, None);
-    let seen = case.run(&mut run, 900, 1.0);
-    assert_eq!(seen[0].duty, blind[blind.len() - 1].duty);
-    assert!(hottest(&seen) < case.target() + case.overshoot);
 }
 
 /// Judge the conductance the balance holds after a load from cold against

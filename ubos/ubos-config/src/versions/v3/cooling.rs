@@ -44,10 +44,11 @@ pub enum FanMode {
     Auto,
     /// Operator-selected constant duty.
     Fixed,
-    /// The duty of the heat balance at the thermal setpoint. The
-    /// temperature can pass the setpoint for some minutes after a boot or
-    /// a change of it, so a setpoint within 10 C of a dangerous limit can
-    /// stop the mining.
+    /// The duty of the heat balance at the thermal setpoint, on a supply
+    /// that measures its output: the fan runs at full until the supply
+    /// measures a power above zero. The temperature can pass the setpoint
+    /// for some minutes after a boot or a change of it, so a setpoint
+    /// within 10 C of a dangerous limit can stop the mining.
     Balance,
 }
 
