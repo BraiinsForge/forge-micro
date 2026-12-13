@@ -20,7 +20,7 @@ defmt   = [
 ]
 # Opens the simulator and the checks of `test_util.rs` to the tests of a
 # crate that fits a machine of its own.
-test-util = []
+test-util = ["ubos-thermal/test-util"]
 
 [dependencies]
 embassy-sync    = { workspace = true }

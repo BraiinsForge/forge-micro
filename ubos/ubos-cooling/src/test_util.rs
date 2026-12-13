@@ -33,7 +33,7 @@
 //! sink_capacity  * d(sink)/dt  = link * (board - sink) - air * (sink - ambient)
 //! air = full_conductance * (max(duty, lowest_duty) / 100) ^ curve_exponent
 //! sensor: board, late by the dead time, then through a lag, then in steps
-//! ambient sensor: ambient, in steps
+//! ambient sensor: ambient, in steps, then through the filter of thermal
 //! ```
 //!
 //! The balance sees the sensor, the power that the check gives it, the
@@ -50,6 +50,7 @@ use std::vec::Vec;
 
 use ubos_config::{CoolingConfig, FanMode, PidTarget, Source, Statistic};
 use ubos_core::units::{FanPwm, Power, Temperature};
+use ubos_thermal::AmbientFilter;
 
 use crate::balance::HeatBalance;
 use crate::context::{AMBIENT, Inputs};
@@ -207,6 +208,7 @@ impl Case {
             past: core::iter::repeat_n(machine.ambient, machine.sensor_dead_time).collect(),
             sensed: machine.ambient,
             air: self.air(),
+            ambient: AmbientFilter::new(),
             duty: FanPwm::from_percent(self.floor),
         }
     }
@@ -244,9 +246,10 @@ struct Run {
     past: VecDeque<f64>,
     /// What the sensor holds.
     sensed: f64,
-    /// The ambient reading that the balance gets, on a machine with the
-    /// sensor.
+    /// The reading of the ambient sensor, on a machine that has one.
     air: Option<Temperature>,
+    /// The filter that thermal has between that reading and the balance.
+    ambient: AmbientFilter,
     duty: FanPwm,
 }
 
@@ -272,7 +275,8 @@ impl Run {
         (0..seconds)
             .map(|_| {
                 self.heat(power);
-                let (load, ambient) = self.inputs.take(seen.map(Power::from_watts_f64), self.air);
+                let air = self.sample_air();
+                let (load, ambient) = self.inputs.take(seen.map(Power::from_watts_f64), air);
                 self.duty = self.balance.update(self.read(), load, ambient, self.duty);
                 Second {
                     temp: self.sensed,
@@ -288,8 +292,20 @@ impl Run {
         self.duty = FanPwm::from_percent(self.case.floor);
         for _ in 0..seconds {
             self.heat(0.0);
+            self.sample_air();
         }
         self.balance.forget_input();
+    }
+
+    /// Take one second of the air into the ambient filter, as the thermal
+    /// loop does on each tick with the rail on or off, and give its value.
+    fn sample_air(&mut self) -> Option<Temperature> {
+        if let Some(reading) = self.air {
+            self.ambient.update(reading);
+        }
+        let air = self.ambient.value();
+        self.ambient.end_sample();
+        air
     }
 }
 
