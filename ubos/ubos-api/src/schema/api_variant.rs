@@ -23,4 +23,4 @@
 /// knows it is talking to a ubos device. Clients dispatch on this string
 /// rather than treating ubos as a reference-device; the minor bumps on
 /// each schema-breaking change while pre-1.0.
-pub const API_VARIANT: &str = "ubos-0.5";
+pub const API_VARIANT: &str = "ubos-0.6";
