@@ -24,7 +24,6 @@
 //! [`serial_baudrate::BaudRate`] acts on the underlying tty, so it
 //! applies to both directions.
 
-#![warn(missing_docs)]
 // libc FFI: every `as` cast below is bounded by the kernel ABI.
 // Module-scope allow keeps the call sites readable.
 #![allow(

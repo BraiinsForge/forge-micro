@@ -170,6 +170,11 @@ ubos-rp           = { path = "ubos/ubos-rp" }
 ubos-temperature  = { path = "ubos/ubos-temperature", default-features = false }
 ubos-webui        = { path = "ubos/ubos-webui", default-features = false }
 
+# A public item of a library crate has a doc, so the rustdoc site has a
+# line for each item that another crate can name.
+[workspace.lints.rust]
+missing_docs = "deny"
+
 [workspace.lints.clippy]
 pedantic     = { level = "warn", priority = -1 }
 unwrap_used  = "deny"

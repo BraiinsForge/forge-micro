@@ -301,23 +301,22 @@ Three reasons put a name on that page against no source line, and none
 of them is a miss: a macro emits the function, the crate re-exports it
 from another crate, or a `#[cfg]` hides the declaration from the run.
 
-**Which items have no doc comment?** Two lints answer this. Add both to
-the crate root as a temporary edit, then run clippy for that crate:
+**Which items have no doc comment?** The gate holds the public items:
+the root manifest denies `missing_docs`, so a public item of a library
+crate with no doc fails the clippy row of its crate. For the private
+items, add this lint to the crate root as a temporary edit, then run
+clippy for that crate:
 
 ```rust
-#![warn(missing_docs)]
 #![warn(clippy::missing_docs_in_private_items)]
 ```
 
-Both lints are needed. `rustc` reads `missing_docs` for public items
-alone, and the clippy lint covers the private items. Neither one reads a
-`//` comment as documentation. The two lints also warn on modules,
-constants, statics, fields and variants, so read past the other kinds.
+The lint does not read a `//` comment as documentation. It also warns on
+modules, constants, statics, fields and variants, so read past the other
+kinds.
 
-CAUTION: Remove the two attributes before you commit. A permanent gate
-for them is a separate decision. It costs far more than the functions
-did, because both trees carry hundreds of fields, constants and variants
-with no doc comment.
+CAUTION: Remove the attribute before you commit. A permanent gate for
+the private items is a separate decision.
 
 Run each crate on its own, from the crate directory, in the shell for
 its target. Do not pass several crates to one `cargo doc`. That unions

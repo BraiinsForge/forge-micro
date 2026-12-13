@@ -25,7 +25,6 @@
 //! parallel with this driver, so point it at a NIC with no IPv4
 //! configured, or at one end of a veth pair.
 
-#![warn(missing_docs)]
 // libc FFI: every `as` cast below is bounded by the kernel ABI.
 // Module-scope allow keeps the call sites readable.
 #![allow(

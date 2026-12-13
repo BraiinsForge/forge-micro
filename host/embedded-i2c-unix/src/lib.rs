@@ -24,7 +24,6 @@
 //! latencies short enough that an async reactor is not worth its
 //! overhead.
 
-#![warn(missing_docs)]
 // libc FFI: every `as` cast below is bounded by the kernel ABI.
 // Module-scope allow keeps the call sites readable.
 #![allow(
