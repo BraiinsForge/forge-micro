@@ -223,7 +223,8 @@ The other producers submit their readings as follows:
 - A board that measures the air around it names a source for that
   sensor. The source submits the reading of `TempSource::Ambient`, which
   is `ambient_temperature_celsius`. The reading is for the operator and
-  the metrics. It gates no stop and drives no fan.
+  the metrics, and cooling takes it into its heat balance. It gates no
+  stop.
 - A board whose MCU has an internal thermometer names a source for it.
   The source submits the reading of `TempSource::Mcu`, which is
   `mcu_temperature_celsius`. The esp32s3 is the one such board.
