@@ -128,7 +128,7 @@
 //! # The filter
 //!
 //! [`Filter`] is an extended Kalman filter of the model. Its state has
-//! four values, and its covariance is a matrix of four by four:
+//! five values, and its covariance is a matrix of five by five:
 //!
 //! | State | Holds | First value | First deviation |
 //! |---|---|---|---|
@@ -136,21 +136,24 @@
 //! | `SINK` | the temperature of the heatsink | the first reading | half of the rise of the board above the air |
 //! | `INNER` | the inner rise for each watt | zero | [`UNKNOWN`], which is large beside each value |
 //! | `RATIO` | the logarithm of the ratio | zero, so a ratio of one | [`RATIO_SPAN`], a factor of two |
+//! | `LOAD` | the power of the rail | the first power of the supply | zero |
 //!
 //! The sensor shows the board [`SENSOR_DELAY`] samples late. The filter
 //! thus keeps the inputs of that many samples, and each step runs on the
-//! oldest of them, where the reading is true. One sample is three steps:
+//! oldest of them, where the reading is true. One sample is four steps:
 //!
-//! 1. [`Filter::predict`] moves the two temperatures by one step of the
+//! 1. [`Filter::correct`] takes the power of the sample with a noise of
+//!    zero, so the load is that power.
+//! 2. [`Filter::predict`] moves the two temperatures by one step of the
 //!    model, and the covariance by the Jacobian of that step. It then adds
 //!    the noise of one sample: [`MODEL_ERROR_C`] to each temperature,
 //!    [`INNER_DRIFT`] to the inner rise, see [`Input::drifting`], and
 //!    [`RATIO_DRIFT`] to the ratio.
-//! 2. [`Filter::correct`] takes the reading of the board. The gain of each
+//! 3. [`Filter::correct`] takes the reading of the board. The gain of each
 //!    state is its covariance with the board over the variance of the
 //!    difference, which is that of the board plus [`SENSOR_NOISE_C`]
 //!    squared. Each state moves by its gain times the difference.
-//! 3. [`Filter::bound`] keeps the inner rise at zero or above.
+//! 4. [`Filter::bound`] keeps the inner rise at zero or above.
 //!
 //! The filter counts the power in watts, so it takes no sample before
 //! the supply gave a power above zero, and the fan runs at full until
@@ -441,7 +444,7 @@ const UNKNOWN: f64 = 1e6;
 /// is the temperature of the board, down to the air.
 const SINK_DEVIATIONS: f64 = 2.0;
 
-const STATES: usize = 4;
+const STATES: usize = 5;
 /// The temperature of the board, in degrees Celsius.
 const BOARD: usize = 0;
 /// The temperature of the heatsink, in degrees Celsius.
@@ -451,6 +454,8 @@ const INNER: usize = 2;
 /// The logarithm of the rise from the air to the heatsink at full duty
 /// over the inner rise, so the ratio stays above zero.
 const RATIO: usize = 3;
+/// The power of the rail, in watts.
+const LOAD: usize = 4;
 
 // `Filter::predict` solves the two temperatures as a pair and reads the
 // pair by these two indices.
@@ -558,6 +563,10 @@ impl Filter {
             self.seat(temp, shown.ambient);
             return;
         }
+        // The loop gives the power of each sample, so the filter knows
+        // nothing of the load before the correction and all of it after.
+        self.covariance[LOAD][LOAD] = UNKNOWN;
+        self.correct(LOAD, shown.power, 0.0);
         self.predict(shown);
         self.correct(BOARD, temp, SENSOR_NOISE_C * SENSOR_NOISE_C);
     }
@@ -568,7 +577,7 @@ impl Filter {
     /// of the scales: the two temperatures after the step solve two
     /// lines, and each column of the Jacobian solves the same two.
     fn predict(&mut self, input: Input) {
-        let [board, sink, inner, log_ratio] = self.state;
+        let [board, sink, inner, log_ratio, load] = self.state;
         let link = libm::exp(log_ratio) / SINK_SAMPLES;
         let air = input.airflow / SINK_SAMPLES;
         let follow = 1.0 / BOARD_SAMPLES;
@@ -579,21 +588,19 @@ impl Filter {
                 ((1.0 + follow) * second + link * first) / determinant,
             ]
         };
-        let next = solve(
-            board + follow * inner * input.power,
-            sink + air * input.ambient,
-        );
+        let next = solve(board + follow * inner * load, sink + air * input.ambient);
         let columns = [
             solve(1.0, 0.0),
             solve(0.0, 1.0),
-            solve(follow * input.power, 0.0),
+            solve(follow * load, 0.0),
             solve(0.0, link * (next[BOARD] - next[SINK])),
+            solve(follow * inner, 0.0),
         ];
         self.state[BOARD] = next[BOARD];
         self.state[SINK] = next[SINK];
 
-        // The scales stand still, so their rows of the Jacobian are those
-        // of the identity.
+        // The scales and the load stand still, so their rows of the
+        // Jacobian are those of the identity.
         let mut moved = self.covariance;
         for temperature in [BOARD, SINK] {
             for column in 0..STATES {
