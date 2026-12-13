@@ -102,18 +102,18 @@ mod tests;
 
 /// Visitor + persistent integration state.
 pub struct StratumState {
-    pub job_ring: JobRing<JOB_RING_DEPTH>,
-    pub work_ring: WorkRing<WORK_RING_DEPTH>,
+    pub(crate) job_ring: JobRing<JOB_RING_DEPTH>,
+    pub(crate) work_ring: WorkRing<WORK_RING_DEPTH>,
     /// Counter for `WorkAssignment::assignment_id` allocation in the work
     /// generator.
-    pub next_assignment_id: u32,
+    pub(crate) next_assignment_id: u32,
     /// This session's pool slot, used to index the per-slot share and
     /// reconnect counters and to prefix every visitor log line so
     /// concurrent sessions are distinguishable.
     pub(crate) slot: usize,
     /// The version-rolling mask the pool granted, zero until the
     /// connection handshake reports one.
-    pub version_mask: u32,
+    pub(crate) version_mask: u32,
     /// Set once the event log told this session as connected, so that its
     /// end records as a disconnect.
     pub connected: bool,

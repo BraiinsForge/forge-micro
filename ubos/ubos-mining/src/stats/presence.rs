@@ -32,14 +32,20 @@ pub enum ChainPresence {
     Unknown,
     /// The expected chip count answered and took its configuration, so
     /// the miner tunes this chain.
-    Present { chips: u8 },
+    Present {
+        /// Chips that answered, equal to the count the descriptor states.
+        chips: u8,
+    },
     /// Zero chips answered: no hashboard is attached.
     Absent,
     /// A wrong chip count, or the right count and then a refused
     /// safe-boot configuration or a temperature read that no chip
     /// answered, on every attempt. `found` is the last attempt's count,
     /// so it equals the expected count after either.
-    Faulted { found: u8 },
+    Faulted {
+        /// Chips that answered the last attempt.
+        found: u8,
+    },
 }
 
 /// Storage codes for [`ChainPresence`]; [`ChainPresence::payload`] is
@@ -50,6 +56,7 @@ const CODE_ABSENT: u8 = 2;
 const CODE_FAULTED: u8 = 3;
 
 impl ChainPresence {
+    /// True for a `Present` chain alone, the state that the miner tunes.
     #[must_use]
     pub fn is_present(self) -> bool {
         matches!(self, Self::Present { .. })

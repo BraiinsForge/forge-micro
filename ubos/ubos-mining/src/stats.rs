@@ -57,7 +57,12 @@ const NO_POOL: u8 = u8::MAX;
 pub enum ChainFailure {
     /// The chain answered `found` chips on its last attempt, and its
     /// descriptor states `expected`.
-    ChipCount { found: u8, expected: u8 },
+    ChipCount {
+        /// Chips that answered the last enumeration.
+        found: u8,
+        /// Chips that the hashboard descriptor states.
+        expected: u8,
+    },
     /// The chain answered every chip and then refused its safe-boot
     /// configuration, or no chip answered the temperature read.
     ConfigRefused,
@@ -122,6 +127,8 @@ pub struct ChainStats {
 }
 
 impl ChainStats {
+    /// The accounting of a chain with presence `Unknown`, no
+    /// failure and each counter at zero.
     #[must_use]
     pub const fn new() -> Self {
         Self {
@@ -193,11 +200,13 @@ impl ChainStats {
             .fetch_add(u64::from(frames), Ordering::Relaxed);
     }
 
+    /// The frames written to the line of the chain since boot.
     #[must_use]
     pub fn tx_messages(&self) -> u64 {
         self.tx_messages.load(Ordering::Relaxed)
     }
 
+    /// The response frames parsed from the line of the chain since boot.
     #[must_use]
     pub fn rx_messages(&self) -> u64 {
         self.rx_messages.load(Ordering::Relaxed)
@@ -215,6 +224,7 @@ impl ChainStats {
         self.hashrate.hashrate()
     }
 
+    /// The lifetime chip shares of the chain, in diff-1 share units.
     #[must_use]
     pub fn share_count(&self) -> Shares {
         self.hashrate.share_count()
@@ -230,11 +240,15 @@ impl ChainStats {
             })
     }
 
+    /// The lifetime bytes that the frame parser dropped to find a
+    /// frame start. It saturates.
     #[must_use]
     pub fn desync_bytes(&self) -> u32 {
         self.desync_bytes.load(Ordering::Relaxed)
     }
 
+    /// The lifetime read, write, flush and line errors of the UART.
+    /// It saturates.
     #[must_use]
     pub fn uart_errors(&self) -> u32 {
         self.uart_errors.load(Ordering::Relaxed)
@@ -247,10 +261,13 @@ impl ChainStats {
         u16::from(self.presence().chips())
     }
 
+    /// Record the frequency that the serial actor of the chain confirmed.
     pub fn set_frequency(&self, freq: Frequency) {
         self.frequency_khz.store(freq.khz(), Ordering::Relaxed);
     }
 
+    /// The last frequency the serial actor of the chain confirmed,
+    /// zero before the first configuration.
     #[must_use]
     pub fn frequency(&self) -> Frequency {
         Frequency::from_khz(self.frequency_khz.load(Ordering::Relaxed))
@@ -273,11 +290,14 @@ impl ChainStats {
         (stored != NO_POOL).then_some(usize::from(stored))
     }
 
+    /// Record the outcome of an enumeration. The chip count and the
+    /// state go in one store.
     pub fn set_presence(&self, presence: ChainPresence) {
         self.presence
             .store(presence_word(presence), Ordering::Relaxed);
     }
 
+    /// The enumeration outcome of the chain, as the last store left it.
     #[must_use]
     pub fn presence(&self) -> ChainPresence {
         let word = self.presence.load(Ordering::Relaxed);
@@ -285,6 +305,7 @@ impl ChainStats {
         ChainPresence::from_code((word >> 8) as u8, word as u8)
     }
 
+    /// Record why the chain failed, with its chip counts in the same store.
     pub fn set_failure(&self, failure: ChainFailure) {
         self.failure.store(failure.word(), Ordering::Relaxed);
     }
@@ -353,6 +374,7 @@ impl Default for ChainStats {
 /// miner reads it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ChainSnapshot {
+    /// The outcome of the last enumeration of the chain.
     pub presence: ChainPresence,
     /// The last failure of the chain, or `None` after a chain reset.
     pub failure: Option<ChainFailure>,
@@ -364,6 +386,8 @@ pub struct ChainSnapshot {
     pub shares: Shares,
     /// The lifetime chip shares that each pool slot was credited.
     pub pool_shares: [Shares; MAX_POOL_SLOTS],
+    /// The lifetime bytes that the frame parser dropped to find a
+    /// frame start.
     pub desync_bytes: u32,
     /// The lifetime read, write, flush and line errors of the UART.
     pub uart_errors: u32,
@@ -384,6 +408,7 @@ impl ChainSnapshot {
 pub struct Chains(heapless::Vec<ChainSnapshot, MAX_CHAINS>);
 
 impl Chains {
+    /// The snapshots of the wired chains, in chain order.
     pub fn iter(&self) -> impl Iterator<Item = &ChainSnapshot> {
         self.0.iter()
     }
@@ -412,6 +437,8 @@ impl Chains {
         }
     }
 
+    /// How many wired chains are `Present`, which is at most
+    /// [`MAX_CHAINS`].
     #[must_use]
     pub fn present_chain_count(&self) -> u8 {
         let count = self

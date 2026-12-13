@@ -38,6 +38,8 @@ mod tests;
 // async fn in a public trait: the only implementors are the per-board
 // reset pins, consumed by `Chain` through a generic bound, never across
 // an auto-trait boundary, so the Send-leakage caveat does not apply.
+/// The reset line of one chain, which the chain task drives around each
+/// enumeration.
 #[allow(async_fn_in_trait)]
 pub trait ResetPin {
     /// Hold the chip in reset (drive the line LOW).
@@ -76,6 +78,8 @@ pub struct OutputResetPin<P: OutputPin> {
 }
 
 impl<P: OutputPin> OutputResetPin<P> {
+    /// Takes the output as it is, with no level write, so the line
+    /// holds its state until the first call.
     #[must_use]
     pub fn new(pin: P) -> Self {
         Self { pin }

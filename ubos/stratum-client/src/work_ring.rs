@@ -51,6 +51,8 @@ pub struct WorkRing<const N: usize> {
 }
 
 impl<const N: usize> WorkRing<N> {
+    /// A ring with no outstanding work, so each lookup misses until
+    /// the first put.
     #[must_use]
     pub fn new() -> Self {
         Self {

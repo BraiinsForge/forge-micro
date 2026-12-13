@@ -30,22 +30,27 @@ pub struct PlatformDescriptor {
     /// every platform except `hashnode`, which reuses the `RP2350`
     /// platform const and so reports `"rp2350"`.
     pub name: &'static str,
+    /// The CPU core of the MCU, as the Rust target names it.
     pub core: &'static str,
+    /// The Rust target triple that the firmware of the platform builds for.
     pub target: &'static str,
 }
 
+/// The RP2040, on its Cortex-M0+ cores with no FPU.
 pub const RP2040: PlatformDescriptor = PlatformDescriptor {
     name: "rp2040",
     core: "cortex-m0plus",
     target: "thumbv6m-none-eabi",
 };
 
+/// The RP2350, on its Cortex-M33 cores with the FPU.
 pub const RP2350: PlatformDescriptor = PlatformDescriptor {
     name: "rp2350",
     core: "cortex-m33",
     target: "thumbv8m.main-none-eabihf",
 };
 
+/// The ESP32-S3, on its Xtensa LX7 cores.
 pub const ESP32S3: PlatformDescriptor = PlatformDescriptor {
     name: "esp32s3",
     core: "xtensa-lx7",

@@ -48,8 +48,11 @@ pub const STANDARD_BUS_FREQUENCY: Frequency = Frequency::from_khz(100);
 /// seconds, because the sample interval of thermal is one second.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PidTuning {
+    /// Gain on the error of the current sample.
     pub proportional: i32,
+    /// Gain on the error summed over the samples.
     pub integral: i32,
+    /// Gain on the change of the smoothed error between two samples.
     pub derivative: i32,
     /// Half-decay time of the smoother on the derivative.
     pub derivative_half_decay_secs: u32,
@@ -78,7 +81,9 @@ impl PidTuning {
 /// model reports its own values.
 #[derive(Clone, Copy)]
 pub struct MachineDescriptor<B> {
+    /// Product name of the machine, which each unit of it reports.
     pub model: &'static str,
+    /// The board that runs the firmware and carries the network port.
     pub control_board: ControlBoardDescriptor,
     /// The hashboard the machine drives. Every chain of the machine
     /// carries this same board, because one firmware image drives one
@@ -172,15 +177,22 @@ impl MachineDescriptor<BmmPsu> {
     }
 }
 
+/// The miniminer on the W6100-EVB-Pico, which the `rp2040` firmware drives.
 pub const MINIMINER_RP2040: MachineDescriptor<BmmPsu> =
     MachineDescriptor::miniminer(CONTROL_BOARD_RP2040);
 
+/// The miniminer on the W6100-EVB-Pico2, which the `rp2350` firmware
+/// drives.
 pub const MINIMINER_RP2350: MachineDescriptor<BmmPsu> =
     MachineDescriptor::miniminer(CONTROL_BOARD_RP2350);
 
+/// The miniminer on the W5500-EVB-Pico2 of the BMM Adapter, which the
+/// `bmm-pico` firmware drives.
 pub const MINIMINER_BMM_ADAPTER: MachineDescriptor<BmmPsu> =
     MachineDescriptor::miniminer(CONTROL_BOARD_BMM_ADAPTER);
 
+/// The miniminer on the ESP32-S3 driver board, which the `esp32s3`
+/// firmware drives.
 pub const MINIMINER_ESP32S3: MachineDescriptor<BmmPsu> =
     MachineDescriptor::miniminer(CONTROL_BOARD_ESP32S3);
 

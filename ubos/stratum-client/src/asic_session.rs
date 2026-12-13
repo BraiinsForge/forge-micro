@@ -106,6 +106,8 @@ pub struct AsicSession<const N: usize = 1, const CHAINS: usize = 1> {
 }
 
 impl<const N: usize, const CHAINS: usize> AsicSession<N, CHAINS> {
+    /// A session with no work published and no solution queued. It
+    /// is `const`, so firmware holds it in a `static`.
     #[must_use]
     pub const fn new() -> Self {
         const { assert!(N > 0, "AsicSession needs at least one slot") };

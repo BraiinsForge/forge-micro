@@ -40,7 +40,10 @@ pub enum JobSlotError {
     /// buffer ([`MAX_EXTRANONCE_2`]), so the merkle root cannot be
     /// built. Adapters reject oversized extranonce upstream, so this
     /// only guards against a misbehaving adapter.
-    ExtranonceTooLarge { size: usize },
+    ExtranonceTooLarge {
+        /// The `extranonce_2_size` of the refused job, in bytes.
+        size: usize,
+    },
 }
 
 /// Default ring depth. Two slots covers the "current job + the
@@ -51,12 +54,22 @@ pub const JOB_RING_DEPTH: usize = 2;
 /// One pool-side job snapshot, owned.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JobSlot {
+    /// The id the adapter gave the job, which a share names on submit.
     pub job_id: JobId,
+    /// False in an empty slot and after a later `clean_jobs` job. A
+    /// solution against such a slot is dropped.
     pub valid: bool,
+    /// Hash of the previous block, in block-header byte order.
     pub prev_hash: [u8; 32],
+    /// Share target of the pool, as a 256-bit little-endian integer.
     pub target: [u8; 32],
+    /// Merkle root built with an all-zero `extranonce_2`, in
+    /// block-header byte order.
     pub merkle_root: [u8; 32],
+    /// Block version of the job, before the chip rolls a bit of the
+    /// version mask.
     pub version: u32,
+    /// Compact network target of the block.
     pub nbits: u32,
     /// Pool-supplied `ntime` base. The published `WorkAssignment`
     /// carries `ntime_base + ntime_offset`, with the offset advanced
@@ -65,11 +78,15 @@ pub struct JobSlot {
     /// Seconds rolled forward from `ntime_base`. Reset to 0 when
     /// the slot is freshly populated.
     pub ntime_offset: u32,
+    /// Bytes of `extranonce_2` the pool expects in a share, at most
+    /// [`MAX_EXTRANONCE_2`].
     pub extranonce_2_size: u8,
+    /// True when this job made each older slot invalid.
     pub clean_jobs: bool,
 }
 
 impl JobSlot {
+    /// A slot with `valid` clear, which no job id matches.
     #[must_use]
     pub fn empty() -> Self {
         Self {
@@ -127,6 +144,8 @@ pub struct JobRing<const N: usize> {
 }
 
 impl<const N: usize> JobRing<N> {
+    /// A ring of empty slots, so [`Self::current`] gives `None`
+    /// until the first push.
     #[must_use]
     pub fn new() -> Self {
         Self {

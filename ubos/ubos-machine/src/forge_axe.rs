@@ -62,9 +62,13 @@ pub const FORGE_AXE_EVENT_LOG_CAPACITY: usize = 128;
 /// board.
 pub struct ForgeAxeEeprom;
 impl ForgeAxeEeprom {
+    /// The 7-bit address of the EEPROM on the PSU.
     pub const PSU: u8 = 0x0B;
+    /// The 7-bit address of the EEPROM on the hashboard.
     pub const HASHBOARD: u8 = 0x57;
+    /// The 7-bit address of the EEPROM on the control board.
     pub const CONTROL_BOARD: u8 = 0x50;
+    /// The 7-bit address of the EEPROM on the front panel.
     pub const FRONT_PANEL: u8 = 0x51;
 }
 

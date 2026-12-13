@@ -39,11 +39,18 @@ pub struct WorkAssignment {
     /// after resolving the hardware `work_id`, allowing the session to find
     /// the matching per-share state in its `WorkRing`.
     pub assignment_id: u32,
+    /// Hash of the previous block: header bytes 4 to 35.
     pub prev_hash: [u8; 32],
+    /// Merkle root with `extranonce_2` folded in: header bytes 36 to 67.
     pub merkle_root: [u8; 32],
+    /// Share target of the pool, as a 256-bit little-endian integer.
     pub target: [u8; 32],
+    /// Block version before the chip rolls a bit of `version_mask`.
     pub version: u32,
+    /// Compact network target of the block.
     pub nbits: u32,
+    /// Header time in seconds of the Unix epoch: the base of the
+    /// pool plus the offset the host rolled.
     pub ntime: u32,
     /// The version-rolling mask the pool granted for this work; bits
     /// inside it may be varied by the chip, zero means the version
@@ -54,9 +61,15 @@ pub struct WorkAssignment {
 /// Found nonce returned from the ASIC.
 #[derive(Clone, Copy)]
 pub struct Solution {
+    /// The `assignment_id` of the [`WorkAssignment`] that the chip solved.
     pub assignment_id: u32,
+    /// Header nonce that the chip reported.
     pub nonce: u32,
+    /// Header time the chip hashed, which differs from the
+    /// assignment when the chip rolls ntime.
     pub ntime: u32,
+    /// The rolled bits of the header version, inside the
+    /// `version_mask` of the assignment.
     pub version_bits: u32,
 }
 
@@ -66,7 +79,13 @@ pub struct Solution {
 /// values it actually used directly in the `Solution`.
 #[derive(Clone)]
 pub struct OutstandingWork {
+    /// The `assignment_id` of the [`WorkAssignment`] this context
+    /// belongs to.
     pub assignment_id: u32,
+    /// The pool job the assignment was built from, which the share
+    /// names on submit.
     pub job_id: JobId,
+    /// The `extranonce_2` bytes folded into the merkle root of the
+    /// assignment.
     pub extranonce_2: heapless::Vec<u8, MAX_EXTRANONCE_2>,
 }

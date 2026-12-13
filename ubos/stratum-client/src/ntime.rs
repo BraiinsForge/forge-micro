@@ -41,7 +41,10 @@ pub const NTIME_ROLL_PERIOD_SECS: u32 = 1;
 /// and the chip's driver reports the offset the chip chose.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NtimeRoll {
+    /// The host republishes the current job each
+    /// [`NTIME_ROLL_PERIOD_SECS`], with ntime moved on.
     Host,
+    /// The chip rolls ntime, so the host publishes each job one time.
     Chip,
 }
 

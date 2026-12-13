@@ -78,8 +78,8 @@ mod tests;
 /// subscription.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct FixedTarget {
-    pub frequency: Frequency,
-    pub voltage: Voltage,
+    pub(crate) frequency: Frequency,
+    pub(crate) voltage: Voltage,
 }
 
 impl From<FrequencyVoltageTarget> for FixedTarget {
@@ -94,8 +94,8 @@ impl From<FrequencyVoltageTarget> for FixedTarget {
 /// Tuner-facing snapshot of the active [`ubos_config::PowerTarget`].
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct PowerTarget {
-    pub input_power: Power,
-    pub efficiency: Efficiency,
+    pub(crate) input_power: Power,
+    pub(crate) efficiency: Efficiency,
 }
 
 impl From<ubos_config::PowerTarget> for PowerTarget {
@@ -168,7 +168,11 @@ pub trait MachineTuner<const CHAINS: usize>: Sized {
 /// for a machine that serves only its kind. This set delegates to them,
 /// so each policy alone decides which kind it serves.
 pub enum Tuners {
+    /// The policy that holds one frequency and voltage, for a
+    /// [`Tuning`] with a fixed target.
     Fixed(fixed::FixedTuner),
+    /// The policy that ramps the clock to an input power, for a
+    /// [`Tuning`] with a power target.
     PowerRamp(power_ramp::PowerRampTuner),
 }
 

@@ -236,8 +236,11 @@ const ENTER_RESET_TIMEOUT: Duration = Duration::from_secs(1);
 /// takes one argument for them.
 #[derive(Clone, Copy)]
 pub struct Subsystems {
+    /// The PSU, whose rail the miner cuts and restores.
     pub psu: PsuHandle,
+    /// The thermal task, whose danger and sensor state gate the work loop.
     pub thermal: ubos_thermal::Handle,
+    /// The config task, whose tuning the miner follows.
     pub config: ubos_config::Handle,
 }
 

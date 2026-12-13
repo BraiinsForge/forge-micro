@@ -24,7 +24,7 @@
 //! reconnect attempts, and reachability. Session tasks write through
 //! [`PoolHandle`](crate::asic_session::PoolHandle) or, for the visitor's
 //! share counters, through the slot index `StratumState` already
-//! carries. Readers take a [`PoolMetricsSnapshot`] rather than the
+//! carries. Readers take a `PoolMetricsSnapshot` rather than the
 //! atomics themselves, and another crate reads through
 //! [`PoolCountersHandle`].
 //!
@@ -177,16 +177,16 @@ impl PoolMetrics {
 
 /// A consistent read of one slot's counters at one point in time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PoolMetricsSnapshot {
-    pub shares_accepted: u64,
-    pub shares_rejected: u64,
-    pub work_accepted: Shares,
-    pub work_rejected: Shares,
-    pub jobs_dropped: u64,
-    pub solutions_stale: u64,
-    pub difficulty: Difficulty,
-    pub reconnects: u32,
-    pub alive: bool,
+pub(crate) struct PoolMetricsSnapshot {
+    pub(crate) shares_accepted: u64,
+    pub(crate) shares_rejected: u64,
+    pub(crate) work_accepted: Shares,
+    pub(crate) work_rejected: Shares,
+    pub(crate) jobs_dropped: u64,
+    pub(crate) solutions_stale: u64,
+    pub(crate) difficulty: Difficulty,
+    pub(crate) reconnects: u32,
+    pub(crate) alive: bool,
 }
 
 /// Pushes of the counters in one period of the count events.

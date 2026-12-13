@@ -64,9 +64,16 @@ mod tests;
 // needed nor possible in no_std. Mirrors `MiningClient`'s rationale.
 #[allow(async_fn_in_trait)]
 pub trait PoolConnector {
+    /// The transport of one connection. It can borrow the buffers
+    /// of the connector, so one connection lives at a time.
     type Conn<'a>: Read + Write
     where
         Self: 'a;
+    /// Opens one connection to the pool.
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`ConnectError`] that says which step gave no transport.
     async fn connect(&mut self) -> Result<Self::Conn<'_>, ConnectError>;
 }
 

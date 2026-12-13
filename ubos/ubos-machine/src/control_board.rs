@@ -125,6 +125,8 @@ pub const CONTROL_BOARD_RP2040: ControlBoardDescriptor = ControlBoardDescriptor 
     eeprom_layout: None,
 };
 
+/// The W6100-EVB-Pico2, with the pools and the event ring at their full
+/// sizes.
 pub const CONTROL_BOARD_RP2350: ControlBoardDescriptor = ControlBoardDescriptor {
     name: "W6100-EVB-Pico2",
     platform: RP2350,

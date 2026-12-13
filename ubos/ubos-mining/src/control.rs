@@ -135,7 +135,10 @@ impl MiningState {
 /// them through [`Handle`], never by spelling a variant.
 #[derive(Clone)]
 pub enum Message {
+    /// Stop the work loop. What ends the stop is "Stop/start edges" in
+    /// the docs of [`crate::miner`].
     Stop,
+    /// Ask the machine to start again, which the same section bounds.
     Start,
 }
 
