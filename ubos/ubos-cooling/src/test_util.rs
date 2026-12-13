@@ -33,6 +33,7 @@
 //! sink_capacity  * d(sink)/dt  = link * (board - sink) - air * (sink - ambient)
 //! air = full_conductance * (max(duty, lowest_duty) / 100) ^ curve_exponent
 //! sensor: board, late by the dead time, then through a lag, then in steps
+//! ambient sensor: ambient, in steps
 //! ```
 //!
 //! The balance sees the sensor, the power that the check gives it, the
@@ -80,6 +81,9 @@ pub struct Machine {
     pub sensor_lag: f64,
     /// The seconds before the sensor starts to follow a change.
     pub sensor_dead_time: usize,
+    /// The step of the ambient sensor, in degrees. A sensor with a step
+    /// of zero reads the air as it is.
+    pub ambient_step: f64,
 }
 
 impl Machine {
@@ -94,6 +98,14 @@ impl Machine {
     fn air_conductance(self, duty: FanPwm) -> f64 {
         let part = f64::from(duty.percent()).max(self.lowest_duty) / 100.0;
         self.full_conductance * libm::pow(part, self.curve_exponent)
+    }
+
+    /// What the ambient sensor reads of the air, in degrees Celsius.
+    fn ambient_reading(self) -> f64 {
+        if self.ambient_step <= 0.0 {
+            return self.ambient;
+        }
+        libm::round(self.ambient / self.ambient_step) * self.ambient_step
     }
 }
 
@@ -176,8 +188,9 @@ impl Case {
 
     fn air(self) -> Option<Temperature> {
         #[allow(clippy::cast_possible_truncation)]
-        self.sensor
-            .then(|| Temperature::from_millicelsius((self.machine.ambient * 1000.0) as i32))
+        self.sensor.then(|| {
+            Temperature::from_millicelsius((self.machine.ambient_reading() * 1000.0) as i32)
+        })
     }
 
     /// The machine as cold as its air.

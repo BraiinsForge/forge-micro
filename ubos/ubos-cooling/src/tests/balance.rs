@@ -46,6 +46,7 @@ const SMALL: Machine = Machine {
     sensor_step: 0.5,
     sensor_lag: 5.0,
     sensor_dead_time: 6,
+    ambient_step: 0.0,
 };
 /// Invented: a board of the same power with little heat capacity and a sensor
 /// that answers after a long time, which is the hardest one to hold
@@ -61,6 +62,7 @@ const LATE: Machine = Machine {
     sensor_step: 0.5,
     sensor_lag: 15.0,
     sensor_dead_time: 12,
+    ambient_step: 0.0,
 };
 /// Invented: a machine of some kilowatts.
 const LARGE: Machine = Machine {
@@ -74,6 +76,7 @@ const LARGE: Machine = Machine {
     sensor_step: 1.0,
     sensor_lag: 20.0,
     sensor_dead_time: 8,
+    ambient_step: 0.0,
 };
 
 /// A bench board of 38 W, fitted to runs of it in which the balance
@@ -96,6 +99,7 @@ const BENCH_MACHINE: Machine = Machine {
     sensor_step: 0.001,
     sensor_lag: 7.9,
     sensor_dead_time: 7,
+    ambient_step: 0.0,
 };
 
 /// The seconds that the bench board draws its standby power after a boot.
