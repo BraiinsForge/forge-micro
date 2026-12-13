@@ -559,7 +559,7 @@ impl Filter {
             return;
         }
         self.predict(shown);
-        self.correct(temp);
+        self.correct(BOARD, temp, SENSOR_NOISE_C * SENSOR_NOISE_C);
     }
 
     /// Move the state and its covariance by one sample of the model.
@@ -621,11 +621,12 @@ impl Filter {
         self.covariance = covariance;
     }
 
-    /// Correct the state by a reading of the board.
-    fn correct(&mut self, temp: f64) {
-        let spread = self.covariance[BOARD][BOARD] + SENSOR_NOISE_C * SENSOR_NOISE_C;
-        let residual = temp - self.state[BOARD];
-        let seen = self.covariance[BOARD];
+    /// Correct the state by a reading of `value` for the state `read`,
+    /// whose variance is `noise`.
+    fn correct(&mut self, read: usize, value: f64, noise: f64) {
+        let spread = self.covariance[read][read] + noise;
+        let residual = value - self.state[read];
+        let seen = self.covariance[read];
         for row in 0..STATES {
             let gain = seen[row] / spread;
             self.state[row] += gain * residual;
