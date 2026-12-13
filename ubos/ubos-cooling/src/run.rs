@@ -34,7 +34,7 @@ use ubos_thermal::Handle as ThermalHandle;
 use crate::context::log_cooling;
 use crate::control::{CONTROL_INTERVAL, Cooling, PidInput};
 use crate::machine::Rail;
-use crate::{FanOutput, FanState, PidTuning, Runner, TachReader};
+use crate::{FanOutput, FanState, Runner, TachReader};
 
 #[cfg(test)]
 #[path = "tests/run.rs"]
@@ -217,7 +217,6 @@ pub async fn run_cooling<F, T, const N: usize>(
     thermal_handle: ThermalHandle,
     psu_handle: PsuHandle,
     config_handle: ConfigHandle,
-    _tuning: PidTuning,
 ) -> !
 where
     F: FanOutput,
@@ -287,7 +286,6 @@ macro_rules! cooling_task {
             thermal_handle: ubos_thermal::Handle,
             psu_handle: ubos_psu::Handle,
             config_handle: ubos_config::Handle,
-            tuning: ubos_cooling::PidTuning,
         ) -> ! {
             ubos_cooling::run_cooling(
                 fan,
@@ -296,7 +294,6 @@ macro_rules! cooling_task {
                 thermal_handle,
                 psu_handle,
                 config_handle,
-                tuning,
             )
             .await
         }

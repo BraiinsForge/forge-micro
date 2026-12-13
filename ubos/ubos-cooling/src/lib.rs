@@ -73,9 +73,6 @@ pub mod test_util;
 pub use fan::{FanOutput, TachReader, pulses_to_rpm};
 pub use handle::{FanState, Handle, Runner};
 pub use run::run_cooling;
-// `cooling_task!` names the tuning through this crate, so a board that
-// spawns the task needs no dependency for the type alone.
-pub use ubos_machine::PidTuning;
 
 #[cfg(test)]
 #[path = "tests/harness.rs"]

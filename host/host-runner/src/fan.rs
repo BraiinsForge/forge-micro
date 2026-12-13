@@ -183,7 +183,6 @@ pub async fn pid_fan_task(
         thermal_handle,
         psu_handle,
         config_handle,
-        ubos_cooling::PidTuning::FACTORY,
     )
     .await
 }

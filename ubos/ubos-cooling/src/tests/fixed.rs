@@ -31,7 +31,6 @@ use embassy_time::MockDriver;
 use rusty_fork::rusty_fork_test;
 use ubos_config::{Config, FanMode};
 use ubos_core::units::FanPwm;
-use ubos_machine::PidTuning;
 
 use super::run_cooling;
 use super::tests_harness::{
@@ -82,7 +81,6 @@ rusty_fork_test! {
             rig.thermal,
             rig.psu,
             rig.config,
-            PidTuning::FACTORY,
         ));
         let mut ingest = pin!(ubos_metrics::metrics::run_ingest(&METRICS_STATICS));
 
