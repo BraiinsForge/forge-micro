@@ -25,11 +25,10 @@
 //! exists for that alone.
 //!
 //! A chain is known from its dies alone. It starts with its first die,
-//! and from then on it owes a reading: a started chain that is silent for
-//! [`MAX_SILENCE`] is an outage, handled by
-//! [`SILENT_TICKS_BEFORE_FAULT`]. A chain that never reports a die is
-//! never started, so nothing watches it. A board with nothing powered
-//! has no dies, which is no fault: "Chain presence" in
+//! and it gives its peak until it is silent for [`MAX_SILENCE`]. Each
+//! chain is judged alone: a silent chain leaves the sample, and the
+//! chains that report stay in it. A board with nothing powered has no
+//! dies, which is no fault: "Chain presence" in
 //! `ubos_mining::chain::presence`.
 //!
 //! Freshness is the chain's, not the chip's. A chip's turn comes round
@@ -49,7 +48,7 @@ use crate::stats::{Accumulator, TempStats};
 use embassy_time::{Duration, Instant};
 use ubos_core::index::{ChipAddress, HashboardIndex, MAX_CHAINS};
 use ubos_core::units::Temperature;
-use ubos_logging::{debug, warn};
+use ubos_logging::debug;
 
 #[cfg(test)]
 #[path = "tests/chain.rs"]
@@ -61,40 +60,12 @@ mod tests;
 /// nothing drives the chain.
 pub(crate) const MAX_SILENCE: Duration = Duration::from_secs(60);
 
-/// How long a chain may be silent before it is forgotten, and starts
-/// again with its next die. A chain that left the board must not hold
-/// the dies of the others back for ever, and by this time the miner has
-/// acted on the outage.
-const FORGET_AFTER: Duration = Duration::from_secs(2 * MAX_SILENCE.as_secs());
-
-/// How many samples the miner needs after the chip filter runs out to
-/// act on the outage: it stops on the tick that sets the missing control
-/// temperature flag.
-const MINER_GRACE_TICKS: u8 = 1;
-
-/// How many samples in a row a silent chain is kept for, whatever
-/// [`FORGET_AFTER`] says. With a long sample interval the time alone
-/// would forget the chain before the filter runs out and the miner acts,
-/// and the outage would clear itself.
-// The window of the filter is a few samples.
-#[allow(clippy::cast_possible_truncation)]
-const SILENT_TICKS_KEPT: u8 =
-    SILENT_TICKS_BEFORE_FAULT + (crate::filter::SAMPLES - 1) as u8 + MINER_GRACE_TICKS;
-
 /// A pause in the dies of a chain after which its next die starts the
 /// peak anew, so a chain that was silent for a whole outage does not
 /// keep the peak from before. It is the silence of an outage, so the
 /// tuner's ramp and a sensor read at the slowest sample interval never
 /// restart the peak.
 pub(crate) const RESTART_PAUSE: Duration = MAX_SILENCE;
-
-/// How many samples in a row a started chain may be silent before no
-/// chain gives its dies, so the chip filter runs out and mining cuts
-/// the rail. The first
-/// silent sample still delivers a sibling's hot reading, so a trip
-/// already in hand is not delayed; from the second on, the quiet chain's
-/// unread dies count for more.
-pub(crate) const SILENT_TICKS_BEFORE_FAULT: u8 = 2;
 
 const REPORT_INTERVAL: Duration = Duration::from_secs(10);
 
@@ -109,11 +80,6 @@ pub(crate) struct ChainTemperature {
     readings: ChainReadings,
     /// When the next summary of the chains is due.
     report_due: Instant,
-    /// The previous report's answer, so a report with nothing new is
-    /// recognised without a second clock.
-    reported_answer: [Option<Instant>; MAX_CHAINS],
-    /// See [`SILENT_TICKS_BEFORE_FAULT`].
-    silent_ticks: [u8; MAX_CHAINS],
 }
 
 impl ChainTemperature {
@@ -123,8 +89,6 @@ impl ChainTemperature {
             last_answer: [None; MAX_CHAINS],
             readings: ChainReadings::board(),
             report_due: Instant::now() + REPORT_INTERVAL,
-            reported_answer: [None; MAX_CHAINS],
-            silent_ticks: [0; MAX_CHAINS],
         }
     }
 
@@ -150,32 +114,25 @@ impl ChainTemperature {
         *last_answer = Some(now);
     }
 
-    /// Drop everything that is known of `chain`, so its next die starts
-    /// it again.
-    fn forget(&mut self, chain: HashboardIndex) {
-        let slot = chain.slot();
-        self.dies[slot] = Peak::new();
-        self.last_answer[slot] = None;
-        self.reported_answer[slot] = None;
-        self.readings.set_hottest(chain, None);
-        self.silent_ticks[slot] = 0;
-    }
-
     /// Drop everything that is known of every chain. A rail cut ends the
     /// dies of all of them, and the next bring-up may not start each one.
     pub(crate) fn forget_all(&mut self) {
         for chain in HashboardIndex::range(MAX_CHAINS) {
-            self.forget(chain);
+            let slot = chain.slot();
+            self.dies[slot] = Peak::new();
+            self.last_answer[slot] = None;
+            self.readings.set_hottest(chain, None);
         }
     }
 
-    fn stalled(&self) -> bool {
-        self.silent_ticks
-            .iter()
-            .any(|&ticks| ticks >= SILENT_TICKS_BEFORE_FAULT)
+    /// Whether `chain` gave a die less than [`MAX_SILENCE`] before `now`.
+    fn reports(&self, chain: HashboardIndex, now: Instant) -> bool {
+        self.last_answer[chain.slot()]
+            .is_some_and(|last| now.saturating_duration_since(last) < MAX_SILENCE)
     }
 
-    /// Every [`REPORT_INTERVAL`], one summary line of each started chain.
+    /// Every [`REPORT_INTERVAL`], one summary line of each chain that
+    /// reports.
     fn report(&mut self, now: Instant) {
         if now < self.report_due {
             return;
@@ -184,58 +141,28 @@ impl ChainTemperature {
         // loop cannot make this fire repeatedly to catch up.
         self.report_due = now + REPORT_INTERVAL;
         for chain in HashboardIndex::range(MAX_CHAINS) {
-            self.report_chain(chain);
+            if !self.reports(chain, now) {
+                continue;
+            }
+            if let Some(dies) = self.dies[chain.slot()].stats() {
+                debug!(
+                    "chain {} pvt: hottest {} °C, mean {} °C",
+                    chain, dies.max, dies.mean
+                );
+            }
         }
     }
 
-    /// One started chain's log line.
-    fn report_chain(&mut self, chain: HashboardIndex) {
-        let slot = chain.slot();
-        let answered = self.last_answer[slot];
-        if answered.is_none() {
-            return;
-        }
-        if answered == self.reported_answer[slot] {
-            warn!(
-                "chain {} pvt: nothing reported since the last report",
-                chain
-            );
-            return;
-        }
-        self.reported_answer[slot] = answered;
-        if let Some(dies) = self.dies[slot].stats() {
-            debug!(
-                "chain {} pvt: hottest {} °C, mean {} °C",
-                chain, dies.max, dies.mean
-            );
-        }
-    }
-
-    /// The hottest and the mean die of the started chains now, and
-    /// `None` when no chain is started or one of them is stalled.
+    /// The hottest and the mean die of the chains that report now, and
+    /// `None` when no chain reports.
     pub(crate) fn sample(&mut self) -> Option<TempStats> {
         let now = Instant::now();
         self.report(now);
         let mut chips: Option<Accumulator> = None;
-        let mut any_started = false;
         for chain in HashboardIndex::range(MAX_CHAINS) {
-            let slot = chain.slot();
-            let Some(last) = self.last_answer[slot] else {
-                continue;
-            };
-            let silence = now.saturating_duration_since(last);
-            let silent = silence >= MAX_SILENCE;
-            self.silent_ticks[slot] = if silent {
-                self.silent_ticks[slot].saturating_add(1)
-            } else {
-                0
-            };
-            if silence >= FORGET_AFTER && self.silent_ticks[slot] > SILENT_TICKS_KEPT {
-                self.forget(chain);
-                continue;
-            }
-            any_started = true;
-            let summary = self.dies[slot].stats().filter(|_| !silent);
+            let summary = self.dies[chain.slot()]
+                .stats()
+                .filter(|_| self.reports(chain, now));
             self.readings
                 .set_hottest(chain, summary.map(|summary| summary.max));
             if let Some(summary) = summary {
@@ -244,17 +171,6 @@ impl ChainTemperature {
                     .map(|acc| acc.include(summary))
                     .or_else(|| Some(summary.into()));
             }
-        }
-        // Nothing reports a die, so nothing owes a reading; see the
-        // module doc.
-        if !any_started {
-            return None;
-        }
-        // A stalled chain stops the dies of every chain, so the chip
-        // filter empties and the readings of a sibling cannot stand in
-        // for the dies that nothing reads.
-        if self.stalled() {
-            return None;
         }
         chips.map(Accumulator::stats)
     }
