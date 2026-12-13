@@ -70,11 +70,17 @@ impl Severity {
 /// integer arguments into the 11-byte payload of an [`EventRecord`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Arg {
+    /// Takes one byte of the payload.
     U8(u8),
+    /// Takes two bytes of the payload.
     U16(u16),
+    /// Takes four bytes of the payload.
     U32(u32),
+    /// Takes one byte, as its two's-complement bit pattern.
     I8(i8),
+    /// Takes two bytes, as its two's-complement bit pattern.
     I16(i16),
+    /// Takes four bytes, as its two's-complement bit pattern.
     I32(i32),
 }
 

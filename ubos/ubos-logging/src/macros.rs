@@ -20,26 +20,31 @@
 //! The five logging macros, each a call of the backend's macro of the
 //! same name.
 
+/// Logs a line at the info level, with the format syntax of the backend.
 #[macro_export]
 macro_rules! info {
     ($($arg:tt)*) => { $crate::__backend::info!($($arg)*) };
 }
 
+/// Logs a line at the warn level, with the format syntax of the backend.
 #[macro_export]
 macro_rules! warn {
     ($($arg:tt)*) => { $crate::__backend::warn!($($arg)*) };
 }
 
+/// Logs a line at the error level, with the format syntax of the backend.
 #[macro_export]
 macro_rules! error {
     ($($arg:tt)*) => { $crate::__backend::error!($($arg)*) };
 }
 
+/// Logs a line at the debug level, with the format syntax of the backend.
 #[macro_export]
 macro_rules! debug {
     ($($arg:tt)*) => { $crate::__backend::debug!($($arg)*) };
 }
 
+/// Logs a line at the trace level, with the format syntax of the backend.
 #[macro_export]
 macro_rules! trace {
     ($($arg:tt)*) => { $crate::__backend::trace!($($arg)*) };

@@ -31,6 +31,7 @@ mod tests;
 
 /// The name of a state in reports of its edges.
 pub trait Named {
+    /// The name, unique among the states of one machine.
     const NAME: &'static str;
 }
 
@@ -59,7 +60,9 @@ pub trait State<C>: Named + Sized {
 /// edges.
 #[derive(Clone, Copy, Debug)]
 pub struct Node {
+    /// [`Named::NAME`] of the state.
     pub name: &'static str,
+    /// The edges that leave the state, from the `Next` of its [`State`] impl.
     pub edges: &'static [Edge],
 }
 
@@ -79,6 +82,7 @@ pub const fn node<C, S: State<C>>() -> Node {
 ///
 /// The sum type implements it, and [`check`](crate::check) reads it.
 pub trait Graph<C> {
+    /// One node for each state of the machine.
     const NODES: &'static [Node];
     /// A machine without such a transition names an empty enum.
     type Anywhere: Edges;

@@ -25,7 +25,11 @@
 /// The seeds a board draws at boot: the embassy-net stack, the session
 /// CSPRNG and the SV2 noise handshake take one field each.
 pub struct Seeds {
+    /// Seed the embassy-net stack takes when the board builds it.
     pub net: u64,
+    /// Seed of the session CSPRNG, 256 bits from the entropy source of the
+    /// chip.
     pub csprng: [u8; 32],
+    /// Seed of the SV2 noise handshake, 256 bits drawn apart from `csprng`.
     pub sv2: [u8; 32],
 }

@@ -45,14 +45,23 @@ pub enum SessionUpdate<'a> {
     /// response and on `mining.set_extranonce`; V2 emits it during
     /// the channel-open success and (for extended channels) on
     /// `SetExtranoncePrefix`.
-    SetExtranonce { prefix: &'a [u8], en2_size: u8 },
+    SetExtranonce {
+        /// Bytes the pool fixes at the start of the extranonce.
+        prefix: &'a [u8],
+        /// Count of bytes the miner rolls after the prefix.
+        en2_size: u8,
+    },
     /// New version-rolling mask. V1-only post-handshake; V2 derives
     /// it once from `SetupConnection.flags`.
     SetVersionMask(u32),
     /// Pool requests the client reconnect to a different endpoint.
     Reconnect {
+        /// Host of the endpoint as the pool sent it, valid for the `accept`
+        /// call only.
         host: &'a str,
+        /// TCP port of that endpoint, as the pool sent it.
         port: u16,
+        /// Seconds the client waits before it connects.
         wait_seconds: u16,
     },
 }
@@ -72,13 +81,20 @@ pub enum SessionUpdate<'a> {
 /// error arrives, because the error names only the sequence number.
 #[derive(Debug, Clone, Copy)]
 pub enum SubmitResult<'a> {
+    /// The pool took the shares.
     Accepted {
+        /// Count of shares this answer acknowledges.
         count: u32,
+        /// Sum of the work of those shares, in diff-1-share units.
         work: u64,
     },
+    /// The pool refused one share.
     Rejected {
+        /// Numeric code of the refusal, where the protocol carries one.
         error_code: Option<u32>,
+        /// Text of the refusal, valid for the `accept` call only.
         error_message: Option<&'a str>,
+        /// Work the share would have counted, in diff-1-share units.
         work: u64,
     },
 }

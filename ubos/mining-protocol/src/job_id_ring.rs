@@ -36,6 +36,8 @@ pub struct JobIdRing<W, const N: usize> {
 }
 
 impl<W, const N: usize> JobIdRing<W, N> {
+    /// An empty ring whose first id is 0. A ring with no slot fails the
+    /// build.
     #[must_use]
     pub const fn new() -> Self {
         const { assert!(N > 0, "the ring needs at least one slot") };

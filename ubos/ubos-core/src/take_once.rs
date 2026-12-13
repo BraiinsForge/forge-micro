@@ -34,6 +34,8 @@ pub struct TakeOnce {
 }
 
 impl TakeOnce {
+    /// A flag with no take recorded. `name` is the handle name in the panic
+    /// message.
     #[must_use]
     pub const fn new(name: &'static str) -> Self {
         Self {

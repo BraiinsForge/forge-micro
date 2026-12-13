@@ -28,12 +28,15 @@ mod tests;
 /// it leads to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Edge {
+    /// Name of the variant of `Next` that takes the edge.
     pub trigger: &'static str,
+    /// [`Named::NAME`](crate::Named::NAME) of the state the edge leads to.
     pub to: &'static str,
 }
 
 /// The edges of one state, declared by [`successors!`](crate::successors).
 pub trait Edges {
+    /// One edge for each variant of the type, in the order of declaration.
     const EDGES: &'static [Edge];
 }
 

@@ -204,6 +204,8 @@ macro_rules! events {
                 $sev:ident = $fmt:literal
         ),* $(,)?
     ) => {
+        /// The emit functions of the events this crate declares, one for
+        /// each entry of the `ubos_events::events!` call.
         pub mod events {
             #[allow(unused_imports)]
             use super::*;

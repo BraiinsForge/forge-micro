@@ -41,8 +41,11 @@ use crate::lazy_merkle::LazyMerkle;
 pub struct MiningJob<'a> {
     /// Adapter-assigned correlation id; opaque to consumers.
     pub id: JobId,
+    /// Hash of the previous block, in block-header byte order.
     pub prev_hash: &'a [u8; 32],
+    /// Share target of the job, a 256-bit little-endian integer.
     pub target: &'a [u8; 32],
+    /// Block version of the header, before the miner rolls any bit of it.
     pub version: u32,
     /// Compact difficulty target.
     pub nbits: u32,

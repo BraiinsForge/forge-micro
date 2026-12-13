@@ -25,11 +25,17 @@ use crate::Severity;
 /// so the record itself carries no per-arg type tags.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ArgWidth {
+    /// An unsigned value in one byte of the payload.
     U8,
+    /// An unsigned value in two bytes, little-endian.
     U16,
+    /// An unsigned value in four bytes, little-endian.
     U32,
+    /// A signed value in one byte, in two's complement.
     I8,
+    /// A signed value in two bytes, little-endian two's complement.
     I16,
+    /// A signed value in four bytes, little-endian two's complement.
     I32,
     /// A temperature, stored as its signed 32-bit millicelsius. The browser
     /// shows it in degrees.

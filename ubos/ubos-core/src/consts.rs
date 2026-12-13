@@ -24,11 +24,14 @@ use embassy_time::Duration;
 /// TCP/UDP socket timeouts shared across NTP and HTTP.
 pub struct Net;
 impl Net {
+    /// Longest wait for one socket operation.
     pub const SOCKET_TIMEOUT: Duration = Duration::from_secs(10);
 }
 
 /// Hardware watchdog feed timing.
 pub struct Watchdog;
 impl Watchdog {
+    /// Time between two feeds. The timeout a board gives its watchdog must be
+    /// longer.
     pub const FEED_PERIOD: Duration = Duration::from_millis(500);
 }

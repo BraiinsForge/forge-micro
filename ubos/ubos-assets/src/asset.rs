@@ -32,6 +32,7 @@ pub enum Asset {
 }
 
 impl Asset {
+    /// Every asset, in the order the image tool writes them to the archive.
     pub const ALL: [Self; 3] = [Self::WebLogo, Self::Favicon, Self::DisplayLogo];
 
     /// The one file name in the archive that holds the asset, so the board
@@ -59,6 +60,8 @@ impl Asset {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 pub enum Format {
+    /// SVG text, which the browser renders.
     Svg,
+    /// A binary PNG bitmap.
     Png,
 }

@@ -79,7 +79,8 @@ pub const fn words_valid(words: &[&str]) -> bool {
 ///
 /// The words hold lower-case letters, digits and `_`, which the build
 /// checks. The enum and its variants take doc comments and other
-/// attributes. The macro implements [`Cause`].
+/// attributes, and the macro adds the word to the doc of each variant.
+/// The macro implements [`Cause`].
 #[macro_export]
 macro_rules! cause {
     (
@@ -92,7 +93,11 @@ macro_rules! cause {
         #[derive(Clone, Copy, PartialEq, Eq, Debug)]
         #[repr(u8)]
         $vis enum $name {
-            $( $(#[$variant_meta])* $variant ),+
+            $(
+                $(#[$variant_meta])*
+                #[doc = concat!("Recorded as the word `", $word, "`.")]
+                $variant
+            ),+
         }
 
         impl $crate::Cause for $name {

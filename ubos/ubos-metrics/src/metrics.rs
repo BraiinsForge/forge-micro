@@ -304,11 +304,13 @@ impl Metric {
         }
     }
 
+    /// The metric name without its labels, as the exposition prints it.
     #[must_use]
     pub fn name(&self) -> &'static str {
         self.name
     }
 
+    /// The value as it was at the push.
     #[must_use]
     pub fn value(&self) -> Value {
         self.value

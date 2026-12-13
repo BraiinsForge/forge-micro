@@ -42,7 +42,9 @@ mod tests;
 /// Timing and polarity for [`wait_for_hold`].
 #[derive(Clone, Copy)]
 pub struct HoldConfig {
+    /// Time between two samples of the pin.
     pub poll: Duration,
+    /// Time the button must stay pressed with no released sample.
     pub hold: Duration,
     /// `true` when a pressed button reads LOW — the usual pulled-up momentary
     /// switch. `false` for an active-high button.

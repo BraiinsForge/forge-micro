@@ -73,11 +73,14 @@ impl postcard_schema::Schema for Frequency {
 const CORE_KHZ_PER_TERAHASH: u64 = 1_000_000_000;
 
 impl Frequency {
+    /// Construct from whole megahertz. A value past the range gives the largest
+    /// frequency.
     #[must_use]
     pub const fn from_mhz(mhz: u32) -> Self {
         Self(mhz.saturating_mul(1000))
     }
 
+    /// Construct from kilohertz, the unit of the stored value.
     #[must_use]
     pub const fn from_khz(khz: u32) -> Self {
         Self(khz)
@@ -98,21 +101,25 @@ impl Frequency {
         u32::try_from(khz).ok().map(Self::from_khz)
     }
 
+    /// Whole megahertz, truncated.
     #[must_use]
     pub const fn mhz(self) -> u32 {
         self.0 / 1000
     }
 
+    /// Kilohertz, with no loss.
     #[must_use]
     pub const fn khz(self) -> u32 {
         self.0
     }
 
+    /// Hertz. A value past `u32::MAX` gives `u32::MAX`.
     #[must_use]
     pub const fn hz(self) -> u32 {
         self.0.saturating_mul(1000)
     }
 
+    /// The sum, or the largest frequency when it does not fit.
     #[must_use]
     pub const fn saturating_add(self, other: Self) -> Self {
         Self(self.0.saturating_add(other.0))
@@ -184,16 +191,20 @@ pub struct FrequencyRange {
 }
 
 impl FrequencyRange {
+    /// A range from `min` to `max`, both inclusive. The caller keeps `min` at
+    /// or below `max`.
     #[must_use]
     pub const fn new(min: Frequency, max: Frequency) -> Self {
         Self { min, max }
     }
 
+    /// The lowest frequency of the range, inclusive.
     #[must_use]
     pub const fn min(self) -> Frequency {
         self.min
     }
 
+    /// The highest frequency of the range, inclusive.
     #[must_use]
     pub const fn max(self) -> Frequency {
         self.max
@@ -230,16 +241,19 @@ impl postcard_schema::Schema for Voltage {
 }
 
 impl Voltage {
+    /// Construct from millivolts, the unit of the stored value.
     #[must_use]
     pub const fn from_mv(mv: u32) -> Self {
         Self(mv)
     }
 
+    /// Millivolts, with no loss.
     #[must_use]
     pub const fn mv(self) -> u32 {
         self.0
     }
 
+    /// Volts as `f64`, with the fraction.
     #[must_use]
     pub fn as_volts(self) -> f64 {
         f64::from(self.0) / 1000.0
@@ -275,18 +289,22 @@ impl postcard_schema::Schema for Power {
 }
 
 impl Power {
+    /// No power, the start value of a sum.
     pub const ZERO: Self = Self(0);
 
+    /// Construct from milliwatts, the unit of the stored value.
     #[must_use]
     pub const fn from_mw(mw: u32) -> Self {
         Self(mw)
     }
 
+    /// Milliwatts, with no loss.
     #[must_use]
     pub const fn mw(self) -> u32 {
         self.0
     }
 
+    /// The sum, or the largest power when it does not fit.
     #[must_use]
     pub const fn saturating_add(self, other: Self) -> Self {
         Self(self.0.saturating_add(other.0))
@@ -371,11 +389,14 @@ impl core::ops::Mul<f64> for Power {
 pub struct ThermalConductance(u32);
 
 impl ThermalConductance {
+    /// Construct from milliwatts for each degree Celsius, the unit of the
+    /// stored value.
     #[must_use]
     pub const fn from_mw_per_celsius(mw_per_celsius: u32) -> Self {
         Self(mw_per_celsius)
     }
 
+    /// Milliwatts for each degree Celsius, with no loss.
     #[must_use]
     pub const fn mw_per_celsius(self) -> u32 {
         self.0
@@ -422,6 +443,7 @@ impl postcard_schema::Schema for Current {
 }
 
 impl Current {
+    /// Construct from milliamps, the unit of the stored value.
     #[must_use]
     pub const fn from_ma(ma: u32) -> Self {
         Self(ma)
@@ -434,6 +456,7 @@ impl Current {
         Self(amps.saturating_mul(1000))
     }
 
+    /// Milliamps, with no loss.
     #[must_use]
     pub const fn ma(self) -> u32 {
         self.0
@@ -465,11 +488,13 @@ impl postcard_schema::Schema for Efficiency {
 }
 
 impl Efficiency {
+    /// Construct from millijoules for each terahash, which is never zero.
     #[must_use]
     pub const fn from_mj_per_th(mj_per_th: NonZeroU32) -> Self {
         Self(mj_per_th)
     }
 
+    /// Millijoules for each terahash, never zero.
     #[must_use]
     pub const fn mj_per_th(self) -> u32 {
         self.0.get()
@@ -572,6 +597,7 @@ impl defmt::Format for Temperature {
 }
 
 impl Temperature {
+    /// Construct from millidegrees Celsius, the unit of the stored value.
     #[must_use]
     pub const fn from_millicelsius(millicelsius: i32) -> Self {
         Self(millicelsius)
@@ -589,11 +615,13 @@ impl Temperature {
         Self((millicelsius + nudge) as i32)
     }
 
+    /// Construct from whole degrees Celsius. A value past the range saturates.
     #[must_use]
     pub const fn from_celsius(celsius: i32) -> Self {
         Self(celsius.saturating_mul(1000))
     }
 
+    /// Millidegrees Celsius, with no loss.
     #[must_use]
     pub const fn millicelsius(self) -> i32 {
         self.0
@@ -605,6 +633,7 @@ impl Temperature {
         self.0 / 1000
     }
 
+    /// Degrees Celsius as `f64`, with the fraction.
     #[must_use]
     pub fn celsius_f64(self) -> f64 {
         f64::from(self.0) / 1000.0
@@ -629,15 +658,19 @@ impl Temperature {
 pub struct FanPwm(u8);
 
 impl FanPwm {
+    /// The fan gets no drive.
     pub const ZERO: Self = Self(0);
+    /// The fan gets full drive, 100 percent.
     pub const FULL: Self = Self(100);
 
+    /// Construct from percent. A value above 100 gives 100.
     #[must_use]
     pub const fn from_percent(percent: u8) -> Self {
         let clamped = if percent > 100 { 100 } else { percent };
         Self(clamped)
     }
 
+    /// Percent, from 0 to 100.
     #[must_use]
     pub const fn percent(self) -> u8 {
         self.0
@@ -660,11 +693,13 @@ impl FanPwm {
 pub struct FanRpm(u32);
 
 impl FanRpm {
+    /// Construct from revolutions per minute.
     #[must_use]
     pub const fn from_rpm(rpm: u32) -> Self {
         Self(rpm)
     }
 
+    /// Revolutions per minute, the unit of the stored value.
     #[must_use]
     pub const fn rpm(self) -> u32 {
         self.0
@@ -709,16 +744,19 @@ impl Shares {
     /// Expected hashes behind one share.
     pub const HASHES_PER_SHARE: u64 = 1 << 32;
 
+    /// Construct from a count of shares at difficulty 1.
     #[must_use]
     pub const fn new(shares: u64) -> Self {
         Self(shares)
     }
 
+    /// The count of shares at difficulty 1.
     #[must_use]
     pub const fn get(self) -> u64 {
         self.0
     }
 
+    /// The sum, or `u64::MAX` shares when it does not fit.
     #[must_use]
     pub const fn saturating_add(self, other: Self) -> Self {
         Self(self.0.saturating_add(other.0))
@@ -732,16 +770,19 @@ impl Shares {
 pub struct Hashes(u64);
 
 impl Hashes {
+    /// Construct from a count of hashes.
     #[must_use]
     pub const fn new(hashes: u64) -> Self {
         Self(hashes)
     }
 
+    /// The count of hashes, with no loss.
     #[must_use]
     pub const fn get(self) -> u64 {
         self.0
     }
 
+    /// The sum, or `u64::MAX` hashes when it does not fit.
     #[must_use]
     pub const fn saturating_add(self, other: Self) -> Self {
         Self(self.0.saturating_add(other.0))
@@ -782,11 +823,14 @@ impl postcard_schema::Schema for Difficulty {
 }
 
 impl Difficulty {
+    /// Construct from a difficulty, where 1 is the difficulty of one share of
+    /// [`Shares`].
     #[must_use]
     pub const fn new(difficulty: u64) -> Self {
         Self(difficulty)
     }
 
+    /// The difficulty as an integer.
     #[must_use]
     pub const fn get(self) -> u64 {
         self.0
@@ -835,6 +879,7 @@ impl Hashrate {
     /// Hashes per second in one TH/s.
     const HPS_PER_TH: u64 = 1_000_000_000_000;
 
+    /// Construct from hashes per second, the unit of the stored value.
     #[must_use]
     pub const fn from_hps(hps: u64) -> Self {
         Self(hps)
@@ -859,16 +904,19 @@ impl Hashrate {
         }
     }
 
+    /// Hashes per second, with no loss.
     #[must_use]
     pub const fn hps(self) -> u64 {
         self.0
     }
 
+    /// The sum, or the largest hashrate when it does not fit.
     #[must_use]
     pub const fn saturating_add(self, other: Self) -> Self {
         Self(self.0.saturating_add(other.0))
     }
 
+    /// The rate times `factor`, or the largest hashrate when it does not fit.
     #[must_use]
     pub const fn saturating_mul(self, factor: u64) -> Self {
         Self(self.0.saturating_mul(factor))

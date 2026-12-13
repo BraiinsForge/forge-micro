@@ -23,6 +23,8 @@ use embassy_time::Timer;
 
 /// Hardware watchdog abstraction for the shared feed loop.
 pub trait Watchdog {
+    /// Starts the watchdog with the timeout of the board. The feed loop calls
+    /// it once, before the first feed.
     fn init(&mut self);
     /// Feed the watchdog to prevent reset.
     fn feed(&mut self);

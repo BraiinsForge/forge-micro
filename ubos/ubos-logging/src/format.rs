@@ -25,6 +25,8 @@
 #[cfg(feature = "defmt")]
 pub use defmt::Debug2Format;
 
+/// The same adapter for the `log` backend, which prints the value with
+/// its `Debug` form.
 #[cfg(not(feature = "defmt"))]
 pub struct Debug2Format<'a, T: ?Sized>(pub &'a T);
 

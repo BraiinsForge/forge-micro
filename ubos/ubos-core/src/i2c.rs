@@ -57,8 +57,12 @@ const RECOVERY_HALF_PERIOD_US: u32 = 5;
 /// `embassy_rp::gpio::Flex`, implements this with `release` as
 /// `set_as_input` and `drive_low` as `set_low` followed by `set_as_output`.
 pub trait OpenDrainPin {
+    /// Stops driving the line, so the pull-up or a target sets its level.
     fn release(&mut self);
+    /// Drives the line low as a push-pull output, until `release`.
     fn drive_low(&mut self);
+    /// Reads the level of the line, which is high only when no party drives it
+    /// low.
     fn is_high(&mut self) -> bool;
 }
 

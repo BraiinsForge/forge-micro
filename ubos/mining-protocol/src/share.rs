@@ -43,9 +43,14 @@ pub const MAX_EXTRANONCE_2: usize = 16;
 /// [`MAX_EXTRANONCE_2`], so no adapter checks the length.
 #[derive(Debug, Clone, Copy)]
 pub struct Share<'a> {
+    /// The job the share solves, as the adapter numbered it.
     pub id: JobId,
+    /// Header nonce that met the share target.
     pub nonce: u32,
+    /// Header time the chip hashed, in seconds of the Unix epoch.
     pub ntime: u32,
+    /// The rolled bits of the header version, inside the session mask.
     pub version_bits: u32,
+    /// Bytes the miner rolled into the coinbase for this nonce.
     pub extranonce_2: &'a heapless::Vec<u8, MAX_EXTRANONCE_2>,
 }
