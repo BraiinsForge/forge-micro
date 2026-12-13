@@ -46,12 +46,16 @@ impl BusFault for core::convert::Infallible {}
 /// bus error type.
 #[derive(Debug)]
 pub enum Error<E> {
+    /// A transfer on the bus of the supply failed with this error.
     Bus(E),
     /// Init failed; only the standardized kind is bubbled up
     /// because there is no `Clone` bound on `E`. The concrete
     /// error is logged at the call site that first observed it.
     InitFailed(embedded_hal_async::i2c::ErrorKind),
+    /// The supply cannot produce the requested voltage. The driver made
+    /// no transfer for the request.
     OutOfRange,
+    /// The supply reports the fault flags that are set in the value.
     Fault(StatusFlags),
     /// A bounded retry or poll loop exhausted its budget without ever
     /// observing the expected device state. Distinct from `Bus`: every

@@ -56,6 +56,7 @@ pub struct PsuDescriptor<B> {
 /// supply. `Io` is what the firmware hands over, which is the bus and
 /// any pin that the supply is wired to.
 pub trait PsuBuilder<Io>: Copy {
+    /// The driver that [`Self::build`] returns and the PSU task owns.
     type Driver: PsuDriver;
 
     /// Build the driver of the supply that `descriptor` describes, over

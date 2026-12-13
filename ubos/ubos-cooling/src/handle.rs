@@ -35,6 +35,7 @@ const WATCH_CAPACITY: usize = 1;
 /// Fan telemetry; [`crate::run_cooling`] is the sole writer.
 #[derive(Clone, Copy)]
 pub struct FanState {
+    /// The duty of the last write to the fan output.
     pub pwm: FanPwm,
     /// The fastest fan at the last control tick, which is the only wake
     /// that samples the tach, so a thermal wake republishes that sample.

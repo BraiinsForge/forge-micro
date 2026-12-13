@@ -90,6 +90,8 @@ pub trait Tuner<const CHAINS: usize> {
     /// Readings the platform reports beyond [`Readings`].
     type PlatformReadings;
 
+    /// Decide the commands of one pass from `readings`. The loop writes
+    /// the plan and calls this again after the delay of the plan.
     fn step(
         &mut self,
         target: Self::Target,

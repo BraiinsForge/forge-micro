@@ -272,6 +272,8 @@ fn record_oversized_body(outcome: &DispatchOutcome) {
     }
 }
 
+/// The handler of every request under [`PATH_PREFIX`]. It holds the
+/// handle of each service whose state the API reports or commands.
 pub struct RestApiService {
     /// The control board's product name, e.g. `"W6100-EVB-Pico2"`.
     pub(crate) board_name: &'static str,

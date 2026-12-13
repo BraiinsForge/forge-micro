@@ -126,6 +126,7 @@ struct Second {
 /// its fan and the reading of its ambient sensor, when it has one.
 #[derive(Clone, Copy)]
 pub struct Case {
+    /// The thermal model that the runs of the case step.
     pub machine: Machine,
     /// The load, in watts.
     pub power: f64,
@@ -397,6 +398,8 @@ pub fn temperature_settles_at_the_target(case: Case, warm_up: usize) {
     assert_settled(&case.run(&mut run, 300, 1.0), case.target(), SETTLED_C);
 }
 
+/// Judge the first rise from cold below, at and above the load, in cold air,
+/// in hot air and in the air of the machine.
 pub fn first_warm_up_stays_under_the_limit_at_each_power_and_in_each_air(case: Case) {
     for ambient in [5.0, case.machine.ambient, 40.0] {
         for factor in [0.6, 1.0, 1.25] {
@@ -417,6 +420,8 @@ pub fn first_warm_up_stays_under_the_limit_at_each_power_and_in_each_air(case: C
     }
 }
 
+/// Judge the rise that follows a rest with the rail off, after a load from
+/// cold.
 pub fn warm_up_after_a_rail_cut_does_not_pass_the_limit(case: Case) {
     let mut run = case.cold();
     case.run(&mut run, 1200, 1.0);
@@ -431,6 +436,8 @@ pub fn warm_up_after_a_rail_cut_does_not_pass_the_limit(case: Case) {
     assert_settled(&rise[600..], case.target(), SETTLED_C);
 }
 
+/// Judge the time after the mode changes under load, where the balance
+/// starts with no scale.
 pub fn switch_to_the_balance_under_load_stays_under_the_limit(case: Case) {
     let mut run = case.cold();
     case.run(&mut run, 1500, 1.0);
@@ -447,6 +454,7 @@ pub fn switch_to_the_balance_under_load_stays_under_the_limit(case: Case) {
     assert_settled(&switched[600..], case.target(), SETTLED_C);
 }
 
+/// Judge the first second after the load steps up.
 pub fn duty_moves_on_the_sample_of_a_power_step(case: Case) {
     let mut run = case.cold();
     let before = case.run(&mut run, 1200, 1.0);
@@ -461,6 +469,8 @@ pub fn duty_moves_on_the_sample_of_a_power_step(case: Case) {
     assert!(after[0].temp - last.temp < 1.0);
 }
 
+/// Judge the first sample after the balance forgets its input, with the fan at
+/// its floor.
 pub fn duty_follows_the_scales_on_the_first_sample_after_a_gap(case: Case) {
     let mut run = case.cold();
     let before = case.run(&mut run, 1200, 1.0);
@@ -471,6 +481,7 @@ pub fn duty_follows_the_scales_on_the_first_sample_after_a_gap(case: Case) {
     assert_eq!(after[0].duty, settled);
 }
 
+/// Judge the transient after the load steps up, and the settled end of it.
 pub fn temperature_stays_under_the_limit_through_a_power_step(case: Case) {
     let mut run = case.cold();
     case.run(&mut run, 1200, 1.0);
@@ -484,6 +495,8 @@ pub fn temperature_stays_under_the_limit_through_a_power_step(case: Case) {
     assert_settled(&transient[600..], case.target(), SETTLED_C);
 }
 
+/// Judge the rise from cold with no power reading, then the settled time
+/// that follows.
 pub fn machine_with_no_power_reading_settles_at_the_target(case: Case) {
     let mut run = case.cold();
     let rise = run.run(1200, case.power, None);
@@ -491,6 +504,7 @@ pub fn machine_with_no_power_reading_settles_at_the_target(case: Case) {
     assert_settled(&run.run(300, case.power, None), case.target(), SETTLED_C);
 }
 
+/// Judge the load that follows the idle hour, both with no power reading.
 pub fn load_after_an_idle_hour_with_no_power_reading_stays_under_the_limit(case: Case) {
     let mut run = case.cold();
     run.run(3600, case.power * IDLE_PART, None);
@@ -503,6 +517,8 @@ pub fn load_after_an_idle_hour_with_no_power_reading_stays_under_the_limit(case:
     );
 }
 
+/// Judge the load that returns after a time at a small part of itself with
+/// no power reading.
 pub fn load_that_returns_after_the_power_reading_stops_stays_under_the_limit(case: Case) {
     let mut run = case.cold();
     case.run(&mut run, 1500, 1.0);
@@ -517,6 +533,7 @@ pub fn load_that_returns_after_the_power_reading_stops_stays_under_the_limit(cas
     assert_settled(&back[1200..], case.target(), SETTLED_C);
 }
 
+/// Judge the settled time after a load from cold, with no power reading.
 pub fn settled_fan_does_not_swing_with_no_power_reading(case: Case) {
     let mut run = case.cold();
     run.run(1500, case.power, None);
@@ -524,6 +541,8 @@ pub fn settled_fan_does_not_swing_with_no_power_reading(case: Case) {
     assert!(reversals(&settled) <= TURNS);
 }
 
+/// Judge the load that returns after a time with a power reading of zero
+/// watts.
 pub fn temperature_stays_under_the_limit_after_a_rail_at_zero_watts(case: Case) {
     let mut run = case.cold();
     case.run(&mut run, 1500, 1.0);
@@ -537,6 +556,7 @@ pub fn temperature_stays_under_the_limit_after_a_rail_at_zero_watts(case: Case) 
     );
 }
 
+/// Judge the load that follows a start from cold at zero watts.
 pub fn load_after_an_idle_start_at_zero_watts_stays_under_the_limit(case: Case) {
     let mut run = case.cold();
     run.run(1800, 0.0, Some(0.0));
@@ -550,6 +570,8 @@ pub fn load_after_an_idle_start_at_zero_watts_stays_under_the_limit(case: Case) 
     assert_settled(&load[1200..], case.target(), SETTLED_C);
 }
 
+/// Judge the second in which the power reading starts, after a load with
+/// none.
 pub fn duty_holds_on_the_first_power_reading_under_load(case: Case) {
     let mut run = case.cold();
     let blind = run.run(1500, case.power, None);
@@ -558,6 +580,8 @@ pub fn duty_holds_on_the_first_power_reading_under_load(case: Case) {
     assert!(hottest(&seen) < case.target() + case.overshoot);
 }
 
+/// Judge the conductance the balance holds after a load from cold against
+/// the one of the model.
 pub fn balance_learns_the_conductance(case: Case) {
     let mut run = case.cold();
     let settled = case.run(&mut run, 1200, 1.0);
@@ -577,6 +601,7 @@ pub fn balance_learns_the_conductance(case: Case) {
     );
 }
 
+/// Judge the time after the target drops under load.
 pub fn target_step_settles_with_few_turns_of_the_fan(case: Case) {
     let mut run = case.cold();
     case.run(&mut run, 1500, 1.0);
@@ -596,6 +621,8 @@ pub fn target_step_settles_with_few_turns_of_the_fan(case: Case) {
     assert_settled(&step[600..], case.target() - 5.0, SETTLED_C);
 }
 
+/// Judge the settled time after a load from cold, by the span the duty moves
+/// in.
 pub fn settled_fan_does_not_swing(case: Case) {
     let mut run = case.cold();
     case.run(&mut run, 1500, 1.0);
@@ -613,6 +640,7 @@ pub fn settled_fan_does_not_swing(case: Case) {
     );
 }
 
+/// Judge the first second with no power reading, after a load with one.
 pub fn duty_does_not_jump_when_the_power_reading_stops(case: Case) {
     let mut run = case.cold();
     let before = case.run(&mut run, 1200, 1.0);
@@ -621,6 +649,8 @@ pub fn duty_does_not_jump_when_the_power_reading_stops(case: Case) {
     assert_eq!(blind[0].duty, duty);
 }
 
+/// Judge the time with no ambient reading, in air hotter than the ambient
+/// the model assumes.
 pub fn duty_holds_when_the_ambient_reading_stops(case: Case) {
     let case = case.in_air(AMBIENT.celsius_f64() + 20.0);
     let mut run = case.cold();

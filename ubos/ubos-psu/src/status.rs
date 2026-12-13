@@ -50,9 +50,13 @@ impl FaultKind {
 // machine would lose the 1:1 mapping to the register.
 #[allow(clippy::struct_excessive_bools)]
 pub struct StatusFlags {
+    /// The output current is at the limit of the supply.
     pub current_limit: bool,
+    /// The supply reports that it is too hot to run.
     pub thermal_shutdown: bool,
+    /// The output voltage is above the limit of the supply.
     pub overvoltage: bool,
+    /// The output voltage is below the limit of the supply.
     pub undervoltage: bool,
 }
 

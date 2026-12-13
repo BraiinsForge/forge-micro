@@ -43,6 +43,7 @@ pub const TRANSFER_TIMEOUT: Duration = Duration::from_millis(250);
 pub struct Bounded<I>(I);
 
 impl<I> Bounded<I> {
+    /// Wraps `bus`, which the driver owns from then on.
     pub const fn new(bus: I) -> Self {
         Self(bus)
     }
@@ -52,7 +53,9 @@ impl<I> Bounded<I> {
 /// transfer that ran out of its time.
 #[derive(Debug)]
 pub enum Timed<E> {
+    /// The bus under the wrapper ended the transfer with this error.
     Bus(E),
+    /// The transfer did not end inside [`TRANSFER_TIMEOUT`].
     Timeout,
 }
 

@@ -271,12 +271,15 @@ impl OtaWritePhase {
 /// and the OTA breadcrumb in the scratch registers.
 #[derive(Clone, Copy)]
 pub struct ResetDiag {
+    /// The cause of the reset before this boot.
     pub reason: ResetReason,
     /// An OTA upload was active when the board reset.
     pub ota_was_active: bool,
     /// The byte offset reached in the OTA slot; zero when no upload was
     /// active.
     pub ota_offset: u32,
+    /// Where in a flash write the reset landed, or `None` when no write
+    /// was in progress.
     pub write_phase: OtaWritePhase,
 }
 
@@ -551,11 +554,13 @@ pub trait OtaTarget: Send {
     ///
     /// [`begin`]: OtaTarget::begin
     fn bytes_written(&self) -> Option<usize>;
+    /// The version number embedded in the running image.
     fn running_version(&self) -> u32;
 
     /// Board-defined label such as `"ACTIVE"`.
     fn running_slot_label(&self) -> &'static str;
 
+    /// Whether the inactive slot holds a previous image.
     fn has_previous_image(&self) -> bool;
 
     /// Version of the image in the inactive slot, or `None` when there is

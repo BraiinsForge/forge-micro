@@ -47,7 +47,9 @@ const BUFFER_SIZE: usize = WIDTH_USIZE * PAGES as usize;
 /// the identity orientation and a 180° flip are the only two offered.
 #[derive(Clone, Copy)]
 pub enum Rotation {
+    /// The orientation of the panel as it is mounted.
     Normal,
+    /// The picture turned by 180°, for a panel mounted upside down.
     Rotate180,
 }
 

@@ -92,11 +92,13 @@ impl StopReasons {
         (after, edge)
     }
 
+    /// The mask with `reason` set. A reason that is already set stays set.
     #[must_use]
     pub fn assert(self, reason: StopReason) -> Self {
         Self(self.0 | reason.bit())
     }
 
+    /// The mask without `reason`. The other reasons keep mining stopped.
     #[must_use]
     pub fn clear(self, reason: StopReason) -> Self {
         Self(self.0 & !reason.bit())
@@ -108,6 +110,7 @@ impl StopReasons {
         self.0 == 0
     }
 
+    /// True when `reason` is one of the reasons that stop mining.
     #[must_use]
     pub fn contains(self, reason: StopReason) -> bool {
         self.0 & reason.bit() != 0

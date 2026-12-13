@@ -164,7 +164,7 @@ pub struct ApiInfoChain {
 
 impl ApiInfoChain {
     #[must_use]
-    pub fn new(chain: usize, stats: &ChainSnapshot, hottest: Option<Temperature>) -> Self {
+    pub(crate) fn new(chain: usize, stats: &ChainSnapshot, hottest: Option<Temperature>) -> Self {
         // The thermal task clears a reading at the end of its next sample,
         // so the reading of a chain that was just reset is still in the
         // table.

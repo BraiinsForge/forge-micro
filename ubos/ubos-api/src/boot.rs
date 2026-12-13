@@ -65,6 +65,7 @@ impl From<BootReason> for ResetReason {
 /// survived the reset tells it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Crash {
+    /// The panic handler ran and left its mark.
     Panic,
     /// A hardware fault that no panic reported.
     Fault,
@@ -74,6 +75,7 @@ pub enum Crash {
 /// board passes it to the install of the ring, which records it first.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Boot {
+    /// What the chip reports as the cause of the reset before this boot.
     pub reason: BootReason,
     /// The crash of the run before this boot, or `None` when no handler
     /// left a mark.

@@ -32,6 +32,7 @@ mod tests;
 /// next pass, so a write must leave the fan as it was when it is dropped.
 #[allow(async_fn_in_trait)]
 pub trait FanOutput {
+    /// Drives every fan of the board at the duty `pwm`.
     async fn set_pwm(&mut self, pwm: FanPwm);
 }
 
@@ -49,7 +50,10 @@ pub trait FanOutput {
 /// next call when it is dropped.
 #[allow(async_fn_in_trait)]
 pub trait TachReader<const N: usize> {
+    /// The `fan` label of each fan, in the order of the speeds that
+    /// [`Self::read_rpms`] returns.
     const LABELS: [Option<&'static str>; N];
+    /// The speed of each fan over the window since the previous call.
     async fn read_rpms(&mut self) -> [FanRpm; N];
 }
 

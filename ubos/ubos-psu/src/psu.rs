@@ -72,17 +72,23 @@ pub enum StatusHold {
 /// caller of a driver and makes one call at a time. A driver holds its
 /// bus and its state as plain fields, with no lock.
 pub trait PsuDriver {
+    /// The error of the bus that the driver holds.
     type BusError: crate::BusFault;
 
     /// Enable the output rail, initializing the hardware if needed.
     /// An implementation may wait for startup, but success does not guarantee
     /// that the measured voltage has settled.
     async fn enable(&mut self) -> Result<(), Error<Self::BusError>>;
+    /// Turn the output rail off. The PSU task records the rail as cut
+    /// after the call succeeds.
     async fn disable(&mut self) -> Result<(), Error<Self::BusError>>;
     /// Program the rail to `voltage`, or to the nearest value the supply
     /// can produce, and return the voltage the rail was set to.
     async fn set_voltage(&mut self, voltage: Voltage) -> Result<Voltage, Error<Self::BusError>>;
+    /// Read the power the supply draws. A supply with no monitor on its
+    /// input answers zero, and the reading is then left blank.
     async fn read_input_power(&mut self) -> Result<Power, Error<Self::BusError>>;
+    /// Read the power the supply delivers on the output rail.
     async fn read_output_power(&mut self) -> Result<Power, Error<Self::BusError>>;
     /// Read the actual output rail voltage; see
     /// [`crate::PsuReading::output_voltage_measured`] for why. The source

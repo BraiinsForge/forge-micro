@@ -25,6 +25,7 @@ use ubos_core::consts::Net;
 /// Tuning for the Prometheus listener on port 8081.
 pub struct Prometheus;
 impl Prometheus {
+    /// The TCP port of the scrape listener.
     pub const PORT: u16 = 8081;
     /// Receive side of the scrape socket; a Prometheus 3.x request is
     /// about 390 bytes.

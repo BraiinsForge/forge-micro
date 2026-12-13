@@ -32,8 +32,10 @@ mod tests;
 /// NTP time synchronization parameters.
 pub struct Ntp;
 impl Ntp {
-    pub const HOST: &str = "pool.ntp.org";
-    pub const PORT: u16 = 123;
+    /// The name of the time server, resolved again before each fetch.
+    pub(crate) const HOST: &str = "pool.ntp.org";
+    /// The UDP port of the time server.
+    pub(crate) const PORT: u16 = 123;
     /// Cadence between successful syncs. The pool caps queries at a few
     /// an hour and DNS resolution at once an hour; an hour satisfies both
     /// and is far more than the wall clock needs for stamping events and
