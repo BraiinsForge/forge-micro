@@ -541,7 +541,7 @@
           },
           {
             "const": "noTemperature",
-            "description": "Chips are held in reset because the temperature that the cooling\nPID follows is missing.",
+            "description": "Chips are held in reset because the temperature that the fan\ncontrol follows is missing.",
             "type": "string"
           },
           {
@@ -591,7 +591,7 @@
           },
           {
             "const": "temperatureUnreadable",
-            "description": "Mining holds the rail off because the temperature that the\ncooling PID follows is missing.",
+            "description": "Mining holds the rail off because the temperature that the\nfan control follows is missing.",
             "type": "string"
           },
           {
@@ -624,7 +624,7 @@
                 "type": "null"
               }
             ],
-            "description": "Partial cooling update: mode, setpoint, fixed duty and fan floor.\nA missing key leaves the section unchanged. The PID gains are\nfactory-tuned and are not on the wire."
+            "description": "Partial cooling update: mode, setpoint, fixed duty and fan floor.\nA missing key leaves the section unchanged."
           },
           "fee": {
             "anyOf": [
@@ -731,7 +731,7 @@
         "type": "object"
       },
       "CoolingUpdate": {
-        "description": "Partial-update cooling section of the config update.\n\nOnly the operator-tunable cooling fields are on the wire; the PID\ngains are factory-set and never patched. Each key is optional so one\ncan be set without the others. `mode` and `fixed_fan_pwm` are separate\nkeys rather than one payload variant so the UI can edit the duty\nwithout leaving auto control.",
+        "description": "Partial-update cooling section of the config update.\n\nEach key is optional so one can be set without the others. `mode` and\n`fixed_fan_pwm` are separate keys rather than one payload variant so\nthe UI can edit the duty without leaving auto control.",
         "properties": {
           "fixed_fan_pwm": {
             "description": "The duty held in fixed mode, 0 to 100; a missing key leaves it.",
@@ -773,7 +773,7 @@
                 "type": "null"
               }
             ],
-            "description": "The reading the auto-mode PID follows and the temperature it holds;\na missing key leaves it."
+            "description": "The reading the auto mode follows and the temperature it holds; a\nmissing key leaves it."
           }
         },
         "type": "object"
@@ -1391,7 +1391,7 @@
         ]
       },
       "PidTarget": {
-        "description": "What the cooling PID holds: one statistic of one kind of reading, at\none temperature. That kind is the only reading the PID follows.",
+        "description": "What the fan control holds: one statistic of one kind of reading, at\none temperature. That kind is the only reading the fan control follows.",
         "properties": {
           "source": {
             "$ref": "#/components/schemas/Source",
@@ -1677,7 +1677,7 @@
         ]
       },
       "Statistic": {
-        "description": "Which reduction of one kind's readings the cooling PID follows.",
+        "description": "Which reduction of one kind's readings the fan control follows.",
         "oneOf": [
           {
             "const": "max",
@@ -2061,7 +2061,7 @@
         "type": "object"
       },
       "SystemTemperature": {
-        "description": "The temperatures the thermal loop filters over its window, the\nambient reading and the kind the cooling PID follows, returned by\n`GET /api/system/temperature`. Each temperature is in whole degrees\nCelsius, and one with no reading inside the window is `null`.",
+        "description": "The temperatures the thermal loop filters over its window, the\nambient reading and the kind the fan control follows, returned by\n`GET /api/system/temperature`. Each temperature is in whole degrees\nCelsius, and one with no reading inside the window is `null`.",
         "properties": {
           "ambient": {
             "description": "The ambient temperature around the board, or `null` where the\nboard measures none or no ambient reading is inside the window.",
@@ -2112,7 +2112,7 @@
                 "type": "null"
               }
             ],
-            "description": "The kind of reading the cooling PID follows, or `null` under a\nfixed duty, without a PID temperature and under the dangerous\ntemperature flag."
+            "description": "The kind of reading the fan control follows, or `null` under a\nfixed duty, without a temperature to follow and under the\ndangerous temperature flag."
           }
         },
         "required": [

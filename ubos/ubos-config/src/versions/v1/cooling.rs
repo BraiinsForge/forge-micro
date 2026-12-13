@@ -23,7 +23,7 @@ use ubos_core::units::Temperature;
 
 use super::thermal::Source;
 
-/// Which reduction of one kind's readings the cooling PID follows.
+/// Which reduction of one kind's readings the fan control follows.
 #[derive(
     Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, postcard_schema::Schema,
 )]
@@ -37,8 +37,8 @@ pub enum Statistic {
     Mean,
 }
 
-/// What the cooling PID holds: one statistic of one kind of reading, at
-/// one temperature. That kind is the only reading the PID follows.
+/// What the fan control holds: one statistic of one kind of reading, at
+/// one temperature. That kind is the only reading the fan control follows.
 #[derive(
     Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, postcard_schema::Schema,
 )]
@@ -74,10 +74,9 @@ pub enum FanMode {
     Fixed,
 }
 
-/// The stored PID section. The cooling loop reads `min_fan_pwm` alone:
-/// it takes the gains and both smoothers from the `cooling_pid` of the
-/// machine descriptor, so the other fields are stored values that hold
-/// the layout of this version.
+/// The stored PID section. The cooling loop reads `min_fan_pwm` alone,
+/// so the other fields are stored values that hold the layout of this
+/// version.
 #[derive(
     Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, postcard_schema::Schema,
 )]

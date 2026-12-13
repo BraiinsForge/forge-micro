@@ -23,7 +23,7 @@ use serde::Serialize;
 use ubos_config::Source;
 
 /// The temperatures the thermal loop filters over its window, the
-/// ambient reading and the kind the cooling PID follows, returned by
+/// ambient reading and the kind the fan control follows, returned by
 /// `GET /api/system/temperature`. Each temperature is in whole degrees
 /// Celsius, and one with no reading inside the window is `null`.
 #[derive(Serialize)]
@@ -43,8 +43,8 @@ pub struct SystemTemperature {
     /// The ambient temperature around the board, or `null` where the
     /// board measures none or no ambient reading is inside the window.
     pub ambient: Option<i32>,
-    /// The kind of reading the cooling PID follows, or `null` under a
-    /// fixed duty, without a PID temperature and under the dangerous
-    /// temperature flag.
+    /// The kind of reading the fan control follows, or `null` under a
+    /// fixed duty, without a temperature to follow and under the
+    /// dangerous temperature flag.
     pub pid_source: Option<Source>,
 }

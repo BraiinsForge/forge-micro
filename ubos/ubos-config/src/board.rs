@@ -47,11 +47,11 @@ pub struct HashboardDefaults {
     /// thresholds are replaced with these when a firmware update changes
     /// the kinds.
     pub dangerous: TemperatureDescriptor,
-    /// The reading, reduction and setpoint the cooling PID starts on. A
+    /// The reading, reduction and setpoint the cooling loop starts on. A
     /// setpoint is compared with the kind of reading it names, so a board
     /// that tracks a hashboard reading sets it below the die temperature
     /// it means.
     pub cooling_target: PidTarget,
-    /// Fan duty the cooling PID never goes below.
+    /// Fan duty the cooling loop never goes below in auto mode.
     pub min_fan_pwm: FanPwm,
 }

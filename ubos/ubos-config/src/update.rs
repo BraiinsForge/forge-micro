@@ -30,11 +30,9 @@ mod tests;
 
 /// Partial-update cooling section of the config update.
 ///
-/// Only the operator-tunable cooling fields are on the wire; the PID
-/// gains are factory-set and never patched. Each key is optional so one
-/// can be set without the others. `mode` and `fixed_fan_pwm` are separate
-/// keys rather than one payload variant so the UI can edit the duty
-/// without leaving auto control.
+/// Each key is optional so one can be set without the others. `mode` and
+/// `fixed_fan_pwm` are separate keys rather than one payload variant so
+/// the UI can edit the duty without leaving auto control.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -42,8 +40,8 @@ pub struct CoolingUpdate {
     /// The fan mode; a missing key leaves it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<FanMode>,
-    /// The reading the auto-mode PID follows and the temperature it holds;
-    /// a missing key leaves it.
+    /// The reading the auto mode follows and the temperature it holds; a
+    /// missing key leaves it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target: Option<PidTarget>,
     /// The duty held in fixed mode, 0 to 100; a missing key leaves it.
@@ -90,8 +88,7 @@ pub struct ConfigUpdate {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thermal: Option<ThermalConfig>,
     /// Partial cooling update: mode, setpoint, fixed duty and fan floor.
-    /// A missing key leaves the section unchanged. The PID gains are
-    /// factory-tuned and are not on the wire.
+    /// A missing key leaves the section unchanged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cooling: Option<CoolingUpdate>,
     /// The miner section; a missing key leaves it unchanged.

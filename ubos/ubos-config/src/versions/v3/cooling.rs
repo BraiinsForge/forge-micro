@@ -67,8 +67,8 @@ impl From<FanMode> for v2::FanMode {
     }
 }
 
-/// The cooling loop takes the gains and both smoothers of the PID from the
-/// `cooling_pid` of the machine descriptor, so none is stored.
+/// The stored cooling section. The heat balance holds no number of a
+/// machine, so the section stores no gain.
 #[derive(
     Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, postcard_schema::Schema,
 )]
@@ -76,18 +76,17 @@ impl From<FanMode> for v2::FanMode {
 pub struct CoolingConfig {
     /// What decides the fan duty while the hashboard rail is on.
     pub mode: FanMode,
-    /// The only reading the PID and the balance follow, so a sample that
-    /// lacks its kind gives them nothing to follow. Ignored in
-    /// [`FanMode::Fixed`].
+    /// The only reading the balance follows, so a sample that lacks its
+    /// kind gives it nothing to follow. Ignored in [`FanMode::Fixed`].
     pub target: PidTarget,
     /// Duty held in [`FanMode::Fixed`] while the hashboard rail is on.
     /// Not floored by [`min_fan_pwm`](Self::min_fan_pwm) then; a board
     /// that needs a minimum duty clamps it in its own `FanOutput`.
     pub fixed_fan_pwm: u8,
-    /// Floor on the duty of the PID and of the balance, and the duty of
-    /// the fan in every mode while the hashboard rail stays off. The
-    /// percent flows straight through, so a floor of 0 stops the fan of a
-    /// board whose rail is off; a board that needs a minimum duty clamps
-    /// it in its own `FanOutput`.
+    /// Floor on the duty of the balance, and the duty of the fan in every
+    /// mode while the hashboard rail stays off. The percent flows
+    /// straight through, so a floor of 0 stops the fan of a board whose
+    /// rail is off; a board that needs a minimum duty clamps it in its
+    /// own `FanOutput`.
     pub min_fan_pwm: u8,
 }

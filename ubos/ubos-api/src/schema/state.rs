@@ -82,8 +82,8 @@ pub enum ApiMiningState {
     Running,
     /// Chips are held in reset, or no mining hardware is configured.
     Stopped,
-    /// Chips are held in reset because the temperature that the cooling
-    /// PID follows is missing.
+    /// Chips are held in reset because the temperature that the fan
+    /// control follows is missing.
     NoTemperature,
     /// Chips are held in reset because a chain failed and the config
     /// does not allow a failed chain.
@@ -117,7 +117,7 @@ pub enum ApiStopReason {
     /// A firmware update is erasing flash.
     OtaUpdate,
     /// Mining holds the rail off because the temperature that the
-    /// cooling PID follows is missing.
+    /// fan control follows is missing.
     TemperatureUnreadable,
     /// Mining holds the rail off because a chain failed and the config
     /// does not allow a failed chain. A start ends it.

@@ -97,9 +97,8 @@ impl CoolingConfig {
 
     /// # Errors
     ///
-    /// When `pwm` is above 100, which would invert the PID clamp range.
-    /// The controller clamps it anyway; rejecting it here keeps a value
-    /// the operator sees from being silently altered.
+    /// When `pwm` is above 100, which is no duty. Rejecting it here keeps
+    /// a value the operator sees from being silently altered.
     pub fn validate_min_fan_pwm(pwm: u8) -> Result<(), &'static str> {
         if !BOUNDS.min_fan_pwm.contains(&pwm) {
             return Err("cooling.min_fan_pwm must be between 0 and 100");
