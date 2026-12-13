@@ -116,7 +116,7 @@ rusty_fork_test! {
         publish_reading(&rig, &mut runners.thermal, driver, moderate_reading(false), || drive!(cooling, ingest));
         let resumed = rig.fan.current().expect("published");
         assert!(
-            resumed.pid_source.is_some(),
+            resumed.control_source.is_some(),
             "a reading after the flag must return the fan to the balance"
         );
         assert_eq!(

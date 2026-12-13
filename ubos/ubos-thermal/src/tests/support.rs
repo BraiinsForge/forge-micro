@@ -44,7 +44,7 @@ pub(crate) static DEFAULTS: ubos_config::HashboardDefaults = ubos_config::Hashbo
         chip: None,
         hashboard: Some(Temperature::from_celsius(83)),
     },
-    cooling_target: ubos_config::PidTarget {
+    cooling_target: ubos_config::ControlTarget {
         source: ubos_config::Source::Hashboard,
         statistic: ubos_config::Statistic::Max,
         temp: Temperature::from_celsius(60),

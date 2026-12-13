@@ -27,7 +27,7 @@ use crate::{Reading, TempSource};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::watch::Watch;
 use embassy_time::Instant;
-use ubos_config::{PidTarget, Source, Statistic};
+use ubos_config::{ControlTarget, Source, Statistic};
 use ubos_core::units::Temperature;
 
 use ubos_core::index::MAX_CHAINS;
@@ -53,12 +53,12 @@ pub(crate) type FlagWatch = Watch<CriticalSectionRawMutex, bool, WATCH_CAPACITY>
 /// is inside the window of its filter.
 pub(crate) type TempWatch = Watch<CriticalSectionRawMutex, Option<Temperature>, WATCH_CAPACITY>;
 
-/// The temperature that the cooling PID follows, with the selection that
+/// The temperature that the fan control follows, with the selection that
 /// picked it. The selection travels with the value because the target can
 /// change between the tick that selects and the reader that steers, and
 /// the reader then sees that the value answers another target.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PidTemperature {
+pub struct ControlTemperature {
     /// The kind of reading that the statistic is taken over.
     pub source: Source,
     /// The reduction of the readings of that kind.
@@ -68,8 +68,8 @@ pub struct PidTemperature {
     pub temp: Option<Temperature>,
 }
 
-/// The published temperature that the cooling PID follows.
-pub(crate) type PidWatch = Watch<CriticalSectionRawMutex, PidTemperature, WATCH_CAPACITY>;
+/// The published temperature that the fan control follows.
+pub(crate) type ControlWatch = Watch<CriticalSectionRawMutex, ControlTemperature, WATCH_CAPACITY>;
 
 /// The published chip and hashboard temperatures. They travel together
 /// so that a reader sees both kinds of one tick. `None` means that neither
@@ -80,24 +80,24 @@ pub(crate) type FilteredWatch = Watch<CriticalSectionRawMutex, Option<TempSample
 pub(crate) struct Watches {
     /// The chip and the hashboard temperatures.
     pub(crate) filtered: FilteredWatch,
-    /// The temperature that the cooling PID follows.
-    pub(crate) pid: PidWatch,
+    /// The temperature that the fan control follows.
+    pub(crate) control: ControlWatch,
     /// The air around the board.
     pub(crate) ambient: TempWatch,
     /// The dangerous temperature flag.
     pub(crate) danger: FlagWatch,
-    /// The missing PID temperature flag.
-    pub(crate) missing_pid: FlagWatch,
+    /// The missing control temperature flag.
+    pub(crate) missing_control: FlagWatch,
 }
 
 impl Watches {
     pub(crate) const fn new() -> Self {
         Self {
             filtered: Watch::new(),
-            pid: Watch::new(),
+            control: Watch::new(),
             ambient: Watch::new(),
             danger: Watch::new(),
-            missing_pid: Watch::new(),
+            missing_control: Watch::new(),
         }
     }
 }
@@ -215,25 +215,29 @@ impl Temperatures {
         watches.ambient.sender().send(self.ambient.value());
     }
 
-    /// Publish the temperature that the cooling PID follows into
+    /// Publish the temperature that the fan control follows into
     /// `watches`, and return it: the statistic of `target` over the readings of its kind,
     /// or `None` when that kind has no reading inside its window. The
     /// selection is made here because thermal holds every filter, so the
     /// cooling loop wakes on the one value it steers by.
-    pub(crate) fn publish_pid(&self, target: PidTarget, watches: &Watches) -> PidTemperature {
-        let PidTarget {
+    pub(crate) fn publish_control(
+        &self,
+        target: ControlTarget,
+        watches: &Watches,
+    ) -> ControlTemperature {
+        let ControlTarget {
             source, statistic, ..
         } = target;
         let temp = self
             .filtered()
             .and_then(|filtered| filtered.temp_stats(source))
             .map(|stats| stats.temp(statistic));
-        let pid = PidTemperature {
+        let control = ControlTemperature {
             source,
             statistic,
             temp,
         };
-        watches.pid.sender().send(pid);
-        pid
+        watches.control.sender().send(control);
+        control
     }
 }

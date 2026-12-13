@@ -32,9 +32,9 @@ impl Runner {
         WATCHES.danger.sender().send(set);
     }
 
-    /// Publish the missing PID temperature flag.
-    pub fn publish_missing_pid(&self, set: bool) {
-        WATCHES.missing_pid.sender().send(set);
+    /// Publish the missing control temperature flag.
+    pub fn publish_missing_control(&self, set: bool) {
+        WATCHES.missing_control.sender().send(set);
     }
 
     /// Take the operator's acknowledge as a tick does, and answer whether

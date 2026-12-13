@@ -22,9 +22,9 @@
 
 use embassy_time::{Duration, Instant};
 use transitions::Machine;
-use ubos_config::{Config, CoolingConfig, PidTarget};
+use ubos_config::{Config, ControlTarget, CoolingConfig};
 use ubos_core::units::{FanPwm, Power, Temperature, ThermalConductance};
-use ubos_thermal::PidTemperature;
+use ubos_thermal::ControlTemperature;
 
 use crate::context::Context;
 use crate::machine::{Event, FanMachine, Rail, Regulate, Sample, Step};
@@ -41,8 +41,8 @@ pub(crate) const CONTROL_INTERVAL: Duration = Duration::from_secs(1);
 /// What the balance follows on a reading: its target and the value that
 /// thermal measured for it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct PidInput {
-    pub(crate) target: PidTarget,
+pub(crate) struct ControlInput {
+    pub(crate) target: ControlTarget,
     pub(crate) measured: Temperature,
 }
 
@@ -73,11 +73,11 @@ impl Cooling {
 
     /// What the balance follows, for the metrics. `None` in every state
     /// but [`Regulate`].
-    pub(crate) fn pid_input(&self) -> Option<PidInput> {
+    pub(crate) fn control_input(&self) -> Option<ControlInput> {
         let FanMachine::Regulate(Regulate { measured }) = self.machine else {
             return None;
         };
-        Some(PidInput {
+        Some(ControlInput {
             target: self.context.config().target,
             measured,
         })
@@ -105,7 +105,7 @@ impl Cooling {
     /// value: see [`Context::follows`].
     pub(crate) async fn on_reading(
         &mut self,
-        reading: PidTemperature,
+        reading: ControlTemperature,
         power: Option<Power>,
         ambient: Option<Temperature>,
         now: Instant,

@@ -96,7 +96,7 @@
 //! temp = board, SENSOR_DELAY samples late
 //! ```
 //!
-//! `temp` is the PID temperature, which is the value the loop regulates.
+//! `temp` is the control temperature, which is the value the loop regulates.
 //! `board` is the part that the power heats and `sink` is the heatsink
 //! that the air cools, and no sensor reads the heatsink. Machines differ
 //! in two scales only, which [`Filter`] learns: `inner` is the rise from the heatsink

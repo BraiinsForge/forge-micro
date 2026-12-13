@@ -37,8 +37,8 @@ use super::{TachReader, run_cooling};
 /// The `fan` labels of [`TwoFans`].
 const FANS: [&str; 2] = ["intake", "exhaust"];
 
-/// The `pid_source` series of a step, one for each kind and statistic.
-const PID_SOURCES: usize = 4;
+/// The `control_source` series of a step, one for each kind and statistic.
+const CONTROL_SOURCES: usize = 4;
 
 struct TwoFans;
 
@@ -52,7 +52,7 @@ impl TachReader<2> for TwoFans {
 
 rusty_fork_test! {
     #[test]
-    fn a_step_pushes_each_fan_and_one_followed_pid_source() {
+    fn a_step_pushes_each_fan_and_one_followed_control_source() {
         let (rig, mut runners) = Rig::take();
         let driver = MockDriver::get();
         driver.reset();
@@ -83,8 +83,8 @@ rusty_fork_test! {
                 "no fan_rpm series for {fan} in:\n{text}"
             );
         }
-        let sources = || text.lines().filter(|line| line.starts_with("pid_source{"));
-        assert_eq!(sources().count(), PID_SOURCES, "in:\n{text}");
+        let sources = || text.lines().filter(|line| line.starts_with("control_source{"));
+        assert_eq!(sources().count(), CONTROL_SOURCES, "in:\n{text}");
         assert_eq!(
             sources().filter(|line| line.ends_with(" 1")).count(),
             1,

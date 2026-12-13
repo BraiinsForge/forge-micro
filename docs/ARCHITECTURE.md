@@ -113,7 +113,7 @@ map and the dependency direction.
     and takes no command, and its task samples the sensors of the board.
     It depends on `ubos-thermal`, and `ubos-thermal` reads no sensor. Its state is one private watch for each filtered
     temperature, one for the dangerous flag and one for the missing
-    PID temperature flag. The hottest die
+    control temperature flag. The hottest die
     of each chain is a private table of atomics and no
     watch, because no task waits for it: the thermal task writes the
     table, and the API and the tuner read it through the handle. The
@@ -169,7 +169,7 @@ holds it.
 - **Only the manager writes `stop`/`start`.** Every other producer
   influences mining by sending a `Message` into the manager. The two
   temperature flags of `ubos-thermal` are the exception: `ubos-mining`
-  reads the dangerous flag and the missing PID temperature flag itself,
+  reads the dangerous flag and the missing control temperature flag itself,
   as "The overheat stop" in `MINING.md` and "The missing temperature
   stop" in the rustdoc of `ubos_mining::miner` say. The message vocabulary is in
   `ubos-manager/src/message.rs`.

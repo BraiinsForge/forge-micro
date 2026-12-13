@@ -71,8 +71,8 @@
 //!
 //! - **A chain that reported a die and goes silent.** The thermal task
 //!   takes no dies while such a chain is silent for its budget. The chip
-//!   filter then becomes empty. If the cooling PID follows the chips,
-//!   thermal sets the missing PID temperature flag, and `ubos-mining`
+//!   filter then becomes empty. If the fan control follows the chips,
+//!   thermal sets the missing control temperature flag, and `ubos-mining`
 //!   cuts the rail and stops. The other chains hash and stop with it,
 //!   because an unread die is the greater risk. A chain that never
 //!   reported a die is not watched.

@@ -232,7 +232,7 @@ where
     }
 }
 
-/// Wait for the temperature that the cooling PID follows before any chain
+/// Wait for the temperature that the fan control follows before any chain
 /// is given work.
 pub(super) struct AwaitTemperature;
 
@@ -247,7 +247,7 @@ where
 
     /// The wait stands here because the chips of a board whose chips
     /// measure the temperature answer only after [`BringUp`], and they hash
-    /// only after [`StartWork`]. A missing PID temperature flag that stays
+    /// only after [`StartWork`]. A missing control temperature flag that stays
     /// set through the wait leads to [`Stopped`], by the rule in
     /// [`super::temperature`].
     async fn run(self, context: &mut Context<'_, T, P, CHAINS>) -> AwaitTemperatureNext {
@@ -485,7 +485,7 @@ where
 /// Hold the rail off until nothing holds the machine: a start, after a
 /// stop from the manager, after a park or after a failed chain, a clear
 /// dangerous temperature flag, and after a stop for a missing temperature
-/// a clear missing PID temperature flag or a start.
+/// a clear missing control temperature flag or a start.
 pub(super) struct Stopped {
     holds: Holds,
 }
@@ -497,7 +497,7 @@ pub(super) struct Stopped {
 struct Holds {
     /// The manager owes a start.
     start: bool,
-    /// The missing PID temperature flag holds the machine. Only a stop
+    /// The missing control temperature flag holds the machine. Only a stop
     /// for that flag waits for it, because on a board whose chips measure
     /// the temperature the flag is set whenever the rail is off. Such a
     /// board gets no reading while it is stopped, so a start ends this
@@ -556,7 +556,7 @@ impl Stopped {
         Self { holds: Holds::NONE }
     }
 
-    /// The state after the temperature that the cooling PID follows was
+    /// The state after the temperature that the fan control follows was
     /// lost during a run or did not arrive before one. The transition
     /// that leads here reports it with [`report_no_temperature`].
     pub(super) const fn while_no_temperature() -> Self {

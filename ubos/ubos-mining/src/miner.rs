@@ -63,7 +63,7 @@
 //!
 //! `ubos-thermal` sends no message to the manager. `ubos-mining` stops by
 //! itself on the dangerous temperature flag of `ubos-thermal`, and on its
-//! missing PID temperature flag. The manager cannot start a machine that
+//! missing control temperature flag. The manager cannot start a machine that
 //! the overheat stop holds, and its start ends the missing temperature
 //! stop. See "The overheat stop" in `docs/MINING.md` and "The missing
 //! temperature stop" below.
@@ -99,7 +99,7 @@
 //!
 //! ## The missing temperature stop
 //!
-//! `ubos-thermal` publishes the missing PID temperature flag. What sets
+//! `ubos-thermal` publishes the missing control temperature flag. What sets
 //! the flag and what clears it is the module doc of
 //! `ubos/ubos-thermal/src/missing.rs`. The flag is no fault by itself,
 //! and `ubos-mining` decides when it is one. The miner then stops with the
@@ -111,7 +111,7 @@
 //! |------|------|------|
 //! | When the miner watches the flag, how long it waits and what it does | The module doc | `ubos/ubos-mining/src/miner/temperature.rs` |
 //! | The dies that thermal drops on a rail cut | `Handle::forget_chains` | `ubos/ubos-thermal/src/handle.rs` |
-//! | What the fan does without a PID temperature | `NoMeasurement` | `ubos/ubos-cooling/src/machine.rs` |
+//! | What the fan does without a control temperature | `NoMeasurement` | `ubos/ubos-cooling/src/machine.rs` |
 //! | What the fan does while the stop holds the rail off | `Hold`, `Idle` | `ubos/ubos-cooling/src/machine.rs` |
 //! | How the fan learns that the rail is off | `Handle::is_rail_cut` | `ubos/ubos-psu/src/supply.rs` |
 //!

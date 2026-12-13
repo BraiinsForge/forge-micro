@@ -20,10 +20,10 @@
 //! The context of the fan states: the config, the heat balance and the
 //! duty.
 
-use ubos_config::{Config, CoolingConfig, FanMode, PidTarget, Source, Statistic};
+use ubos_config::{Config, ControlTarget, CoolingConfig, FanMode, Source, Statistic};
 use ubos_core::units::{FanPwm, Power, Temperature, ThermalConductance};
 use ubos_logging::info;
-use ubos_thermal::PidTemperature;
+use ubos_thermal::ControlTemperature;
 
 use crate::balance::{HeatBalance, Load};
 use crate::machine::Sample;
@@ -54,14 +54,14 @@ pub(crate) fn log_cooling(prefix: &str, config: &CoolingConfig) {
 pub(crate) enum Change {
     /// The fan mode.
     Mode,
-    /// The kind or the statistic of the PID target, in the same mode.
+    /// The kind or the statistic of the control target, in the same mode.
     Target,
     /// Neither of them.
     Neither,
 }
 
 /// What selects the temperature that thermal publishes for a target.
-fn selection(target: PidTarget) -> (Source, Statistic) {
+fn selection(target: ControlTarget) -> (Source, Statistic) {
     (target.source, target.statistic)
 }
 
@@ -150,7 +150,7 @@ impl Context {
     /// Thermal and this loop take a config change on their own schedules,
     /// so a reading can answer a target this loop has already left, and
     /// its value would reach the balance as an input of another kind.
-    pub(crate) fn follows(&self, reading: PidTemperature) -> bool {
+    pub(crate) fn follows(&self, reading: ControlTemperature) -> bool {
         (reading.source, reading.statistic) == selection(self.config.target)
     }
 

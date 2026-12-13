@@ -18,9 +18,9 @@
 // shall be considered distinct from the grant above.
 
 //! The miner's view of what thermal publishes: the dangerous temperature
-//! flag and the missing PID temperature flag.
+//! flag and the missing control temperature flag.
 //!
-//! The missing PID temperature flag is a fault only when it stays set
+//! The missing control temperature flag is a fault only when it stays set
 //! through the wait for the first reading of a run, or becomes set after
 //! that wait, and this is the rule of the miner for it:
 //!
@@ -77,18 +77,18 @@ pub(super) async fn danger_cleared(thermal: Handle) {
     flag.get_and(|set| !*set).await;
 }
 
-/// Wait for the missing PID temperature flag to be set.
+/// Wait for the missing control temperature flag to be set.
 pub(super) async fn temperature_lost(thermal: Handle) {
-    let mut flag = thermal.subscribe_missing_pid();
+    let mut flag = thermal.subscribe_missing_control();
     flag.get_and(|missing| *missing).await;
 }
 
-/// Wait for the missing PID temperature flag to be clear. A deployment
+/// Wait for the missing control temperature flag to be clear. A deployment
 /// with no thermal task publishes no flag, and it does not wait.
 pub(super) async fn temperature_present(thermal: Handle) {
-    if !thermal.is_missing_pid() {
+    if !thermal.is_missing_control() {
         return;
     }
-    let mut flag = thermal.subscribe_missing_pid();
+    let mut flag = thermal.subscribe_missing_control();
     flag.get_and(|missing| !*missing).await;
 }

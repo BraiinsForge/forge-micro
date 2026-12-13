@@ -336,7 +336,7 @@ fn operations() -> Vec<Operation> {
             Route::SystemTemperature,
             "Last thermal sample",
             schema::<SystemTemperature>,
-            "Temperatures and PID source"
+            "Temperatures and control source"
         ),
         read(
             Route::SystemCooling,

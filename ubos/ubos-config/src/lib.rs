@@ -90,8 +90,8 @@ mod tests_schema;
 pub use api::ApiConfig;
 pub use board::HashboardDefaults;
 pub use cooling::{
-    BOUNDS as COOLING_BOUNDS, CoolingBounds, CoolingConfig, CoolingInfo, FanMode,
-    INFO as COOLING_INFO, PidTarget, Statistic,
+    BOUNDS as COOLING_BOUNDS, ControlTarget, CoolingBounds, CoolingConfig, CoolingInfo, FanMode,
+    INFO as COOLING_INFO, Statistic,
 };
 pub use fee::{
     FEE_DEN, FeePool, FeeSlot, FeeWorker, Fixed, MAX_FEE_PERMILLE, MIN_FEE_SLOTS, REPAY_SPACING,

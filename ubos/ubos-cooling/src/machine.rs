@@ -43,7 +43,7 @@ pub(crate) enum Rail {
     Cut,
 }
 
-/// One temperature of the PID target, with what the loop read beside
+/// One temperature of the control target, with what the loop read beside
 /// it.
 #[derive(Clone, Copy)]
 pub(crate) struct Sample {
@@ -90,7 +90,7 @@ pub(crate) struct Step<'a> {
     pub(crate) now: Instant,
 }
 
-/// Auto mode with no temperature of the PID target, so
+/// Auto mode with no temperature of the control target, so
 /// the balance commands nothing and the fan keeps its duty above the
 /// floor. A board is in this state from its boot or from a rail that came
 /// on to its first temperature, and whenever the reading of the target is

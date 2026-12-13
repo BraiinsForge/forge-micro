@@ -60,7 +60,7 @@ use core::num::NonZeroU32;
 
 use ubos_asic::{ChainTopology, Chip, ChipDescriptor};
 use ubos_config::{
-    DefaultTuning, HashboardDefaults, MiningBounds, MiningInfo, PidTarget, Source, Statistic,
+    ControlTarget, DefaultTuning, HashboardDefaults, MiningBounds, MiningInfo, Source, Statistic,
     TemperatureDescriptor, ThermalInfo,
 };
 use ubos_core::index::ChipAddress;
@@ -267,7 +267,7 @@ pub const BMM101_HASHBOARD: HashboardDescriptor = HashboardDescriptor {
             chip: None,
             hashboard: Some(Temperature::from_celsius(83)),
         },
-        cooling_target: PidTarget {
+        cooling_target: ControlTarget {
             source: Source::Hashboard,
             statistic: Statistic::Max,
             temp: Temperature::from_celsius(60),
@@ -311,7 +311,7 @@ pub const BFMX4_HASHBOARD: HashboardDescriptor = HashboardDescriptor {
             chip: Some(Temperature::from_celsius(110)),
             hashboard: Some(Temperature::from_celsius(75)),
         },
-        cooling_target: PidTarget {
+        cooling_target: ControlTarget {
             source: Source::Hashboard,
             statistic: Statistic::Max,
             temp: Temperature::from_celsius(47),
@@ -328,7 +328,7 @@ pub const BFMX4_HASHBOARD: HashboardDescriptor = HashboardDescriptor {
     // The die reading and the hashboard readings, the TMP102 pair's and the
     // TMP461 local channel's, each gate thermal shutdown against the
     // threshold of their own kind, and the hashboard readings drive the
-    // cooling PID.
+    // fan control.
     temp: &[
         SensorDescriptor::Tmp461(Tmp461::hashboard(0, 0x4E, ChipAddress::One(0))),
         SensorDescriptor::Tmp102(Tmp102::hashboard(0, 0x48)),
@@ -358,7 +358,7 @@ pub const FORGE_AXE_HASHBOARD: HashboardDescriptor = HashboardDescriptor {
             chip: Some(Temperature::from_celsius(110)),
             hashboard: Some(Temperature::from_celsius(75)),
         },
-        cooling_target: PidTarget {
+        cooling_target: ControlTarget {
             source: Source::Hashboard,
             statistic: Statistic::Max,
             temp: Temperature::from_celsius(47),

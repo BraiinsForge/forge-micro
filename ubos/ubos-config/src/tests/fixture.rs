@@ -29,7 +29,7 @@ use core::ops::RangeInclusive;
 use ubos_core::units::{Efficiency, FanPwm, Frequency, Power, Temperature, Voltage};
 
 use crate::{
-    Config, DefaultTuning, HashboardDefaults, MiningBounds, MiningInfo, PidTarget, Source,
+    Config, ControlTarget, DefaultTuning, HashboardDefaults, MiningBounds, MiningInfo, Source,
     Statistic, TemperatureDescriptor, ThermalBounds, TunerInfo,
 };
 
@@ -44,7 +44,7 @@ pub(crate) const DEFAULTS: HashboardDefaults = HashboardDefaults {
         chip: None,
         hashboard: Some(Temperature::from_celsius(83)),
     },
-    cooling_target: PidTarget {
+    cooling_target: ControlTarget {
         source: Source::Hashboard,
         statistic: Statistic::Max,
         temp: Temperature::from_celsius(60),

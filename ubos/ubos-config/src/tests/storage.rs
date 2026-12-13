@@ -27,8 +27,8 @@ use crate::seed::Taken;
 use crate::storage::{LOAD_BUFFER_SIZE, TAKEN_BUFFER_SIZE};
 use crate::tests_fixture::default_config;
 use crate::{
-    ApiConfig, Config, CoolingConfig, FanMode, FrequencyVoltageTarget, LoadError, MinerConfig,
-    NetworkConfig, NetworkMode, PidTarget, PoolEntry, PowerTarget, ProtocolKind, Seed, SeedField,
+    ApiConfig, Config, ControlTarget, CoolingConfig, FanMode, FrequencyVoltageTarget, LoadError,
+    MinerConfig, NetworkConfig, NetworkMode, PoolEntry, PowerTarget, ProtocolKind, Seed, SeedField,
     Source, Statistic, TemperatureDescriptor, ThermalConfig, Tuning, decode_blob, encode_blob,
 };
 
@@ -201,7 +201,7 @@ fn widest_record_fills_the_buffer() {
         },
         cooling: CoolingConfig {
             mode: FanMode::Fixed,
-            target: PidTarget {
+            target: ControlTarget {
                 source: Source::Chip,
                 statistic: Statistic::Mean,
                 temp: coldest,

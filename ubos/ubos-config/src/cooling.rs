@@ -24,7 +24,7 @@ use core::ops::RangeInclusive;
 use crate::thermal::{ThermalBounds, ThermalConfig};
 use ubos_core::units::Temperature;
 
-pub use crate::versions::live::{CoolingConfig, FanMode, PidTarget, Statistic};
+pub use crate::versions::live::{ControlTarget, CoolingConfig, FanMode, Statistic};
 
 impl Statistic {
     /// The `stat` label of this reduction in the metrics.
@@ -59,7 +59,7 @@ impl CoolingConfig {
     /// read the target's kind, or the temperature is not below the limit
     /// of that kind while the limit is on.
     pub fn validate_target(
-        target: PidTarget,
+        target: ControlTarget,
         thermal: &ThermalConfig,
         thermal_bounds: &ThermalBounds,
     ) -> Result<(), &'static str> {

@@ -323,7 +323,7 @@ fn config_response_body_fits_in_buffer() {
         }),
         cooling: Some(ubos_config::CoolingUpdate {
             mode: Some(ubos_config::FanMode::Fixed),
-            target: Some(ubos_config::PidTarget {
+            target: Some(ubos_config::ControlTarget {
                 source: ubos_config::Source::Hashboard,
                 statistic: ubos_config::Statistic::Mean,
                 temp: Temperature::from_millicelsius(i32::MIN),
@@ -849,10 +849,10 @@ fn publish_dangerous(set: bool) {
     BOARD.with(|board| board.thermal.publish_dangerous(set));
 }
 
-/// Publish the missing PID temperature flag as the thermal task of the
+/// Publish the missing control temperature flag as the thermal task of the
 /// board does.
-fn publish_missing_pid(set: bool) {
-    BOARD.with(|board| board.thermal.publish_missing_pid(set));
+fn publish_missing_control(set: bool) {
+    BOARD.with(|board| board.thermal.publish_missing_control(set));
 }
 
 /// Publish the lifecycle status of mining as the miner of the board does.
@@ -939,7 +939,7 @@ rusty_fork_test! {
     fn start_starts_while_the_flag_of_thermal_is_set_on_a_stopped_board() {
         // The flag is also set on a good board with its rail off, so the
         // hold of mining decides and the flag does not.
-        publish_missing_pid(true);
+        publish_missing_control(true);
         post("/api/system/stop", &[]);
         settle();
         publish_mining_state(ubos_mining::MiningState::Stopped);
@@ -1683,7 +1683,7 @@ rusty_fork_test! {
         assert_eq!(
             body(&temperature),
             "{\"chipMax\":null,\"chipMean\":null,\"hashboardMax\":null,\
-             \"hashboardMean\":null,\"ambient\":null,\"pidSource\":null}"
+             \"hashboardMean\":null,\"ambient\":null,\"controlSource\":null}"
         );
         assert_eq!(
             body(&statistics),

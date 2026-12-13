@@ -140,8 +140,8 @@ fn a_silent_source_publishes_none() {
 
 /// A target that follows `statistic` of `source`. Thermal reads no
 /// setpoint, so any temperature serves.
-const fn target(source: Source, statistic: Statistic) -> PidTarget {
-    PidTarget {
+const fn target(source: Source, statistic: Statistic) -> ControlTarget {
+    ControlTarget {
         source,
         statistic,
         temp: Temperature::from_celsius(0),
@@ -149,53 +149,59 @@ const fn target(source: Source, statistic: Statistic) -> PidTarget {
 }
 
 #[test]
-fn the_pid_temperature_is_the_statistic_of_the_target_over_its_kind() {
+fn the_control_temperature_is_the_statistic_of_the_target_over_its_kind() {
     static WATCHES: Watches = Watches::new();
     let mut temperatures = Temperatures::new();
     let chain = HashboardIndex(0);
     temperatures.update_dies(stats(90, 80));
     temperatures.update(reading(TempSource::hashboard(chain, SENSOR), 60));
     temperatures.sample_hashboards();
-    let pid = |source, statistic, celsius| PidTemperature {
+    let control = |source, statistic, celsius| ControlTemperature {
         source,
         statistic,
         temp: Some(Temperature::from_celsius(celsius)),
     };
 
-    temperatures.publish_pid(target(Source::Chip, Statistic::Max), &WATCHES);
+    temperatures.publish_control(target(Source::Chip, Statistic::Max), &WATCHES);
     assert_eq!(
-        WATCHES.pid.try_get(),
-        Some(pid(Source::Chip, Statistic::Max, 90))
+        WATCHES.control.try_get(),
+        Some(control(Source::Chip, Statistic::Max, 90))
     );
-    temperatures.publish_pid(target(Source::Chip, Statistic::Mean), &WATCHES);
+    temperatures.publish_control(target(Source::Chip, Statistic::Mean), &WATCHES);
     assert_eq!(
-        WATCHES.pid.try_get(),
-        Some(pid(Source::Chip, Statistic::Mean, 80))
+        WATCHES.control.try_get(),
+        Some(control(Source::Chip, Statistic::Mean, 80))
     );
     // The hashboard, even beside a hotter die.
-    temperatures.publish_pid(target(Source::Hashboard, Statistic::Max), &WATCHES);
+    temperatures.publish_control(target(Source::Hashboard, Statistic::Max), &WATCHES);
     assert_eq!(
-        WATCHES.pid.try_get(),
-        Some(pid(Source::Hashboard, Statistic::Max, 60))
+        WATCHES.control.try_get(),
+        Some(control(Source::Hashboard, Statistic::Max, 60))
     );
 }
 
 #[test]
-fn the_pid_temperature_is_none_without_a_reading_of_the_target_kind() {
+fn the_control_temperature_is_none_without_a_reading_of_the_target_kind() {
     static WATCHES: Watches = Watches::new();
     let mut temperatures = Temperatures::new();
     temperatures.update_dies(stats(90, 90));
 
     // The die is never handed to a target that follows the hashboard.
-    temperatures.publish_pid(target(Source::Hashboard, Statistic::Max), &WATCHES);
-    assert_eq!(WATCHES.pid.try_get().and_then(|pid| pid.temp), None);
+    temperatures.publish_control(target(Source::Hashboard, Statistic::Max), &WATCHES);
+    assert_eq!(
+        WATCHES.control.try_get().and_then(|control| control.temp),
+        None
+    );
 
     // The chip reading has left its window.
     for _ in 0..SILENT_SAMPLES {
         temperatures.end_sample();
     }
-    temperatures.publish_pid(target(Source::Chip, Statistic::Max), &WATCHES);
-    assert_eq!(WATCHES.pid.try_get().and_then(|pid| pid.temp), None);
+    temperatures.publish_control(target(Source::Chip, Statistic::Max), &WATCHES);
+    assert_eq!(
+        WATCHES.control.try_get().and_then(|control| control.temp),
+        None
+    );
 }
 
 #[test]

@@ -44,13 +44,13 @@ pub enum Statistic {
 )]
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct PidTarget {
-    /// The kind of reading the PID follows.
+pub struct ControlTarget {
+    /// The kind of reading the fan control follows.
     pub source: Source,
     /// How the readings of that kind become one value.
     pub statistic: Statistic,
-    /// The setpoint the PID holds that value at, in millidegrees Celsius on
-    /// the wire.
+    /// The setpoint the fan control holds that value at, in millidegrees
+    /// Celsius on the wire.
     pub temp: Temperature,
 }
 
@@ -107,7 +107,7 @@ pub struct CoolingConfig {
     pub mode: FanMode,
     /// The only reading the PID follows, so a sample that lacks its kind
     /// gives the PID nothing to follow. Ignored in [`FanMode::Fixed`].
-    pub target: PidTarget,
+    pub target: ControlTarget,
     /// Duty held in [`FanMode::Fixed`] while the hashboard rail is on.
     /// Not floored by [`PidConfig::min_fan_pwm`] then; a board
     /// that needs a minimum duty clamps it in its own `FanOutput`.

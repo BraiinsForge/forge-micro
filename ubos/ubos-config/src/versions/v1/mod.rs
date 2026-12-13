@@ -34,7 +34,7 @@ mod thermal;
 
 pub use api::ApiConfig;
 pub use config::Config;
-pub use cooling::{CoolingConfig, FanMode, PidConfig, PidTarget, Statistic};
+pub use cooling::{ControlTarget, CoolingConfig, FanMode, PidConfig, Statistic};
 pub use miner::{MinerConfig, Tuning};
 pub use mining::{FrequencyVoltageTarget, PowerTarget};
 pub use network::{DNS_SERVERS, HOSTNAME_MAX, NetworkConfig, NetworkMode};

@@ -17,7 +17,7 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! Unit tests for the missing PID temperature flag.
+//! Unit tests for the missing control temperature flag.
 
 use super::*;
 

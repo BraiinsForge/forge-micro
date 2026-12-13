@@ -30,8 +30,9 @@ mod miner;
 mod thermal;
 
 pub use super::v2::{
-    ApiConfig, DNS_SERVERS, FrequencyVoltageTarget, HOSTNAME_MAX, MAX_POOLS, NAME_CAPACITY,
-    NetworkConfig, NetworkMode, PidTarget, PoolEntry, PowerTarget, ProtocolKind, Statistic, Tuning,
+    ApiConfig, ControlTarget, DNS_SERVERS, FrequencyVoltageTarget, HOSTNAME_MAX, MAX_POOLS,
+    NAME_CAPACITY, NetworkConfig, NetworkMode, PoolEntry, PowerTarget, ProtocolKind, Statistic,
+    Tuning,
 };
 pub use config::Config;
 pub use cooling::{CoolingConfig, FanMode};

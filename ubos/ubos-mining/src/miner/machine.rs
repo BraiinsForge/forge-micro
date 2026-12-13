@@ -98,7 +98,7 @@ where
     /// Run `state` against SHUTDOWN and STOP, and return the next state, or
     /// `None` when SHUTDOWN wins. A STOP is a message from the manager, the
     /// dangerous temperature flag, or, in the states that
-    /// [`MinerState::watches_temperature`] names, the missing PID
+    /// [`MinerState::watches_temperature`] names, the missing control
     /// temperature flag.
     ///
     /// This is the only select of the machine. SHUTDOWN and STOP are read here
@@ -279,7 +279,7 @@ impl<T> MinerState<T> {
         matches!(self, Self::Step(_))
     }
 
-    /// Whether the loss of the temperature that the cooling PID follows
+    /// Whether the loss of the temperature that the fan control follows
     /// stops this state. See [`super::temperature`] for the rule.
     pub(super) fn watches_temperature(&self) -> bool {
         matches!(self, Self::StartWork(_) | Self::Step(_) | Self::Settle(_))

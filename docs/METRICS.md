@@ -178,7 +178,7 @@ series holds. A series with labels shows them in braces.
 | `pcb_temperature_celsius{hashboard,id}`, `chip_temperature_celsius{hashboard,chip_addr}`, `ambient_temperature_celsius`, `control_board_temperature_celsius`, `psu_temperature_celsius`, `mcu_temperature_celsius` | `ubos-thermal` | module doc of `ubos/ubos-thermal/src/metrics.rs` |
 | `chain_hottest_chip_temperature_celsius{hashboard}`, `chain_mean_chip_temperature_celsius{hashboard}` | `ubos-thermal` | "Board temperature" in this file |
 | `temperature_sensor_failures{id}`, `temperature_sensor_down{id}` | `ubos-temperature` | module doc of `ubos/ubos-temperature/src/temp_sensor.rs` |
-| `fan_speed_control`, `fan_rpm{fan}`, `pid_temperature_celsius{type}`, `pid_source{source,stat}`, `cooling_conductance_wpc` | `ubos-cooling` | `publish_state`, `publish_pid` and `publish_balance` in `ubos/ubos-cooling/src/run.rs` |
+| `fan_speed_control`, `fan_rpm{fan}`, `control_temperature_celsius{type}`, `control_source{source,stat}`, `cooling_conductance_wpc` | `ubos-cooling` | `publish_state`, `publish_control` and `publish_balance` in `ubos/ubos-cooling/src/run.rs` |
 
 ## Board temperature
 
@@ -188,7 +188,7 @@ Code: `ubos/ubos-thermal/src/metrics.rs`,
 `ubos/ubos-temperature/src/source.rs`.
 
 The series in this section carry a temperature. One more is the
-temperature that the fan control follows, `pid_temperature_celsius`.
+temperature that the fan control follows, `control_temperature_celsius`.
 
 Each kind of reading has a series name of its own, and
 `ubos_thermal::Thermal::run` writes the series of every reading. If the

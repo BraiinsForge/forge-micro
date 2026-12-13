@@ -221,8 +221,8 @@ rusty_fork_test! {
             Some(seventy)
         );
         // The default target follows the hashboard, which read nothing.
-        let mut pid = thermal_handle.subscribe_pid_temperature();
-        assert_eq!(pid.try_get().map(|pid| pid.temp), Some(None));
+        let mut control = thermal_handle.subscribe_control_temperature();
+        assert_eq!(control.try_get().map(|control| control.temp), Some(None));
         assert_eq!(thermal_handle.ambient(), None);
     }
 
@@ -375,7 +375,7 @@ rusty_fork_test! {
         let mut config_task = pin!(run_config(&store, &mut config_runner));
         settle(&mut config_task);
         let mut thermal = pin!(Thermal::new(&mut thermal_runner, config).run());
-        let mut pid = thermal_handle.subscribe_pid_temperature();
+        let mut control = thermal_handle.subscribe_control_temperature();
         prime(&mut thermal);
         // The default config judges no chip, so the test gives it a limit.
         let limit = Temperature::from_celsius(90);
@@ -390,10 +390,10 @@ rusty_fork_test! {
         });
         settle(&mut thermal);
         assert!(thermal_handle.is_dangerous());
-        let _ = pid.try_changed();
+        let _ = control.try_changed();
         for _ in 0..2 {
             tick(&mut thermal);
-            assert!(pid.try_changed().is_some(), "a tick sends the PID watch");
+            assert!(control.try_changed().is_some(), "a tick sends the control watch");
         }
     }
 }
@@ -584,7 +584,7 @@ rusty_fork_test! {
     }
 
     #[test]
-    fn a_reading_of_the_pid_kind_clears_the_missing_flag_and_one_of_the_other_kind_does_not() {
+    fn a_reading_of_the_control_kind_clears_the_missing_flag_and_one_of_the_other_kind_does_not() {
         let _clock = clock();
         MockDriver::get().reset();
         let (mut thermal_runner, thermal_handle) = crate::Handle::take();
@@ -594,18 +594,18 @@ rusty_fork_test! {
         settle(&mut config_task);
         let mut thermal = pin!(Thermal::new(&mut thermal_runner, config).run());
         prime(&mut thermal);
-        assert!(thermal_handle.is_missing_pid(), "the flag starts set");
+        assert!(thermal_handle.is_missing_control(), "the flag starts set");
         // The default target follows the hashboard.
         thermal_handle.submit(chip_reading(70));
         tick(&mut thermal);
-        assert!(thermal_handle.is_missing_pid(), "a die is no PID reading");
+        assert!(thermal_handle.is_missing_control(), "a die is no control reading");
         thermal_handle.submit(hashboard_reading(70));
         tick(&mut thermal);
-        assert!(!thermal_handle.is_missing_pid());
+        assert!(!thermal_handle.is_missing_control());
         for _ in 0..crate::filter::SAMPLES {
             tick(&mut thermal);
         }
-        assert!(thermal_handle.is_missing_pid(), "the window ran out");
+        assert!(thermal_handle.is_missing_control(), "the window ran out");
     }
 
     #[test]
@@ -619,7 +619,7 @@ rusty_fork_test! {
         settle(&mut config_task);
         let mut thermal = pin!(Thermal::new(&mut thermal_runner, config).run());
         prime(&mut thermal);
-        // The PID follows the hashboard, which reads nothing, and the die
+        // The fan control follows the hashboard, which reads nothing, and the die
         // of a chip is at its limit.
         let mut judged = default_config();
         judged.thermal.dangerous.chip = Some(Temperature::from_celsius(90));
@@ -629,14 +629,14 @@ rusty_fork_test! {
         submit_dangerous(thermal_handle, chip_reading(95));
         tick(&mut thermal);
         assert!(thermal_handle.is_dangerous());
-        assert!(thermal_handle.is_missing_pid());
+        assert!(thermal_handle.is_missing_control());
         thermal_handle.acknowledge();
         tick(&mut thermal);
         assert!(!thermal_handle.is_dangerous());
-        assert!(thermal_handle.is_missing_pid(), "the filter is still empty");
+        assert!(thermal_handle.is_missing_control(), "the filter is still empty");
         thermal_handle.submit(hashboard_reading(70));
         tick(&mut thermal);
-        assert!(!thermal_handle.is_missing_pid(), "a reading clears it");
+        assert!(!thermal_handle.is_missing_control(), "a reading clears it");
     }
 
     #[test]

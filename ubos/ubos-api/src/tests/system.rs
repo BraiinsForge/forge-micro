@@ -787,7 +787,7 @@ fn system_temperature_body_at_its_widest() {
         hashboard_max: Some(i32::MIN),
         hashboard_mean: None,
         ambient: Some(i32::MIN),
-        pid_source: Some(ubos_config::Source::Hashboard),
+        control_source: Some(ubos_config::Source::Hashboard),
     };
     let mut buf = [0u8; super::SCRATCH_SIZE];
     let len = serde_json_core::to_slice(&body, &mut buf)
@@ -796,7 +796,7 @@ fn system_temperature_body_at_its_widest() {
         core::str::from_utf8(&buf[..len]),
         Ok("{\"chipMax\":-2147483648,\"chipMean\":-2147483648,\
             \"hashboardMax\":-2147483648,\"hashboardMean\":null,\
-            \"ambient\":-2147483648,\"pidSource\":\"hashboard\"}")
+            \"ambient\":-2147483648,\"controlSource\":\"hashboard\"}")
     );
 }
 

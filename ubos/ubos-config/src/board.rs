@@ -25,7 +25,7 @@
 
 use ubos_core::units::{Efficiency, FanPwm, Frequency, Voltage};
 
-use crate::cooling::PidTarget;
+use crate::cooling::ControlTarget;
 use crate::thermal::TemperatureDescriptor;
 
 /// The values one hashboard model starts a new config with.
@@ -51,7 +51,7 @@ pub struct HashboardDefaults {
     /// setpoint is compared with the kind of reading it names, so a board
     /// that tracks a hashboard reading sets it below the die temperature
     /// it means.
-    pub cooling_target: PidTarget,
+    pub cooling_target: ControlTarget,
     /// Fan duty the cooling loop never goes below in auto mode.
     pub min_fan_pwm: FanPwm,
 }

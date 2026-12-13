@@ -65,7 +65,7 @@
 //! |---------|-------|-------|
 //! | `pool`, `fee`, `fee_permille` | `PoolEntry`, and the fields of `ConfigUpdate` | `PoolEntry::validate`, `MAX_POOL_WEIGHT` |
 //! | `thermal` | `ThermalConfig`, `TemperatureDescriptor` | `ThermalConfig::validate`, `ConfigUpdate::validate` |
-//! | `cooling` | `CoolingUpdate`, `PidTarget`, `FanMode` | `CoolingConfig::validate_target` and the two duty validators |
+//! | `cooling` | `CoolingUpdate`, `ControlTarget`, `FanMode` | `CoolingConfig::validate_target` and the two duty validators |
 //! | `miner` | `Tuning`, `PowerTarget`, `FrequencyVoltageTarget` | `Tuning::validate`, with the bounds of `/api/system/asic` |
 //!
 //! `miner.tuning` has the variant name as its one key. A fixed target is
@@ -123,7 +123,7 @@
 //!
 //! The rustdoc of [`ubos_cooling`] says what the fan does with the cooling
 //! values: under each mode, at a switch between the modes, while the fan
-//! keeps its duty because the PID temperature is missing, while the
+//! keeps its duty because the control temperature is missing, while the
 //! dangerous temperature flag holds the fan at full, and while the rail is
 //! off. The crate documentation of [`ubos_cooling`] names the item that
 //! holds each rule.
@@ -168,7 +168,7 @@ ubos_mdns::declare_service!(
 /// Whether the board is stopped and the reason it gives, for both info
 /// bodies. `dangerous` is the flag of thermal and `mining` is the state
 /// of mining, which holds the rail off by itself while the temperature of
-/// the PID kind is missing and after a chain failed. The missing
+/// the control kind is missing and after a chain failed. The missing
 /// temperature comes from mining and not from the flag of thermal,
 /// because that flag is also set on a good board with its rail off. The
 /// flag and the holds of mining lead every reason the manager holds,

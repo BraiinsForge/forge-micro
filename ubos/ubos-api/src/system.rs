@@ -704,7 +704,7 @@ impl RestApiService {
             hashboard_max: celsius(Source::Hashboard, Statistic::Max),
             hashboard_mean: celsius(Source::Hashboard, Statistic::Mean),
             ambient: self.thermal.ambient().map(Temperature::celsius_i32),
-            pid_source: self.cooling.current().and_then(|fan| fan.pid_source),
+            control_source: self.cooling.current().and_then(|fan| fan.control_source),
         };
         serialize_and_respond(connection, scratch, &body).await
     }

@@ -68,7 +68,7 @@ pub(crate) const MAX_SILENCE: Duration = Duration::from_secs(60);
 const FORGET_AFTER: Duration = Duration::from_secs(2 * MAX_SILENCE.as_secs());
 
 /// How many samples the miner needs after the chip filter runs out to
-/// act on the outage: it stops on the tick that sets the missing PID
+/// act on the outage: it stops on the tick that sets the missing control
 /// temperature flag.
 const MINER_GRACE_TICKS: u8 = 1;
 

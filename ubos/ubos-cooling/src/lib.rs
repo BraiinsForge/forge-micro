@@ -43,7 +43,7 @@
 //!
 //! Each rule of the loop is on the item that keeps it: the states and
 //! their edges on `FanMachine`, the events of a step on `Event`, and the
-//! series the loop publishes on `publish_state`, `publish_pid` and
+//! series the loop publishes on `publish_state`, `publish_control` and
 //! `publish_balance`.
 
 #![no_std]

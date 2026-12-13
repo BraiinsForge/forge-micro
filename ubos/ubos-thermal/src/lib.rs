@@ -20,7 +20,7 @@
 //! Thermal task: takes the temperature readings of every source, writes
 //! one metric for each, filters them, and publishes the filtered
 //! temperatures and two flags: the dangerous temperature flag and the
-//! missing PID temperature flag. Thermal measures and publishes, and the
+//! missing control temperature flag. Thermal measures and publishes, and the
 //! one decision it makes is the dangerous flag. A consumer decides what
 //! any other value means, and what `None` means. `ubos-mining` stops the
 //! machine while the dangerous flag is set, see "The overheat stop" in
@@ -30,7 +30,7 @@
 //! the subsystem. A board makes one in its thermal task and calls
 //! [`Thermal::run`], see [`thermal_task!`].
 //!
-//! The missing flag is set while the kind that the cooling PID follows
+//! The missing flag is set while the kind that the fan control follows
 //! has no reading inside the window of its filter, see `missing`.
 //!
 //! A producer hands each reading over through [`Handle::submit`] when it
@@ -42,8 +42,8 @@
 //! reads them through [`Handle::filtered`] and [`Handle::ambient`].
 //! The ambient temperature has a filter of its own, a low-pass that
 //! `ambient` describes, so each consumer reads one smoothed value.
-//! Cooling subscribes to the one temperature that its PID follows,
-//! through [`Handle::subscribe_pid_temperature`], and reads
+//! Cooling subscribes to the one temperature that the fan control follows,
+//! through [`Handle::subscribe_control_temperature`], and reads
 //! [`Handle::ambient`] for its heat balance.
 //!
 //! The die of a chip and the reading of a hashboard sensor go into no
@@ -87,15 +87,15 @@ mod temps;
 #[cfg(any(test, feature = "test-util"))]
 pub use ambient::AmbientFilter;
 pub use chain_readings::ChainReadings;
-pub use handle::{FlagSubscription, Handle, PidTemperatureSubscription, Runner};
+pub use handle::{ControlTemperatureSubscription, FlagSubscription, Handle, Runner};
 pub use reading::{Reading, TempSource};
 pub use run::{SAMPLE_INTERVAL, Thermal};
 pub use sample::TempSample;
 pub use stats::TempStats;
-pub use temps::PidTemperature;
+pub use temps::ControlTemperature;
 /// What a reading measures.
 pub use ubos_config::Source;
-/// Which reduction of one kind's readings the cooling PID follows.
+/// Which reduction of one kind's readings the fan control follows.
 pub use ubos_config::Statistic;
 
 #[cfg(test)]

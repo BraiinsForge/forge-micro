@@ -41,9 +41,9 @@ pub struct FanState {
     /// that samples the tach, so a thermal wake republishes that sample.
     pub rpm: FanRpm,
     /// The kind of reading the balance follows. `None` under
-    /// [`ubos_config::FanMode::Fixed`], without a PID temperature and
+    /// [`ubos_config::FanMode::Fixed`], without a control temperature and
     /// under the dangerous temperature flag.
-    pub pid_source: Option<Source>,
+    pub control_source: Option<Source>,
 }
 
 type FanWatch = Watch<CSMutex, FanState, WATCH_CAPACITY>;

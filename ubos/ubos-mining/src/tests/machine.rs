@@ -1646,7 +1646,7 @@ rusty_fork_test! {
                 }),
             ];
             for state in watching {
-                thermal.publish_missing_pid(true);
+                thermal.publish_missing_control(true);
                 let stopped = block_on_with(psu, miner.advance(state, &mut subscription))
                     .expect("a flag does not stop the machine");
                 assert!(matches!(stopped, MinerState::Stopped(_)));
@@ -1656,7 +1656,7 @@ rusty_fork_test! {
                     let mut held = core::pin::pin!(miner.advance(stopped, &mut subscription));
                     let mut context = Context::from_waker(Waker::noop());
                     assert!(held.as_mut().poll(&mut context).is_pending());
-                    thermal.publish_missing_pid(false);
+                    thermal.publish_missing_control(false);
                     assert!(matches!(
                         held.as_mut().poll(&mut context),
                         Poll::Ready(Some(MinerState::Choose(_)))
@@ -1683,7 +1683,7 @@ rusty_fork_test! {
             let thermal = thermal_runner();
             // The flag of a board whose chips measure the temperature is
             // set while the rail is off.
-            thermal.publish_missing_pid(true);
+            thermal.publish_missing_control(true);
             assert!(matches!(
                 block_on_with(psu, beside_resets([&CHAIN], miner.advance(MinerState::Reset(Reset), &mut subscription))),
                 Some(MinerState::WaitForPool(_))
@@ -1715,7 +1715,7 @@ rusty_fork_test! {
             let mut miner = test_miner::<OnePlanTuner, 1>(psu_driver, psu, [&CHAIN]);
             let mut subscription = test_config().0;
             let thermal = thermal_runner();
-            thermal.publish_missing_pid(true);
+            thermal.publish_missing_control(true);
             let stopped = MinerState::Stopped(Stopped::until_start());
             let mut held = core::pin::pin!(miner.advance(stopped, &mut subscription));
             let mut context = Context::from_waker(Waker::noop());
@@ -1744,12 +1744,12 @@ rusty_fork_test! {
             let mut miner = test_miner::<OnePlanTuner, 1>(psu_driver, psu, [&CHAIN]);
             let mut subscription = test_config().0;
             let thermal = thermal_runner();
-            thermal.publish_missing_pid(true);
+            thermal.publish_missing_control(true);
             let waiting = MinerState::AwaitTemperature(AwaitTemperature);
             let mut held = core::pin::pin!(miner.advance(waiting, &mut subscription));
             let mut context = Context::from_waker(Waker::noop());
             assert!(held.as_mut().poll(&mut context).is_pending());
-            thermal.publish_missing_pid(false);
+            thermal.publish_missing_control(false);
             assert!(matches!(
                 held.as_mut().poll(&mut context),
                 Poll::Ready(Some(MinerState::StartWork(_)))
@@ -1775,7 +1775,7 @@ rusty_fork_test! {
             let thermal = thermal_runner();
             // The rail of a board whose chips measure the temperature is
             // off, so no reading clears the flag.
-            thermal.publish_missing_pid(true);
+            thermal.publish_missing_control(true);
             let stopped = MinerState::Stopped(Stopped::while_no_temperature());
             let mut held = core::pin::pin!(miner.advance(stopped, &mut subscription));
             let mut context = Context::from_waker(Waker::noop());
@@ -1802,7 +1802,7 @@ rusty_fork_test! {
             let mut miner = test_miner::<OnePlanTuner, 1>(psu_driver, psu, [&CHAIN]);
             let mut subscription = test_config().0;
             let thermal = thermal_runner();
-            thermal.publish_missing_pid(true);
+            thermal.publish_missing_control(true);
             let waiting = MinerState::AwaitTemperature(AwaitTemperature);
             let stopped = block_on_with(psu, miner.advance(waiting, &mut subscription));
             assert!(matches!(stopped, Some(MinerState::Stopped(_))));
@@ -1827,7 +1827,7 @@ rusty_fork_test! {
             let mut miner = test_miner::<OnePlanTuner, 1>(psu_driver, psu, [&CHAIN]);
             let mut subscription = test_config().0;
             let thermal = thermal_runner();
-            thermal.publish_missing_pid(true);
+            thermal.publish_missing_control(true);
             let stopped = MinerState::Stopped(Stopped::while_no_temperature());
             miner.mining.publish(stopped.mining_state());
             let mut held = core::pin::pin!(miner.advance(stopped, &mut subscription));
@@ -1835,7 +1835,7 @@ rusty_fork_test! {
             assert!(crate::control::COMMAND_CHANNEL.try_send(Message::Stop).is_ok());
             assert!(held.as_mut().poll(&mut context).is_pending());
             assert_eq!(psu_driver.mining.state(), Some(MiningState::NoTemperature));
-            thermal.publish_missing_pid(false);
+            thermal.publish_missing_control(false);
             assert!(held.as_mut().poll(&mut context).is_pending());
             assert_eq!(psu_driver.mining.state(), Some(MiningState::Stopped));
             assert!(crate::control::COMMAND_CHANNEL.try_send(Message::Start).is_ok());

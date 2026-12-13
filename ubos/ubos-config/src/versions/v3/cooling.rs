@@ -22,7 +22,7 @@
 //! heat balance.
 
 use super::super::v2;
-use super::PidTarget;
+use super::ControlTarget;
 
 /// How the cooling loop decides the fan duty.
 ///
@@ -78,7 +78,7 @@ pub struct CoolingConfig {
     pub mode: FanMode,
     /// The only reading the balance follows, so a sample that lacks its
     /// kind gives it nothing to follow. Ignored in [`FanMode::Fixed`].
-    pub target: PidTarget,
+    pub target: ControlTarget,
     /// Duty held in [`FanMode::Fixed`] while the hashboard rail is on.
     /// Not floored by [`min_fan_pwm`](Self::min_fan_pwm) then; a board
     /// that needs a minimum duty clamps it in its own `FanOutput`.

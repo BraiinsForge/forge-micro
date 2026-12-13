@@ -79,7 +79,7 @@ export interface Temperature {
   /** Ambient temperature near the board. `null` on a board without a sensor for it. */
   ambient: number | null;
   /** The kind the fan follows; `null` under a fixed duty or while a failsafe holds the fan at full. */
-  pidSource: Source | null;
+  controlSource: Source | null;
 }
 
 // The reasons the board stops mining for, as the API spells them. The
@@ -184,7 +184,7 @@ export const SOURCE_LABEL: Record<Source, string> = { chip: 'Chip', hashboard: '
  * What the fan holds in auto mode: one statistic of one kind of reading,
  * at `temp` in millicelsius. That kind is the only reading it follows.
  */
-export interface PidTarget {
+export interface ControlTarget {
   source: Source;
   statistic: Statistic;
   temp: number;
@@ -192,7 +192,7 @@ export interface PidTarget {
 
 export interface CoolingConfig {
   mode: FanMode;
-  target: PidTarget;
+  target: ControlTarget;
   fixed_fan_pwm: number;
   min_fan_pwm: number;
 }

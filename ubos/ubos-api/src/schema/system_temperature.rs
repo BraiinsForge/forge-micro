@@ -46,5 +46,5 @@ pub struct SystemTemperature {
     /// The kind of reading the fan control follows, or `null` under a
     /// fixed duty, without a temperature to follow and under the
     /// dangerous temperature flag.
-    pub pid_source: Option<Source>,
+    pub control_source: Option<Source>,
 }

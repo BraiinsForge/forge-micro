@@ -20,8 +20,8 @@
 //! The partial update that the API takes and answers with.
 
 use crate::{
-    ApiConfig, Config, CoolingConfig, FanMode, MinerConfig, MiningBounds, NetworkConfig, PidTarget,
-    PoolEntry, ThermalBounds, ThermalConfig, pool,
+    ApiConfig, Config, ControlTarget, CoolingConfig, FanMode, MinerConfig, MiningBounds,
+    NetworkConfig, PoolEntry, ThermalBounds, ThermalConfig, pool,
 };
 
 #[cfg(test)]
@@ -43,7 +43,7 @@ pub struct CoolingUpdate {
     /// The reading the auto mode follows and the temperature it holds; a
     /// missing key leaves it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub target: Option<PidTarget>,
+    pub target: Option<ControlTarget>,
     /// The duty held in fixed mode, 0 to 100; a missing key leaves it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fixed_fan_pwm: Option<u8>,
@@ -118,8 +118,8 @@ impl ConfigUpdate {
             if let Some(mode) = cooling.mode {
                 target.cooling.mode = mode;
             }
-            if let Some(pid_target) = cooling.target {
-                target.cooling.target = pid_target;
+            if let Some(control_target) = cooling.target {
+                target.cooling.target = control_target;
             }
             if let Some(pwm) = cooling.fixed_fan_pwm {
                 target.cooling.fixed_fan_pwm = pwm;

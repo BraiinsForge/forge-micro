@@ -74,7 +74,7 @@ impl<'a> Thermal<'a> {
             temperatures: Temperatures::new(),
             chains: ChainTemperature::new(),
             danger: Danger::new(&watches.danger),
-            missing: Missing::new(&watches.missing_pid),
+            missing: Missing::new(&watches.missing_control),
         }
     }
 
@@ -134,15 +134,15 @@ impl<'a> Thermal<'a> {
         let config = self.config.current().await;
         let watches = self.runner.watches();
         self.temperatures.publish(watches);
-        let pid = self
+        let control = self
             .temperatures
-            .publish_pid(config.cooling.target, watches);
+            .publish_control(config.cooling.target, watches);
         // The acknowledge follows the tick, so it clears a dangerous flag
         // that this tick set.
         if self.runner.acknowledged() {
             self.danger.acknowledge();
         }
-        self.missing.on_tick(pid.temp.is_some());
+        self.missing.on_tick(control.temp.is_some());
         self.danger.end_tick();
         self.temperatures.end_sample();
     }

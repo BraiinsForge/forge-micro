@@ -22,7 +22,7 @@
 use crate::tests_fixture::{
     BOTH_THERMAL_BOUNDS, BOUNDS, CHIP_THERMAL_BOUNDS, THERMAL_BOUNDS, default_config,
 };
-use crate::{PidTarget, Source, Statistic, TemperatureDescriptor};
+use crate::{ControlTarget, Source, Statistic, TemperatureDescriptor};
 use ubos_core::units::{Efficiency, Frequency, Power, Temperature, Voltage};
 
 use crate::{
@@ -60,9 +60,9 @@ fn valid_pool_entry() -> PoolEntry {
     }
 }
 
-/// A PID target on the hottest hashboard reading, at `temp`.
-fn hashboard_max(temp: Temperature) -> PidTarget {
-    PidTarget {
+/// A control target on the hottest hashboard reading, at `temp`.
+fn hashboard_max(temp: Temperature) -> ControlTarget {
+    ControlTarget {
         source: Source::Hashboard,
         statistic: Statistic::Max,
         temp,
@@ -506,7 +506,7 @@ fn cooling_target_on_a_chip_only_machine_uses_the_chip_threshold() {
     let mut update = empty_update();
     update.cooling = Some(CoolingUpdate {
         mode: None,
-        target: Some(PidTarget {
+        target: Some(ControlTarget {
             source: Source::Chip,
             statistic: Statistic::Max,
             temp: Temperature::from_celsius(84),
@@ -523,7 +523,7 @@ fn cooling_target_on_a_chip_only_machine_uses_the_chip_threshold() {
 
 #[test]
 fn default_target_follows_the_boards_defaults() {
-    let target = PidTarget {
+    let target = ControlTarget {
         source: Source::Chip,
         statistic: Statistic::Mean,
         temp: Temperature::from_celsius(70),
@@ -1008,7 +1008,7 @@ fn cooling_target_json_applies() {
     update.apply(&mut config);
     assert_eq!(
         config.cooling.target,
-        PidTarget {
+        ControlTarget {
             source: Source::Chip,
             statistic: Statistic::Mean,
             temp: Temperature::from_celsius(70),
@@ -1020,7 +1020,7 @@ fn cooling_target_json_applies() {
 fn chip_target(temp: Temperature) -> CoolingUpdate {
     CoolingUpdate {
         mode: None,
-        target: Some(PidTarget {
+        target: Some(ControlTarget {
             source: Source::Chip,
             statistic: Statistic::Max,
             temp,

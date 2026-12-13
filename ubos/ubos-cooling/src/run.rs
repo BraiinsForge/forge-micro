@@ -32,7 +32,7 @@ use ubos_psu::{Handle as PsuHandle, PsuReading};
 use ubos_thermal::Handle as ThermalHandle;
 
 use crate::context::log_cooling;
-use crate::control::{CONTROL_INTERVAL, Cooling, PidInput};
+use crate::control::{CONTROL_INTERVAL, ControlInput, Cooling};
 use crate::machine::Rail;
 use crate::{FanOutput, FanState, Runner, TachReader};
 
@@ -116,7 +116,7 @@ impl<F: FanOutput, T> BoundedIo<F, T> {
 fn publish_state<const N: usize>(
     runner: &Runner,
     pwm: FanPwm,
-    pid: Option<PidInput>,
+    control: Option<ControlInput>,
     rpms: &[FanRpm; N],
     tach_labels: &[Option<&'static str>; N],
 ) {
@@ -128,7 +128,7 @@ fn publish_state<const N: usize>(
     runner.publish(FanState {
         pwm,
         rpm: fastest,
-        pid_source: pid.map(|input| input.target.source),
+        control_source: control.map(|input| input.target.source),
     });
 
     metric!("fan_speed_control", pwm).try_push();
@@ -140,31 +140,31 @@ fn publish_state<const N: usize>(
         };
         metric.try_push();
     }
-    publish_pid(pid);
+    publish_control(control);
 }
 
 /// Push what the balance follows: its value and its setpoint while it
 /// runs, as the `type="measured"` and `type="target"` series of one
-/// gauge, and a `pid_source` series for each kind and statistic, 1 on
-/// the one it follows. Every `pid_source` series is pushed on each step,
+/// gauge, and a `control_source` series for each kind and statistic, 1 on
+/// the one it follows. Every `control_source` series is pushed on each step,
 /// so a pair the balance stopped following reads 0, and all four read 0
 /// while the balance does not run, as `miner_state` marks the miner's
 /// state. The gauge has no push then, so both of its series leave the
 /// exposition when their TTL passes.
-fn publish_pid(pid: Option<PidInput>) {
-    if let Some(input) = pid {
+fn publish_control(control: Option<ControlInput>) {
+    if let Some(input) = control {
         for (role, temp) in [("measured", input.measured), ("target", input.target.temp)] {
-            metric!("pid_temperature_celsius", temp)
+            metric!("control_temperature_celsius", temp)
                 .label(TYPE_LABEL, role)
                 .try_push();
         }
     }
     for source in [Source::Chip, Source::Hashboard] {
         for statistic in [Statistic::Max, Statistic::Mean] {
-            let followed = pid.is_some_and(|input| {
+            let followed = control.is_some_and(|input| {
                 (input.target.source, input.target.statistic) == (source, statistic)
             });
-            metric!("pid_source", Flag(followed))
+            metric!("control_source", Flag(followed))
                 .label("source", source.as_str())
                 .label(STAT_LABEL, statistic.as_str())
                 .try_push();
@@ -236,7 +236,7 @@ where
     publish_state(runner, cooling.pwm(), None, &last_rpms, &tach_labels);
     log_cooling("cooling: started", cooling.config());
 
-    let mut subscription = thermal_handle.subscribe_pid_temperature();
+    let mut subscription = thermal_handle.subscribe_control_temperature();
     let mut ticker = Ticker::every(CONTROL_INTERVAL);
     loop {
         let event = select(subscription.changed(), ticker.next()).await;
@@ -269,7 +269,13 @@ where
         if let Either::Second(()) = event {
             last_rpms = io.read().await;
         }
-        publish_state(runner, pwm, cooling.pid_input(), &last_rpms, &tach_labels);
+        publish_state(
+            runner,
+            pwm,
+            cooling.control_input(),
+            &last_rpms,
+            &tach_labels,
+        );
         publish_balance(cooling.conductance());
     }
 }

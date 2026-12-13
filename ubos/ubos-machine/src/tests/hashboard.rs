@@ -72,7 +72,7 @@ fn bmm101_defaults_hold_its_start_values() {
                 chip: None,
                 hashboard: Some(Temperature::from_celsius(83)),
             },
-            cooling_target: PidTarget {
+            cooling_target: ControlTarget {
                 source: Source::Hashboard,
                 statistic: Statistic::Max,
                 temp: Temperature::from_celsius(60),
@@ -96,7 +96,7 @@ fn bfmx4_defaults_hold_its_start_values() {
                 chip: Some(Temperature::from_celsius(110)),
                 hashboard: Some(Temperature::from_celsius(75)),
             },
-            cooling_target: PidTarget {
+            cooling_target: ControlTarget {
                 source: Source::Hashboard,
                 statistic: Statistic::Max,
                 temp: Temperature::from_celsius(47),

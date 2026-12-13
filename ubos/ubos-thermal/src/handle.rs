@@ -29,7 +29,7 @@ use ubos_core::units::Temperature;
 
 use crate::danger::Dropped;
 use crate::temps::{WATCH_CAPACITY, Watches};
-use crate::{ChainReadings, PidTemperature, Reading, TempSample};
+use crate::{ChainReadings, ControlTemperature, Reading, TempSample};
 
 #[cfg(feature = "test-util")]
 mod test_util;
@@ -81,11 +81,12 @@ static ACKNOWLEDGE: Signal<CSMutex, ()> = Signal::new();
 static FORGET_CHAINS: Signal<CSMutex, ()> = Signal::new();
 
 /// Per-task subscription returned by
-/// [`Handle::subscribe_pid_temperature`].
-pub type PidTemperatureSubscription = Receiver<'static, CSMutex, PidTemperature, WATCH_CAPACITY>;
+/// [`Handle::subscribe_control_temperature`].
+pub type ControlTemperatureSubscription =
+    Receiver<'static, CSMutex, ControlTemperature, WATCH_CAPACITY>;
 
 /// Per-task subscription returned by [`Handle::subscribe_dangerous`] and
-/// [`Handle::subscribe_missing_pid`].
+/// [`Handle::subscribe_missing_control`].
 pub type FlagSubscription = Receiver<'static, CSMutex, bool, WATCH_CAPACITY>;
 
 /// Consumer-side handle for the thermal subsystem.
@@ -179,7 +180,7 @@ impl Handle {
         WATCHES.ambient.try_get().flatten()
     }
 
-    /// Per-task subscription to the temperature that the cooling PID
+    /// Per-task subscription to the temperature that the fan control
     /// follows: the statistic of the cooling target over the readings of
     /// its kind, or `None` when that kind has no reading inside the
     /// window, beside the kind and the statistic that selected it. The
@@ -190,9 +191,9 @@ impl Handle {
     ///
     /// Panics if the watch has no free receiver slots.
     #[must_use]
-    pub fn subscribe_pid_temperature(&self) -> PidTemperatureSubscription {
+    pub fn subscribe_control_temperature(&self) -> ControlTemperatureSubscription {
         WATCHES
-            .pid
+            .control
             .receiver()
             .expect("BUG: Handle receiver slots exhausted; raise WATCH_CAPACITY")
     }
@@ -218,23 +219,23 @@ impl Handle {
             .expect("BUG: Handle receiver slots exhausted; raise WATCH_CAPACITY")
     }
 
-    /// Whether the missing PID temperature flag is set. A thermal task
+    /// Whether the missing control temperature flag is set. A thermal task
     /// that has not published yet reads as clear.
     #[must_use]
-    pub fn is_missing_pid(&self) -> bool {
-        WATCHES.missing_pid.try_get() == Some(true)
+    pub fn is_missing_control(&self) -> bool {
+        WATCHES.missing_control.try_get() == Some(true)
     }
 
-    /// Per-task subscription to the missing PID temperature flag. Call
+    /// Per-task subscription to the missing control temperature flag. Call
     /// once per consumer task before entering its loop.
     ///
     /// # Panics
     ///
     /// Panics if the watch has no free receiver slots.
     #[must_use]
-    pub fn subscribe_missing_pid(&self) -> FlagSubscription {
+    pub fn subscribe_missing_control(&self) -> FlagSubscription {
         WATCHES
-            .missing_pid
+            .missing_control
             .receiver()
             .expect("BUG: Handle receiver slots exhausted; raise WATCH_CAPACITY")
     }

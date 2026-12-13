@@ -87,7 +87,7 @@ rusty_fork_test! {
         drive!(cooling, ingest);
         let held = rig.fan.current().expect("published");
         assert_eq!(held.pwm, mining_pwm, "a rail cut must keep the duty for the hold");
-        assert_eq!(held.pid_source, None, "the balance follows nothing while the rail is off");
+        assert_eq!(held.control_source, None, "the balance follows nothing while the rail is off");
 
         driver.advance(RAIL_OFF_HOLD);
         drive!(cooling, ingest);
@@ -112,7 +112,7 @@ rusty_fork_test! {
         publish_reading(&rig, &mut runners.thermal, driver, Some(warm_reading()), || drive!(cooling, ingest));
         let resumed = rig.fan.current().expect("published");
         assert!(
-            resumed.pid_source.is_some(),
+            resumed.control_source.is_some(),
             "a reading after the rail returns must reach the balance"
         );
         assert_eq!(

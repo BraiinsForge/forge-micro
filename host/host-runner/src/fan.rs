@@ -169,7 +169,7 @@ impl TachReader<0> for NoTach {
 }
 
 #[embassy_executor::task]
-pub async fn pid_fan_task(
+pub async fn cooling_fan_task(
     controller: FanHwmonController,
     mut cooling_runner: ubos_cooling::Runner,
     thermal_handle: ThermalHandle,

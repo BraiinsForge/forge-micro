@@ -80,7 +80,7 @@ function stopAt(at: number): StopReason | null {
 
 // The temperatures of the tick `info()` last counted. No kind reads
 // while a stop stands, and the chip, the kind the mock's target names,
-// also goes quiet for a stretch, so the hold while the PID has no reading
+// also goes quiet for a stretch, so the hold while the fan control has no reading
 // stays reachable.
 function temperatures() {
   const temperature = 62 + Math.round(Math.sin(tick / 9) * 3);
@@ -92,7 +92,7 @@ function temperatures() {
     hashboardMax: stale ? null : temperature - 15,
     hashboardMean: stale ? null : temperature - 17,
     ambient: 28 + Math.round(Math.sin(tick / 13) * 2),
-    pidSource: chipQuiet ? null : 'chip',
+    controlSource: chipQuiet ? null : 'chip',
   };
 }
 

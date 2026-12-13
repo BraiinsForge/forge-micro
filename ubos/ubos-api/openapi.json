@@ -694,6 +694,30 @@
         },
         "type": "object"
       },
+      "ControlTarget": {
+        "description": "What the fan control holds: one statistic of one kind of reading, at\none temperature. That kind is the only reading the fan control follows.",
+        "properties": {
+          "source": {
+            "$ref": "#/components/schemas/Source",
+            "description": "The kind of reading the fan control follows."
+          },
+          "statistic": {
+            "$ref": "#/components/schemas/Statistic",
+            "description": "How the readings of that kind become one value."
+          },
+          "temp": {
+            "description": "The setpoint the fan control holds that value at, in millidegrees\nCelsius on the wire.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "source",
+          "statistic",
+          "temp"
+        ],
+        "type": "object"
+      },
       "CoolingBounds": {
         "description": "Accepted ranges for every numeric cooling field.\n\n`mode` carries no range: it is an enumeration, and a value outside\nit is rejected. The cooling validators check against these ranges\nrather than against literals of their own, so this is the single\ndefinition of what the firmware accepts, and the API reports it\nbeside the current config.",
         "properties": {
@@ -767,7 +791,7 @@
           "target": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/PidTarget"
+                "$ref": "#/components/schemas/ControlTarget"
               },
               {
                 "type": "null"
@@ -1389,30 +1413,6 @@
             "type": "string"
           }
         ]
-      },
-      "PidTarget": {
-        "description": "What the fan control holds: one statistic of one kind of reading, at\none temperature. That kind is the only reading the fan control follows.",
-        "properties": {
-          "source": {
-            "$ref": "#/components/schemas/Source",
-            "description": "The kind of reading the PID follows."
-          },
-          "statistic": {
-            "$ref": "#/components/schemas/Statistic",
-            "description": "How the readings of that kind become one value."
-          },
-          "temp": {
-            "description": "The setpoint the PID holds that value at, in millidegrees Celsius on\nthe wire.",
-            "format": "int32",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "source",
-          "statistic",
-          "temp"
-        ],
-        "type": "object"
       },
       "PoolEntry": {
         "description": "A single pool endpoint entry.",
@@ -2087,6 +2087,17 @@
               "null"
             ]
           },
+          "controlSource": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Source"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The kind of reading the fan control follows, or `null` under a\nfixed duty, without a temperature to follow and under the\ndangerous temperature flag."
+          },
           "hashboardMax": {
             "description": "The hottest hashboard reading of the window, or `null` when no\nhashboard reading is inside it.",
             "format": "int32",
@@ -2102,17 +2113,6 @@
               "integer",
               "null"
             ]
-          },
-          "pidSource": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Source"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The kind of reading the fan control follows, or `null` under a\nfixed duty, without a temperature to follow and under the\ndangerous temperature flag."
           }
         },
         "required": [
@@ -2121,7 +2121,7 @@
           "hashboardMax",
           "hashboardMean",
           "ambient",
-          "pidSource"
+          "controlSource"
         ],
         "type": "object"
       },
@@ -3684,7 +3684,7 @@
                 }
               }
             },
-            "description": "Temperatures and PID source"
+            "description": "Temperatures and control source"
           },
           "401": {
             "content": {

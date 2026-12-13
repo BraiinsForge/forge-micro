@@ -17,10 +17,10 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! The missing PID temperature flag.
+//! The missing control temperature flag.
 //!
-//! [`Missing`] sets the flag on a tick in which the kind that the cooling
-//! PID follows has no reading inside the window of its filter, and clears
+//! [`Missing`] sets the flag on a tick in which the kind that the fan
+//! control follows has no reading inside the window of its filter, and clears
 //! it on a tick with a reading. Nothing else moves it, so a clear flag
 //! means that a reading exists.
 //! The flag states that the filter is empty and nothing more: it is also
@@ -34,7 +34,7 @@ use ubos_logging::{info, warn};
 #[path = "tests/missing.rs"]
 mod tests;
 
-/// The state of the missing PID temperature flag.
+/// The state of the missing control temperature flag.
 pub(crate) struct Missing {
     /// Whether the flag is set. The watch takes it on each edge only, so
     /// a subscriber wakes once for each.
@@ -64,7 +64,7 @@ impl Missing {
         if self.is_set {
             return;
         }
-        warn!("thermal: the PID temperature is missing");
+        warn!("thermal: the control temperature is missing");
         self.is_set = true;
         self.watch.sender().send(true);
     }
@@ -74,12 +74,12 @@ impl Missing {
         if !self.is_set {
             return;
         }
-        info!("thermal: the PID temperature is not missing");
+        info!("thermal: the control temperature is not missing");
         self.is_set = false;
         self.watch.sender().send(false);
     }
 
-    /// Take the result of a tick: `has_reading` is whether the PID kind
+    /// Take the result of a tick: `has_reading` is whether the control kind
     /// has a reading inside the window of its filter. The window already
     /// outlasts a late reading, so the first empty tick sets the flag.
     pub(crate) fn on_tick(&mut self, has_reading: bool) {

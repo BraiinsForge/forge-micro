@@ -27,8 +27,8 @@ mod config;
 mod thermal;
 
 pub use super::v1::{
-    ApiConfig, CoolingConfig, DNS_SERVERS, FanMode, FrequencyVoltageTarget, HOSTNAME_MAX,
-    MAX_POOLS, MinerConfig, NAME_CAPACITY, NetworkConfig, NetworkMode, PidConfig, PidTarget,
+    ApiConfig, ControlTarget, CoolingConfig, DNS_SERVERS, FanMode, FrequencyVoltageTarget,
+    HOSTNAME_MAX, MAX_POOLS, MinerConfig, NAME_CAPACITY, NetworkConfig, NetworkMode, PidConfig,
     PoolEntry, PowerTarget, ProtocolKind, Statistic, Tuning,
 };
 pub use config::Config;

@@ -161,8 +161,8 @@ export default function Dashboard({ shown }: DashboardProps) {
   // The target's kind at its statistic, and the other kind at its
   // hottest, which the stop judges. So the card's reading sits on the line
   // of its dot's colour.
-  const pidTarget = cooling?.target;
-  const statisticOf = (kind: Source): Statistic => (pidTarget?.source === kind ? pidTarget.statistic : 'max');
+  const controlTarget = cooling?.target;
+  const statisticOf = (kind: Source): Statistic => (controlTarget?.source === kind ? controlTarget.statistic : 'max');
   // One line for each kind with a reading in the window.
   const tempLines = SOURCES.map((kind) => ({ kind, buf: dash.temp[tempKey(kind, statisticOf(kind))] }))
     .filter(({ buf }) => buf.some((value) => value != null))
@@ -174,10 +174,10 @@ export default function Dashboard({ shown }: DashboardProps) {
     }));
   // The kind the fan follows, or the target's kind while it follows none,
   // which then has no target in force.
-  const active = temperature?.pidSource;
-  const cardKind = active ?? pidTarget?.source;
+  const active = temperature?.controlSource;
+  const cardKind = active ?? controlTarget?.source;
   const cardTemp = cardKind ? temperature?.[tempKey(cardKind, statisticOf(cardKind))] : null;
-  const cardTarget = active && pidTarget ? `${pidTarget.temp / MC_PER_C} °C` : '–';
+  const cardTarget = active && controlTarget ? `${controlTarget.temp / MC_PER_C} °C` : '–';
 
   function tempCls(): string {
     if (cardTemp == null || !tempThresh) return '';
