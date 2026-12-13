@@ -35,7 +35,7 @@ use crate::versions::{
     older_version,
 };
 use crate::{
-    ApiConfig, Config, FanMode, HashboardDefaults, NetworkConfig, Source, StagedConfig,
+    ApiConfig, Config, HashboardDefaults, NetworkConfig, Source, StagedConfig,
     TemperatureDescriptor, decode_blob,
 };
 
@@ -359,8 +359,8 @@ const VERSION_2_RECORD: &[u8] = &[
 /// A record of version 3: the same config without the unread PID fields,
 /// and with the switch for a failed chain, which is off.
 const VERSION_3_RECORD: &[u8] = &[
-    49, 166, 67, 52, 172, 1, 110, 15, // schema hash of version 3
-    1,  // pool: length 1
+    66, 200, 42, 92, 108, 101, 11, 228, // schema hash of version 3
+    1,   // pool: length 1
     19, 115, 116, 114, 97, 116, 117, 109, 46, 98, 114, 97, 105, 105, 110, 115, 46, 99, 111,
     109, // pool[0].host = "stratum.braiins.com"
     133, 26, // pool[0].port = 3333
@@ -488,18 +488,6 @@ fn version_3_record_loads_as_the_live_config() {
         decode_blob::<()>(VERSION_3_RECORD).ok(),
         Some(fixture_config())
     );
-}
-
-// Version 2 has no balance, so the mode goes down as the PID, which
-// follows the same setpoint.
-#[test]
-fn the_balance_goes_down_to_version_2_as_the_pid() {
-    let mut config = fixture_config();
-    config.cooling.mode = FanMode::Balance;
-    let mut buffer = [0u8; LOAD_BUFFER_SIZE];
-    let length =
-        (VERSIONS[1].downgrade)(&config, &DEFAULTS, &mut buffer).expect("BUG: the record fits");
-    assert_eq!(buffer[..length], *VERSION_2_RECORD);
 }
 
 // A record of version 2 that the live config goes down to holds the

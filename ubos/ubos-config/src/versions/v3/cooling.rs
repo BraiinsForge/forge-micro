@@ -18,21 +18,20 @@
 // shall be considered distinct from the grant above.
 
 //! The cooling config of version 3, which holds the fan floor beside the
-//! other duties and has no PID section. Its fan mode has the heat balance
-//! beside the PID and the fixed duty.
+//! other duties and has no PID section. Its automatic fan mode runs the
+//! heat balance.
 
 use super::super::v2;
 use super::PidTarget;
 
 /// How the cooling loop decides the fan duty.
 ///
-/// `Auto` runs the PID against `target`. `Balance` takes the duty that
-/// carries the measured power away at `target`, from a heat balance
-/// that the loop estimates as it runs. `Fixed` holds the fan at
-/// `fixed_fan_pwm` and ignores the temperature. No mode disables the
-/// dangerous temperature flag, which forces the fan to full in each
-/// while the hashboard rail is on. A rail that stays off puts the fan at
-/// the floor, `min_fan_pwm`, in each.
+/// `Auto` takes the duty that carries the measured power away at
+/// `target`, from a heat balance that the loop estimates as it runs.
+/// `Fixed` holds the fan at `fixed_fan_pwm` and ignores the temperature.
+/// No mode disables the dangerous temperature flag, which forces the fan
+/// to full in each while the hashboard rail is on. A rail that stays off
+/// puts the fan at the floor, `min_fan_pwm`, in each.
 #[derive(
     Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, postcard_schema::Schema,
 )]
@@ -40,16 +39,14 @@ use super::PidTarget;
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum FanMode {
-    /// PID control against the thermal setpoint.
-    Auto,
-    /// Operator-selected constant duty.
-    Fixed,
     /// The duty of the heat balance at the thermal setpoint, on a supply
     /// that measures its output: the fan runs at full until the supply
     /// measures a power above zero. The temperature can pass the setpoint
     /// for some minutes after a boot or a change of it, so a setpoint
     /// within 10 C of a dangerous limit can stop the mining.
-    Balance,
+    Auto,
+    /// Operator-selected constant duty.
+    Fixed,
 }
 
 impl From<v2::FanMode> for FanMode {
@@ -62,11 +59,9 @@ impl From<v2::FanMode> for FanMode {
 }
 
 impl From<FanMode> for v2::FanMode {
-    /// The balance goes down as the PID, because both follow the
-    /// setpoint and version 2 has no other mode that does.
     fn from(mode: FanMode) -> Self {
         match mode {
-            FanMode::Auto | FanMode::Balance => Self::Auto,
+            FanMode::Auto => Self::Auto,
             FanMode::Fixed => Self::Fixed,
         }
     }

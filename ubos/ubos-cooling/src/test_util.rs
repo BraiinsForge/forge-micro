@@ -182,7 +182,7 @@ impl Case {
     /// floor of the case, which are all that it reads of one.
     fn config(self) -> CoolingConfig {
         CoolingConfig {
-            mode: FanMode::Balance,
+            mode: FanMode::Auto,
             target: PidTarget {
                 source: Source::Hashboard,
                 statistic: Statistic::Max,

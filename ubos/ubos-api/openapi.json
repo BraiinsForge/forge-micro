@@ -902,21 +902,16 @@
         "type": "object"
       },
       "FanMode": {
-        "description": "How the cooling loop decides the fan duty.\n\n`Auto` runs the PID against `target`. `Balance` takes the duty that\ncarries the measured power away at `target`, from a heat balance\nthat the loop estimates as it runs. `Fixed` holds the fan at\n`fixed_fan_pwm` and ignores the temperature. No mode disables the\ndangerous temperature flag, which forces the fan to full in each\nwhile the hashboard rail is on. A rail that stays off puts the fan at\nthe floor, `min_fan_pwm`, in each.",
+        "description": "How the cooling loop decides the fan duty.\n\n`Auto` takes the duty that carries the measured power away at\n`target`, from a heat balance that the loop estimates as it runs.\n`Fixed` holds the fan at `fixed_fan_pwm` and ignores the temperature.\nNo mode disables the dangerous temperature flag, which forces the fan\nto full in each while the hashboard rail is on. A rail that stays off\nputs the fan at the floor, `min_fan_pwm`, in each.",
         "oneOf": [
           {
             "const": "auto",
-            "description": "PID control against the thermal setpoint.",
+            "description": "The duty of the heat balance at the thermal setpoint, on a supply\nthat measures its output: the fan runs at full until the supply\nmeasures a power above zero. The temperature can pass the setpoint\nfor some minutes after a boot or a change of it, so a setpoint\nwithin 10 C of a dangerous limit can stop the mining.",
             "type": "string"
           },
           {
             "const": "fixed",
             "description": "Operator-selected constant duty.",
-            "type": "string"
-          },
-          {
-            "const": "balance",
-            "description": "The duty of the heat balance at the thermal setpoint, on a supply\nthat measures its output: the fan runs at full until the supply\nmeasures a power above zero. The temperature can pass the setpoint\nfor some minutes after a boot or a change of it, so a setpoint\nwithin 10 C of a dangerous limit can stop the mining.",
             "type": "string"
           }
         ]

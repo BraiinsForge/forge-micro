@@ -147,13 +147,6 @@ fn fixed(duty: u8) -> Config {
     config
 }
 
-/// A config with the heat balance on the fan.
-fn balance() -> Config {
-    let mut config = default_config();
-    config.cooling.mode = FanMode::Balance;
-    config
-}
-
 /// The decision under `config` with `duty` percent on the fan, which a
 /// time in fixed mode leaves there. The balance keeps a duty while its
 /// filter has no inner rise, so the first readings do not move it.
@@ -187,7 +180,7 @@ fn auto_starts_at_the_floor_and_a_temperature_hands_the_fan_to_the_balance() {
 
 #[test]
 fn no_pid_temperature_keeps_the_duty_until_one_arrives() {
-    let mut config = balance();
+    let mut config = default_config();
     let mut cooling = with_duty(&config, 40);
     let duty = FanPwm::from_percent(40);
 
@@ -761,30 +754,8 @@ fn a_rail_that_comes_on_under_the_dangerous_flag_ends_in_dangerous() {
 }
 
 #[test]
-fn balance_starts_at_the_floor_and_a_temperature_hands_the_fan_to_the_balance() {
-    let config = balance();
-    let mut cooling = Driven::new(&config);
-    assert_eq!(cooling.pwm(), floor(&config));
-    assert_eq!(cooling.state(), FanMachine::NoMeasurement(NoMeasurement));
-
-    let step = cooling.on_reading(followed(&cooling, Some(COOL)));
-    assert_eq!(step, floor(&config));
-    assert_eq!(
-        cooling.state(),
-        FanMachine::Regulate(Regulate { measured: COOL })
-    );
-    assert_eq!(
-        cooling.pid_input(),
-        Some(PidInput {
-            target: config.cooling.target,
-            measured: COOL,
-        })
-    );
-}
-
-#[test]
 fn balance_without_a_power_runs_the_fan_at_full() {
-    let config = balance();
+    let config = default_config();
     let above = Temperature::from_millicelsius(config.cooling.target.temp.millicelsius() + 5000);
     let mut cooling = Driven::new(&config);
     cooling.power = None;
@@ -798,7 +769,7 @@ fn balance_without_a_power_runs_the_fan_at_full() {
 
 #[test]
 fn the_first_power_above_zero_hands_the_fan_of_the_wait_to_the_balance() {
-    let mut cooling = Driven::new(&balance());
+    let mut cooling = Driven::new(&default_config());
     cooling.power = None;
     cooling.on_reading(followed(&cooling, Some(COOL)));
 
@@ -840,7 +811,7 @@ fn a_temperature_after_no_measurement_reaches_the_balance_as_a_first_reading() {
 
 #[test]
 fn balance_takes_its_duty_from_the_power_of_the_reading() {
-    let config = balance();
+    let config = default_config();
     let at_target = config.cooling.target.temp;
     let mut cooling = Driven::new(&config);
     cooling.power = Some(Power::from_watts_f64(100.0));
@@ -855,70 +826,8 @@ fn balance_takes_its_duty_from_the_power_of_the_reading() {
 }
 
 #[test]
-fn a_change_between_auto_and_balance_waits_for_a_reading_of_the_new_mode() {
-    let mut cooling = Driven::new(&default_config());
-    cooling.on_reading(followed(&cooling, Some(COOL)));
-    assert_eq!(
-        cooling.state(),
-        FanMachine::Regulate(Regulate { measured: COOL })
-    );
-
-    cooling.reconfigure(&balance());
-    assert_eq!(cooling.state(), FanMachine::NoMeasurement(NoMeasurement));
-    cooling.on_reading(followed(&cooling, Some(COOL)));
-    assert_eq!(
-        cooling.state(),
-        FanMachine::Regulate(Regulate { measured: COOL })
-    );
-
-    cooling.reconfigure(&default_config());
-    assert_eq!(cooling.state(), FanMachine::NoMeasurement(NoMeasurement));
-    cooling.on_reading(followed(&cooling, Some(COOL)));
-    assert_eq!(
-        cooling.state(),
-        FanMachine::Regulate(Regulate { measured: COOL })
-    );
-}
-
-#[test]
-fn balance_changes_to_fixed_and_back() {
-    let mut cooling = Driven::new(&balance());
-    cooling.on_reading(followed(&cooling, Some(COOL)));
-
-    cooling.reconfigure(&fixed(30));
-    assert_eq!(cooling.state(), FanMachine::Fixed(Fixed));
-    cooling.reconfigure(&balance());
-    assert_eq!(cooling.state(), FanMachine::NoMeasurement(NoMeasurement));
-}
-
-#[test]
-fn a_reading_under_the_cleared_flag_hands_the_fan_back_to_the_balance() {
-    let mut cooling = Driven::new(&balance());
-    cooling.on_reading(followed(&cooling, Some(COOL)));
-    assert_eq!(cooling.on_danger(), FanPwm::FULL);
-    assert_eq!(cooling.state(), FanMachine::Dangerous(Dangerous));
-
-    cooling.on_reading(followed(&cooling, Some(COOL)));
-    assert_eq!(
-        cooling.state(),
-        FanMachine::Regulate(Regulate { measured: COOL })
-    );
-}
-
-#[test]
-fn a_rail_cut_holds_the_duty_of_the_balance_and_the_rail_gives_it_back() {
-    let mut cooling = Driven::new(&balance());
-    cooling.on_reading(followed(&cooling, Some(COOL)));
-    cooling.at(EDGE).on_rail(Rail::Cut);
-    assert!(matches!(cooling.state(), FanMachine::Hold(_)));
-
-    cooling.on_rail(Rail::On);
-    assert_eq!(cooling.state(), FanMachine::NoMeasurement(NoMeasurement));
-}
-
-#[test]
 fn balance_shows_its_conductance_only_while_it_drives_the_fan() {
-    let config = balance();
+    let config = default_config();
     let at_target = config.cooling.target.temp;
     let mut cooling = Driven::new(&config);
     cooling.power = None;

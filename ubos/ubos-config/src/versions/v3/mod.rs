@@ -22,7 +22,7 @@
 //! reads: the gains and the smoothers. The fan floor, which is all that
 //! the PID section then holds, moves up into the cooling section. It
 //! also adds the switch that lets a machine mine with a chain that
-//! failed, and the fan mode that takes the duty from the heat balance.
+//! failed.
 
 mod config;
 mod cooling;

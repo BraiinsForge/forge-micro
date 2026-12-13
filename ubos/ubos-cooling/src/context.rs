@@ -126,7 +126,7 @@ impl Context {
     pub(crate) fn new(config: &Config) -> Self {
         let cooling = config.cooling.clone();
         let pwm = match cooling.mode {
-            FanMode::Auto | FanMode::Balance => FanPwm::from_percent(cooling.min_fan_pwm),
+            FanMode::Auto => FanPwm::from_percent(cooling.min_fan_pwm),
             FanMode::Fixed => fixed_pwm(&cooling),
         };
         Self {

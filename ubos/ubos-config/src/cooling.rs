@@ -44,7 +44,6 @@ impl FanMode {
         match self {
             Self::Auto => "auto",
             Self::Fixed => "fixed",
-            Self::Balance => "balance",
         }
     }
 }

@@ -27,10 +27,9 @@
 //! here: [`emc2302_1`] drives the EMC2302-1.
 //!
 //! The duty comes from the heat balance of `balance.rs` under
-//! `FanMode::Auto` and `FanMode::Balance`, and from the configured
-//! constant under `FanMode::Fixed`. The dangerous temperature
-//! flag is not part of that choice: it forces the fan to full in every
-//! mode while the rail is on. A reading with no measurement leaves the
+//! `FanMode::Auto`, and from the configured constant under
+//! `FanMode::Fixed`. The dangerous temperature flag is not part of that
+//! choice: it forces the fan to full in every mode while the rail is on. A reading with no measurement leaves the
 //! fan at the duty it has.
 //!
 //! The task reads from the PSU handle whether the rail is cut, and the
