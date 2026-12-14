@@ -524,6 +524,48 @@ struct Input {
     ambient: f64,
 }
 
+/// The inputs that the sensor does not show yet, which the filter holds
+/// for [`SENSOR_DELAY`] samples.
+#[derive(Clone, Copy)]
+struct Delay {
+    /// The inputs that the sensor does not show yet, the oldest first.
+    past: [Input; SENSOR_DELAY],
+    /// How many of `past` are inputs of the machine.
+    held: usize,
+}
+
+impl Delay {
+    const fn new() -> Self {
+        Self {
+            past: [Input {
+                power: None,
+                airflow: 0.0,
+                ambient: 0.0,
+            }; SENSOR_DELAY],
+            held: 0,
+        }
+    }
+
+    /// Hold `input`, and give the input that the sensor shows in this
+    /// sample. It gives `None` until it holds [`SENSOR_DELAY`] inputs.
+    fn push(&mut self, input: Input) -> Option<Input> {
+        if self.held < SENSOR_DELAY {
+            self.past[self.held] = input;
+            self.held += 1;
+            return None;
+        }
+        let shown = self.past[0];
+        self.past.rotate_left(1);
+        self.past[SENSOR_DELAY - 1] = input;
+        Some(shown)
+    }
+
+    /// Drop the inputs, which a gap in the samples makes false.
+    fn clear(&mut self) {
+        self.held = 0;
+    }
+}
+
 /// The extended Kalman filter of the model of the module doc.
 ///
 /// It runs [`SENSOR_DELAY`] samples in the past, where the reading of
@@ -534,10 +576,7 @@ struct Input {
 struct Filter {
     state: State,
     covariance: [State; STATES],
-    /// The inputs that the sensor does not show yet, the oldest first.
-    past: [Input; SENSOR_DELAY],
-    /// How many of `past` are inputs of the machine.
-    held: usize,
+    delay: Delay,
     /// Whether the temperatures of `state` are those of the machine. They
     /// are not before the first reading and after a gap.
     seated: bool,
@@ -554,12 +593,7 @@ impl Filter {
         Self {
             state: [0.0; STATES],
             covariance,
-            past: [Input {
-                power: None,
-                airflow: 0.0,
-                ambient: 0.0,
-            }; SENSOR_DELAY],
-            held: 0,
+            delay: Delay::new(),
             seated: false,
             peak: 0.0,
         }
@@ -567,7 +601,7 @@ impl Filter {
 
     /// Drop the temperatures and the inputs, and keep the scales.
     fn unseat(&mut self) {
-        self.held = 0;
+        self.delay.clear();
         self.seated = false;
     }
 
@@ -594,14 +628,9 @@ impl Filter {
     /// machine in the same sample.
     fn update(&mut self, temp: f64, input: Input) {
         self.peak = input.power.map_or(self.peak, |power| self.peak.max(power));
-        if self.held < SENSOR_DELAY {
-            self.past[self.held] = input;
-            self.held += 1;
+        let Some(shown) = self.delay.push(input) else {
             return;
-        }
-        let shown = self.past[0];
-        self.past.rotate_left(1);
-        self.past[SENSOR_DELAY - 1] = input;
+        };
         if !self.seated {
             self.seat(temp, shown.ambient);
             return;
