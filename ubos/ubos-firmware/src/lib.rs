@@ -33,9 +33,9 @@
 //! The install has no form without a `Boot`, so every boot of every board
 //! starts with that record.
 //!
-//! It depends on hardware-coupled crates, so it does not host-build and
-//! carries no unit tests. Anything worth testing stays in the subsystem
-//! crates below.
+//! It is integration-level by nature, so it carries no unit tests.
+//! Anything worth testing stays in the subsystem crates below. The host
+//! builds it only as a dependency of a crate that reads the [`Handles`].
 
 mod boot;
 pub mod events;

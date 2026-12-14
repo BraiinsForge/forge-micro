@@ -105,12 +105,14 @@ it has its own listener on port 8081.
 
 `ubos-firmware` sits above everything above: it is the single library
 the `firmware/<board>` binaries depend on, and the only crate that may
-name the whole subsystem tier at once. The shared stratum session
+name the whole subsystem tier at once. A product crate of the internal
+repository can also depend on it, when a task of that crate reads the
+`Handles` of a board. The gate of the dependency direction holds such
+a crate to the assembly layer or above. The shared stratum session
 lives there because it references all the subsystem crates, which
-downward-only dependency edges forbid lower in the graph. It is integration-level by nature — it pulls in
-hardware-coupled crates such as `ubos-mining`, so it does not host-build
-and carries no unit tests; anything worth testing stays in the
-subsystem crates below. What cannot be hoisted stays in each board
+downward-only dependency edges forbid lower in the graph. It is
+integration-level by nature, so it carries no unit tests. Anything
+worth testing stays in the subsystem crates below. What cannot be hoisted stays in each board
 `main.rs`: peripheral init and any `#[embassy_executor::task]` whose
 signature names a concrete HAL type, because that attribute expands a
 typed `TaskPool` static and so rejects generic task functions.
@@ -154,7 +156,7 @@ typed `TaskPool` static and so rejects generic task functions.
 | `ubos-rp`          | per-platform support for the RP2040 and RP2350 control boards: the `#[panic_handler]` and `HardFault` symbols, reset diagnostic, `BoardWatchdog`, fan PWM and tachometer, the shared I2C bus aliases, `MinerUart`, the WS2812 adapter for the breathing status LED, the boot glue for the MAC, the seeds, the in-place view of a flash partition and the WIZnet bring-up, the Cortex-M executor shell `run_cortex_m_executor`, the idle counter of each core, the `cpu_load_task!` macro, the `embassy-boot` OTA backend, and the `spawn_miner_core1!` macro |
 | `rp-bootloader`    | the `embassy-boot-rp` swap sequence shared by `rp2040-bootloader` and `rp2350-bootloader`; no `ubos` library above it |
 | `ubos-esp32`       | per-platform support for the ESP32-S3 control board: reset diagnostic, idle-accounting executor callbacks, the persistent event ring, `BoardWatchdog`, `MinerUart`, fan PWM and tachometer, the shared I2C bus aliases, the expander-driven reset pin, the idle counter of each core, the esp-idf OTA backend, the `cpu_load_task!` macro, and the `spawn_miner_core1!` macro |
-| `ubos-firmware`    | top-of-graph assembly: `events::install` and the `boot` events it records, the `Handles` of a board taken once in `main`, `net::bring_up`, shared stratum session, task-shell macros, the `serve_all!` listener macro; consumed only by the `firmware/<board>` binaries |
+| `ubos-firmware`    | top-of-graph assembly: `events::install` and the `boot` events it records, the `Handles` of a board taken once in `main`, `net::bring_up`, shared stratum session, task-shell macros, the `serve_all!` listener macro. The `firmware/<board>` binaries consume it, and so does a product crate that reads the `Handles` |
 
 ## `host/` — std crates for Linux targets
 
