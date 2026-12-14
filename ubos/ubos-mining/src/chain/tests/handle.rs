@@ -28,3 +28,28 @@ fn the_chips_found_are_a_constant_of_the_chain() {
         assert!(matches!(metric.value(), Value::Count(count) if count == u64::from(found)));
     }
 }
+
+#[test]
+fn a_park_counts_as_now_for_the_longest_hold_and_no_longer() {
+    static CHAIN: Handle = Handle::new(HashboardIndex(0), 1);
+    let unbounded = Duration::from_secs(3600);
+    assert_eq!(CHAIN.last_parked(unbounded), None, "the chain had no park");
+    let before = Instant::now();
+    CHAIN.set_parked(true);
+    let began = CHAIN
+        .last_parked(Duration::from_ticks(0))
+        .expect("the chain is parked");
+    assert!(before <= began && began <= Instant::now());
+    let hold = Duration::from_secs(60);
+    assert!(
+        CHAIN.last_parked(hold) >= Some(began),
+        "a young park is now"
+    );
+    assert!(CHAIN.last_parked(hold) < Some(began + hold));
+    // A park older than the hold stays at the end of the hold.
+    assert_eq!(CHAIN.last_parked(Duration::from_ticks(0)), Some(began));
+    CHAIN.set_parked(false);
+    let ended = CHAIN.last_parked(unbounded).expect("the chain had a park");
+    assert!(began <= ended && ended <= Instant::now());
+    assert_eq!(CHAIN.last_parked(Duration::from_ticks(0)), Some(ended));
+}

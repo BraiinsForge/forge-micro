@@ -1668,6 +1668,82 @@ rusty_fork_test! {
     }
 
     #[test]
+    fn the_missing_flag_does_not_stop_a_settle_while_a_chain_is_parked() {
+        use core::future::Future;
+        use core::task::{Context, Waker};
+        critical_section::with(|_| {
+            static CHAIN: chain::Handle = chain::Handle::new(HashboardIndex(0), 1);
+            static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
+            let (psu_driver, psu) = test_psu(TestPsu {
+                mining: mining_handle(),
+                log: &LOG,
+                disable_fails: false,
+                behavior: Cell::new(VoltageWrite::Succeed),
+            });
+            let mut miner = test_miner::<OnePlanTuner, 1>(psu_driver, psu, [&CHAIN]);
+            let mut subscription = test_config().0;
+            let thermal = thermal_runner();
+            let settle = MinerState::Settle(Settle {
+                run: run(one_plan()),
+                until: Instant::now() + Duration::from_secs(60),
+            });
+            CHAIN.set_parked(true);
+            thermal.publish_missing_control(true);
+            let mut mining = core::pin::pin!(miner.advance(settle, &mut subscription));
+            let mut context = Context::from_waker(Waker::noop());
+            assert!(mining.as_mut().poll(&mut context).is_pending());
+            // The chain gives a die after the park, inside the grace.
+            CHAIN.set_parked(false);
+            thermal.publish_missing_control(false);
+            assert!(mining.as_mut().poll(&mut context).is_pending());
+        });
+    }
+
+    #[test]
+    fn the_missing_flag_after_a_short_park_does_not_stop_this_state_or_the_next() {
+        use core::future::Future;
+        use core::task::{Context, Waker};
+        critical_section::with(|_| {
+            static CHAIN: chain::Handle = chain::Handle::new(HashboardIndex(0), 1);
+            static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
+            let (psu_driver, psu) = test_psu(TestPsu {
+                mining: mining_handle(),
+                log: &LOG,
+                disable_fails: false,
+                behavior: Cell::new(VoltageWrite::Succeed),
+            });
+            let mut miner = test_miner::<OnePlanTuner, 1>(psu_driver, psu, [&CHAIN]);
+            let mut subscription = test_config().0;
+            let thermal = thermal_runner();
+            // The park ends before thermal sets the flag.
+            CHAIN.set_parked(true);
+            CHAIN.set_parked(false);
+            thermal.publish_missing_control(true);
+            let mut context = Context::from_waker(Waker::noop());
+            // Each state has a wait of its own for the flag.
+            for _ in 0..2 {
+                let settle = MinerState::Settle(Settle {
+                    run: run(one_plan()),
+                    until: Instant::now() + Duration::from_secs(60),
+                });
+                let mut mining = core::pin::pin!(miner.advance(settle, &mut subscription));
+                assert!(mining.as_mut().poll(&mut context).is_pending());
+            }
+        });
+    }
+
+    #[test]
+    fn a_park_holds_the_missing_flag_for_the_grace_after_its_end_and_no_longer() {
+        use crate::miner::temperature::{PARK_GRACE as grace, held_until};
+        let ended = Instant::from_secs(100);
+        assert_eq!(held_until(None, ended), None, "no chain had a park");
+        assert_eq!(held_until(Some(ended), ended), Some(ended + grace));
+        let last = ended + grace - Duration::from_ticks(1);
+        assert_eq!(held_until(Some(ended), last), Some(ended + grace));
+        assert_eq!(held_until(Some(ended), ended + grace), None);
+    }
+
+    #[test]
     fn the_missing_flag_does_not_stop_a_state_before_the_wait_for_the_temperature() {
         critical_section::with(|_| {
             static CHAIN: chain::Handle = chain::Handle::new(HashboardIndex(0), 1);

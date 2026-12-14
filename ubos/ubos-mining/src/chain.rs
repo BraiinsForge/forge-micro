@@ -736,11 +736,13 @@ where
         // `wfe` pause and fault it fetching the pause loop from suspended
         // flash. Restored on release.
         self.io.serial.set_rx_irq_enabled(false);
+        self.handle.set_parked(true);
         park.enter();
         while park.is_requested() {
             embassy_futures::yield_now().await;
         }
         park.exit();
+        self.handle.set_parked(false);
         self.io.serial.set_rx_irq_enabled(true);
         true
     }

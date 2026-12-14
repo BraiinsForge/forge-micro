@@ -35,7 +35,7 @@ use super::states::{
     AwaitTemperature, BringUp, Choose, Enable, ExitReset, NoTuner, Recover, Reset, Settle,
     StartWork, Step, Stopped, WaitForPool, report_no_temperature,
 };
-use super::temperature::{danger_raised, or_never, temperature_lost};
+use super::temperature::{LONGEST_PARK_HOLD, danger_raised, or_never, temperature_lost};
 use crate::control::MiningState;
 use crate::tuner::MachineTuner;
 
@@ -124,6 +124,13 @@ where
         let shutdown = self.mining.shutdown_requested();
         let stop = reads_stop.then(|| self.mining.stop_requested());
         let thermal = self.thermal;
+        let chains = self.chains;
+        let last_park = move || {
+            chains
+                .iter()
+                .filter_map(|chain| chain.last_parked(LONGEST_PARK_HOLD))
+                .max()
+        };
         {
             let mut context = Context {
                 miner: &mut *self,
@@ -132,7 +139,8 @@ where
             let mut work = pin!(state.run(&mut context));
             let mut shutdown = pin!(shutdown);
             let mut stop = pin!(or_never(stop.map(|from_manager| {
-                let lost = or_never(watches_temperature.then(|| temperature_lost(thermal)));
+                let lost =
+                    or_never(watches_temperature.then(|| temperature_lost(thermal, last_park)));
                 next_stop(from_manager, danger_raised(thermal), lost)
             })));
             // Whether the work has waited on something, which a state that

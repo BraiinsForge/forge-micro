@@ -31,8 +31,9 @@ use embassy_sync::channel::Channel;
 use embassy_sync::mutex::Mutex;
 use embassy_sync::signal::Signal;
 use embassy_sync::watch::Watch;
-use embassy_time::{Duration, Timer};
+use embassy_time::{Duration, Instant, Timer};
 use embedded_io::ErrorKind;
+use portable_atomic::{AtomicU64, Ordering};
 use ubos_asic::ChipError;
 use ubos_core::index::HashboardIndex;
 use ubos_core::units::{Frequency, Hashrate};
@@ -169,7 +170,20 @@ pub struct Handle {
         Watch<CriticalSectionRawMutex, [u32; crate::consts::MAX_POOL_SLOTS], 1>,
     /// The counters of this chain. The actor and the miner write them.
     stats: ChainStats,
+    /// The ticks of the clock at the start of the park that the actor of
+    /// this chain stands in, and [`NO_PARK`] outside a park. A parked
+    /// chain reads no die, which the miner must tell from a lost
+    /// temperature.
+    park_began: AtomicU64,
+    /// The ticks of the clock at the end of the last park of this chain,
+    /// and [`NO_PARK`] before the first one. The first die after a park
+    /// comes later than its end, so the miner needs the time.
+    park_ended: AtomicU64,
 }
+
+/// The value of `Handle::park_began` and of `Handle::park_ended` for a
+/// park that is not there.
+const NO_PARK: u64 = u64::MAX;
 
 impl Handle {
     /// Construct a `Handle` for hashboard index `chain` of `chains` total
@@ -190,6 +204,40 @@ impl Handle {
             chains,
             pool_weights: Watch::new(),
             stats: ChainStats::new(),
+            park_began: AtomicU64::new(NO_PARK),
+            park_ended: AtomicU64::new(NO_PARK),
+        }
+    }
+
+    /// Record whether the actor of this chain stands in a park.
+    pub(crate) fn set_parked(&self, parked: bool) {
+        let now = Instant::now().as_ticks();
+        if parked {
+            self.park_began.store(now, Ordering::Release);
+            return;
+        }
+        // The end is stored first, so no reader finds a chain that
+        // left its park with the end of an older park.
+        self.park_ended.store(now, Ordering::Release);
+        self.park_began.store(NO_PARK, Ordering::Release);
+    }
+
+    /// When the actor of this chain last stood in a park, and `None`
+    /// for a chain that had no park. A parked chain stands in its park
+    /// now, but no later than `longest` after the start of the park, so
+    /// a park that does not end counts as one that ended then.
+    pub(crate) fn last_parked(&self, longest: Duration) -> Option<Instant> {
+        match self.park_began.load(Ordering::Acquire) {
+            NO_PARK => {}
+            began => {
+                let now = Instant::now();
+                let limit = Instant::from_ticks(began).checked_add(longest);
+                return Some(limit.map_or(now, |limit| now.min(limit)));
+            }
+        }
+        match self.park_ended.load(Ordering::Acquire) {
+            NO_PARK => None,
+            ticks => Some(Instant::from_ticks(ticks)),
         }
     }
 
