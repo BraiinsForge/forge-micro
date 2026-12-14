@@ -135,15 +135,16 @@
 //! # The filter
 //!
 //! [`Filter`] is an extended Kalman filter of the model. Its state has
-//! five values, and its covariance is a matrix of five by five:
+//! the five values of [`State`], and its covariance is a matrix of five
+//! by five:
 //!
 //! | State | Holds | First value | First deviation |
 //! |---|---|---|---|
-//! | `BOARD` | the temperature of the board | the first reading | [`SENSOR_NOISE_C`] |
-//! | `SINK` | the temperature of the heatsink | the first reading | half of the rise of the board above the air |
-//! | `INNER` | the inner rise for each watt | zero | [`UNKNOWN`], which is large beside each value |
-//! | `RATIO` | the logarithm of the ratio | zero, so a ratio of one | [`RATIO_SPAN`], a factor of two |
-//! | `LOAD` | the power of the rail | zero | zero |
+//! | `Board` | the temperature of the board | the first reading | [`SENSOR_NOISE_C`] |
+//! | `Sink` | the temperature of the heatsink | the first reading | half of the rise of the board above the air |
+//! | `Inner` | the inner rise for each watt | zero | [`UNKNOWN`], which is large beside each value |
+//! | `Ratio` | the logarithm of the ratio | zero, so a ratio of one | [`RATIO_SPAN`], a factor of two |
+//! | `Load` | the power of the rail | zero | zero |
 //!
 //! The sensor shows the board [`SENSOR_DELAY`] samples late. The filter
 //! thus keeps the inputs of that many samples, and each step runs on the
@@ -431,6 +432,8 @@
 //! closed loop on the fan, and none covers the first temperature of a
 //! heatsink that no sensor reads.
 
+use core::ops::{Index, IndexMut};
+
 use ubos_config::CoolingConfig;
 use ubos_core::units::{FanPwm, Power, Temperature, ThermalConductance};
 
@@ -544,23 +547,79 @@ const UNKNOWN: f64 = 1e6;
 const SINK_DEVIATIONS: f64 = 2.0;
 
 const STATES: usize = 5;
-/// The temperature of the board, in degrees Celsius.
-const BOARD: usize = 0;
-/// The temperature of the heatsink, in degrees Celsius.
-const SINK: usize = 1;
-/// The degrees from the heatsink to the board for each watt.
-const INNER: usize = 2;
-/// The logarithm of the rise from the air to the heatsink at full duty
-/// over the inner rise, so the ratio stays above zero.
-const RATIO: usize = 3;
-/// The power of the rail, in watts.
-const LOAD: usize = 4;
 
-// `Filter::predict` solves the two temperatures as a pair and reads the
-// pair by these two indices.
-const _: () = assert!(BOARD == 0 && SINK == 1);
+/// One state of the filter.
+#[derive(Clone, Copy)]
+enum State {
+    /// The temperature of the board, in degrees Celsius.
+    Board,
+    /// The temperature of the heatsink, in degrees Celsius.
+    Sink,
+    /// The degrees from the heatsink to the board for each watt.
+    Inner,
+    /// The logarithm of the rise from the air to the heatsink at full duty
+    /// over the inner rise, so the ratio stays above zero.
+    Ratio,
+    /// The power of the rail, in watts.
+    Load,
+}
 
-type State = [f64; STATES];
+impl State {
+    const ALL: [Self; STATES] = [
+        Self::Board,
+        Self::Sink,
+        Self::Inner,
+        Self::Ratio,
+        Self::Load,
+    ];
+
+    /// The two states that one step of the model moves.
+    const TEMPERATURES: [Self; 2] = [Self::Board, Self::Sink];
+}
+
+/// One value for each [`State`].
+#[derive(Clone, Copy)]
+struct Vector([f64; STATES]);
+
+impl Vector {
+    const ZERO: Self = Self([0.0; STATES]);
+}
+
+impl Index<State> for Vector {
+    type Output = f64;
+
+    fn index(&self, state: State) -> &f64 {
+        &self.0[state as usize]
+    }
+}
+
+impl IndexMut<State> for Vector {
+    fn index_mut(&mut self, state: State) -> &mut f64 {
+        &mut self.0[state as usize]
+    }
+}
+
+/// One [`Vector`] for each [`State`].
+#[derive(Clone, Copy)]
+struct Matrix([Vector; STATES]);
+
+impl Matrix {
+    const ZERO: Self = Self([Vector::ZERO; STATES]);
+}
+
+impl Index<State> for Matrix {
+    type Output = Vector;
+
+    fn index(&self, state: State) -> &Vector {
+        &self.0[state as usize]
+    }
+}
+
+impl IndexMut<State> for Matrix {
+    fn index_mut(&mut self, state: State) -> &mut Vector {
+        &mut self.0[state as usize]
+    }
+}
 
 /// What drove the machine in one sample.
 #[derive(Clone, Copy)]
@@ -659,8 +718,8 @@ impl Delay {
 /// the load, which is then that many samples old.
 #[derive(Clone, Copy)]
 struct Filter {
-    state: State,
-    covariance: [State; STATES],
+    state: Vector,
+    covariance: Matrix,
     delay: Delay,
     /// Whether the temperatures of `state` are those of the machine. They
     /// are not before the first reading and after a gap.
@@ -671,12 +730,12 @@ struct Filter {
 }
 
 impl Filter {
-    const fn new() -> Self {
-        let mut covariance = [[0.0; STATES]; STATES];
-        covariance[INNER][INNER] = UNKNOWN;
-        covariance[RATIO][RATIO] = RATIO_SPAN * RATIO_SPAN;
+    fn new() -> Self {
+        let mut covariance = Matrix::ZERO;
+        covariance[State::Inner][State::Inner] = UNKNOWN;
+        covariance[State::Ratio][State::Ratio] = RATIO_SPAN * RATIO_SPAN;
         Self {
-            state: [0.0; STATES],
+            state: Vector::ZERO,
             covariance,
             delay: Delay::new(),
             seated: false,
@@ -696,16 +755,16 @@ impl Filter {
     fn seat(&mut self, temp: f64, ambient: f64) {
         let gap = (temp - ambient).max(0.0) / SINK_DEVIATIONS;
         let noise = SENSOR_NOISE_C * SENSOR_NOISE_C;
-        self.state[BOARD] = temp;
-        self.state[SINK] = temp;
-        for state in 0..STATES {
-            for temperature in [BOARD, SINK] {
+        self.state[State::Board] = temp;
+        self.state[State::Sink] = temp;
+        for state in State::ALL {
+            for temperature in State::TEMPERATURES {
                 self.covariance[state][temperature] = 0.0;
                 self.covariance[temperature][state] = 0.0;
             }
         }
-        self.covariance[BOARD][BOARD] = noise;
-        self.covariance[SINK][SINK] = gap * gap + noise;
+        self.covariance[State::Board][State::Board] = noise;
+        self.covariance[State::Sink][State::Sink] = gap * gap + noise;
         self.seated = true;
     }
 
@@ -721,9 +780,9 @@ impl Filter {
         }
         self.take_power(power);
         self.predict(shown, power);
-        self.correct(BOARD, temp, SENSOR_NOISE_C * SENSOR_NOISE_C);
-        self.bound(INNER);
-        self.bound(LOAD);
+        self.correct(State::Board, temp, SENSOR_NOISE_C * SENSOR_NOISE_C);
+        self.bound(State::Inner);
+        self.bound(State::Load);
     }
 
     /// Take the `power` of one sample as the load. The load first drifts
@@ -734,9 +793,9 @@ impl Filter {
             self.peak = self.peak.max(power);
         }
         let drift = LOAD_DRIFT * self.peak;
-        self.covariance[LOAD][LOAD] += drift * drift;
+        self.covariance[State::Load][State::Load] += drift * drift;
         if let Some(power) = power {
-            self.correct(LOAD, power, 0.0);
+            self.correct(State::Load, power, 0.0);
         }
     }
 
@@ -747,75 +806,80 @@ impl Filter {
     /// of the scales: the two temperatures after the step solve two
     /// lines, and each column of the Jacobian solves the same two.
     fn predict(&mut self, input: Input, power: Option<f64>) {
-        let [board, sink, inner, log_ratio, load] = self.state;
-        let link = libm::exp(log_ratio) / SINK_SAMPLES;
+        let board = self.state[State::Board];
+        let sink = self.state[State::Sink];
+        let inner = self.state[State::Inner];
+        let load = self.state[State::Load];
+        let link = libm::exp(self.state[State::Ratio]) / SINK_SAMPLES;
         let air = input.airflow / SINK_SAMPLES;
         let follow = 1.0 / BOARD_SAMPLES;
         let determinant = (1.0 + follow) * (1.0 + link + air) - follow * link;
         let solve = |first: f64, second: f64| {
-            [
-                (first * (1.0 + link + air) + follow * second) / determinant,
-                ((1.0 + follow) * second + link * first) / determinant,
-            ]
+            let mut solved = Vector::ZERO;
+            solved[State::Board] = (first * (1.0 + link + air) + follow * second) / determinant;
+            solved[State::Sink] = ((1.0 + follow) * second + link * first) / determinant;
+            solved
         };
         let next = solve(board + follow * inner * load, sink + air * input.ambient);
-        let columns = [
-            solve(1.0, 0.0),
-            solve(0.0, 1.0),
-            solve(follow * load, 0.0),
-            solve(0.0, link * (next[BOARD] - next[SINK])),
-            solve(follow * inner, 0.0),
-        ];
-        self.state[BOARD] = next[BOARD];
-        self.state[SINK] = next[SINK];
+        let mut columns = Matrix::ZERO;
+        columns[State::Board] = solve(1.0, 0.0);
+        columns[State::Sink] = solve(0.0, 1.0);
+        columns[State::Inner] = solve(follow * load, 0.0);
+        columns[State::Ratio] = solve(0.0, link * (next[State::Board] - next[State::Sink]));
+        columns[State::Load] = solve(follow * inner, 0.0);
+        self.state[State::Board] = next[State::Board];
+        self.state[State::Sink] = next[State::Sink];
 
         // The scales and the load stand still, so their rows of the
         // Jacobian are those of the identity.
         let mut moved = self.covariance;
-        for temperature in [BOARD, SINK] {
-            for column in 0..STATES {
-                moved[temperature][column] = (0..STATES)
+        for temperature in State::TEMPERATURES {
+            for column in State::ALL {
+                moved[temperature][column] = State::ALL
+                    .into_iter()
                     .map(|state| columns[state][temperature] * self.covariance[state][column])
                     .sum();
             }
         }
         let mut covariance = moved;
-        for row in 0..STATES {
-            for temperature in [BOARD, SINK] {
-                covariance[row][temperature] = (0..STATES)
+        for row in State::ALL {
+            for temperature in State::TEMPERATURES {
+                covariance[row][temperature] = State::ALL
+                    .into_iter()
                     .map(|state| moved[row][state] * columns[state][temperature])
                     .sum();
             }
         }
-        covariance[BOARD][BOARD] += MODEL_ERROR_C * MODEL_ERROR_C;
-        covariance[SINK][SINK] += MODEL_ERROR_C * MODEL_ERROR_C;
+        covariance[State::Board][State::Board] += MODEL_ERROR_C * MODEL_ERROR_C;
+        covariance[State::Sink][State::Sink] += MODEL_ERROR_C * MODEL_ERROR_C;
         // With no power that the filter took, the load is the state that
         // takes what the model cannot explain, so the inner rise stands.
         if power.is_some() {
             let drift = INNER_DRIFT * inner;
-            covariance[INNER][INNER] += drift * drift;
+            covariance[State::Inner][State::Inner] += drift * drift;
         }
         // A steady fan shows the filter nothing of the ratio, so its
         // drift stops at the first variance.
-        covariance[RATIO][RATIO] =
-            (covariance[RATIO][RATIO] + RATIO_DRIFT * RATIO_DRIFT).min(RATIO_SPAN * RATIO_SPAN);
+        covariance[State::Ratio][State::Ratio] = (covariance[State::Ratio][State::Ratio]
+            + RATIO_DRIFT * RATIO_DRIFT)
+            .min(RATIO_SPAN * RATIO_SPAN);
         self.covariance = covariance;
     }
 
     /// Correct the state by a reading of `value` for the state `read`,
     /// whose variance is `noise`. A state with no variance and a reading
     /// with no noise leave nothing to correct.
-    fn correct(&mut self, read: usize, value: f64, noise: f64) {
+    fn correct(&mut self, read: State, value: f64, noise: f64) {
         let spread = self.covariance[read][read] + noise;
         if spread <= 0.0 {
             return;
         }
         let residual = value - self.state[read];
         let seen = self.covariance[read];
-        for row in 0..STATES {
+        for row in State::ALL {
             let gain = seen[row] / spread;
             self.state[row] += gain * residual;
-            for column in 0..STATES {
+            for column in State::ALL {
                 self.covariance[row][column] -= gain * seen[column];
             }
         }
@@ -825,13 +889,13 @@ impl Filter {
     /// what the covariance ties to that move. Power cools no board and no
     /// rail gives heat back, and a cut of one state alone leaves the
     /// other states to explain it.
-    fn bound(&mut self, bounded: usize) {
+    fn bound(&mut self, bounded: State) {
         let below = self.state[bounded];
         let spread = self.covariance[bounded][bounded];
         if below >= 0.0 || spread <= 0.0 {
             return;
         }
-        for row in 0..STATES {
+        for row in State::ALL {
             self.state[row] -= self.covariance[row][bounded] / spread * below;
         }
         self.state[bounded] = 0.0;
@@ -841,18 +905,18 @@ impl Filter {
     /// of the filter, because the median judged each reading that the
     /// filter took.
     fn unread_power(&self) -> f64 {
-        self.state[LOAD]
+        self.state[State::Load]
     }
 
     /// The rise from the air to the heatsink at full duty for each watt.
     fn air_rise(&self) -> f64 {
-        libm::exp(self.state[RATIO]) * self.state[INNER]
+        libm::exp(self.state[State::Ratio]) * self.state[State::Inner]
     }
 
     /// The airflow that holds the board at `rise` degrees above ambient
     /// at `power`, or `None` when no airflow can.
     fn airflow_for(&self, power: f64, rise: f64) -> Option<f64> {
-        let room = rise - self.state[INNER] * power;
+        let room = rise - self.state[State::Inner] * power;
         (room > 0.0).then(|| (self.air_rise() * power / room).max(0.0))
     }
 }
@@ -935,7 +999,7 @@ impl HeatBalance {
             },
         );
 
-        if self.filter.state[INNER] <= 0.0 {
+        if self.filter.state[State::Inner] <= 0.0 {
             // With no inner rise the filter cannot estimate a load, so a
             // lost reading then has the case of a board with none.
             measured?;
