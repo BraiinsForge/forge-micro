@@ -177,8 +177,9 @@ pub async fn connect_stratum<'b>(
 type CSMutex = CriticalSectionRawMutex;
 
 /// Cross-module network identity published by `ubos-net`: the live IPv4
-/// address and the board MAC. Read by the display, the REST API, and the
-/// system endpoint through [`Handle`].
+/// address and the board MAC. Read by the display, the REST API, the
+/// system endpoint and a session extension of a product through
+/// [`Handle`].
 ///
 /// Each field is `None` until its producer runs, so a consumer reading the
 /// state before DHCP assigns an address still sees the MAC, and vice versa.
