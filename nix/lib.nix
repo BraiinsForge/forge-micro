@@ -36,7 +36,7 @@
   xtensaEspToolchain,
   patchedCrates,
   # Directory the workspace `[patch]` table points at, relative to the
-  # repository root the shell is entered from. A consumer that imports
+  # repository root. A consumer that imports
   # this module and reaches these crates through a submodule has to say
   # so: its `[patch]` paths are prefixed, and a hook writing to the
   # unprefixed path would create a directory cargo never reads.
@@ -45,33 +45,40 @@
 rec {
   ccVar = target: "CC_${builtins.replaceStrings [ "-" "." ] [ "_" "_" ] target}";
 
-  # Shell-hook fragment for every cargo-running dev shell. The
-  # workspace `[patch]` table points at ${patchesDir}/<crate>, which the
-  # repo no longer carries for the pinned-and-patched upstream crates;
-  # symlink each materialized tree from the store into the working
-  # tree so cargo resolves it. A real directory at the path is left
-  # alone: it is either the not-yet-removed vendored tree on an older
-  # commit or a local unpacked copy being hacked on, and both should
-  # win over the store tree. The shells are entered from the
-  # repository root by convention; elsewhere there is nothing to link.
-  #
-  # A link that already names this store path is left as it is, which
-  # the last condition is for. `ln -sfnT` replaces a symlink whether or
-  # not the target moved, and replacing an entry moves the mtime of the
-  # directory holding it. Cargo reads that mtime for every
-  # `rerun-if-changed` naming the directory, so an unconditional relink
-  # re-runs those build scripts on each shell entry. A script that
-  # stamps a build id from the wall clock then hands the crate a new
-  # value with nothing edited, and the crate rebuilds every time.
-  linkPatchedCrates = pkgs.lib.concatStrings (
+  # Shell-hook fragment that links each patched crate from the store to
+  # ${patchesDir}/<crate>, where the workspace `[patch]` table reads it.
+  # The directory is taken from the top of the checkout the shell stands
+  # in or from its superproject, and only where the `Cargo.toml` names
+  # it, so no link lands outside the workspace that reads it.
+  linkPatchedCrates = ''
+    ubosPatches=
+    for ubosRoot in \
+      "$(git rev-parse --show-toplevel 2>/dev/null)" \
+      "$(git rev-parse --show-superproject-working-tree 2>/dev/null)"; do
+      if [ -d "$ubosRoot/${patchesDir}" ] \
+        && grep -qs '"${patchesDir}/' "$ubosRoot/Cargo.toml"; then
+        ubosPatches=$ubosRoot/${patchesDir}
+        break
+      fi
+    done
+  ''
+  + pkgs.lib.concatStrings (
+    # A real directory at the path wins over the store tree, because it
+    # is a local copy being worked on. A link that already names the
+    # store path stays, because a relink moves the mtime of the
+    # directory and cargo then re-runs every build script whose
+    # `rerun-if-changed` names it.
     pkgs.lib.mapAttrsToList (name: drv: ''
-      if [ -d "${patchesDir}" ] \
-        && { [ ! -e "${patchesDir}/${name}" ] || [ -L "${patchesDir}/${name}" ]; } \
-        && [ "$(readlink "${patchesDir}/${name}" 2>/dev/null)" != "${drv}" ]; then
-        ln -sfnT ${drv} "${patchesDir}/${name}"
+      if [ -n "$ubosPatches" ] \
+        && { [ ! -e "$ubosPatches/${name}" ] || [ -L "$ubosPatches/${name}" ]; } \
+        && [ "$(readlink "$ubosPatches/${name}" 2>/dev/null)" != "${drv}" ]; then
+        ln -sfnT ${drv} "$ubosPatches/${name}"
       fi
     '') patchedCrates
-  );
+  )
+  + ''
+    unset ubosPatches ubosRoot
+  '';
 
   armCc = target: {
     "${ccVar target}" = "${pkgs.gcc-arm-embedded}/bin/arm-none-eabi-gcc";
