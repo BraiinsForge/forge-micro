@@ -381,6 +381,10 @@
 //! - On the same board, a load that grows by 30 percent with no power
 //!   reading goes 3.3 C above the target. With the reading, a step of
 //!   20 percent goes 1.6 C above.
+//! - On the same board, a reading that stops when the load came from
+//!   30 percent to the whole of itself in 5 seconds leaves the fan at
+//!   its floor for up to 4 seconds, and the board goes 0.4 C above the
+//!   target.
 //! - No board gave a false power reading. On the simulated board of
 //!   38 W, a reading far above the load that stands for
 //!   [`POWER_NEIGHBOURS`] samples cools the board by 1.0 C and takes it

@@ -301,6 +301,11 @@ fn duty_does_not_jump_when_the_power_reading_stops() {
 }
 
 #[test]
+fn power_reading_that_stops_after_a_load_ramp_stays_under_the_limit() {
+    test_util::power_reading_that_stops_after_a_load_ramp_stays_under_the_limit(BENCH);
+}
+
+#[test]
 fn false_power_reading_does_not_raise_the_temperature() {
     test_util::false_power_reading_does_not_raise_the_temperature(BENCH);
 }

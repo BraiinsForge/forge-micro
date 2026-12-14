@@ -938,6 +938,42 @@ pub fn duty_does_not_jump_when_the_power_reading_stops(case: Case) {
     assert_eq!(blind[0].duty, duty);
 }
 
+/// The part of its load from which a machine ramps before its power
+/// reading stops.
+const RAMP_START_LOAD: f64 = 0.3;
+
+/// The seconds of that ramp. They are fewer than [`SENSOR_DELAY`], so the
+/// filter took no reading of the ramp when the reading stops.
+const RAMP_SECONDS: usize = 5;
+
+/// Judge the power reading that stops at the end of a ramp of the load,
+/// for one late round of the supply and for good. The duty of the first
+/// samples with no reading is that of the load before the ramp.
+pub fn power_reading_that_stops_after_a_load_ramp_stays_under_the_limit(case: Case) {
+    for lost in [POWER_NEIGHBOURS, FAULT_LOAD_SECONDS] {
+        let mut run = case.cold();
+        case.run(&mut run, FAULT_LOAD_SECONDS, RAMP_START_LOAD);
+        for second in 1..=RAMP_SECONDS {
+            #[allow(clippy::cast_precision_loss)]
+            let part = second as f64 / RAMP_SECONDS as f64;
+            case.run(
+                &mut run,
+                1,
+                RAMP_START_LOAD + (1.0 - RAMP_START_LOAD) * part,
+            );
+        }
+        let mut after = run.run(lost, case.power, None);
+        after.extend(case.run(&mut run, FAULT_LOAD_SECONDS - lost, 1.0));
+        assert!(
+            hottest(&after) < case.target() + case.overshoot,
+            "{} W rose to {} when its power reading stopped for {lost} s after a ramp",
+            case.power,
+            hottest(&after),
+        );
+        assert_settled(&after[FAULT_SETTLED_AFTER..], case.target(), SETTLED_C);
+    }
+}
+
 /// The factor of its load at which a false power reading stands far above
 /// a machine.
 pub(crate) const FALSE_HIGH: f64 = 50.0;
