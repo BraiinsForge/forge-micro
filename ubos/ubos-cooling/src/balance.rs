@@ -149,21 +149,45 @@
 //! thus keeps the inputs of that many samples, and each step runs on the
 //! oldest of them, where the reading is true. One sample is four steps:
 //!
-//! 1. The variance of the load grows by the square of [`LOAD_DRIFT`] of
-//!    [`Filter::peak`]. [`Filter::correct`] then takes the power of the
-//!    sample with a noise of zero, so the load is that power and has no
-//!    variance. A sample with no power reading has no such correction.
+//! 1. [`Filter::take_power`] grows the variance of the load by the
+//!    square of [`LOAD_DRIFT`] of [`Filter::peak`]. [`Filter::correct`]
+//!    then takes the power of the sample with a noise of zero, so the
+//!    load is that power and has no variance. That power is
+//!    [`Delay::median_power`], the median of the reading and of its
+//!    neighbours, so a false reading of [`POWER_NEIGHBOURS`] samples or
+//!    fewer among true ones does not reach the load. The filter takes no
+//!    reading that has a sample with no reading among its later
+//!    neighbours, so a false one before the reading stops does not
+//!    reach the load. After a sample with no reading the median has
+//!    fewer readings, and a false one below the load can pass. A sample
+//!    with no power reading has no such correction.
 //! 2. [`Filter::predict`] moves the two temperatures by one step of the
 //!    model, and the covariance by the Jacobian of that step. It then adds
 //!    the noise of one sample: [`MODEL_ERROR_C`] to each temperature,
-//!    [`INNER_DRIFT`] to the inner rise on a sample with a power
-//!    reading, and [`RATIO_DRIFT`] to the ratio.
+//!    [`INNER_DRIFT`] to the inner rise on a sample whose power the
+//!    filter took, and [`RATIO_DRIFT`] to the ratio.
 //! 3. [`Filter::correct`] takes the reading of the board. The gain of each
 //!    state is its covariance with the board over the variance of the
 //!    difference, which is that of the board plus [`SENSOR_NOISE_C`]
 //!    squared. Each state moves by its gain times the difference.
 //! 4. [`Filter::bound`] keeps the inner rise and the load at zero or
 //!    above.
+//!
+//! The median of the power is the filter's, for three reasons:
+//!
+//! - The filter runs [`SENSOR_DELAY`] samples in the past, so it holds
+//!   the later readings of each sample. A median with later readings
+//!   costs the supply a delay of each reading, and one with none lags
+//!   each step of the power.
+//! - The duty takes the newest reading as it is, so a step of the power
+//!   moves the fan on its sample. Only the load of the filter takes the
+//!   median, and one value of the supply cannot serve both.
+//! - The filter is the one reader that takes a power with no noise, so
+//!   one false reading costs it more than it costs each other reader.
+//!
+//! The supply marks a round whose read failed, see
+//! [`ubos_psu::PsuReading`], and the loop gives the balance no power of
+//! such a round. The median judges a value that a good read gave.
 //!
 //! The model uses the inner rise and the load only as their product, so
 //! one reading of the board cannot move both. With a power reading the
@@ -240,6 +264,13 @@
 //! - A supply that never gives a power above zero leaves the law with no
 //!   duty to give and the fan at full, so the balance needs a supply
 //!   that measures its output.
+//! - A false power reading that stands for more than
+//!   [`POWER_NEIGHBOURS`] samples passes the median. The filter takes it
+//!   for the load, and the inner rise moves by the heat that the reading
+//!   predicts and the board does not show. A reading above the load
+//!   also stays in [`Filter::peak`] until the next boot. With no power
+//!   reading the estimate of the load then moves with the noise of the
+//!   sensor, and the duty swings.
 //! - With no power reading the estimate of the load is [`SENSOR_DELAY`]
 //!   samples behind the board, so the duty moves only after the
 //!   temperature does. The duty of the sample at which the reading
@@ -349,6 +380,12 @@
 //! - On the same board, a load that grows by 30 percent with no power
 //!   reading goes 3.3 C above the target. With the reading, a step of
 //!   20 percent goes 1.6 C above.
+//! - No board gave a false power reading. On the simulated board of
+//!   38 W, a reading far above the load that stands for
+//!   [`POWER_NEIGHBOURS`] samples cools the board by 1.0 C and takes it
+//!   0.4 C above the target. One that stands for one more sample takes
+//!   it 47 C above the target, and the duty of a later run with no
+//!   power reading then swings between its floor and 86 percent.
 //! - The exponent of the fan curve is from runs that held each duty for
 //!   four minutes. The later fit of the board of 38 W gives 1.8 where the
 //!   law holds 1.13.
@@ -456,6 +493,16 @@ const SINK_SAMPLES: f64 = 20.0;
 /// same runs.
 pub(crate) const SENSOR_DELAY: usize = 8;
 
+/// The samples to each side of one sample among whose power readings the
+/// filter takes the median. A supply gives one reading for two samples,
+/// and for three when its next round is late, so a false reading stands
+/// that long.
+pub(crate) const POWER_NEIGHBOURS: usize = 3;
+
+// The filter reads the later neighbours of a sample from the inputs that
+// it holds for the delay of the sensor.
+const _: () = assert!(POWER_NEIGHBOURS <= SENSOR_DELAY);
+
 /// The deviation of the sensor from the model on one sample, in degrees.
 /// The filter uses it only in ratio to [`MODEL_ERROR_C`] and to the
 /// first deviations of the temperatures.
@@ -525,13 +572,17 @@ struct Input {
 }
 
 /// The inputs that the sensor does not show yet, which the filter holds
-/// for [`SENSOR_DELAY`] samples.
+/// for [`SENSOR_DELAY`] samples, and the power readings around the oldest
+/// of them.
 #[derive(Clone, Copy)]
 struct Delay {
     /// The inputs that the sensor does not show yet, the oldest first.
     past: [Input; SENSOR_DELAY],
     /// How many of `past` are inputs of the machine.
     held: usize,
+    /// The power readings of the samples before the oldest of `past`,
+    /// the oldest first.
+    before: [Option<f64>; POWER_NEIGHBOURS],
 }
 
 impl Delay {
@@ -543,12 +594,14 @@ impl Delay {
                 ambient: 0.0,
             }; SENSOR_DELAY],
             held: 0,
+            before: [None; POWER_NEIGHBOURS],
         }
     }
 
     /// Hold `input`, and give the input that the sensor shows in this
-    /// sample. It gives `None` until it holds [`SENSOR_DELAY`] inputs.
-    fn push(&mut self, input: Input) -> Option<Input> {
+    /// sample with its power as [`Self::median_power`] counts it. It
+    /// gives `None` until it holds [`SENSOR_DELAY`] inputs.
+    fn push(&mut self, input: Input) -> Option<(Input, Option<f64>)> {
         if self.held < SENSOR_DELAY {
             self.past[self.held] = input;
             self.held += 1;
@@ -557,12 +610,44 @@ impl Delay {
         let shown = self.past[0];
         self.past.rotate_left(1);
         self.past[SENSOR_DELAY - 1] = input;
-        Some(shown)
+        let power = self.median_power(shown.power);
+        self.before.rotate_left(1);
+        self.before[POWER_NEIGHBOURS - 1] = shown.power;
+        Some((shown, power))
+    }
+
+    /// The power of a sample as the filter takes it: the median of its
+    /// `reading` and of the readings of [`POWER_NEIGHBOURS`] samples to
+    /// each side, where `past` starts with the sample after it. One
+    /// false reading would move the inner rise by the heat that it
+    /// predicts and the board does not show, and the median of a step is
+    /// the step.
+    fn median_power(&self, reading: Option<f64>) -> Option<f64> {
+        let mut window = [0.0; 2 * POWER_NEIGHBOURS + 1];
+        let mut count = 0;
+        for reading in self.before.into_iter().flatten() {
+            window[count] = reading;
+            count += 1;
+        }
+        // The last readings before the reading stops have no later ones
+        // to outvote a false one, so the filter takes none of them.
+        for later in &self.past[..POWER_NEIGHBOURS] {
+            window[count] = later.power?;
+            count += 1;
+        }
+        window[count] = reading?;
+        let window = &mut window[..=count];
+        window.sort_unstable_by(f64::total_cmp);
+        // A sample after one with no reading can have an even count. The
+        // lower of the middle two then errs to an inner rise that is too
+        // large, and so to more duty.
+        Some(window[count / 2])
     }
 
     /// Drop the inputs, which a gap in the samples makes false.
     fn clear(&mut self) {
         self.held = 0;
+        self.before = [None; POWER_NEIGHBOURS];
     }
 }
 
@@ -580,8 +665,8 @@ struct Filter {
     /// Whether the temperatures of `state` are those of the machine. They
     /// are not before the first reading and after a gap.
     seated: bool,
-    /// The largest power that the supply measured, in watts. It is the
-    /// scale of a load that no supply measures.
+    /// The largest power that the filter took of the supply, in watts.
+    /// It is the scale of a load that no supply measures.
     peak: f64,
 }
 
@@ -627,31 +712,41 @@ impl Filter {
     /// Take one sample: the reading of the sensor and the input of the
     /// machine in the same sample.
     fn update(&mut self, temp: f64, input: Input) {
-        self.peak = input.power.map_or(self.peak, |power| self.peak.max(power));
-        let Some(shown) = self.delay.push(input) else {
+        let Some((shown, power)) = self.delay.push(input) else {
             return;
         };
         if !self.seated {
             self.seat(temp, shown.ambient);
             return;
         }
-        let drift = LOAD_DRIFT * self.peak;
-        self.covariance[LOAD][LOAD] += drift * drift;
-        if let Some(power) = shown.power {
-            self.correct(LOAD, power, 0.0);
-        }
-        self.predict(shown);
+        self.take_power(power);
+        self.predict(shown, power);
         self.correct(BOARD, temp, SENSOR_NOISE_C * SENSOR_NOISE_C);
         self.bound(INNER);
         self.bound(LOAD);
     }
 
-    /// Move the state and its covariance by one sample of the model.
+    /// Take the `power` of one sample as the load. The load first drifts
+    /// by [`LOAD_DRIFT`] of the peak, so a reading with no noise is the
+    /// whole of it, and a sample with no reading leaves it to the board.
+    fn take_power(&mut self, power: Option<f64>) {
+        if let Some(power) = power {
+            self.peak = self.peak.max(power);
+        }
+        let drift = LOAD_DRIFT * self.peak;
+        self.covariance[LOAD][LOAD] += drift * drift;
+        if let Some(power) = power {
+            self.correct(LOAD, power, 0.0);
+        }
+    }
+
+    /// Move the state and its covariance by one sample of the model,
+    /// where `power` is what [`Self::take_power`] took of the sample.
     ///
     /// The step is the backward Euler one, which is stable for each value
     /// of the scales: the two temperatures after the step solve two
     /// lines, and each column of the Jacobian solves the same two.
-    fn predict(&mut self, input: Input) {
+    fn predict(&mut self, input: Input, power: Option<f64>) {
         let [board, sink, inner, log_ratio, load] = self.state;
         let link = libm::exp(log_ratio) / SINK_SAMPLES;
         let air = input.airflow / SINK_SAMPLES;
@@ -694,9 +789,9 @@ impl Filter {
         }
         covariance[BOARD][BOARD] += MODEL_ERROR_C * MODEL_ERROR_C;
         covariance[SINK][SINK] += MODEL_ERROR_C * MODEL_ERROR_C;
-        // With no power reading the load is the state that takes what the
-        // model cannot explain, so the inner rise stands.
-        if input.power.is_some() {
+        // With no power that the filter took, the load is the state that
+        // takes what the model cannot explain, so the inner rise stands.
+        if power.is_some() {
             let drift = INNER_DRIFT * inner;
             covariance[INNER][INNER] += drift * drift;
         }
@@ -742,8 +837,9 @@ impl Filter {
         self.state[bounded] = 0.0;
     }
 
-    /// The power of a sample with no reading, in watts. It is the
-    /// estimate and no reading that the sensor does not show yet.
+    /// The power of a sample with no reading, in watts. It is the load
+    /// of the filter, because the median judged each reading that the
+    /// filter took.
     fn unread_power(&self) -> f64 {
         self.state[LOAD]
     }
