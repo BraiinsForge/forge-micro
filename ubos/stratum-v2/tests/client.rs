@@ -51,8 +51,8 @@ use mining_protocol::{
     DriveEvent, Error, ExtensionFrame, JobId, MiningClient, SessionRejection, Share,
 };
 use rand::TryRng;
-use stratum_v2::{MAX_EXTENSION_PAYLOAD_BYTES, StratumV2Client, Sv2Config};
-use tokio::io::AsyncReadExt as _;
+use stratum_v2::{MAX_EXTENSION_PAYLOAD_BYTES, StratumV2Client, Sv2Config, WIRE_BUFFER_BYTES};
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
 mod common;
 
@@ -1598,6 +1598,35 @@ async fn the_largest_extension_payload_reaches_the_pool() {
     let (header, received) = pool_recv_raw(&mut session.pool_codec, &mut session.pool_end).await;
     assert_eq!(header, foreign_frame(&largest).header);
     assert_eq!(received, largest);
+}
+
+// No standard-channel message is long enough to reach the read buffer,
+// so a foreign frame stands on each side of its bound.
+#[tokio::test]
+async fn an_inbound_frame_is_held_to_the_wire_buffer() {
+    let mut session = Session::new().await;
+    let mut visitor = RecordingVisitor::default();
+    let mac_bytes = EncryptedCodec::payload_wire_size(1) - 1;
+    let largest = vec![0xAB; WIRE_BUFFER_BYTES - mac_bytes];
+    let too_long = vec![0xAB; largest.len() + 1];
+    let mut wire = vec![0u8; EncryptedCodec::HEADER_WIRE_SIZE + WIRE_BUFFER_BYTES + 1];
+
+    for payload in [&largest, &too_long] {
+        let length = session
+            .pool_codec
+            .encode(&foreign_frame(payload), &mut wire)
+            .expect("encode");
+        session
+            .pool_end
+            .write_all(&wire[..length])
+            .await
+            .expect("write_all");
+    }
+
+    session.drive_and_accept(&mut visitor).await;
+    assert_eq!(visitor.extension_frames.len(), 1);
+    assert_eq!(visitor.extension_frames[0].3, largest);
+    assert_eq!(session.drive_expect_err().await, Error::Decode);
 }
 
 #[tokio::test]

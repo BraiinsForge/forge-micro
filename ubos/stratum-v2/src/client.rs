@@ -55,9 +55,10 @@ use crate::state::{MAX_EXTRANONCE_PREFIX, V2SessionState};
 /// AEAD MAC bytes appended to each encrypted chunk.
 const MAC_BYTES: usize = 16;
 
-/// Wire buffer sized for the largest standard-channel mining message
-/// plus the SV2 noise framing overhead; 1 KiB is generous for the
-/// read path.
+/// Inbound buffer for one frame, sized for the largest standard-channel
+/// mining message with its MAC. `drive` breaks the session with
+/// `Error::Decode` on a longer frame, and a frame of an extension is
+/// held to the same bound, which is below what `send_extension` sends.
 pub const WIRE_BUFFER_BYTES: usize = 1024;
 
 /// The largest payload `send_extension` seals, so a caller that builds
