@@ -27,9 +27,12 @@
 //! large power. The module doc of `balance.rs` holds what the recorded
 //! runs showed.
 
+use std::vec;
+use std::vec::Vec;
+
 use ubos_core::units::FanPwm;
 
-use super::{LOWEST_DUTY, airflow, duty_for};
+use super::{Delay, Input, LOWEST_DUTY, POWER_NEIGHBOURS, SENSOR_DELAY, airflow, duty_for};
 use crate::context::AMBIENT;
 use crate::test_util::{self, Case, Machine};
 
@@ -298,6 +301,16 @@ fn duty_does_not_jump_when_the_power_reading_stops() {
 }
 
 #[test]
+fn false_power_reading_does_not_raise_the_temperature() {
+    test_util::false_power_reading_does_not_raise_the_temperature(BENCH);
+}
+
+#[test]
+fn false_power_reading_before_the_reading_stops_does_not_raise_the_temperature() {
+    test_util::false_power_reading_before_the_reading_stops_does_not_raise_the_temperature(BENCH);
+}
+
+#[test]
 fn bench_board_holds_the_limit_from_each_boot() {
     // The heatsink of a board that holds its target at its load. A reboot
     // cools the heatsink, so no boot starts with a hotter one.
@@ -392,4 +405,100 @@ fn twice_the_duty_buys_more_than_twice_the_airflow() {
     let half = airflow(FanPwm::from_percent(50));
     let full = airflow(FanPwm::from_percent(100));
     assert!(full > 2.0 * half);
+}
+
+/// The power of a board in the readings of a delay, in watts.
+const TRUE_W: f64 = 38.0;
+
+/// A false power reading far above [`TRUE_W`], in watts.
+const HIGH_W: f64 = test_util::FALSE_HIGH * TRUE_W;
+
+/// The power that a delay takes of each of `readings`, with true
+/// readings after them for the delay of the sensor.
+fn taken(readings: &[Option<f64>]) -> Vec<Option<f64>> {
+    let mut delay = Delay::new();
+    readings
+        .iter()
+        .copied()
+        .chain([Some(TRUE_W); SENSOR_DELAY])
+        .filter_map(|power| {
+            delay.push(Input {
+                power,
+                airflow: 0.0,
+                ambient: 0.0,
+            })
+        })
+        .map(|(_, power)| power)
+        .collect()
+}
+
+/// The true readings before the first false one, so each median that
+/// holds a false reading has its neighbours.
+const LEAD: usize = 2 * POWER_NEIGHBOURS;
+
+/// True readings with `count` readings of `false_w` after [`LEAD`] of
+/// them.
+fn with_false(false_w: f64, count: usize) -> Vec<Option<f64>> {
+    let mut readings = vec![Some(TRUE_W); LEAD + count];
+    readings[LEAD..].fill(Some(false_w));
+    readings
+}
+
+#[test]
+fn false_power_reading_among_true_ones_does_not_pass_the_median() {
+    for false_w in [HIGH_W, 0.0] {
+        for count in 1..=POWER_NEIGHBOURS {
+            let readings = with_false(false_w, count);
+            assert!(taken(&readings).iter().all(|&power| power == Some(TRUE_W)));
+        }
+    }
+}
+
+#[test]
+fn false_power_reading_of_more_samples_passes_the_median() {
+    let readings = with_false(HIGH_W, POWER_NEIGHBOURS + 1);
+    assert!(taken(&readings).contains(&Some(HIGH_W)));
+}
+
+#[test]
+fn power_step_passes_the_median_on_its_sample() {
+    let mut readings = vec![Some(HIGH_W); 2 * POWER_NEIGHBOURS];
+    readings.extend([Some(TRUE_W); 2 * POWER_NEIGHBOURS]);
+    assert_eq!(taken(&readings), readings);
+}
+
+#[test]
+fn sample_with_no_power_reading_takes_no_power() {
+    let mut readings = with_false(HIGH_W, 1);
+    readings[LEAD] = None;
+    let taken = taken(&readings);
+    assert_eq!(taken[LEAD], None);
+    assert!(taken.iter().flatten().all(|&power| power == TRUE_W));
+}
+
+#[test]
+fn reading_with_a_lost_one_after_it_is_not_taken() {
+    for false_w in [HIGH_W, 0.0] {
+        for count in 1..=POWER_NEIGHBOURS {
+            let mut readings = with_false(false_w, count);
+            readings.extend([None; POWER_NEIGHBOURS]);
+            let taken = taken(&readings);
+            assert!(taken[LEAD..].iter().take(count).all(Option::is_none));
+            assert!(taken.iter().flatten().all(|&power| power == TRUE_W));
+        }
+    }
+}
+
+#[test]
+fn median_after_a_lost_reading_takes_the_lower_of_two() {
+    // True readings before the false ones, as many as give the first
+    // false one an even count with its later neighbours.
+    let lead = (POWER_NEIGHBOURS + 1) % 2;
+    let half = (lead + 1 + POWER_NEIGHBOURS) / 2;
+    for (false_w, passed) in [(0.0, 0.0), (HIGH_W, TRUE_W)] {
+        let mut readings = vec![None; POWER_NEIGHBOURS];
+        readings.extend(vec![Some(TRUE_W); lead]);
+        readings.extend(vec![Some(false_w); half]);
+        assert_eq!(taken(&readings)[POWER_NEIGHBOURS + lead], Some(passed));
+    }
 }

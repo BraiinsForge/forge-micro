@@ -52,7 +52,7 @@ use ubos_config::{ControlTarget, CoolingConfig, FanMode, Source, Statistic};
 use ubos_core::units::{FanPwm, Power, Temperature};
 use ubos_thermal::AmbientFilter;
 
-use crate::balance::{HeatBalance, SENSOR_DELAY};
+use crate::balance::{HeatBalance, POWER_NEIGHBOURS, SENSOR_DELAY};
 use crate::context::{AMBIENT, Inputs};
 
 /// The thermal model of one machine: the board that holds the sensor, the
@@ -936,6 +936,57 @@ pub fn duty_does_not_jump_when_the_power_reading_stops(case: Case) {
     let duty = before[before.len() - 1].duty;
     let blind = run.run(1, case.power, None);
     assert_eq!(blind[0].duty, duty);
+}
+
+/// The factor of its load at which a false power reading stands far above
+/// a machine.
+pub(crate) const FALSE_HIGH: f64 = 50.0;
+
+/// The false power readings of a machine, as factors of its load: one far
+/// above the load and one of zero watts.
+const FALSE_READINGS: [f64; 2] = [FALSE_HIGH, 0.0];
+
+/// Judge the time after a false power reading that stands for as many
+/// samples as the median of the filter outvotes. A high reading gives the
+/// duty of its power while it stands, so the board can cool, and it must
+/// not heat.
+pub fn false_power_reading_does_not_raise_the_temperature(case: Case) {
+    for factor in FALSE_READINGS {
+        for samples in 1..=POWER_NEIGHBOURS {
+            let mut run = case.cold();
+            case.run(&mut run, FAULT_LOAD_SECONDS, 1.0);
+            run.run(samples, case.power, Some(case.power * factor));
+            let after = case.run(&mut run, FAULT_LOAD_SECONDS, 1.0);
+            assert!(
+                hottest(&after) < case.target() + SETTLED_C,
+                "{} W rose to {} after a false power reading of {samples} s",
+                case.power,
+                hottest(&after),
+            );
+            assert_settled(&after[FAULT_SETTLED_AFTER..], case.target(), SETTLED_C);
+        }
+    }
+}
+
+/// Judge the time with no power reading after false readings that stood
+/// for the last samples before the reading stopped, where no later
+/// reading outvotes them.
+pub fn false_power_reading_before_the_reading_stops_does_not_raise_the_temperature(case: Case) {
+    for factor in FALSE_READINGS {
+        for samples in 1..=POWER_NEIGHBOURS {
+            let mut run = case.cold();
+            case.run(&mut run, FAULT_LOAD_SECONDS, 1.0);
+            run.run(samples, case.power, Some(case.power * factor));
+            let blind = run.run(FAULT_LOAD_SECONDS, case.power, None);
+            assert!(
+                hottest(&blind) < case.target() + SETTLED_C,
+                "{} W rose to {} after a false power reading of {samples} s and no reading",
+                case.power,
+                hottest(&blind),
+            );
+            assert_settled(&blind[FAULT_SETTLED_AFTER..], case.target(), SETTLED_C);
+        }
+    }
 }
 
 /// Judge the time with no ambient reading, in air hotter than the ambient
