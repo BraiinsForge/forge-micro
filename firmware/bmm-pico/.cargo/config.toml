@@ -1,4 +1,4 @@
-[target.thumbv8m.main-none-eabihf]
+[target."thumbv8m.main-none-eabihf"]
 runner = "probe-rs-board-run"
 
 # POOL_* env vars seed Config::default() at compile time. They only

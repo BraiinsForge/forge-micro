@@ -1,4 +1,4 @@
-[target.thumbv8m.main-none-eabihf]
+[target."thumbv8m.main-none-eabihf"]
 runner = "rp2350-bootloader-run"
 
 [build]
