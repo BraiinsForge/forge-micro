@@ -60,16 +60,16 @@ const MAC_BYTES: usize = 16;
 /// read path.
 pub const WIRE_BUFFER_BYTES: usize = 1024;
 
-/// Outbound buffer for one encoded mining or extension message.
-/// Holds a 512-byte extension record with a 24-byte envelope and the
-/// encrypted header and payload MAC (38 bytes), rounded up to 576.
-pub const ENCODE_BUFFER_BYTES: usize = 576;
+/// The largest payload `send_extension` seals, so a caller that builds
+/// frames into a buffer of this size is never refused for their length.
+/// The value is a RAM budget: every session holds one encode buffer
+/// sized from it.
+pub const MAX_EXTENSION_PAYLOAD_BYTES: usize = 2048;
 
-/// The largest payload `send_extension` seals: the outbound slot less
-/// the encrypted header and the MAC. A caller that builds frames into a
-/// buffer of this size can never be refused for their length.
-pub const MAX_EXTENSION_PAYLOAD_BYTES: usize =
-    ENCODE_BUFFER_BYTES - EncryptedCodec::HEADER_WIRE_SIZE - MAC_BYTES;
+/// Outbound buffer for one encoded mining or extension message: the
+/// largest extension payload with its encrypted header and its MAC.
+pub const ENCODE_BUFFER_BYTES: usize =
+    MAX_EXTENSION_PAYLOAD_BYTES + EncryptedCodec::HEADER_WIRE_SIZE + MAC_BYTES;
 
 /// Most-permissive 32-byte target — `OpenStandardMiningChannel` asks
 /// the pool to clamp its `SetTarget` value at this. The pool returns

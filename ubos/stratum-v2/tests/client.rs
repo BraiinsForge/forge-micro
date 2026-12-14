@@ -1576,14 +1576,28 @@ async fn an_oversized_extension_payload_is_buffer_too_small() {
         session.client.send_extension(&frame),
         Err(Error::BufferTooSmall)
     );
+}
 
+// A limit that only seals does not prove that the frame leaves, so the
+// largest payload goes through the flush to the pool.
+#[tokio::test]
+async fn the_largest_extension_payload_reaches_the_pool() {
+    let mut session = Session::new().await;
     let largest = vec![0xAB; MAX_EXTENSION_PAYLOAD_BYTES];
     let frame = ExtensionFrame {
         is_channel_message: false,
+        extension_type: FOREIGN_EXTENSION,
+        msg_type: FOREIGN_MSG_TYPE,
         payload: &largest,
-        ..frame
     };
     assert_eq!(session.client.send_extension(&frame), Ok(()));
+    assert_eq!(
+        session.client.drive(&mut session.client_transport).await,
+        Ok(DriveEvent::OutboundFlushed),
+    );
+    let (header, received) = pool_recv_raw(&mut session.pool_codec, &mut session.pool_end).await;
+    assert_eq!(header, foreign_frame(&largest).header);
+    assert_eq!(received, largest);
 }
 
 #[tokio::test]

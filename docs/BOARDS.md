@@ -144,8 +144,7 @@ OTA image build.
 
 Rows for the boards in this repository, split out of the footprint
 table in [STRUCTURE.md](STRUCTURE.md); the snapshot caveats and the
-measurement recipe are there. A row marked "est." is not measured. It
-is the last measurement plus the larger metrics render buffer. Every
+measurement recipe are there. Every
 row was measured with the fee switch off. On a board with four
 sessions, a build that ships the fee slot adds one session task
 future to Main RAM. `rp2040` and `esp32s3` run three sessions in both
@@ -153,14 +152,14 @@ states, so their rows hold in both states.
 
 | Board     | Flash     | Main RAM   | Headroom note                                  |
 |-----------|-----------|------------|------------------------------------------------|
-| bmm-pico  | 566 / 2048 KiB | ~406 / 512 KiB (79%, est.) | comfortable; ~106 KiB free     |
-| rp2040    | 589 / 2048 KiB | 214 / 256 KiB (84%) | ~42 KiB free for the stack, which reaches ~20 KiB at boot. Ships without the metrics store, because with it only ~15.4 KiB stays free and the stack overflows |
-| rp2350    | 567 / 2048 KiB | ~406 / 512 KiB (79%, est.) | comfortable; ~106 KiB free     |
-| esp32s3   | 854 / 8192 KiB | 263 / 320 KiB DRAM (82%) | ~61 KiB DRAM free for the stack, which must stay above 24 KiB. Ships without the metrics store, because with it the free stack falls below that floor. Holds 64 series when built with the `metrics` feature |
+| bmm-pico  | 566 / 2048 KiB | 411 / 512 KiB (80%) | comfortable; ~101 KiB free     |
+| rp2040    | 589 / 2048 KiB | 218 / 256 KiB (85%) | ~38 KiB free for the stack, which reaches ~20 KiB at boot. Ships without the metrics store, because with it only ~8 KiB stays free and the stack overflows |
+| rp2350    | 567 / 2048 KiB | 411 / 512 KiB (80%) | comfortable; ~101 KiB free     |
+| esp32s3   | 854 / 8192 KiB | 282 / 320 KiB DRAM (88%) | ~41 KiB DRAM free for the stack, which must stay above 24 KiB. Ships without the metrics store, because with it the free stack falls below that floor. Holds 64 series when built with the `metrics` feature |
 
 The metrics store costs the RAM below. Each number is the difference
 between two release builds of one tree, with the `metrics` feature on
-and off, measured on 2026-11-24 for the esp32s3 and on 2026-11-26 for
+and off, measured on 2026-11-24 for the esp32s3 and on 2026-12-14 for
 the rp2040. RAM is the sum of `.data`, `.bss` and
 `.uninit`, or `.noinit` on the esp32s3. Flash is the sum of `.text` and
 `.rodata`. The number holds the map, the render buffer, the channel,
@@ -170,7 +169,7 @@ the listener sockets and the task futures of the listener pool.
 | Board   | Series | RAM with the store | RAM without | Store RAM | Store flash |
 |---------|--------|--------------------|-------------|-----------|-------------|
 | esp32s3 | 64     | 292.2 KiB          | 256.9 KiB   | 35.3 KiB  | 13.2 KiB    |
-| rp2040  | 64     | 240.6 KiB          | 213.9 KiB   | 26.7 KiB  | 9.1 KiB     |
+| rp2040  | 64     | 247.8 KiB          | 218.4 KiB   | 29.5 KiB  | 11.9 KiB    |
 
 Reproduce the column without the store with the build command of
 [METRICS.md](METRICS.md) and the size command of that board.

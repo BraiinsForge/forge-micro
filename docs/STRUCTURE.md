@@ -298,9 +298,7 @@ Per-board RAM headroom after the multipool change (one stratum
 session task per pool slot; the per-slot task future is ~15 KiB).
 Numbers reflect a release build at the point this snapshot was
 taken; Main RAM sums the `.data`/`.bss`/`.uninit` sections,
-reproduce with the `cargo size` recipe below. A row marked "est." is
-not measured. It is the last measurement plus the larger metrics render
-buffer. Every row was measured with the fee switch off, three session
+reproduce with the `cargo size` recipe below. Every row was measured with the fee switch off, three session
 slots; a build that ships the fee slot adds one session task future
 to Main RAM, so read the headroom against that. Each board states
 the switch in its own `.cargo/config.toml`, and every board here
@@ -308,7 +306,7 @@ states `0`.
 
 | Board     | Flash     | Main RAM   | Headroom note                                  |
 |-----------|-----------|------------|------------------------------------------------|
-| hashnode  | 576 / 2048 KiB | ~406 / 512 KiB (79%, est.) | comfortable; ~106 KiB free     |
+| hashnode  | 576 / 2048 KiB | 411 / 512 KiB (80%) | comfortable; ~101 KiB free     |
 
 The rows for the evaluation and adapter boards live in
 [BOARDS.md](BOARDS.md).
