@@ -63,7 +63,8 @@
 //! request. It waits `OTA_DRAIN_DELAY_MS` after each write, for the
 //! reason that constant states. A dropped connection starts mining
 //! again, and the upload starts again from byte 0, because this endpoint
-//! cannot resume.
+//! cannot resume. The client waits for no answer here, so a sender
+//! that can wait for each answer uses the chunk endpoint.
 //!
 //! # Events
 //!
