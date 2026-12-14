@@ -60,7 +60,8 @@ map and the dependency direction.
      the start of `main`. It takes the handles of this repository
      through `Handles::take` of `ubos-firmware`. It
      passes copies of the handles to the tasks that use them and gives
-     each runner to its task. `take` is the only constructor, and a
+     each runner to its task. A task that reports on every subsystem,
+     as a listener does, takes the whole set. `take` is the only constructor, and a
      second `take` panics where it runs. A take on a path that the boot
      does not reach panics when that path first runs. A `main` reads each
      handle of this repository as a field of the set, so a handle has

@@ -24,7 +24,8 @@
 ///
 /// The takes share one function because each handle can be taken only once,
 /// see `ubos_core::take_once`. A board gives each handle to the tasks that
-/// use it, and the listeners get the whole set.
+/// use it, and the whole set to the listeners and to a task that reports
+/// on every subsystem.
 #[derive(Clone, Copy)]
 pub struct Handles {
     /// Submits readings to the thermal task and reads the state it publishes.
