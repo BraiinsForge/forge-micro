@@ -21,7 +21,9 @@
 # from its release tags, for the step after the build that stamps an
 # ELF. A nix build cannot read the tags of its tree, so that step runs
 # outside nix. Packaged with writeShellApplication so shellcheck and the
-# PATH deps come for free.
+# PATH deps come for free. The forms of a tag stand in front of the
+# script, in a file of their own, so that every tool that checks a tag
+# reads the same forms.
 {
   writeShellApplication,
   git,
@@ -33,5 +35,5 @@ writeShellApplication {
     git
     coreutils
   ];
-  text = builtins.readFile ./tree-version.sh;
+  text = builtins.readFile ./forms.sh + builtins.readFile ./tree-version.sh;
 }

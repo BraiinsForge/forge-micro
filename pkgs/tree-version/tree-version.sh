@@ -28,10 +28,9 @@
 # stamp. In CI the time is the one that GitLab made the pipeline at, so
 # all files of one pipeline have one version. A tree that has no release
 # tag yet takes the tag `999.99`.
-
-# The form of a release tag: a month, an optional fix and an optional
-# candidate.
-readonly TAG_RE='^20[0-9]{2}\.(0[1-9]|1[0-2])(\.[1-9])?(\.rc\.[1-9][0-9]*)?$'
+#
+# The form of a tag comes from forms.sh, which default.nix puts in front
+# of this file.
 
 # The tag of a tree that has no release tag yet.
 readonly NO_TAG="999.99"
@@ -60,7 +59,7 @@ main() {
   if ! tag="$(git -C "${root}" describe --abbrev=0 --match '20*' HEAD \
     2>/dev/null)"; then
     tag="${NO_TAG}"
-  elif [[ ! "${tag}" =~ ${TAG_RE} ]]; then
+  elif [[ ! "${tag}" =~ ${RELEASE_RE} ]]; then
     err "The tag ${tag} is not a release tag, such as 2026.12.rc.1."
     exit 1
   fi
