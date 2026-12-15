@@ -74,9 +74,11 @@
 //!
 //! A task that follows the ring holds a [`Reader`]. The reader keeps the
 //! `seq` that the task is past, and its wait ends when [`record`] writes
-//! a record. The HTTP route reads with [`snapshot_after`] and the cursor
-//! that the request of a client carries. [`Reader::WAITERS`] tasks can
-//! wait at once. The one task that waits is the telemetry reporter of a
+//! a record. [`Reader::of_this_boot`] starts past the records that a
+//! warm reset kept, because the ring knows where this boot began. The
+//! HTTP route reads with [`snapshot_after`] and the cursor that the
+//! request of a client carries. [`Reader::WAITERS`] tasks can wait at
+//! once. The one task that waits is the telemetry reporter of a
 //! product, which the internal repository holds.
 //!
 //! The ring counts the records of each severity since boot. It pushes

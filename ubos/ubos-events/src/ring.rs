@@ -158,6 +158,9 @@ pub(crate) struct Ring {
     clock: fn() -> u64,
     /// The records of each severity that this view wrote.
     recorded: Counts,
+    /// The `seq` of the newest record that the header held when this view
+    /// began, so each record after it is of this boot.
+    before_boot: u32,
 }
 
 impl Ring {
@@ -168,11 +171,13 @@ impl Ring {
         entries: &'static mut [EventRecord],
         clock: fn() -> u64,
     ) -> Self {
+        let before_boot = header.seq;
         Self {
             header,
             entries,
             clock,
             recorded: Counts::new(),
+            before_boot,
         }
     }
 
@@ -353,6 +358,12 @@ pub(crate) fn read_after(out: &mut [EventRecord], cursor: u32) -> (usize, u32) {
             .as_ref()
             .map_or((0, cursor), |ring| ring.read_after(out, cursor))
     })
+}
+
+/// The `seq` of the newest record of the boot before, which is zero for a
+/// ring that kept none and before [`init`].
+pub(crate) fn before_boot() -> u32 {
+    RING.lock(|cell| cell.borrow().as_ref().map_or(0, |ring| ring.before_boot))
 }
 
 /// Ready when the newest record is not the record `cursor`, and else

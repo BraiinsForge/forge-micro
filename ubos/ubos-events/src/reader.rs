@@ -53,6 +53,14 @@ impl Reader {
         Self { cursor: seq }
     }
 
+    /// A reader that is past each record of the boot before, which a
+    /// ring that survived a warm reset holds. The ring knows that place
+    /// from [`init`](crate::init) on, so the reader is made after it.
+    #[must_use]
+    pub fn of_this_boot() -> Self {
+        Self::after(ring::before_boot())
+    }
+
     /// Copies the records after this place into `out`, oldest first,
     /// and moves past them, returning their count. A ring that wrote
     /// over records after this place gives the oldest that is left.

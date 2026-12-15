@@ -328,6 +328,25 @@ fn read_after_into_no_room_keeps_the_cursor() {
 }
 
 #[test]
+fn a_view_keeps_where_the_boot_before_ended() {
+    const KEPT: u32 = 3;
+    let header: &'static mut RetainedHeader = Box::leak(Box::new(RetainedHeader::FRESH));
+    header.seq = KEPT;
+    header.set_head_len(KEPT as usize, KEPT as usize);
+    let entries: &'static mut [EventRecord] =
+        Box::leak(vec![EventRecord::EMPTY; 8].into_boxed_slice());
+    for (entry, seq) in entries.iter_mut().zip(1..=KEPT) {
+        entry.seq = seq;
+        entry.code = seq;
+    }
+    let mut ring = Ring::new(header, entries, make_clock());
+    ring.push(7, Severity::Info, &[]);
+
+    assert_eq!(read_codes(&ring, 0).0, [1, 2, 3, 7]);
+    assert_eq!(read_codes(&ring, ring.before_boot).0, [7]);
+}
+
+#[test]
 fn retained_ring_resets_garbage() {
     // Cold-boot-style garbage: nonzero indices but no valid magic.
     let backing: &'static mut RetainedRing<8> = Box::leak(Box::new(RetainedRing::new()));
