@@ -51,6 +51,8 @@ critical-section = { workspace = true, features = ["std"] }
 ubos-config      = { workspace = true, default-features = false, features = ["std"] }
 # The tests of the flag read the events that it records.
 ubos-events      = { workspace = true, default-features = false, features = ["test-util"] }
+# The test of the range series reads them from the store as a scrape does.
+ubos-metrics     = { workspace = true, default-features = false, features = ["metrics"] }
 # The `run_thermal` tests take the thermal handle, which a process gives
 # out once, so each runs in a process of its own.
 rusty-fork       = { workspace = true }
