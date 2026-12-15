@@ -17,7 +17,7 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! Unit tests for the filter of the ambient temperature.
+//! Unit tests for the low-pass, on the filter of the ambient temperature.
 
 use super::*;
 
@@ -26,14 +26,14 @@ const fn degrees(celsius: i32) -> Temperature {
 }
 
 /// One sample with one reading of `celsius` degrees.
-fn sample(filter: &mut AmbientFilter, celsius: i32) {
+fn sample(filter: &mut LowPass, celsius: i32) {
     filter.update(degrees(celsius));
     filter.end_sample();
 }
 
 #[test]
 fn first_reading_is_the_value() {
-    let mut filter = AmbientFilter::new();
+    let mut filter = LowPass::ambient();
     assert_eq!(filter.value(), None);
     filter.update(degrees(43));
     assert_eq!(filter.value(), Some(degrees(43)));
@@ -41,7 +41,7 @@ fn first_reading_is_the_value() {
 
 #[test]
 fn reading_that_changes_between_two_steps_gives_a_value_between_them() {
-    let mut filter = AmbientFilter::new();
+    let mut filter = LowPass::ambient();
     // The air stands a quarter of the way from 43 C to 44 C.
     for second in 0..600 {
         sample(&mut filter, if second % 4 == 0 { 44 } else { 43 });
@@ -52,7 +52,7 @@ fn reading_that_changes_between_two_steps_gives_a_value_between_them() {
 
 #[test]
 fn value_follows_a_step_of_the_air() {
-    let mut filter = AmbientFilter::new();
+    let mut filter = LowPass::ambient();
     sample(&mut filter, 20);
     for _ in 0..300 {
         sample(&mut filter, 30);
@@ -63,7 +63,7 @@ fn value_follows_a_step_of_the_air() {
 
 #[test]
 fn value_is_half_a_degree_behind_air_that_heats_by_a_degree_in_a_minute() {
-    let mut filter = AmbientFilter::new();
+    let mut filter = LowPass::ambient();
     let mut air = 20.0;
     for _ in 0..600 {
         filter.update(Temperature::from_celsius_f64(air));
@@ -79,7 +79,7 @@ fn value_is_half_a_degree_behind_air_that_heats_by_a_degree_in_a_minute() {
 
 #[test]
 fn reading_stays_for_its_sample_and_the_two_after() {
-    let mut filter = AmbientFilter::new();
+    let mut filter = LowPass::ambient();
     filter.update(degrees(25));
     for _ in 0..SAMPLES - 1 {
         filter.end_sample();
@@ -91,7 +91,7 @@ fn reading_stays_for_its_sample_and_the_two_after() {
 
 #[test]
 fn first_reading_after_a_silence_is_the_value() {
-    let mut filter = AmbientFilter::new();
+    let mut filter = LowPass::ambient();
     filter.update(degrees(25));
     for _ in 0..SAMPLES {
         filter.end_sample();
@@ -102,7 +102,7 @@ fn first_reading_after_a_silence_is_the_value() {
 
 #[test]
 fn sample_with_two_readings_counts_once_and_with_the_hotter() {
-    let mut filter = AmbientFilter::new();
+    let mut filter = LowPass::ambient();
     for _ in 0..300 {
         filter.update(degrees(40));
         filter.update(degrees(30));
@@ -114,8 +114,8 @@ fn sample_with_two_readings_counts_once_and_with_the_hotter() {
 
 #[test]
 fn value_follows_in_time_when_the_sensor_misses_each_second_sample() {
-    let mut every = AmbientFilter::new();
-    let mut second = AmbientFilter::new();
+    let mut every = LowPass::ambient();
+    let mut second = LowPass::ambient();
     sample(&mut every, 20);
     sample(&mut second, 20);
     for tick in 0..30 {

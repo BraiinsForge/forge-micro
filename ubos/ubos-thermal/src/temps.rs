@@ -32,8 +32,8 @@ use ubos_core::units::Temperature;
 
 use ubos_core::index::MAX_CHAINS;
 
-use crate::ambient::AmbientFilter;
 use crate::filter::TempFilter;
+use crate::low_pass::LowPass;
 use crate::metrics::publish_source;
 use crate::peak::Peak;
 use crate::{TempSample, TempStats};
@@ -107,7 +107,7 @@ impl Watches {
 pub(crate) struct Temperatures {
     hashboard: TempFilter,
     chip: TempFilter,
-    ambient: AmbientFilter,
+    ambient: LowPass,
     /// The sensors of each hashboard, which the sampling task reads in
     /// turn as a chain reads its chips.
     hashboards: [Peak; MAX_CHAINS],
@@ -125,7 +125,7 @@ impl Temperatures {
         Self {
             hashboard: TempFilter::new(),
             chip: TempFilter::new(),
-            ambient: AmbientFilter::new(),
+            ambient: LowPass::ambient(),
             hashboards: [const { Peak::new() }; MAX_CHAINS],
             answered: [false; MAX_CHAINS],
             last_answer: [None; MAX_CHAINS],

@@ -172,7 +172,7 @@ impl Handle {
     }
 
     /// The air around the board, smoothed by the low-pass that the
-    /// `ambient` module describes, or `None` when no ambient reading is
+    /// `low_pass` module describes, or `None` when no ambient reading is
     /// inside the window. A board without an
     /// ambient sensor always answers `None`, and so does every board
     /// before the first tick.

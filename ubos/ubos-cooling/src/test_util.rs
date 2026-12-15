@@ -50,7 +50,7 @@ use std::vec::Vec;
 
 use ubos_config::{ControlTarget, CoolingConfig, FanMode, Source};
 use ubos_core::units::{FanPwm, Power, Temperature};
-use ubos_thermal::AmbientFilter;
+use ubos_thermal::LowPass;
 
 use crate::balance::{HeatBalance, POWER_NEIGHBOURS, SENSOR_DELAY};
 use crate::context::{AMBIENT, Inputs};
@@ -213,7 +213,7 @@ impl Case {
             past: core::iter::repeat_n(machine.ambient, machine.sensor_dead_time).collect(),
             sensed: machine.ambient,
             air: self.air(),
-            ambient: AmbientFilter::new(),
+            ambient: LowPass::ambient(),
             duty: FanPwm::from_percent(self.floor),
         }
     }
@@ -254,7 +254,7 @@ struct Run {
     /// The reading of the ambient sensor, on a machine that has one.
     air: Option<Temperature>,
     /// The filter that thermal has between that reading and the balance.
-    ambient: AmbientFilter,
+    ambient: LowPass,
     duty: FanPwm,
 }
 

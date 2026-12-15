@@ -17,35 +17,39 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! The filter of the ambient temperature.
+//! The low-pass of one temperature.
 //!
-//! An [`AmbientFilter`] is an exponential low-pass of the readings of the
-//! ambient sensor. Such a sensor can read in steps of one degree, and
-//! with the air near a step its reading changes between two values many
-//! times in a minute. The part of the readings that shows each value
-//! tells where the air stands between the two, and a low-pass keeps it.
+//! A [`LowPass`] is an exponential low-pass of the readings of one
+//! temperature, and the count of samples in which it follows them is the
+//! one number that tells two of them apart.
+//!
+//! The ambient sensor can read in steps of one degree, and with the air
+//! near a step its reading changes between two values many times in a
+//! minute. The part of the readings that shows each value tells where the
+//! air stands between the two, and a low-pass keeps it.
 //!
 //! The first reading sets the value, so the filter adds no time to a
-//! start. Air that heats by one degree in a minute leaves the value half
-//! a degree behind.
+//! start. With [`AMBIENT_FOLLOW_SAMPLES`], air that heats by one degree in
+//! a minute leaves the value half a degree behind.
 
 use ubos_core::units::Temperature;
 
 use crate::filter::SAMPLES;
 
 #[cfg(test)]
-#[path = "tests/ambient.rs"]
+#[path = "tests/low_pass.rs"]
 mod tests;
 
-/// The samples in which the value follows the air, which changes in
-/// many minutes.
-const FOLLOW_SAMPLES: f64 = 30.0;
+/// The samples in which the ambient value follows the air, which changes
+/// in many minutes.
+const AMBIENT_FOLLOW_SAMPLES: u32 = 30;
 
-/// The smoothed temperature of the air around the board. The thermal
-/// loop ends a sample on each of its ticks, so a sensor that is silent
-/// for [`SAMPLES`] ticks yields `None`, and its next reading sets the
-/// value again.
-pub struct AmbientFilter {
+/// One smoothed temperature. The thermal loop ends a sample on each of
+/// its ticks, so a source that is silent for [`SAMPLES`] ticks yields
+/// `None`, and its next reading sets the value again.
+pub struct LowPass {
+    /// The samples in which the value follows its readings.
+    follow_samples: u32,
     /// In degrees Celsius, as of the last sample that had a reading. It
     /// stays a float, because a value rounded to millidegrees stops short
     /// of a near reading.
@@ -56,20 +60,27 @@ pub struct AmbientFilter {
     silent: usize,
 }
 
-impl AmbientFilter {
-    /// The filter with no reading.
-    #[must_use]
-    pub const fn new() -> Self {
+impl LowPass {
+    /// The filter with no reading, which follows its readings in
+    /// `follow_samples` samples.
+    const fn new(follow_samples: u32) -> Self {
         Self {
+            follow_samples,
             smoothed: None,
             hottest: None,
             silent: 0,
         }
     }
 
+    /// The filter of the air around the board, with no reading.
+    #[must_use]
+    pub const fn ambient() -> Self {
+        Self::new(AMBIENT_FOLLOW_SAMPLES)
+    }
+
     /// Take `reading` into this sample. A sample counts once and with its
-    /// hottest reading, so the value follows the air in time and not in
-    /// the count of the readings.
+    /// hottest reading, so the value follows its source in time and not
+    /// in the count of the readings.
     pub fn update(&mut self, reading: Temperature) {
         let reading = reading.celsius_f64();
         self.hottest = Some(self.hottest.map_or(reading, |hottest| hottest.max(reading)));
@@ -85,7 +96,7 @@ impl AmbientFilter {
             return Some(reading);
         };
         for _ in 0..self.silent {
-            smoothed += (reading - smoothed) / FOLLOW_SAMPLES;
+            smoothed += (reading - smoothed) / f64::from(self.follow_samples);
         }
         Some(smoothed)
     }
@@ -108,11 +119,5 @@ impl AmbientFilter {
         if self.silent >= SAMPLES {
             self.smoothed = None;
         }
-    }
-}
-
-impl Default for AmbientFilter {
-    fn default() -> Self {
-        Self::new()
     }
 }
