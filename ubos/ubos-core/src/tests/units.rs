@@ -355,6 +355,13 @@ fn a_hashrate_scales_from_megahashes_and_terahashes() {
 }
 
 #[test]
+fn hashrate_reads_whole_terahashes_and_drops_the_rest() {
+    assert_eq!(Hashrate::from_hps(221_000_000_000_000).ths(), 221);
+    assert_eq!(Hashrate::from_hps(1_999_999_999_999).ths(), 1);
+    assert_eq!(Hashrate::from_hps(0).ths(), 0);
+}
+
+#[test]
 fn a_hashrate_multiplies_without_wrapping() {
     assert_eq!(
         Hashrate::from_hps(3).saturating_mul(2),

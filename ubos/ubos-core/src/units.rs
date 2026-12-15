@@ -920,6 +920,13 @@ impl Hashrate {
         self.0
     }
 
+    /// Whole terahashes per second, for a field that holds no fraction.
+    /// The part below one TH/s is dropped.
+    #[must_use]
+    pub const fn ths(self) -> u64 {
+        self.0 / Self::HPS_PER_TH
+    }
+
     /// The sum, or the largest hashrate when it does not fit.
     #[must_use]
     pub const fn saturating_add(self, other: Self) -> Self {
