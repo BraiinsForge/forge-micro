@@ -30,6 +30,9 @@ readonly STAMP="261210120000"
 readonly WRONG_TAG="2026.13"
 readonly LONG_TAG="2026.12.9.rc.1000000000000000000"
 
+# Dev tags that break the form: a count of 0, and a second separator.
+readonly WRONG_DEV_TAGS=("2027.02.dev.0" "2027.02-dev.1")
+
 err() {
   echo "tree-version-test: $*" >&2
 }
@@ -110,6 +113,27 @@ main() {
   expect_error
   git checkout -q file
   git tag -d "${LONG_TAG}" >/dev/null
+
+  # The cut of a release: an empty commit on the release branch takes the
+  # candidate, and the commit of master under it takes the dev tag.
+  git tag -a -m dev 2027.02.dev.1
+  expect "2027.02.dev.1"
+  git checkout -q -b release-2027.01
+  git commit -q --allow-empty -m cut
+  git tag -a -m rc 2027.01.rc.1
+  expect "2027.01.rc.1"
+  commit fix
+  expect "2027.01.rc.1.${STAMP}.$(short_head)"
+  git checkout -q master
+  commit three
+  expect "2027.02.dev.1.${STAMP}.$(short_head)"
+
+  local wrong
+  for wrong in "${WRONG_DEV_TAGS[@]}"; do
+    git tag -a -m wrong "${wrong}"
+    expect_error
+    git tag -d "${wrong}" >/dev/null
+  done
 
   cd ..
   git init -q -b master outer

@@ -21,7 +21,17 @@
 # A tag is a DateVer version (date-ver.com): the year, the month with
 # its zero, and identifiers after it, with `.` as the one separator.
 
+# The year and the month of a release line, as `2026.12`, and a count
+# from 1 with no leading zero.
+readonly MONTH_RE='20[0-9]{2}\.(0[1-9]|1[0-2])'
+readonly COUNT_RE='[1-9][0-9]*'
+
 # A release tag: a month, an optional fix and an optional candidate, as
 # `2026.12`, `2026.12.1`, `2026.12.rc.1` or `2026.12.1.rc.1`. A fix
 # stops at 9, because `2026.12.10` reads as a day.
-readonly RELEASE_RE='^20[0-9]{2}\.(0[1-9]|1[0-2])(\.[1-9])?(\.rc\.[1-9][0-9]*)?$'
+readonly RELEASE_RE="^${MONTH_RE}(\.[1-9])?(\.rc\.${COUNT_RE})?$"
+
+# A dev tag: the month of the next release and a count, as
+# `2027.01.dev.1`. Master takes it when a release branch leaves it, so
+# a build of master names the release that comes next.
+readonly DEV_RE="^${MONTH_RE}\.dev\.${COUNT_RE}$"

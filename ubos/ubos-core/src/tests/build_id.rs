@@ -57,6 +57,15 @@ fn a_build_after_a_tag_splits_into_its_parts() {
 }
 
 #[test]
+fn a_build_after_a_dev_tag_keeps_the_dev_tag_as_its_release() {
+    let id = BuildId::new("2027.01.dev.1.261218090000.0f3c2d1");
+
+    assert_eq!(id.release(), "2027.01.dev.1");
+    assert_eq!(id.built(), Some("261218090000"));
+    assert_eq!(id.commit(), Some("0f3c2d1"));
+}
+
+#[test]
 fn the_dirty_marker_stays_with_the_commit() {
     let id = BuildId::new("2026.12.1.261218090000.0f3c2d1.dirty");
 

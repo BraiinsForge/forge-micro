@@ -22,8 +22,8 @@
 # outer repository when the directory is in a submodule, so a board of a
 # nested tree gets the version of the checkout that builds it.
 #
-# A clean checkout of a release tag prints the tag, as `2026.12` or
-# `2026.12.rc.1`. Any other checkout prints
+# A clean checkout of a release tag or a dev tag prints the tag, as
+# `2026.12`, `2026.12.rc.1` or `2027.01.dev.1`. Any other checkout prints
 # `<tag>.<yymmddHHMMSS>.<commit>[.dirty]`, with the UTC time of the
 # stamp. In CI the time is the one that GitLab made the pipeline at, so
 # all files of one pipeline have one version. A tree that has no release
@@ -59,8 +59,9 @@ main() {
   if ! tag="$(git -C "${root}" describe --abbrev=0 --match '20*' HEAD \
     2>/dev/null)"; then
     tag="${NO_TAG}"
-  elif [[ ! "${tag}" =~ ${RELEASE_RE} ]]; then
-    err "The tag ${tag} is not a release tag, such as 2026.12.rc.1."
+  elif [[ ! "${tag}" =~ ${RELEASE_RE} && ! "${tag}" =~ ${DEV_RE} ]]; then
+    err "The tag ${tag} is not a release tag, such as 2026.12.rc.1," \
+      "and not a dev tag, such as 2027.01.dev.1."
     exit 1
   fi
 
