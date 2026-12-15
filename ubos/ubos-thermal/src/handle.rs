@@ -180,6 +180,14 @@ impl Handle {
         WATCHES.ambient.try_get().flatten()
     }
 
+    /// The temperature that the fan control follows, as the loop last
+    /// sent it, or `None` when the kind of the cooling target has no
+    /// reading inside the window and before the first tick.
+    #[must_use]
+    pub fn control_temperature(&self) -> Option<Temperature> {
+        WATCHES.control.try_get().and_then(|control| control.temp)
+    }
+
     /// Per-task subscription to the temperature that the fan control
     /// follows: the statistic of the cooling target over the readings of
     /// its kind, or `None` when that kind has no reading inside the

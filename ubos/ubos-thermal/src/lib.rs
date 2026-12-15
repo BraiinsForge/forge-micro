@@ -44,7 +44,9 @@
 //! `ambient` describes, so each consumer reads one smoothed value.
 //! Cooling subscribes to the one temperature that the fan control follows,
 //! through [`Handle::subscribe_control_temperature`], and reads
-//! [`Handle::ambient`] for its heat balance.
+//! [`Handle::ambient`] for its heat balance. A consumer that reads
+//! that temperature at times of its own takes it from
+//! [`Handle::control_temperature`].
 //!
 //! The die of a chip and the reading of a hashboard sensor go into no
 //! filter when they arrive, because a chain reads each chip and the

@@ -205,6 +205,7 @@ rusty_fork_test! {
         let _clock = clock();
         MockDriver::get().reset();
         let (mut thermal_runner, thermal_handle) = crate::Handle::take();
+        assert_eq!(thermal_handle.control_temperature(), None);
         let (mut config_runner, config) = ubos_config::Handle::take(&INFO);
         let store = StoreDir::new();
         let mut config_task = pin!(run_config(&store, &mut config_runner));
@@ -222,6 +223,7 @@ rusty_fork_test! {
         // The default target follows the hashboard, which read nothing.
         let mut control = thermal_handle.subscribe_control_temperature();
         assert_eq!(control.try_get().map(|control| control.temp), Some(None));
+        assert_eq!(thermal_handle.control_temperature(), None);
         assert_eq!(thermal_handle.ambient(), None);
     }
 
@@ -648,6 +650,10 @@ rusty_fork_test! {
         thermal_handle.submit(hashboard_reading(70));
         tick(&mut thermal);
         assert!(!thermal_handle.is_missing_control());
+        assert_eq!(
+            thermal_handle.control_temperature(),
+            Some(Temperature::from_celsius(70))
+        );
         for _ in 0..crate::filter::SAMPLES {
             tick(&mut thermal);
         }
