@@ -225,6 +225,148 @@ fn the_control_temperature_is_none_without_a_reading_of_the_target_kind() {
     );
 }
 
+/// One tick in which the hottest die reads `celsius` and the target
+/// follows the chips. It returns the control temperature of the tick.
+fn die_tick(temperatures: &mut Temperatures, watches: &Watches, celsius: i32) -> Option<f64> {
+    temperatures.update_dies(stats(celsius, celsius, celsius));
+    let control = temperatures.publish_control(target(Source::Chip), watches);
+    temperatures.end_sample();
+    control.temp.map(Temperature::celsius_f64)
+}
+
+#[test]
+fn the_first_reading_is_the_control_temperature() {
+    static WATCHES: Watches = Watches::new();
+    let mut temperatures = Temperatures::new();
+    assert_eq!(die_tick(&mut temperatures, &WATCHES, 80), Some(80.0));
+}
+
+#[test]
+fn a_reading_that_changes_by_a_degree_on_each_tick_moves_the_control_temperature_by_less() {
+    /// The most that one tick may move the control temperature, in
+    /// degrees.
+    const MOST: f64 = 0.3;
+    static WATCHES: Watches = Watches::new();
+    let mut temperatures = Temperatures::new();
+    let mut last = die_tick(&mut temperatures, &WATCHES, 60).expect("a die is in");
+    for tick in 0..60 {
+        let now = die_tick(&mut temperatures, &WATCHES, 60 + tick % 2).expect("a die is in");
+        assert!((now - last).abs() < MOST, "{last} C, then {now} C");
+        last = now;
+    }
+}
+
+#[test]
+fn a_step_of_the_reading_is_nine_tenths_done_after_nine_ticks() {
+    static WATCHES: Watches = Watches::new();
+    let mut temperatures = Temperatures::new();
+    die_tick(&mut temperatures, &WATCHES, 60);
+    let mut control = None;
+    for _ in 0..9 {
+        control = die_tick(&mut temperatures, &WATCHES, 70);
+    }
+    let control = control.expect("a die is in");
+    assert!((69.0..70.0).contains(&control), "the value is {control} C");
+}
+
+#[test]
+fn a_held_fold_counts_on_each_tick_of_its_hold() {
+    static WATCHES: Watches = Watches::new();
+    let mut temperatures = Temperatures::new();
+    die_tick(&mut temperatures, &WATCHES, 60);
+    die_tick(&mut temperatures, &WATCHES, 70);
+    // No die came in this tick, and the 70 C of the last one still stands.
+    let control = temperatures.publish_control(target(Source::Chip), &WATCHES);
+    assert_eq!(control.temp, Some(Temperature::from_millicelsius(64_375)));
+}
+
+#[test]
+fn a_new_kind_of_the_target_starts_the_low_pass_anew() {
+    static WATCHES: Watches = Watches::new();
+    let mut temperatures = Temperatures::new();
+    die_tick(&mut temperatures, &WATCHES, 90);
+    temperatures.update(reading(
+        TempSource::hashboard(HashboardIndex(0), SENSOR),
+        60,
+    ));
+    temperatures.sample_hashboards();
+    let control = temperatures.publish_control(target(Source::Hashboard), &WATCHES);
+    assert_eq!(control.temp, Some(Temperature::from_celsius(60)));
+}
+
+#[test]
+fn a_new_kind_of_the_target_starts_from_the_fold_that_its_filter_holds() {
+    static WATCHES: Watches = Watches::new();
+    let mut temperatures = Temperatures::new();
+    temperatures.update_dies(stats(70, 80, 90));
+    temperatures.publish_control(target(Source::Hashboard), &WATCHES);
+    temperatures.end_sample();
+    // No die came in this tick, and the dies of the last one are held.
+    let control = temperatures.publish_control(target(Source::Chip), &WATCHES);
+    assert_eq!(control.temp, Some(Temperature::from_celsius(90)));
+}
+
+#[test]
+fn a_new_kind_of_the_target_gives_no_value_past_the_hold_of_its_filter() {
+    static WATCHES: Watches = Watches::new();
+    let mut temperatures = Temperatures::new();
+    temperatures.update_dies(stats(70, 80, 90));
+    // The target takes the chips on the last tick that holds their dies.
+    for _ in 1..SILENT_SAMPLES {
+        temperatures.publish_control(target(Source::Hashboard), &WATCHES);
+        temperatures.end_sample();
+    }
+    let control = temperatures.publish_control(target(Source::Chip), &WATCHES);
+    assert_eq!(control.temp, Some(Temperature::from_celsius(90)));
+    temperatures.end_sample();
+    let control = temperatures.publish_control(target(Source::Chip), &WATCHES);
+    assert_eq!(control.temp, None, "the dies left their hold");
+}
+
+#[test]
+fn a_reading_after_the_hold_of_a_new_kind_ends_sets_the_control_temperature() {
+    static WATCHES: Watches = Watches::new();
+    let mut temperatures = Temperatures::new();
+    temperatures.update_dies(stats(70, 80, 90));
+    // The target takes the chips on the last tick that holds their dies.
+    for _ in 1..SILENT_SAMPLES {
+        temperatures.publish_control(target(Source::Hashboard), &WATCHES);
+        temperatures.end_sample();
+    }
+    temperatures.publish_control(target(Source::Chip), &WATCHES);
+    temperatures.end_sample();
+    temperatures.publish_control(target(Source::Chip), &WATCHES);
+    temperatures.end_sample();
+    assert_eq!(die_tick(&mut temperatures, &WATCHES, 50), Some(50.0));
+}
+
+#[test]
+fn a_rail_cut_starts_the_low_pass_of_a_chip_target_anew() {
+    static WATCHES: Watches = Watches::new();
+    let mut temperatures = Temperatures::new();
+    die_tick(&mut temperatures, &WATCHES, 90);
+    temperatures.forget_dies();
+    let control = temperatures.publish_control(target(Source::Chip), &WATCHES);
+    assert_eq!(control.temp, None, "no die from before the cut stays");
+    temperatures.end_sample();
+    assert_eq!(die_tick(&mut temperatures, &WATCHES, 50), Some(50.0));
+}
+
+#[test]
+fn a_rail_cut_keeps_the_low_pass_of_a_hashboard_target() {
+    static WATCHES: Watches = Watches::new();
+    let mut temperatures = Temperatures::new();
+    temperatures.update(reading(
+        TempSource::hashboard(HashboardIndex(0), SENSOR),
+        60,
+    ));
+    temperatures.sample_hashboards();
+    temperatures.publish_control(target(Source::Hashboard), &WATCHES);
+    temperatures.forget_dies();
+    let control = temperatures.publish_control(target(Source::Hashboard), &WATCHES);
+    assert_eq!(control.temp, Some(Temperature::from_celsius(60)));
+}
+
 #[test]
 fn a_hashboard_that_answers_after_an_outage_starts_its_peak_anew() {
     let _clock = crate::test_support::clock();

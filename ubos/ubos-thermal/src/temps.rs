@@ -61,7 +61,7 @@ pub(crate) type TempWatch = Watch<CriticalSectionRawMutex, Option<Temperature>, 
 /// the reader then sees that the value answers another target.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ControlTemperature {
-    /// The kind of reading that the value is the hottest of.
+    /// The kind of reading that the value follows the hottest of.
     pub source: Source,
     /// The value, or `None` when that kind has no reading inside the
     /// hold of its filter.
@@ -102,13 +102,54 @@ impl Watches {
     }
 }
 
-/// The filters of every published temperature. A reading of the control
-/// board or of the power supply has no consumer but its metric, so it has
-/// no filter.
+/// The low-pass of the temperature that the fan control follows, with
+/// the kind that it follows. It has a value while the filter of that
+/// kind holds a fold, so the hold of the kind is its one clock.
+struct ControlFilter {
+    low_pass: LowPass,
+    followed: Option<Source>,
+}
+
+impl ControlFilter {
+    const fn new() -> Self {
+        Self {
+            low_pass: LowPass::control(),
+            followed: None,
+        }
+    }
+
+    /// Take the hottest reading of `held`, the fold that the filter of
+    /// `source` holds, and give the value. A fold counts on each tick of
+    /// its hold, as the reading that still stands. Another kind starts
+    /// the low-pass anew, because its value is the temperature of the
+    /// kind before, and so does an empty hold.
+    fn follow(&mut self, source: Source, held: Option<TempStats>) -> Option<Temperature> {
+        if self.followed != Some(source) {
+            *self = Self {
+                low_pass: LowPass::control(),
+                followed: Some(source),
+            };
+        }
+        match held {
+            Some(fold) => self.low_pass.update(fold.max),
+            None => self.low_pass = LowPass::control(),
+        }
+        self.low_pass.value()
+    }
+
+    fn end_sample(&mut self) {
+        self.low_pass.end_sample();
+    }
+}
+
+/// The filters of every published temperature, by the table of the crate
+/// doc. A reading of the control board or of the power supply has no
+/// consumer but its metric, so it has no filter.
 pub(crate) struct Temperatures {
     hashboard: TempFilter,
     chip: TempFilter,
     ambient: LowPass,
+    control: ControlFilter,
     /// The sensors of each hashboard, which the sampling task reads in
     /// turn as a chain reads its chips.
     hashboards: [Peak; MAX_CHAINS],
@@ -128,6 +169,7 @@ impl Temperatures {
             hashboard: TempFilter::new(),
             chip: TempFilter::new(),
             ambient: LowPass::ambient(),
+            control: ControlFilter::new(),
             hashboards: [const { Peak::new() }; MAX_CHAINS],
             quiet_samples: [0; MAX_CHAINS],
             last_answer: [None; MAX_CHAINS],
@@ -139,6 +181,7 @@ impl Temperatures {
         self.hashboard.end_sample();
         self.chip.end_sample();
         self.ambient.end_sample();
+        self.control.end_sample();
     }
 
     /// Fold `reading` into the peak of its hashboard or the filter of
@@ -182,7 +225,8 @@ impl Temperatures {
     }
 
     /// Empty the chip filter, so no die from before a rail cut stays in
-    /// its hold.
+    /// it. The low-pass of a control temperature that follows the chips
+    /// starts anew on that empty hold.
     pub(crate) fn forget_dies(&mut self) {
         self.chip = TempFilter::new();
     }
@@ -229,21 +273,23 @@ impl Temperatures {
     }
 
     /// Publish the temperature that the fan control follows into
-    /// `watches`, and return it: the hottest reading of the kind of
-    /// `target`, or `None` when that kind has no reading inside its hold.
-    /// The selection is made here because thermal holds every filter, so
-    /// the cooling loop wakes on the one value it steers by.
+    /// `watches`, and return it: the low-pass of the hottest reading of
+    /// the kind of `target`, or `None` when that kind has no reading
+    /// inside its hold.
     pub(crate) fn publish_control(
-        &self,
+        &mut self,
         target: ControlTarget,
         watches: &Watches,
     ) -> ControlTemperature {
         let source = target.source;
-        let temp = self
-            .filtered()
-            .and_then(|filtered| filtered.temp_stats(source))
-            .map(|stats| stats.max);
-        let control = ControlTemperature { source, temp };
+        let held = match source {
+            Source::Chip => self.chip.value(),
+            Source::Hashboard => self.hashboard.value(),
+        };
+        let control = ControlTemperature {
+            source,
+            temp: self.control.follow(source, held),
+        };
         watches.control.sender().send(control);
         control
     }

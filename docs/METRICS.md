@@ -189,6 +189,9 @@ Code: `ubos/ubos-thermal/src/metrics.rs`,
 
 The series in this section carry a temperature. One more is the
 temperature that the fan control follows, `control_temperature_celsius`.
+Its `type="measured"` series is the low-pass that thermal has on the
+hottest reading of the kind that the fan control follows, and no
+reading of one tick.
 
 Each kind of reading has a series name of its own, and
 `ubos_thermal::Thermal::run` writes the series of every reading. If the

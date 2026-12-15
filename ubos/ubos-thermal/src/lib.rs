@@ -48,6 +48,27 @@
 //! that temperature at times of its own takes it from
 //! [`Handle::control_temperature`].
 //!
+//! # Which consumer reads which value
+//!
+//! The fold of a tick is the coolest, the mean and the hottest of one
+//! kind of reading. `filter` holds the newest fold for the ticks of its
+//! hold and merges no ticks, and one low-pass stands after it, on the
+//! hottest of the kind that the fan control follows.
+//!
+//! | Consumer | Value |
+//! |----------|-------|
+//! | The fan control, and `control_temperature_celsius` | the low-pass that `low_pass` describes |
+//! | The dangerous flag | each reading when it arrives, so a stop waits for no filter |
+//! | The missing flag | whether that low-pass holds a value, which it loses after a hold with no reading |
+//! | The miner and the tuner | the two flags and [`Handle::chains`] |
+//! | The API and `source_temperature_celsius` | the newest fold, which is what the sensors read |
+//! | [`Handle::ambient`] | the ambient low-pass |
+//!
+//! The low-pass of the control temperature starts anew, and its next
+//! reading sets its value, after a hold with no reading, on a config that
+//! names another kind for the target, and on [`Handle::forget_chains`]
+//! for a target that follows the chips.
+//!
 //! The die of a chip and the reading of a hashboard sensor go into no
 //! filter when they arrive, because a chain reads each chip and the
 //! sampling task each sensor once in a pass. The task folds each into the

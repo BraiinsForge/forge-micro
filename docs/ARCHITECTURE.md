@@ -124,8 +124,10 @@ map and the dependency direction.
     dies of each chain and the sensors of each hashboard are a peak
     that the thermal task owns: it folds each reading into the peak of
     its chain or its hashboard, and takes the coolest, the mean and the
-    hottest of each on each tick. It holds that fold for three ticks.
-    No other task reads the peak. The
+    hottest of each on each tick. It holds that fold for three ticks,
+    and it has two low-passes: one on the ambient temperature, and one
+    on the hottest reading of the kind that the fan control follows. No
+    other task reads the peak. The
     handle takes two commands, each through a private `Signal`: the
     acknowledge of the dangerous temperature flag, and the word of the
     miner that the rail is cut, which drops the dies of every chain.

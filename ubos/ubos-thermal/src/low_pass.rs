@@ -31,6 +31,12 @@
 //! The first reading sets the value, so the filter adds no time to a
 //! start. With [`AMBIENT_FOLLOW_SAMPLES`], air that heats by one degree in
 //! a minute leaves the value half a degree behind.
+//!
+//! The hottest reading of the kind that the fan control follows moves by
+//! a sensor step or two from one tick to the next, and a fan that follows
+//! each step is heard. The low-pass of [`CONTROL_FOLLOW_SAMPLES`] takes
+//! most of that away, and stays one sample less than that count behind a
+//! board that heats.
 
 use ubos_core::units::Temperature;
 
@@ -43,6 +49,11 @@ mod tests;
 /// The samples in which the ambient value follows the air, which changes
 /// in many minutes.
 const AMBIENT_FOLLOW_SAMPLES: u32 = 30;
+
+/// The samples in which the control temperature follows the hottest
+/// reading of its kind. The noise of independent readings falls to 0.38
+/// of itself, and a step of the board is nine tenths done after 9 samples.
+const CONTROL_FOLLOW_SAMPLES: u32 = 4;
 
 /// One smoothed temperature. The thermal loop ends a sample on each of
 /// its ticks, so a source that is silent for [`SAMPLES`] ticks yields
@@ -76,6 +87,13 @@ impl LowPass {
     #[must_use]
     pub const fn ambient() -> Self {
         Self::new(AMBIENT_FOLLOW_SAMPLES)
+    }
+
+    /// The filter of the temperature that the fan control follows, with
+    /// no reading.
+    #[must_use]
+    pub const fn control() -> Self {
+        Self::new(CONTROL_FOLLOW_SAMPLES)
     }
 
     /// Take `reading` into this sample. A sample counts once and with its

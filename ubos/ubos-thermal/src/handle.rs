@@ -190,10 +190,10 @@ impl Handle {
     }
 
     /// Per-task subscription to the temperature that the fan control
-    /// follows: the hottest reading of the kind of the cooling target, or
-    /// `None` when that kind has no reading inside the hold, beside the
-    /// kind that selected it. The loop sends it on every tick. Call once
-    /// per consumer task before entering its loop.
+    /// follows: the low-pass of the hottest reading of the kind of the
+    /// cooling target, or `None` when that kind has no reading inside the
+    /// hold, beside the kind that selected it. The loop sends it on every
+    /// tick. Call once per consumer task before entering its loop.
     ///
     /// # Panics
     ///

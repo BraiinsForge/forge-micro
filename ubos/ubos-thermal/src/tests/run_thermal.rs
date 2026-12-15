@@ -715,6 +715,37 @@ rusty_fork_test! {
     }
 
     #[test]
+    fn readings_at_the_limit_set_the_flag_while_the_control_temperature_is_below_it() {
+        const WARM: i32 = 50;
+        let _clock = clock();
+        MockDriver::get().reset();
+        let (mut thermal_runner, thermal_handle) = crate::Handle::take();
+        let (mut config_runner, config) = ubos_config::Handle::take(&INFO);
+        let store = StoreDir::new();
+        let mut config_task = pin!(run_config(&store, &mut config_runner));
+        settle(&mut config_task);
+        let mut thermal = pin!(Thermal::new(&mut thermal_runner, config).run());
+        prime(&mut thermal);
+        let limit = DEFAULTS.dangerous.hashboard.expect("the board has a limit");
+        for _ in 0..COOL_TICKS {
+            thermal_handle.submit(hashboard_reading(WARM));
+            tick(&mut thermal);
+        }
+        submit_dangerous(thermal_handle, Reading {
+            source: TempSource::hashboard(HashboardIndex(0), SENSOR),
+            value: limit,
+        });
+        tick(&mut thermal);
+        assert!(thermal_handle.is_dangerous(), "the stop does not wait for the low-pass");
+        let mut control = thermal_handle.subscribe_control_temperature();
+        let followed = control
+            .try_get()
+            .and_then(|control| control.temp)
+            .expect("the hashboard has a reading");
+        assert!(followed < limit, "the control temperature is {followed:?}");
+    }
+
+    #[test]
     fn an_acknowledge_leaves_the_missing_flag_to_the_readings() {
         let _clock = clock();
         MockDriver::get().reset();
