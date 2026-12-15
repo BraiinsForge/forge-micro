@@ -164,7 +164,8 @@ impl Handle {
         WATCHES.filtered.try_get().flatten()
     }
 
-    /// The hottest die of each chain, as the thermal task last took it.
+    /// The hottest and the mean die of each chain, as the thermal task
+    /// last took them.
     #[must_use]
     pub fn chains(&self) -> ChainReadings {
         ChainReadings::board()

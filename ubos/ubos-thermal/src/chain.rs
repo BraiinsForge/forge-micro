@@ -30,7 +30,7 @@
 //! chain gives its peak to the filter only on a tick that follows one of
 //! its dies, so the peak leaves the chip temperature [`SAMPLES`] ticks
 //! after the last die. [`ChainReadings`] and the two series of the chain
-//! keep the peak for the same time.
+//! keep the peak and the mean for the same time.
 //!
 //! Freshness is the chain's, not the chip's. A chip's turn comes round
 //! once per pass, and each die of a chain renews the peak of the whole
@@ -94,15 +94,16 @@ const REPORT_INTERVAL: Duration = Duration::from_secs(10);
 enum Standing {
     /// Its peak counts in the chip filter.
     Fresh,
-    /// Its peak stays in [`ChainReadings`] and counts in no filter.
+    /// Its peak and its mean stay in [`ChainReadings`] and count in no
+    /// filter.
     Held,
     /// It is outside the window.
     Outside,
 }
 
 /// The thermal loop's view of a board whose chips are its thermometer.
-/// The hottest chip of each chain inside the window is written into
-/// [`ChainReadings`].
+/// The hottest and the mean die of each chain inside the window are
+/// written into [`ChainReadings`].
 pub(crate) struct ChainTemperature {
     dies: [Peak; MAX_CHAINS],
     /// When a chip of each chain last answered, and `None` before the
@@ -157,7 +158,7 @@ impl ChainTemperature {
             let slot = chain.slot();
             self.dies[slot] = Peak::new();
             self.last_answer[slot] = None;
-            self.readings.set_hottest(chain, None);
+            self.readings.set(chain, None);
         }
     }
 
@@ -210,8 +211,7 @@ impl ChainTemperature {
             if summary.is_none() && self.readings.hottest(chain).is_some() {
                 warn!("thermal: chain {} gives no die and left its window", chain);
             }
-            self.readings
-                .set_hottest(chain, summary.map(|summary| summary.max));
+            self.readings.set(chain, summary);
             let Some(summary) = summary else {
                 continue;
             };

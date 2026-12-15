@@ -54,8 +54,8 @@
 //! peak of its chain or its hashboard, in `peak`, and on each tick it
 //! takes the hottest and the mean of each, in `chain` for the chains
 //! inside the window and in `temps` for the hashboards. It keeps the
-//! hottest die of each chain in [`ChainReadings`], which the API and the
-//! tuner read through [`Handle::chains`].
+//! hottest and the mean die of each chain in [`ChainReadings`], which the
+//! API and the tuner read through [`Handle::chains`].
 //!
 //! A board with nothing powered has no reading, which is no fault:
 //! "Chain presence" in `ubos_mining::chain::presence`.

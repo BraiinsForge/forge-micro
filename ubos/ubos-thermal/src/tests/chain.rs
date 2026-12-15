@@ -134,6 +134,33 @@ fn the_sample_is_the_hottest_and_the_mean_die_of_every_started_chain() {
 }
 
 #[test]
+fn the_readings_of_a_chain_are_the_hottest_and_the_mean_of_its_dies() {
+    let (_clock, mut sensor, readings) = sensor();
+    sensor.record(FIRST, CHIP, celsius(60));
+    sensor.record(FIRST, NEXT_CHIP, celsius(63));
+    let _ = sensor.sample();
+    assert_eq!(
+        readings.dies(FIRST),
+        Some(TempStats {
+            max: celsius(63),
+            mean: Temperature::from_millicelsius(61_500),
+        })
+    );
+}
+
+#[test]
+fn a_chain_with_no_die_has_no_readings() {
+    let (_clock, mut sensor, readings) = sensor();
+    sensor.record(FIRST, CHIP, celsius(60));
+    let _ = sensor.sample();
+    assert_eq!(readings.dies(SECOND), None);
+
+    // A rail cut ends the dies of the chain that had one.
+    sensor.forget_all();
+    assert_eq!(readings.dies(FIRST), None);
+}
+
+#[test]
 fn a_chain_that_never_reported_does_not_hold_the_others_back() {
     let (_clock, mut sensor, readings) = sensor();
     sensor.record(FIRST, CHIP, celsius(60));

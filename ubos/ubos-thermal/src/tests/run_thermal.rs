@@ -502,7 +502,7 @@ rusty_fork_test! {
     }
 
     #[test]
-    fn the_dies_of_a_chain_reach_its_hottest_through_the_handle() {
+    fn the_dies_of_a_chain_reach_its_readings_through_the_handle() {
         let _clock = clock();
         MockDriver::get().reset();
         let (mut thermal_runner, thermal_handle) = crate::Handle::take();
@@ -517,8 +517,11 @@ rusty_fork_test! {
         thermal_handle.submit(die_reading(HashboardIndex(1), 0, 75));
         tick(&mut thermal);
         assert_eq!(
-            thermal_handle.chains().hottest(HashboardIndex(0)),
-            Some(Temperature::from_celsius(68))
+            thermal_handle.chains().dies(HashboardIndex(0)),
+            Some(crate::TempStats {
+                max: Temperature::from_celsius(68),
+                mean: Temperature::from_millicelsius(64_500),
+            })
         );
         assert_eq!(
             thermal_handle.chains().hottest(HashboardIndex(1)),

@@ -117,8 +117,8 @@ map and the dependency direction.
     and takes no command, and its task samples the sensors of the board.
     It depends on `ubos-thermal`, and `ubos-thermal` reads no sensor. Its state is one private watch for each filtered
     temperature, one for the dangerous flag and one for the missing
-    control temperature flag. The hottest die
-    of each chain is a private table of atomics and no
+    control temperature flag. The hottest and the mean die
+    of each chain are a private table of atomics and no
     watch, because no task waits for it: the thermal task writes the
     table, and the API and the tuner read it through the handle. The
     dies of each chain and the sensors of each hashboard are a peak
