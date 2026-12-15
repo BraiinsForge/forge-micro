@@ -1714,11 +1714,16 @@
             "minimum": 0,
             "type": "integer"
           },
-          "fanSpeedRpm": {
-            "description": "Fan rotational speed; zero if no fan is present. The body carries\nit as integer RPM under `fanSpeedRpm`.",
-            "format": "uint32",
-            "minimum": 0,
-            "type": "integer"
+          "fanSpeedsRpm": {
+            "description": "The speed of each fan in the order of the tachometers of the\nboard; empty before the first read of them and on a board with no\nfan. A speed of 0 is a fan that stands or a tachometer that gave\nno reading. The body carries integer RPM under `fanSpeedsRpm`.",
+            "items": {
+              "description": "A fan speed in RPM.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "maxItems": 5,
+            "type": "array"
           },
           "hashrate": {
             "description": "EWMA-smoothed mining rate in hashes per second.",
@@ -1820,7 +1825,7 @@
           "hostname",
           "hashrate",
           "uptimeSeconds",
-          "fanSpeedRpm",
+          "fanSpeedsRpm",
           "fanPwmPercent",
           "poolsBitmap",
           "ip",

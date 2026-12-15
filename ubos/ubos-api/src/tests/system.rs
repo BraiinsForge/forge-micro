@@ -590,7 +590,7 @@ fn serialize_system_info_with_ota(
         hostname: "test",
         hashrate: Hashrate::default(),
         uptime_seconds: 0,
-        fan_speed: FanRpm::from_rpm(u32::MAX),
+        fan_speeds: &[FanRpm::from_rpm(u32::MAX); ubos_cooling::MAX_FANS],
         fan_pwm: FanPwm::FULL,
         pools_bitmap: 0,
         ip: heapless::String::new(),
@@ -635,7 +635,7 @@ fn system_info_running_serializes_stopped_false_and_null_reason() {
 fn system_info_units_serialize_as_integers_under_their_names() {
     let json = serialize_system_info(false, None, default_hw_info());
     for expected in [
-        "\"fanSpeedRpm\":4294967295",
+        "\"fanSpeedsRpm\":[4294967295,",
         "\"fanPwmPercent\":100",
         "\"defaultFrequencyKhz\":4294967295",
         "\"defaultVoltageMv\":4294967295",
@@ -700,7 +700,7 @@ fn system_info_hw_info_serializes_published_versions() {
 
 /// Pinned exactly, so a field addition that still fits the buffer is
 /// noticed here; the `const` block keeps it under `SCRATCH_SIZE`.
-const WORST_CASE_SYSTEM_INFO_LEN: usize = 1562;
+const WORST_CASE_SYSTEM_INFO_LEN: usize = 1609;
 const _: () = assert!(WORST_CASE_SYSTEM_INFO_LEN <= super::SCRATCH_SIZE);
 
 // The scratch buffer `system.rs` serializes into must hold the largest

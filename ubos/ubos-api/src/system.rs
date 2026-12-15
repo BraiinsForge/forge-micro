@@ -82,7 +82,7 @@ use embassy_time::{Duration, Instant, Timer};
 use embedded_io_async::{Read, Write};
 use heapless::String;
 use ubos_config::{Source, Statistic};
-use ubos_core::units::{FanPwm, FanRpm, Temperature};
+use ubos_core::units::{FanPwm, Temperature};
 use ubos_http::{Method, Status, start_response, write_json_response, write_message};
 use ubos_logging::{info, warn};
 use ubos_manager::Message as ManagerMessage;
@@ -613,7 +613,7 @@ impl RestApiService {
         let chain_stats = self.mining.chains();
         let hashrate_hps = chain_stats.machine_hashrate();
         let fan = self.cooling.current();
-        let fan_speed = fan.map_or_else(FanRpm::default, |f| f.rpms.fastest());
+        let fan_speeds = fan.as_ref().map_or(&[][..], |f| f.rpms.as_slice());
         let fan_pwm = fan.map_or_else(FanPwm::default, |f| f.pwm);
         let pools_bitmap = self.stratum.pool_alive_bitmap();
         let shares_accepted = self.stratum.shares_accepted();
@@ -655,7 +655,7 @@ impl RestApiService {
             hostname,
             hashrate: hashrate_hps,
             uptime_seconds,
-            fan_speed,
+            fan_speeds,
             fan_pwm,
             pools_bitmap,
             ip: build_ip_string(self.net),

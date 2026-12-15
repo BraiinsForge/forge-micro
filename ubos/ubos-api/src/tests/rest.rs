@@ -1603,6 +1603,29 @@ rusty_fork_test! {
         );
     }
 
+    #[test]
+    fn system_info_lists_the_speed_of_each_fan_that_cooling_published() {
+        let (_, idle) = get("/api/system/info");
+        assert!(idle.contains("\"fanSpeedsRpm\":[],"), "{idle}");
+
+        BOARD.with(|board| {
+            board.cooling.publish_speeds(
+                FanPwm::from_percent(70),
+                &[FanRpm::from_rpm(1200), FanRpm::from_rpm(3400)],
+            );
+        });
+
+        let (_, cooled) = get("/api/system/info");
+        assert!(
+            cooled.contains(
+                "\"fanSpeedsRpm\":[1200,3400],\"fanPwmPercent\":70,"
+            ),
+            "{cooled}"
+        );
+        let (_, dashboard) = get("/api/info");
+        assert!(dashboard.contains("\"fan_rpm\":3400,"), "{dashboard}");
+    }
+
     // The dashboard shows an upload and what the last reset did to one
     // from this block, which is read without the lock an upload holds.
     #[test]

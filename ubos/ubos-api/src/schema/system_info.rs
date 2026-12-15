@@ -125,10 +125,13 @@ pub struct SystemInfo<'response> {
     pub hashrate: Hashrate,
     /// Firmware uptime in whole seconds since boot.
     pub uptime_seconds: u64,
-    /// Fan rotational speed; zero if no fan is present. The body carries
-    /// it as integer RPM under `fanSpeedRpm`.
-    #[serde(rename = "fanSpeedRpm")]
-    pub fan_speed: FanRpm,
+    /// The speed of each fan in the order of the tachometers of the
+    /// board; empty before the first read of them and on a board with no
+    /// fan. A speed of 0 is a fan that stands or a tachometer that gave
+    /// no reading. The body carries integer RPM under `fanSpeedsRpm`.
+    #[serde(rename = "fanSpeedsRpm")]
+    #[cfg_attr(feature = "schema", schemars(length(max = ubos_cooling::MAX_FANS)))]
+    pub fan_speeds: &'response [FanRpm],
     /// Fan PWM duty cycle; zero if no fan is present. The body carries it
     /// as integer percent under `fanPwmPercent`.
     #[serde(rename = "fanPwmPercent")]
