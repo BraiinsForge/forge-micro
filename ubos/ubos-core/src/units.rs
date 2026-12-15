@@ -72,6 +72,9 @@ impl postcard_schema::Schema for Frequency {
 /// The clock in kHz at which one core, one hash per cycle, hashes 1 TH/s.
 const CORE_KHZ_PER_TERAHASH: u64 = 1_000_000_000;
 
+/// Hertz in one kilohertz.
+const HZ_PER_KHZ: u64 = 1000;
+
 impl Frequency {
     /// Construct from whole megahertz. A value past the range gives the largest
     /// frequency.
@@ -98,6 +101,18 @@ impl Frequency {
         // `mW / (mJ/TH)` is the hashrate in TH/s, shared by every core.
         let khz = (u64::from(power.mw()) * CORE_KHZ_PER_TERAHASH)
             .checked_div(u64::from(efficiency.mj_per_th()).saturating_mul(cores))?;
+        u32::try_from(khz).ok().map(Self::from_khz)
+    }
+
+    /// The clock at which `cores` cores, one hash per core per cycle,
+    /// give `hashrate`, truncated. `None` when `cores` is zero, or when
+    /// the clock does not fit a `u32` in kHz.
+    #[must_use]
+    pub fn try_from_hashrate(hashrate: Hashrate, cores: u64) -> Option<Self> {
+        // The hashes per second of one core are its clock in hertz.
+        let khz = hashrate
+            .hps()
+            .checked_div(cores.saturating_mul(HZ_PER_KHZ))?;
         u32::try_from(khz).ok().map(Self::from_khz)
     }
 

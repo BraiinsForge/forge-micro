@@ -48,6 +48,20 @@ fn frequency_try_from_power_and_efficiency_spreads_the_hashrate_over_the_cores()
     }
 }
 
+// Four chips of 514 cores give 1 TH/s at 486.381 MHz. A zero core
+// count, or a value past its scalar, gives none.
+#[test]
+fn frequency_try_from_hashrate_spreads_the_hashrate_over_the_cores() {
+    for (hps, cores, expected) in [
+        (1_000_000_000_000, 4 * 514, Some(486_381)),
+        (1_000_000_000_000, 0, None),
+        (u64::MAX, 1, None),
+    ] {
+        let frequency = Frequency::try_from_hashrate(Hashrate::from_hps(hps), cores);
+        assert_eq!(frequency.map(Frequency::khz), expected);
+    }
+}
+
 #[test]
 fn frequency_range_reports_its_inclusive_bounds() {
     let range = FrequencyRange::new(Frequency::from_mhz(50), Frequency::from_mhz(1000));
