@@ -22,3 +22,5 @@ ubos-metrics = { workspace = true, default-features = false }
 
 [dev-dependencies]
 critical-section = { workspace = true, features = ["std"] }
+# The tests of the reader install the global ring, one process each.
+rusty-fork = { workspace = true }
