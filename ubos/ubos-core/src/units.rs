@@ -292,6 +292,9 @@ impl Power {
     /// No power, the start value of a sum.
     pub const ZERO: Self = Self(0);
 
+    /// Milliwatts in one watt.
+    const MW_PER_W: u32 = 1000;
+
     /// Construct from milliwatts, the unit of the stored value.
     #[must_use]
     pub const fn from_mw(mw: u32) -> Self {
@@ -302,6 +305,13 @@ impl Power {
     #[must_use]
     pub const fn mw(self) -> u32 {
         self.0
+    }
+
+    /// Whole watts, for a field that holds no fraction. The part below
+    /// one watt is dropped.
+    #[must_use]
+    pub const fn watts(self) -> u32 {
+        self.0 / Self::MW_PER_W
     }
 
     /// The sum, or the largest power when it does not fit.
@@ -345,7 +355,7 @@ impl Power {
     /// rather than in integer milliwatts.
     #[must_use]
     pub fn as_watts(self) -> f64 {
-        f64::from(self.0) / 1000.0
+        f64::from(self.0) / f64::from(Self::MW_PER_W)
     }
 
     /// Construct from fractional watts, for a model that computes in
@@ -353,7 +363,7 @@ impl Power {
     /// value gives zero, and one past the range gives the largest value.
     #[must_use]
     pub fn from_watts_f64(watts: f64) -> Self {
-        Self::from_milliwatts_f64(watts * 1000.0)
+        Self::from_milliwatts_f64(watts * f64::from(Self::MW_PER_W))
     }
 
     /// Fractional milliwatts rounded to the nearest whole one, with a

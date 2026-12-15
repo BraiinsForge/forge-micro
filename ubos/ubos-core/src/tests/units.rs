@@ -148,6 +148,13 @@ fn power_converts_to_watts() {
 }
 
 #[test]
+fn power_reads_whole_watts_and_drops_the_rest() {
+    assert_eq!(Power::from_mw(6_000_000).watts(), 6000);
+    assert_eq!(Power::from_mw(2999).watts(), 2);
+    assert_eq!(Power::ZERO.watts(), 0);
+}
+
+#[test]
 fn a_fractional_power_rounds_to_the_nearest_milliwatt() {
     assert_eq!(Power::from_watts_f64(2.5004), Power::from_mw(2_500));
     assert_eq!(Power::from_watts_f64(2.5006), Power::from_mw(2_501));
