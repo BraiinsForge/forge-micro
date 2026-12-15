@@ -20,7 +20,7 @@
 //! The context of the fan states: the config, the heat balance and the
 //! duty.
 
-use ubos_config::{Config, ControlTarget, CoolingConfig, FanMode, Source, Statistic};
+use ubos_config::{Config, CoolingConfig, FanMode};
 use ubos_core::units::{FanPwm, Power, Temperature, ThermalConductance};
 use ubos_logging::info;
 use ubos_thermal::ControlTemperature;
@@ -39,11 +39,10 @@ fn fixed_pwm(config: &CoolingConfig) -> FanPwm {
 /// an operator reading the log wants, and it needs no branching.
 pub(crate) fn log_cooling(prefix: &str, config: &CoolingConfig) {
     info!(
-        "{} (mode={}, target={} {} {}°C, floor={}%, fixed={}%)",
+        "{} (mode={}, target={} {}°C, floor={}%, fixed={}%)",
         prefix,
         config.mode.as_str(),
         config.target.source.as_str(),
-        config.target.statistic.as_str(),
         config.target.temp.celsius_f64(),
         config.min_fan_pwm,
         config.fixed_fan_pwm
@@ -54,15 +53,10 @@ pub(crate) fn log_cooling(prefix: &str, config: &CoolingConfig) {
 pub(crate) enum Change {
     /// The fan mode.
     Mode,
-    /// The kind or the statistic of the control target, in the same mode.
+    /// The kind of the control target, in the same mode.
     Target,
     /// Neither of them.
     Neither,
-}
-
-/// What selects the temperature that thermal publishes for a target.
-fn selection(target: ControlTarget) -> (Source, Statistic) {
-    (target.source, target.statistic)
 }
 
 /// The air temperature that the loop takes for a board with no ambient
@@ -156,7 +150,7 @@ impl Context {
     /// so a reading can answer a target this loop has already left, and
     /// its value would reach the balance as an input of another kind.
     pub(crate) fn follows(&self, reading: ControlTemperature) -> bool {
-        (reading.source, reading.statistic) == selection(self.config.target)
+        reading.source == self.config.target.source
     }
 
     /// Raise the duty to the floor, which a tick in auto mode does. The
@@ -239,7 +233,7 @@ impl Context {
             return Change::Neither;
         }
         let mode_changed = new.mode != old.mode;
-        let target_changed = selection(new.target) != selection(old.target);
+        let target_changed = new.target.source != old.target.source;
         self.balance.reconfigure(new);
         log_cooling("cooling: updated", new);
         self.config = new.clone();

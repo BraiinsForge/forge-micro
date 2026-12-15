@@ -27,7 +27,7 @@ use crate::{Reading, TempSource};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::watch::Watch;
 use embassy_time::Instant;
-use ubos_config::{ControlTarget, Source, Statistic};
+use ubos_config::{ControlTarget, Source};
 use ubos_core::units::Temperature;
 
 use ubos_core::index::MAX_CHAINS;
@@ -53,16 +53,14 @@ pub(crate) type FlagWatch = Watch<CriticalSectionRawMutex, bool, WATCH_CAPACITY>
 /// is inside the window of its filter.
 pub(crate) type TempWatch = Watch<CriticalSectionRawMutex, Option<Temperature>, WATCH_CAPACITY>;
 
-/// The temperature that the fan control follows, with the selection that
-/// picked it. The selection travels with the value because the target can
+/// The temperature that the fan control follows, with the kind that
+/// selected it. The kind travels with the value because the target can
 /// change between the tick that selects and the reader that steers, and
 /// the reader then sees that the value answers another target.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ControlTemperature {
-    /// The kind of reading that the statistic is taken over.
+    /// The kind of reading that the value is the hottest of.
     pub source: Source,
-    /// The reduction of the readings of that kind.
-    pub statistic: Statistic,
     /// The value, or `None` when that kind has no reading inside the
     /// window of its filter.
     pub temp: Option<Temperature>,
@@ -216,8 +214,8 @@ impl Temperatures {
     }
 
     /// Publish the temperature that the fan control follows into
-    /// `watches`, and return it: the statistic of `target` over the readings of its kind,
-    /// or `None` when that kind has no reading inside its window. The
+    /// `watches`, and return it: the hottest reading of the kind of
+    /// `target`, or `None` when that kind has no reading inside its window. The
     /// selection is made here because thermal holds every filter, so the
     /// cooling loop wakes on the one value it steers by.
     pub(crate) fn publish_control(
@@ -225,18 +223,12 @@ impl Temperatures {
         target: ControlTarget,
         watches: &Watches,
     ) -> ControlTemperature {
-        let ControlTarget {
-            source, statistic, ..
-        } = target;
+        let source = target.source;
         let temp = self
             .filtered()
             .and_then(|filtered| filtered.temp_stats(source))
-            .map(|stats| stats.temp(statistic));
-        let control = ControlTemperature {
-            source,
-            statistic,
-            temp,
-        };
+            .map(|stats| stats.max);
+        let control = ControlTemperature { source, temp };
         watches.control.sender().send(control);
         control
     }

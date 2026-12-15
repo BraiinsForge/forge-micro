@@ -81,7 +81,7 @@ use edge_nal::TcpSplit;
 use embassy_time::{Duration, Instant, Timer};
 use embedded_io_async::{Read, Write};
 use heapless::String;
-use ubos_config::{Source, Statistic};
+use ubos_config::Source;
 use ubos_core::units::{FanPwm, Temperature};
 use ubos_http::{Method, Status, start_response, write_json_response, write_message};
 use ubos_logging::{info, warn};
@@ -692,16 +692,14 @@ impl RestApiService {
         T: Read + Write + TcpSplit,
     {
         let temps = self.thermal.filtered();
-        let celsius = |source: Source, statistic: Statistic| {
-            temps
-                .and_then(|temps| temps.temp_stats(source))
-                .map(|stats| stats.temp(statistic).celsius_i32())
-        };
+        let stats = |source| temps.and_then(|temps| temps.temp_stats(source));
+        let chip = stats(Source::Chip);
+        let hashboard = stats(Source::Hashboard);
         let body = SystemTemperature {
-            chip_max: celsius(Source::Chip, Statistic::Max),
-            chip_mean: celsius(Source::Chip, Statistic::Mean),
-            hashboard_max: celsius(Source::Hashboard, Statistic::Max),
-            hashboard_mean: celsius(Source::Hashboard, Statistic::Mean),
+            chip_max: chip.map(|stats| stats.max.celsius_i32()),
+            chip_mean: chip.map(|stats| stats.mean.celsius_i32()),
+            hashboard_max: hashboard.map(|stats| stats.max.celsius_i32()),
+            hashboard_mean: hashboard.map(|stats| stats.mean.celsius_i32()),
             ambient: self.thermal.ambient().map(Temperature::celsius_i32),
             control_source: self.cooling.current().and_then(|fan| fan.control_source),
         };

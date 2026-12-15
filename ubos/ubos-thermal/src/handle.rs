@@ -190,10 +190,9 @@ impl Handle {
     }
 
     /// Per-task subscription to the temperature that the fan control
-    /// follows: the statistic of the cooling target over the readings of
-    /// its kind, or `None` when that kind has no reading inside the
-    /// window, beside the kind and the statistic that selected it. The
-    /// loop sends it on every tick. Call once per consumer task before
+    /// follows: the hottest reading of the kind of the cooling target, or
+    /// `None` when that kind has no reading inside the window, beside
+    /// the kind that selected it. The loop sends it on every tick. Call once per consumer task before
     /// entering its loop.
     ///
     /// # Panics

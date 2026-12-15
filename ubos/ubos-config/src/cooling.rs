@@ -24,18 +24,7 @@ use core::ops::RangeInclusive;
 use crate::thermal::{ThermalBounds, ThermalConfig};
 use ubos_core::units::Temperature;
 
-pub use crate::versions::live::{ControlTarget, CoolingConfig, FanMode, Statistic};
-
-impl Statistic {
-    /// The `stat` label of this reduction in the metrics.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Max => "max",
-            Self::Mean => "mean",
-        }
-    }
-}
+pub use crate::versions::live::{ControlTarget, CoolingConfig, FanMode};
 
 impl FanMode {
     /// Wire name, for log lines.

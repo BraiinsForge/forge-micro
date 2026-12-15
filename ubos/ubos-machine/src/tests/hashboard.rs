@@ -74,7 +74,6 @@ fn bmm101_defaults_hold_its_start_values() {
             },
             cooling_target: ControlTarget {
                 source: Source::Hashboard,
-                statistic: Statistic::Max,
                 temp: Temperature::from_celsius(60),
             },
             min_fan_pwm: FanPwm::from_percent(20),
@@ -98,7 +97,6 @@ fn bfmx4_defaults_hold_its_start_values() {
             },
             cooling_target: ControlTarget {
                 source: Source::Hashboard,
-                statistic: Statistic::Max,
                 temp: Temperature::from_celsius(47),
             },
             min_fan_pwm: FanPwm::from_percent(20),

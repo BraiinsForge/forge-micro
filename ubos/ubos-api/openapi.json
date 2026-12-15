@@ -687,25 +687,20 @@
         "type": "object"
       },
       "ControlTarget": {
-        "description": "What the fan control holds: one statistic of one kind of reading, at\none temperature. That kind is the only reading the fan control follows.",
+        "description": "What the fan control holds: the hottest reading of one kind, at one\ntemperature. That kind is the only reading the fan control follows.",
         "properties": {
           "source": {
             "$ref": "#/components/schemas/Source",
             "description": "The kind of reading the fan control follows."
           },
-          "statistic": {
-            "$ref": "#/components/schemas/Statistic",
-            "description": "How the readings of that kind become one value."
-          },
           "temp": {
-            "description": "The setpoint the fan control holds that value at, in millidegrees\nCelsius on the wire.",
+            "description": "The setpoint the fan control holds the hottest reading of that\nkind at, in millidegrees Celsius on the wire.",
             "format": "int32",
             "type": "integer"
           }
         },
         "required": [
           "source",
-          "statistic",
           "temp"
         ],
         "type": "object"
@@ -1660,21 +1655,6 @@
           }
         ]
       },
-      "Statistic": {
-        "description": "Which reduction of one kind's readings the fan control follows.",
-        "oneOf": [
-          {
-            "const": "max",
-            "description": "The hottest reading.",
-            "type": "string"
-          },
-          {
-            "const": "mean",
-            "description": "The mean of the readings.",
-            "type": "string"
-          }
-        ]
-      },
       "SystemInfo": {
         "description": "Full system-info snapshot for `GET /api/system/info`.",
         "properties": {
@@ -2333,7 +2313,7 @@
   "info": {
     "description": "The /api/* surface of the ubos firmware. Generated from the Rust wire types by the ubos-api host tests.",
     "title": "ubos REST API",
-    "version": "ubos-0.7"
+    "version": "ubos-0.8"
   },
   "openapi": "3.1.0",
   "paths": {

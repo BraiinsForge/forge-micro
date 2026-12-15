@@ -46,7 +46,6 @@ pub(crate) static DEFAULTS: ubos_config::HashboardDefaults = ubos_config::Hashbo
     },
     cooling_target: ubos_config::ControlTarget {
         source: ubos_config::Source::Hashboard,
-        statistic: ubos_config::Statistic::Max,
         temp: Temperature::from_celsius(60),
     },
     min_fan_pwm: FanPwm::from_percent(20),

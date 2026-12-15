@@ -22,7 +22,6 @@
 use ubos_core::units::Temperature;
 
 use super::{Accumulator, TempStats};
-use crate::Statistic;
 
 #[test]
 fn an_accumulator_answers_the_coolest_the_mean_and_the_hottest_reading() {
@@ -58,16 +57,4 @@ fn a_chain_counts_once_and_gives_its_coolest_die() {
             .stats(),
         chain(48, 62, 70)
     );
-}
-
-#[test]
-fn a_statistic_names_the_hottest_or_the_mean_reading() {
-    let stats = TempStats {
-        min: Temperature::from_millicelsius(60_000),
-        max: Temperature::from_millicelsius(72_000),
-        mean: Temperature::from_millicelsius(65_000),
-    };
-
-    assert_eq!(stats.temp(Statistic::Max), stats.max);
-    assert_eq!(stats.temp(Statistic::Mean), stats.mean);
 }

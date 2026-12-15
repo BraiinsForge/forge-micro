@@ -22,7 +22,7 @@
 use crate::tests_fixture::{
     BOTH_THERMAL_BOUNDS, BOUNDS, CHIP_THERMAL_BOUNDS, THERMAL_BOUNDS, default_config,
 };
-use crate::{ControlTarget, Source, Statistic, TemperatureDescriptor};
+use crate::{ControlTarget, Source, TemperatureDescriptor};
 use ubos_core::units::{Efficiency, Frequency, Power, Temperature, Voltage};
 
 use crate::{
@@ -64,7 +64,6 @@ fn valid_pool_entry() -> PoolEntry {
 fn hashboard_max(temp: Temperature) -> ControlTarget {
     ControlTarget {
         source: Source::Hashboard,
-        statistic: Statistic::Max,
         temp,
     }
 }
@@ -508,7 +507,6 @@ fn cooling_target_on_a_chip_only_machine_uses_the_chip_threshold() {
         mode: None,
         target: Some(ControlTarget {
             source: Source::Chip,
-            statistic: Statistic::Max,
             temp: Temperature::from_celsius(84),
         }),
         fixed_fan_pwm: None,
@@ -525,7 +523,6 @@ fn cooling_target_on_a_chip_only_machine_uses_the_chip_threshold() {
 fn default_target_follows_the_boards_defaults() {
     let target = ControlTarget {
         source: Source::Chip,
-        statistic: Statistic::Mean,
         temp: Temperature::from_celsius(70),
     };
     let defaults = crate::HashboardDefaults {
@@ -1001,6 +998,24 @@ fn cooling_mode_and_duty_apply_and_roundtrip() {
 
 #[test]
 fn cooling_target_json_applies() {
+    let json = r#"{"cooling":{"target":{"source":"chip","temp":70000}}}"#;
+    let (update, _) =
+        serde_json_core::de::from_str::<ConfigUpdate>(json).expect("deserialize succeeds");
+    let mut config = default_config();
+    update.apply(&mut config);
+    assert_eq!(
+        config.cooling.target,
+        ControlTarget {
+            source: Source::Chip,
+            temp: Temperature::from_celsius(70),
+        }
+    );
+}
+
+// A client of an older firmware still sends the statistic, and no type
+// of the update denies an unknown key.
+#[test]
+fn cooling_target_json_with_a_statistic_applies_without_it() {
     let json = r#"{"cooling":{"target":{"source":"chip","statistic":"mean","temp":70000}}}"#;
     let (update, _) =
         serde_json_core::de::from_str::<ConfigUpdate>(json).expect("deserialize succeeds");
@@ -1010,7 +1025,6 @@ fn cooling_target_json_applies() {
         config.cooling.target,
         ControlTarget {
             source: Source::Chip,
-            statistic: Statistic::Mean,
             temp: Temperature::from_celsius(70),
         }
     );
@@ -1022,7 +1036,6 @@ fn chip_target(temp: Temperature) -> CoolingUpdate {
         mode: None,
         target: Some(ControlTarget {
             source: Source::Chip,
-            statistic: Statistic::Max,
             temp,
         }),
         fixed_fan_pwm: None,

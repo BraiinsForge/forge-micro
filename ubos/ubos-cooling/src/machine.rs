@@ -164,8 +164,8 @@ successors! {
         Follow(Regulate),
         /// A reading of the target without a temperature.
         Lose(NoMeasurement),
-        /// The config changed the kind or the statistic of the target, and
-        /// no reading of it has arrived.
+        /// The config changed the kind of the target, and no reading of it
+        /// has arrived.
         Replace(NoMeasurement),
         /// The config changed to fixed mode.
         Fix(Fixed),

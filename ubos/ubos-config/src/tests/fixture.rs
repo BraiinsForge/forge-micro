@@ -30,7 +30,7 @@ use ubos_core::units::{Efficiency, FanPwm, Frequency, Power, Temperature, Voltag
 
 use crate::{
     Config, ControlTarget, DefaultTuning, HashboardDefaults, MiningBounds, MiningInfo, Source,
-    Statistic, TemperatureDescriptor, ThermalBounds, TunerInfo,
+    TemperatureDescriptor, ThermalBounds, TunerInfo,
 };
 
 /// The seed of a hashboard that reads a hashboard sensor and no die.
@@ -46,7 +46,6 @@ pub(crate) const DEFAULTS: HashboardDefaults = HashboardDefaults {
     },
     cooling_target: ControlTarget {
         source: Source::Hashboard,
-        statistic: Statistic::Max,
         temp: Temperature::from_celsius(60),
     },
     min_fan_pwm: FanPwm::from_percent(20),

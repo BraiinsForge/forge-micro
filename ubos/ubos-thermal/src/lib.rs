@@ -98,8 +98,6 @@ pub use stats::TempStats;
 pub use temps::ControlTemperature;
 /// What a reading measures.
 pub use ubos_config::Source;
-/// Which reduction of one kind's readings the fan control follows.
-pub use ubos_config::Statistic;
 
 #[cfg(test)]
 #[path = "tests/support.rs"]

@@ -24,7 +24,7 @@ const SENSOR: u8 = 0x48;
 
 use super::*;
 use crate::TempStats;
-use ubos_config::{Source, Statistic};
+use ubos_config::Source;
 use ubos_core::index::HashboardIndex;
 
 /// Samples that end with no reading, which is enough for a reading
@@ -140,45 +140,35 @@ fn a_silent_source_publishes_none() {
     assert_eq!(published(&WATCHES.ambient), None);
 }
 
-/// A target that follows `statistic` of `source`. Thermal reads no
-/// setpoint, so any temperature serves.
-const fn target(source: Source, statistic: Statistic) -> ControlTarget {
+/// A target that follows `source`. Thermal reads no setpoint, so any
+/// temperature serves.
+const fn target(source: Source) -> ControlTarget {
     ControlTarget {
         source,
-        statistic,
         temp: Temperature::from_celsius(0),
     }
 }
 
 #[test]
-fn the_control_temperature_is_the_statistic_of_the_target_over_its_kind() {
+fn the_control_temperature_is_the_hottest_of_the_kind_of_the_target() {
     static WATCHES: Watches = Watches::new();
     let mut temperatures = Temperatures::new();
     let chain = HashboardIndex(0);
     temperatures.update_dies(stats(70, 80, 90));
     temperatures.update(reading(TempSource::hashboard(chain, SENSOR), 60));
     temperatures.sample_hashboards();
-    let control = |source, statistic, celsius| ControlTemperature {
+    let control = |source, celsius| ControlTemperature {
         source,
-        statistic,
         temp: Some(Temperature::from_celsius(celsius)),
     };
 
-    temperatures.publish_control(target(Source::Chip, Statistic::Max), &WATCHES);
-    assert_eq!(
-        WATCHES.control.try_get(),
-        Some(control(Source::Chip, Statistic::Max, 90))
-    );
-    temperatures.publish_control(target(Source::Chip, Statistic::Mean), &WATCHES);
-    assert_eq!(
-        WATCHES.control.try_get(),
-        Some(control(Source::Chip, Statistic::Mean, 80))
-    );
+    temperatures.publish_control(target(Source::Chip), &WATCHES);
+    assert_eq!(WATCHES.control.try_get(), Some(control(Source::Chip, 90)));
     // The hashboard, even beside a hotter die.
-    temperatures.publish_control(target(Source::Hashboard, Statistic::Max), &WATCHES);
+    temperatures.publish_control(target(Source::Hashboard), &WATCHES);
     assert_eq!(
         WATCHES.control.try_get(),
-        Some(control(Source::Hashboard, Statistic::Max, 60))
+        Some(control(Source::Hashboard, 60))
     );
 }
 
@@ -189,7 +179,7 @@ fn the_control_temperature_is_none_without_a_reading_of_the_target_kind() {
     temperatures.update_dies(stats(90, 90, 90));
 
     // The die is never handed to a target that follows the hashboard.
-    temperatures.publish_control(target(Source::Hashboard, Statistic::Max), &WATCHES);
+    temperatures.publish_control(target(Source::Hashboard), &WATCHES);
     assert_eq!(
         WATCHES.control.try_get().and_then(|control| control.temp),
         None
@@ -199,7 +189,7 @@ fn the_control_temperature_is_none_without_a_reading_of_the_target_kind() {
     for _ in 0..SILENT_SAMPLES {
         temperatures.end_sample();
     }
-    temperatures.publish_control(target(Source::Chip, Statistic::Max), &WATCHES);
+    temperatures.publish_control(target(Source::Chip), &WATCHES);
     assert_eq!(
         WATCHES.control.try_get().and_then(|control| control.temp),
         None

@@ -389,6 +389,38 @@ const VERSION_3_RECORD: &[u8] = &[
     0,   // network.hostname = ""
 ];
 
+/// A record of version 4: the same config without the statistic of the
+/// target.
+const VERSION_4_RECORD: &[u8] = &[
+    176, 129, 31, 26, 242, 194, 174, 142, // schema hash of version 4
+    1,   // pool: length 1
+    19, 115, 116, 114, 97, 116, 117, 109, 46, 98, 114, 97, 105, 105, 110, 115, 46, 99, 111,
+    109, // pool[0].host = "stratum.braiins.com"
+    133, 26, // pool[0].port = 3333
+    0,  // pool[0].user = ""
+    1,  // pool[0].protocol = Sv2
+    1,  // pool[0].protocol.pool_pubkey = Some
+    41, 149, 76, 151, 69, 107, 89, 156, 131, 111, 112, 245, 8, 214, 25, 211, 40, 82, 123, 184, 114,
+    41, 215, 215, 210, 230, 126, 109, 205, 24, 235, 207, // the default pool key
+    0,   // pool[0].weight = 0
+    1, 240, 144, 10, // thermal.dangerous_hashboard_temp = Some(83000)
+    0,  // thermal.dangerous_chip_temp = None
+    144, 191, 5, // thermal.cooldown_temp = 45000
+    0, // cooling.mode = Auto
+    0, // cooling.target.source = Hashboard
+    192, 169, 7,  // cooling.target.temp = 60000
+    50, // cooling.fixed_fan_pwm = 50
+    20, // cooling.min_fan_pwm = 20
+    0,  // miner.tuning = Fixed
+    200, 133, 32, // miner.tuning.Fixed.frequency_khz = 525000
+    248, 10, // miner.tuning.Fixed.voltage_mv = 1400
+    0,  // miner.allow_failed_chains = false
+    4, 114, 111, 111, 116, // api.username = "root"
+    4, 114, 111, 111, 116, // api.password = "root"
+    0,   // network.mode = Dhcp
+    0,   // network.hostname = ""
+];
+
 /// The sample interval of the record of version 1, 1000 ms, which is
 /// where a record of 5000 ms differs from it.
 const VERSION_1_INTERVAL: [u8; 2] = [232, 7];
@@ -425,7 +457,7 @@ fn version_2_record_with_other_values() -> std::vec::Vec<u8> {
     replaced(&record, P_GAIN_MINUS_5, P_GAIN_1)
 }
 
-/// What the records of version 1, 2 and 3 above hold, as the live config.
+/// What the records above hold, as the live config.
 fn fixture_config() -> Config {
     assert!(
         option_env!("POOL_HOST").is_none()
@@ -480,13 +512,55 @@ fn version_2_record_upgrades_with_its_cooldown_and_without_its_gain() {
     );
 }
 
-// The record of version 3 loads as the live config, so an edit to the
-// schema or the hash of version 3 fails here.
+/// The mode, the source, the statistic and the setpoint of the records of
+/// version 1, 2 and 3, and the same bytes with the mean statistic.
+const TARGET_ON_THE_MAX: [u8; 6] = [0, 0, 0, 192, 169, 7];
+const TARGET_ON_THE_MEAN: [u8; 6] = [0, 0, 1, 192, 169, 7];
+
+// The record of version 3 upgrades to the live config, so an edit to
+// the schema or the hash of version 3 fails here.
 #[test]
-fn version_3_record_loads_as_the_live_config() {
+fn version_3_record_upgrades_to_the_live_config() {
+    assert_eq!(VERSIONS[2].hash, VERSION_3_RECORD[..8]);
     assert_eq!(
-        decode_blob::<()>(VERSION_3_RECORD).ok(),
+        (VERSIONS[2].upgrade)(&VERSION_3_RECORD[8..], &DEFAULTS),
         Some(fixture_config())
+    );
+}
+
+// Version 4 holds no statistic, so a record that follows the mean comes
+// up with its source and its setpoint.
+#[test]
+fn version_3_record_on_the_mean_upgrades_to_the_same_source_and_setpoint() {
+    let record = replaced(VERSION_3_RECORD, TARGET_ON_THE_MAX, TARGET_ON_THE_MEAN);
+    assert_eq!(
+        (VERSIONS[2].upgrade)(&record[8..], &DEFAULTS),
+        Some(fixture_config())
+    );
+}
+
+// The record of version 4 loads as the live config, so an edit to the
+// schema or the hash of version 4 fails here.
+#[test]
+fn version_4_record_loads_as_the_live_config() {
+    assert_eq!(
+        decode_blob::<()>(VERSION_4_RECORD).ok(),
+        Some(fixture_config())
+    );
+}
+
+// A record of version 3 that the live config goes down to holds the
+// statistic of the hottest reading, and it upgrades to the original.
+#[test]
+fn live_config_converts_down_to_version_3_and_up_again() {
+    let config = fixture_config();
+    let mut buffer = [0u8; LOAD_BUFFER_SIZE];
+    let length =
+        (VERSIONS[2].downgrade)(&config, &DEFAULTS, &mut buffer).expect("BUG: the record fits");
+    assert_eq!(buffer[..length], *VERSION_3_RECORD);
+    assert_eq!(
+        (VERSIONS[2].upgrade)(&buffer[8..length], &DEFAULTS),
+        Some(config)
     );
 }
 

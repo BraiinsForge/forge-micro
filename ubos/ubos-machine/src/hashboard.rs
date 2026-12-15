@@ -60,7 +60,7 @@ use core::num::NonZeroU32;
 
 use ubos_asic::{ChainTopology, Chip, ChipDescriptor};
 use ubos_config::{
-    ControlTarget, DefaultTuning, HashboardDefaults, MiningBounds, MiningInfo, Source, Statistic,
+    ControlTarget, DefaultTuning, HashboardDefaults, MiningBounds, MiningInfo, Source,
     TemperatureDescriptor, ThermalInfo,
 };
 use ubos_core::index::ChipAddress;
@@ -269,7 +269,6 @@ pub const BMM101_HASHBOARD: HashboardDescriptor = HashboardDescriptor {
         },
         cooling_target: ControlTarget {
             source: Source::Hashboard,
-            statistic: Statistic::Max,
             temp: Temperature::from_celsius(60),
         },
         min_fan_pwm: FanPwm::from_percent(20),
@@ -313,7 +312,6 @@ pub const BFMX4_HASHBOARD: HashboardDescriptor = HashboardDescriptor {
         },
         cooling_target: ControlTarget {
             source: Source::Hashboard,
-            statistic: Statistic::Max,
             temp: Temperature::from_celsius(47),
         },
         min_fan_pwm: FanPwm::from_percent(20),
@@ -360,7 +358,6 @@ pub const FORGE_AXE_HASHBOARD: HashboardDescriptor = HashboardDescriptor {
         },
         cooling_target: ControlTarget {
             source: Source::Hashboard,
-            statistic: Statistic::Max,
             temp: Temperature::from_celsius(47),
         },
         min_fan_pwm: FanPwm::from_percent(20),

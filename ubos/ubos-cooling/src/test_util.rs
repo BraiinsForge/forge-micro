@@ -48,7 +48,7 @@
 use std::collections::VecDeque;
 use std::vec::Vec;
 
-use ubos_config::{ControlTarget, CoolingConfig, FanMode, Source, Statistic};
+use ubos_config::{ControlTarget, CoolingConfig, FanMode, Source};
 use ubos_core::units::{FanPwm, Power, Temperature};
 use ubos_thermal::AmbientFilter;
 
@@ -185,7 +185,6 @@ impl Case {
             mode: FanMode::Auto,
             target: ControlTarget {
                 source: Source::Hashboard,
-                statistic: Statistic::Max,
                 temp: Temperature::from_celsius(self.target),
             },
             fixed_fan_pwm: self.floor,

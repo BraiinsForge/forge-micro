@@ -37,8 +37,8 @@ use super::{TachReader, run_cooling};
 /// The `fan` labels of [`TwoFans`].
 const FANS: [&str; 2] = ["intake", "exhaust"];
 
-/// The `control_source` series of a step, one for each kind and statistic.
-const CONTROL_SOURCES: usize = 4;
+/// The `control_source` series of a step, one for each kind.
+const CONTROL_SOURCES: usize = 2;
 
 /// What each fan of [`TwoFans`] reads, the slower one first so that the
 /// order of the list is not the order of the speeds.
@@ -92,7 +92,7 @@ rusty_fork_test! {
         assert_eq!(
             sources().filter(|line| line.ends_with(" 1")).count(),
             1,
-            "the balance follows one pair in:\n{text}"
+            "the balance follows one kind in:\n{text}"
         );
     }
 

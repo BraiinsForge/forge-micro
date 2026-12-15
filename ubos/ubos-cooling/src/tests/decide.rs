@@ -28,7 +28,7 @@ use core::task::{Context, Poll, Waker};
 use crate::machine::Rail;
 use embassy_time::Instant;
 use ubos_config::{Config, CoolingConfig, FanMode};
-use ubos_config::{ControlTarget, Source, Statistic};
+use ubos_config::{ControlTarget, Source};
 use ubos_core::units::{FanPwm, Power, Temperature, ThermalConductance};
 
 use super::CONTROL_INTERVAL;
@@ -130,7 +130,6 @@ impl Driven {
 fn followed(cooling: &Driven, temp: Option<Temperature>) -> ControlTemperature {
     ControlTemperature {
         source: cooling.config().target.source,
-        statistic: cooling.config().target.statistic,
         temp,
     }
 }
@@ -376,7 +375,6 @@ fn the_control_input_names_its_target_while_a_temperature_arrives() {
     let mut config = default_config();
     config.cooling.target = ControlTarget {
         source: Source::Chip,
-        statistic: Statistic::Mean,
         temp: config.cooling.target.temp,
     };
     let mut cooling = Driven::new(&config);
@@ -431,20 +429,6 @@ fn a_new_target_has_no_control_input_until_a_reading_of_it_arrives() {
     config.cooling.target.source = Source::Chip;
     cooling.reconfigure(&config);
     assert_eq!(cooling.state(), FanMachine::NoMeasurement(NoMeasurement));
-    cooling.on_tick();
-    assert_eq!(cooling.control_input(), None);
-    cooling.on_reading(followed(&cooling, Some(COOL)));
-    assert!(cooling.control_input().is_some());
-}
-
-#[test]
-fn a_new_statistic_has_no_control_input_until_a_reading_of_it_arrives() {
-    let mut config = default_config();
-    let mut cooling = Driven::new(&config);
-    cooling.on_reading(followed(&cooling, Some(COOL)));
-
-    config.cooling.target.statistic = Statistic::Mean;
-    cooling.reconfigure(&config);
     cooling.on_tick();
     assert_eq!(cooling.control_input(), None);
     cooling.on_reading(followed(&cooling, Some(COOL)));

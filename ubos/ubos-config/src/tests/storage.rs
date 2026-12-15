@@ -29,7 +29,7 @@ use crate::tests_fixture::default_config;
 use crate::{
     ApiConfig, Config, ControlTarget, CoolingConfig, FanMode, FrequencyVoltageTarget, LoadError,
     MinerConfig, NetworkConfig, NetworkMode, PoolEntry, PowerTarget, ProtocolKind, Seed, SeedField,
-    Source, Statistic, TemperatureDescriptor, ThermalConfig, Tuning, decode_blob, encode_blob,
+    Source, TemperatureDescriptor, ThermalConfig, Tuning, decode_blob, encode_blob,
 };
 
 #[test]
@@ -105,14 +105,14 @@ fn corrupted_payload_returns_corrupt() {
 /// factory defaults; setting any override shifts the encoded payload.
 // Schema hash for ubos_config::Config as of this commit.
 // Update this when Config's shape changes.
-const EXPECTED_HASH: [u8; 8] = [66, 200, 42, 92, 108, 101, 11, 228];
+const EXPECTED_HASH: [u8; 8] = [176, 129, 31, 26, 242, 194, 174, 142];
 
 // Postcard encoding of default_config() with the schema-hash prefix.
-// 102 bytes total: 8-byte hash + 92-byte pre-network payload + 2-byte
+// 101 bytes total: 8-byte hash + 91-byte pre-network payload + 2-byte
 // network section.
 // Update this when Config's default values or shape changes.
 const EXPECTED_BLOB: &[u8] = &[
-    66, 200, 42, 92, 108, 101, 11, 228, // schema hash
+    176, 129, 31, 26, 242, 194, 174, 142, // schema hash
     1,   // pool: heapless::Vec<PoolEntry, 3> (length=1)
     19, 115, 116, 114, 97, 116, 117, 109, 46, 98, 114, 97, 105, 105, 110, 115, 46, 99, 111,
     109, // pool[0].host = "stratum.braiins.com" (len 19)
@@ -128,7 +128,6 @@ const EXPECTED_BLOB: &[u8] = &[
     144, 191, 5, // thermal.cooldown_temp = 45000 (zigzag varint)
     0, // cooling.mode = Auto (variant 0)
     0, // cooling.target.source = Hashboard (variant 0)
-    0, // cooling.target.statistic = Max (variant 0)
     192, 169, 7,  // cooling.target.temp = 60000 (zigzag varint)
     50, // cooling.fixed_fan_pwm = 50 (varint)
     20, // cooling.min_fan_pwm = 20 (varint)
@@ -203,7 +202,6 @@ fn widest_record_fills_the_buffer() {
             mode: FanMode::Fixed,
             target: ControlTarget {
                 source: Source::Chip,
-                statistic: Statistic::Mean,
                 temp: coldest,
             },
             fixed_fan_pwm: u8::MAX,
@@ -233,11 +231,11 @@ fn widest_record_fills_the_buffer() {
 
     let mut buffer = [0u8; 2 * LOAD_BUFFER_SIZE];
     let length = encode_blob(&widest, &mut buffer).expect("BUG: the probe holds any record");
-    // The buffer also loads the widest record of version 1, which holds 38
+    // The buffer also loads the widest record of version 1, which holds 39
     // more bytes: a sample interval and two smoothers of up to 5 bytes
-    // each and three gains of 8, less the byte of the switch for a failed
-    // chain.
-    assert_eq!(length + 38, LOAD_BUFFER_SIZE);
+    // each, three gains of 8 and the statistic of the target, less the
+    // byte of the switch for a failed chain.
+    assert_eq!(length + 39, LOAD_BUFFER_SIZE);
 }
 
 #[test]

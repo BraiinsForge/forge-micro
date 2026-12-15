@@ -22,10 +22,10 @@
 use embassy_futures::select::{Either, select};
 use embassy_time::{Duration, Instant, Ticker, with_timeout};
 use ubos_config::Handle as ConfigHandle;
-use ubos_config::{Source, Statistic};
+use ubos_config::Source;
 use ubos_core::units::{FanPwm, FanRpm, Power, ThermalConductance};
 use ubos_logging::warn;
-use ubos_metrics::catalog::{STAT_LABEL, TYPE_LABEL};
+use ubos_metrics::catalog::TYPE_LABEL;
 use ubos_metrics::metric;
 use ubos_metrics::value::Flag;
 use ubos_psu::{Handle as PsuHandle, PsuReading};
@@ -140,12 +140,12 @@ fn publish_state<const N: usize>(
 
 /// Push what the balance follows: its value and its setpoint while it
 /// runs, as the `type="measured"` and `type="target"` series of one
-/// gauge, and a `control_source` series for each kind and statistic, 1 on
-/// the one it follows. Every `control_source` series is pushed on each step,
-/// so a pair the balance stopped following reads 0, and all four read 0
-/// while the balance does not run, as `miner_state` marks the miner's
-/// state. The gauge has no push then, so both of its series leave the
-/// exposition when their TTL passes.
+/// gauge, and a `control_source` series for each kind, 1 on the one it
+/// follows. Each `control_source` series is pushed on each step, so a
+/// kind the balance stopped following reads 0, and both read 0 while the
+/// balance does not run, as `miner_state` marks the miner's state. The
+/// gauge has no push then, so both of its series leave the exposition
+/// when their TTL passes.
 fn publish_control(control: Option<ControlInput>) {
     if let Some(input) = control {
         for (role, temp) in [("measured", input.measured), ("target", input.target.temp)] {
@@ -155,15 +155,10 @@ fn publish_control(control: Option<ControlInput>) {
         }
     }
     for source in [Source::Chip, Source::Hashboard] {
-        for statistic in [Statistic::Max, Statistic::Mean] {
-            let followed = control.is_some_and(|input| {
-                (input.target.source, input.target.statistic) == (source, statistic)
-            });
-            metric!("control_source", Flag(followed))
-                .label("source", source.as_str())
-                .label(STAT_LABEL, statistic.as_str())
-                .try_push();
-        }
+        let followed = control.is_some_and(|input| input.target.source == source);
+        metric!("control_source", Flag(followed))
+            .label("source", source.as_str())
+            .try_push();
     }
 }
 
