@@ -280,7 +280,6 @@ pub struct RestApiService {
     /// The build id the board stamped, cut to
     /// [`crate::ota::MAX_BUILD_ID_LEN`] bytes.
     pub(crate) build: &'static str,
-    pub(crate) mining_info: &'static ubos_config::MiningInfo,
     pub(crate) bounds: &'static ubos_config::MiningBounds,
     pub(crate) thermal_info: &'static ubos_config::ThermalInfo,
     pub(crate) thermal: ThermalHandle,
@@ -302,7 +301,6 @@ impl RestApiService {
     pub fn new(
         board_name: &'static str,
         build: &'static str,
-        mining_info: &'static ubos_config::MiningInfo,
         bounds: &'static ubos_config::MiningBounds,
         thermal_info: &'static ubos_config::ThermalInfo,
         thermal: ThermalHandle,
@@ -318,7 +316,6 @@ impl RestApiService {
         Self {
             board_name,
             build: crate::ota::truncate_build_id(build),
-            mining_info,
             bounds,
             thermal_info,
             thermal,

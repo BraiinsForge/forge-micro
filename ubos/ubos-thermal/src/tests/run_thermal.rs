@@ -106,7 +106,6 @@ fn run_config<'a>(
             runner,
             FileStorage::new(dir),
             &DEFAULTS,
-            &INFO,
             &THERMAL_INFO,
             None,
             None,
@@ -185,7 +184,7 @@ rusty_fork_test! {
         let _clock = clock();
         MockDriver::get().reset();
         let (mut thermal_runner, thermal_handle) = crate::Handle::take();
-        let (mut config_runner, config) = ubos_config::Handle::take();
+        let (mut config_runner, config) = ubos_config::Handle::take(&INFO);
         let store = StoreDir::new();
         let mut config_task = pin!(run_config(&store, &mut config_runner));
         settle(&mut config_task);
@@ -206,7 +205,7 @@ rusty_fork_test! {
         let _clock = clock();
         MockDriver::get().reset();
         let (mut thermal_runner, thermal_handle) = crate::Handle::take();
-        let (mut config_runner, config) = ubos_config::Handle::take();
+        let (mut config_runner, config) = ubos_config::Handle::take(&INFO);
         let store = StoreDir::new();
         let mut config_task = pin!(run_config(&store, &mut config_runner));
         settle(&mut config_task);
@@ -231,7 +230,7 @@ rusty_fork_test! {
         let _clock = clock();
         MockDriver::get().reset();
         let (mut thermal_runner, thermal_handle) = crate::Handle::take();
-        let (mut config_runner, config) = ubos_config::Handle::take();
+        let (mut config_runner, config) = ubos_config::Handle::take(&INFO);
         let store = StoreDir::new();
         let mut config_task = pin!(run_config(&store, &mut config_runner));
         settle(&mut config_task);
@@ -248,7 +247,7 @@ rusty_fork_test! {
         let _clock = clock();
         MockDriver::get().reset();
         let (mut thermal_runner, thermal_handle) = crate::Handle::take();
-        let (mut config_runner, config) = ubos_config::Handle::take();
+        let (mut config_runner, config) = ubos_config::Handle::take(&INFO);
         let store = StoreDir::new();
         let mut config_task = pin!(run_config(&store, &mut config_runner));
         settle(&mut config_task);
@@ -275,7 +274,7 @@ rusty_fork_test! {
         let _clock = clock();
         MockDriver::get().reset();
         let (mut thermal_runner, thermal_handle) = crate::Handle::take();
-        let (mut config_runner, config) = ubos_config::Handle::take();
+        let (mut config_runner, config) = ubos_config::Handle::take(&INFO);
         let store = StoreDir::new();
         let mut config_task = pin!(run_config(&store, &mut config_runner));
         settle(&mut config_task);
@@ -301,7 +300,7 @@ rusty_fork_test! {
         let driver = MockDriver::get();
         driver.reset();
         let (mut thermal_runner, thermal_handle) = crate::Handle::take();
-        let (mut config_runner, config) = ubos_config::Handle::take();
+        let (mut config_runner, config) = ubos_config::Handle::take(&INFO);
         let store = StoreDir::new();
         let mut config_task = pin!(run_config(&store, &mut config_runner));
         settle(&mut config_task);
@@ -326,7 +325,7 @@ rusty_fork_test! {
         let driver = MockDriver::get();
         driver.reset();
         let (mut thermal_runner, thermal_handle) = crate::Handle::take();
-        let (mut config_runner, config) = ubos_config::Handle::take();
+        let (mut config_runner, config) = ubos_config::Handle::take(&INFO);
         let store = StoreDir::new();
         let mut config_task = pin!(run_config(&store, &mut config_runner));
         settle(&mut config_task);
@@ -347,7 +346,7 @@ rusty_fork_test! {
         let driver = MockDriver::get();
         driver.reset();
         let (mut thermal_runner, thermal_handle) = crate::Handle::take();
-        let (mut config_runner, config) = ubos_config::Handle::take();
+        let (mut config_runner, config) = ubos_config::Handle::take(&INFO);
         let store = StoreDir::new();
         let mut config_task = pin!(run_config(&store, &mut config_runner));
         settle(&mut config_task);
@@ -370,7 +369,7 @@ rusty_fork_test! {
         let _clock = clock();
         MockDriver::get().reset();
         let (mut thermal_runner, thermal_handle) = crate::Handle::take();
-        let (mut config_runner, config) = ubos_config::Handle::take();
+        let (mut config_runner, config) = ubos_config::Handle::take(&INFO);
         let store = StoreDir::new();
         let mut config_task = pin!(run_config(&store, &mut config_runner));
         settle(&mut config_task);
@@ -422,7 +421,7 @@ rusty_fork_test! {
         let _clock = clock();
         MockDriver::get().reset();
         let (mut thermal_runner, thermal_handle) = crate::Handle::take();
-        let (mut config_runner, config) = ubos_config::Handle::take();
+        let (mut config_runner, config) = ubos_config::Handle::take(&INFO);
         let store = StoreDir::new();
         let mut config_task = pin!(run_config(&store, &mut config_runner));
         settle(&mut config_task);
@@ -454,7 +453,7 @@ rusty_fork_test! {
         let _clock = clock();
         MockDriver::get().reset();
         let (mut thermal_runner, thermal_handle) = crate::Handle::take();
-        let (mut config_runner, config) = ubos_config::Handle::take();
+        let (mut config_runner, config) = ubos_config::Handle::take(&INFO);
         let store = StoreDir::new();
         let mut config_task = pin!(run_config(&store, &mut config_runner));
         settle(&mut config_task);
@@ -475,7 +474,7 @@ rusty_fork_test! {
         let _clock = clock();
         MockDriver::get().reset();
         let (mut thermal_runner, thermal_handle) = crate::Handle::take();
-        let (mut config_runner, config) = ubos_config::Handle::take();
+        let (mut config_runner, config) = ubos_config::Handle::take(&INFO);
         let store = StoreDir::new();
         let mut config_task = pin!(run_config(&store, &mut config_runner));
         settle(&mut config_task);
@@ -505,7 +504,7 @@ rusty_fork_test! {
         let _clock = clock();
         MockDriver::get().reset();
         let (mut thermal_runner, thermal_handle) = crate::Handle::take();
-        let (mut config_runner, config) = ubos_config::Handle::take();
+        let (mut config_runner, config) = ubos_config::Handle::take(&INFO);
         let store = StoreDir::new();
         let mut config_task = pin!(run_config(&store, &mut config_runner));
         settle(&mut config_task);
@@ -536,7 +535,7 @@ rusty_fork_test! {
         let _clock = clock();
         MockDriver::get().reset();
         let (mut thermal_runner, thermal_handle) = crate::Handle::take();
-        let (mut config_runner, config) = ubos_config::Handle::take();
+        let (mut config_runner, config) = ubos_config::Handle::take(&INFO);
         let store = StoreDir::new();
         let mut config_task = pin!(run_config(&store, &mut config_runner));
         settle(&mut config_task);
@@ -562,7 +561,7 @@ rusty_fork_test! {
         let _clock = clock();
         MockDriver::get().reset();
         let (mut thermal_runner, thermal_handle) = crate::Handle::take();
-        let (mut config_runner, config) = ubos_config::Handle::take();
+        let (mut config_runner, config) = ubos_config::Handle::take(&INFO);
         let store = StoreDir::new();
         let mut config_task = pin!(run_config(&store, &mut config_runner));
         settle(&mut config_task);
@@ -583,7 +582,7 @@ rusty_fork_test! {
         let _clock = clock();
         MockDriver::get().reset();
         let (mut thermal_runner, thermal_handle) = crate::Handle::take();
-        let (mut config_runner, config) = ubos_config::Handle::take();
+        let (mut config_runner, config) = ubos_config::Handle::take(&INFO);
         let store = StoreDir::new();
         let mut config_task = pin!(run_config(&store, &mut config_runner));
         settle(&mut config_task);
@@ -611,7 +610,7 @@ rusty_fork_test! {
         let _clock = clock();
         MockDriver::get().reset();
         let (mut thermal_runner, thermal_handle) = crate::Handle::take();
-        let (mut config_runner, config) = ubos_config::Handle::take();
+        let (mut config_runner, config) = ubos_config::Handle::take(&INFO);
         let store = StoreDir::new();
         let mut config_task = pin!(run_config(&store, &mut config_runner));
         settle(&mut config_task);
@@ -635,7 +634,7 @@ rusty_fork_test! {
         let _clock = clock();
         MockDriver::get().reset();
         let (mut thermal_runner, thermal_handle) = crate::Handle::take();
-        let (mut config_runner, config) = ubos_config::Handle::take();
+        let (mut config_runner, config) = ubos_config::Handle::take(&INFO);
         let store = StoreDir::new();
         let mut config_task = pin!(run_config(&store, &mut config_runner));
         settle(&mut config_task);
@@ -660,7 +659,7 @@ rusty_fork_test! {
         let _clock = clock();
         MockDriver::get().reset();
         let (mut thermal_runner, thermal_handle) = crate::Handle::take();
-        let (mut config_runner, config) = ubos_config::Handle::take();
+        let (mut config_runner, config) = ubos_config::Handle::take(&INFO);
         let store = StoreDir::new();
         let mut config_task = pin!(run_config(&store, &mut config_runner));
         settle(&mut config_task);
@@ -691,7 +690,7 @@ rusty_fork_test! {
         let _clock = clock();
         MockDriver::get().reset();
         let (mut thermal_runner, thermal_handle) = crate::Handle::take();
-        let (mut config_runner, config) = ubos_config::Handle::take();
+        let (mut config_runner, config) = ubos_config::Handle::take(&INFO);
         let store = StoreDir::new();
         let mut config_task = pin!(run_config(&store, &mut config_runner));
         settle(&mut config_task);
@@ -724,7 +723,7 @@ rusty_fork_test! {
         let _clock = clock();
         MockDriver::get().reset();
         let (mut thermal_runner, thermal_handle) = crate::Handle::take();
-        let (mut config_runner, config) = ubos_config::Handle::take();
+        let (mut config_runner, config) = ubos_config::Handle::take(&INFO);
         let store = StoreDir::new();
         let mut config_task = pin!(run_config(&store, &mut config_runner));
         settle(&mut config_task);

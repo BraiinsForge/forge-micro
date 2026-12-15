@@ -22,9 +22,7 @@
 use ubos_logging::info;
 
 use crate::load::load_initial;
-use crate::{
-    FeeSlot, HashboardDefaults, MiningInfo, Runner, Seed, Storage, ThermalInfo, fee, preview,
-};
+use crate::{FeeSlot, HashboardDefaults, Runner, Seed, Storage, ThermalInfo, fee, preview};
 
 /// The config task. A record an older version stored is upgraded and
 /// stored again in the live schema. A `seed` field is written over the
@@ -43,7 +41,6 @@ pub async fn run<S: Storage>(
     runner: &mut Runner,
     mut storage: S,
     defaults: &HashboardDefaults,
-    info: &'static MiningInfo,
     thermal_info: &'static ThermalInfo,
     seed: Option<&Seed>,
     fee: Option<FeeSlot>,
@@ -53,6 +50,7 @@ pub async fn run<S: Storage>(
     if let Some(fee) = fee {
         fee::install(fee);
     }
+    let info = runner.mining_info();
     let committed = load_initial(&mut storage, defaults, info, &thermal_info.bounds, seed).await;
     runner.publish(committed.clone());
     info!("config: started");
@@ -63,15 +61,15 @@ pub async fn run<S: Storage>(
 /// Task shell around [`run`], which drives the persisted config store.
 /// Takes the board's storage backend, which bottoms out in its own flash
 /// driver, the [`HashboardDefaults`] of its hashboard, and the firmware's
-/// [`MiningInfo`],
-/// whose bounds the store validates against and whose default tuning a
-/// new config starts on, and the firmware's [`ThermalInfo`], whose bounds
-/// name the kinds of temperature that the machine reads. The task's `seed` argument holds the settings
-/// the board recovered from the firmware it replaced, when it has any to
-/// offer; a board with none spawns it with `None`.
+/// [`ThermalInfo`], whose bounds name the kinds of temperature that the
+/// machine reads. The mining info that the store validates against is
+/// the one of [`Handle::take`](crate::Handle::take). The task's `seed`
+/// argument holds the settings the board recovered from the firmware it
+/// replaced, when it has any to offer; a board with none spawns it with
+/// `None`.
 #[macro_export]
 macro_rules! config_task {
-    ($storage:ty, $defaults:expr, $info:expr, $thermal_info:expr, $fee:expr) => {
+    ($storage:ty, $defaults:expr, $thermal_info:expr, $fee:expr) => {
         #[embassy_executor::task]
         async fn config_task(
             mut runner: ubos_config::Runner,
@@ -82,7 +80,6 @@ macro_rules! config_task {
                 &mut runner,
                 storage,
                 $defaults,
-                $info,
                 $thermal_info,
                 seed.as_ref(),
                 $fee,

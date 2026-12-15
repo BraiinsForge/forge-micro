@@ -35,7 +35,6 @@
 /// ```text
 /// ubos_firmware::serve_all!(
 ///     config::MACHINE.control_board.http_pool_sizes,
-///     &config::MINING_INFO,
 ///     &config::BOUNDS,
 ///     &config::THERMAL_INFO,
 ///     config::MAX_METRICS,
@@ -80,7 +79,6 @@
 macro_rules! serve_all {
     (
         $http_pool_sizes:expr,
-        $mining_info:expr,
         $bounds:expr,
         $thermal_info:expr,
         $max_metrics:expr,
@@ -146,7 +144,6 @@ macro_rules! serve_all {
                 matched: ubos_api::RestApiService::new(
                     board_name,
                     id.as_str(),
-                    $mining_info,
                     $bounds,
                     $thermal_info,
                     handles.thermal,

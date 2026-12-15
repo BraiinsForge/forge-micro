@@ -165,7 +165,6 @@ type BoardConfigStorage =
 ubos_config::config_task!(
     BoardConfigStorage,
     &config::BOARD.defaults,
-    &config::MINING_INFO,
     &config::THERMAL_INFO,
     FEE_SLOT
 );
@@ -189,7 +188,6 @@ ubos_api::sync_credentials_task!();
 
 ubos_firmware::serve_all!(
     FORGE_AXE_HTTP_POOL_SIZES,
-    &config::MINING_INFO,
     &config::BOUNDS,
     &config::THERMAL_INFO,
     config::MAX_METRICS,
@@ -347,7 +345,7 @@ async fn boot(spawner: Spawner) {
     let peripherals = embassy_rp::init(embassy_rp::config::Config::default());
     let hw = config::Board::take(peripherals);
 
-    let (runners, handles) = ubos_firmware::Handles::take();
+    let (runners, handles) = ubos_firmware::Handles::take(&config::MINING_INFO);
 
     // Safety: called once at boot, before any task that records an event runs.
     ubos_firmware::events::install(

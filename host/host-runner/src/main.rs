@@ -366,7 +366,6 @@ async fn config_task(mut config_runner: ubos_config::Runner, storage: FileStorag
         &mut config_runner,
         storage,
         &BOARD.defaults,
-        &MINING_INFO,
         &THERMAL_INFO,
         None,
         None,
@@ -517,7 +516,7 @@ fn main() {
     let (cooling_runner, cooling_handle) = ubos_cooling::Handle::take();
     let (net_publisher, net_handle) = ubos_net::net::Handle::take();
     let (manager_runner, manager_handle) = ubos_manager::Handle::take();
-    let (config_runner, config_handle) = ubos_config::Handle::take();
+    let (config_runner, config_handle) = ubos_config::Handle::take(&MINING_INFO);
     let stratum_handle = stratum_client::PoolCountersHandle::take();
 
     // Only the miner watches `ubos_mining::Handle::shutdown`, so without the
@@ -615,7 +614,6 @@ fn main() {
             matched: ubos_api::RestApiService::new(
                 BOARD_NAME,
                 ubos_core::build_id::build_id().as_str(),
-                &MINING_INFO,
                 &BOUNDS,
                 &THERMAL_INFO,
                 thermal_handle,

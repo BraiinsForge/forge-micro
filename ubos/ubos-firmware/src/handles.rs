@@ -71,19 +71,22 @@ pub struct Runners {
 }
 
 impl Handles {
+    /// Take every handle of this repository and the runner of each.
+    /// The config handle holds `mining_info` for its readers.
+    ///
     /// # Panics
     ///
     /// Panics when any handle was taken before.
     #[must_use]
     #[track_caller]
-    pub fn take() -> (Runners, Self) {
+    pub fn take(mining_info: &'static ubos_config::MiningInfo) -> (Runners, Self) {
         let (thermal_runner, thermal) = ubos_thermal::Handle::take();
         let temperature_runner = ubos_temperature::Runner::take();
         let (manager_runner, manager) = ubos_manager::Handle::take();
         let (cooling_runner, cooling) = ubos_cooling::Handle::take();
         let (mining_runner, mining) = ubos_mining::Handle::take();
         let (net_publisher, net) = ubos_net::net::Handle::take();
-        let (config_runner, config) = ubos_config::Handle::take();
+        let (config_runner, config) = ubos_config::Handle::take(mining_info);
         let (psu_runner, psu) = ubos_psu::Handle::take();
         let runners = Runners {
             thermal: thermal_runner,

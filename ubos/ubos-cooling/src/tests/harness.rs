@@ -100,7 +100,7 @@ impl Rig {
         let (thermal_runner, thermal) = ThermalHandle::take();
         let (psu_runner, psu) = ubos_psu::Handle::take();
         psu_runner.publish_power(POWER);
-        let (config_runner, config) = ConfigHandle::take();
+        let (config_runner, config) = ConfigHandle::take(&INFO);
         let rig = Self {
             fan,
             thermal,
@@ -154,7 +154,6 @@ pub(crate) fn run_config<'a>(
             runner,
             FileStorage::new(dir),
             &BOARD.defaults,
-            &INFO,
             &THERMAL_INFO,
             None,
             None,

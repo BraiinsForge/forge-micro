@@ -103,7 +103,7 @@ fn stored_network(context: &Context<'_, Memory>) -> Option<NetworkConfig> {
 /// The handle and the runner of this process, with the clock at zero.
 fn take() -> (Runner, Handle) {
     MockDriver::get().reset();
-    Handle::take()
+    Handle::take(&crate::tests_fixture::INFO)
 }
 
 /// Send `message` to the state that runs next.

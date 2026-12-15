@@ -46,7 +46,7 @@ rusty_fork_test! {
         }
         assert_eq!(POOL_SLOTS, MAX_POOLS);
         assert_eq!(FeeSlot::last_of(FEE, FOUR_SESSIONS), None);
-        let (runner, handle) = Handle::take();
+        let (runner, handle) = Handle::take(&crate::tests_fixture::INFO);
         runner.publish(default_config());
         assert_eq!(block_on(handle.pool_slot(MAX_POOLS)), None);
         assert_eq!(block_on(handle.view()).fee, None);
@@ -74,7 +74,7 @@ rusty_fork_test! {
             return;
         }
         let fee = FeeSlot::last_of(FEE, FOUR_SESSIONS).expect("the switch is on");
-        let (runner, handle) = Handle::take();
+        let (runner, handle) = Handle::take(&crate::tests_fixture::INFO);
         crate::fee::FEE_SLOT.init(fee).expect("BUG: the cell is this test's own");
         runner.publish(default_config());
         let config = block_on(handle.current());
@@ -120,7 +120,7 @@ rusty_fork_test! {
             MAX_POOLS,
         )
         .expect("the switch is on");
-        let (runner, handle) = Handle::take();
+        let (runner, handle) = Handle::take(&crate::tests_fixture::INFO);
         crate::fee::FEE_SLOT.init(fee).expect("BUG: the cell is this test's own");
         runner.publish(default_config());
         let mut config = block_on(handle.current());
@@ -145,7 +145,7 @@ rusty_fork_test! {
             return;
         }
         let fee = FeeSlot::last_of(FEE, MAX_POOLS).expect("the switch is on");
-        let (runner, handle) = Handle::take();
+        let (runner, handle) = Handle::take(&crate::tests_fixture::INFO);
         crate::fee::FEE_SLOT.init(fee).expect("BUG: the cell is this test's own");
         runner.publish(default_config());
         assert_eq!(block_on(handle.pool_slot(MAX_POOLS - 1)), Some(FEE.entry(&[])));

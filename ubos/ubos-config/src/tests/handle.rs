@@ -49,7 +49,7 @@ rusty_fork_test! {
     /// first publish, and then gets the config that the task published.
     #[test]
     fn current_waits_for_the_first_publish() {
-        let (runner, handle) = Handle::take();
+        let (runner, handle) = Handle::take(&crate::tests_fixture::INFO);
         let woken = Arc::new(Woken(AtomicBool::new(false)));
         let waker = Waker::from(woken.clone());
         let mut context = Context::from_waker(&waker);

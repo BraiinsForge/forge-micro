@@ -606,11 +606,9 @@ impl RestApiService {
         T: Read + Write + TcpSplit,
     {
         let Self {
-            board_name,
-            build,
-            mining_info,
-            ..
+            board_name, build, ..
         } = *self;
+        let mining_info = self.config.mining_info();
         let uptime_seconds = Instant::now().as_secs();
         let chain_stats = self.mining.chains();
         let hashrate_hps = chain_stats.machine_hashrate();
@@ -1341,7 +1339,7 @@ impl RestApiService {
 
         match route {
             Route::SystemInfo => self.handle_info(connection, scratch).await,
-            Route::SystemAsic => handle_asic(connection, scratch, self.mining_info).await,
+            Route::SystemAsic => handle_asic(connection, scratch, self.config.mining_info()).await,
             Route::SystemThermal => handle_thermal(connection, scratch, self.thermal_info).await,
             Route::SystemTemperature => self.handle_temperature(connection, scratch).await,
             Route::SystemCooling => handle_cooling(connection, scratch).await,

@@ -29,7 +29,8 @@ use embassy_time::{Duration, Instant, with_timeout};
 use portable_atomic::{AtomicBool, AtomicU64, Ordering};
 
 use crate::{
-    Config, ConfigUpdate, Message, NetworkConfig, NetworkMode, PoolEntry, StagedConfig, fee, pool,
+    Config, ConfigUpdate, Message, MiningInfo, NetworkConfig, NetworkMode, PoolEntry, StagedConfig,
+    fee, pool,
 };
 
 #[cfg(test)]
@@ -129,20 +130,25 @@ pub type GenerationSubscription = Receiver<'static, CSMutex, u32, GENERATION_WAT
 
 static TAKEN: ubos_core::take_once::TakeOnce = ubos_core::take_once::TakeOnce::new("config");
 
-/// Consumer-side handle. It holds no data: it proves the firmware took
-/// it, and a copy goes to each task that reads the configuration, so a
-/// task's arguments show what it talks to.
+/// Consumer-side handle. It proves the firmware took it, and a copy goes
+/// to each task that reads the configuration, so a task's arguments show
+/// what it talks to. It holds the [`MiningInfo`] of the firmware, which
+/// is the one value here that no task changes.
 #[derive(Clone, Copy)]
-pub struct Handle(());
+pub struct Handle(&'static MiningInfo);
 
 /// The right to run the task that stores and publishes the configuration.
 ///
 /// It is not `Copy`, so a firmware that gives it to one task cannot give
 /// it to a second.
-pub struct Runner(());
+pub struct Runner(&'static MiningInfo);
 
 #[allow(clippy::unused_self)]
 impl Runner {
+    pub(crate) const fn mining_info(&self) -> &'static MiningInfo {
+        self.0
+    }
+
     pub(crate) fn publish(&self, config: Config) {
         STATE_WATCH.sender().send(config);
     }
@@ -192,12 +198,21 @@ impl Runner {
 
 impl Handle {
     /// The firmware's one config handle, and the runner of the task that
-    /// stores and publishes the configuration. A second call panics.
+    /// stores and publishes the configuration. The store validates
+    /// against the bounds of `info` and a new config starts on its
+    /// default tuning. A second call panics.
     #[must_use]
     #[track_caller]
-    pub fn take() -> (Runner, Self) {
+    pub fn take(info: &'static MiningInfo) -> (Runner, Self) {
         TAKEN.take();
-        (Runner(()), Self(()))
+        (Runner(info), Self(info))
+    }
+
+    /// The chips, the tuning defaults and the bounds of the firmware,
+    /// as the board stated them at the take.
+    #[must_use]
+    pub const fn mining_info(&self) -> &'static MiningInfo {
+        self.0
     }
 
     /// Returns the most recently published config, and waits for the

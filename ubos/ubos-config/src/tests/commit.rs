@@ -66,7 +66,7 @@ rusty_fork_test! {
 
         let mut storage = FileStorage::new(&dir);
 
-        let (runner, handle) = Handle::take();
+        let (runner, handle) = Handle::take(&crate::tests_fixture::INFO);
         let reset = block_on(factory_reset(
             &runner,
             &mut storage,
@@ -125,7 +125,7 @@ rusty_fork_test! {
         block_on(storage.store(crate::storage::CONFIG_KEY, &modified_buf[..modified_len]))
             .expect("BUG: FileStorage::store failed in test");
 
-        let (runner, handle) = Handle::take();
+        let (runner, handle) = Handle::take(&crate::tests_fixture::INFO);
         let reset = block_on(factory_reset(
             &runner,
             &mut storage,

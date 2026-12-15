@@ -42,9 +42,11 @@ map and the dependency direction.
      task, so these crates keep their global access.
    - **Shape.** Each subsystem that runs a task exposes one `…Handle`.
      The module owns its state in private statics. The handle holds no
-     data, so it is a `Copy` token, and its methods are the API of the
-     module. Consumers take the concrete handle, not a trait. Nothing
-     outside the module reads or writes a static.
+     state, so it is a `Copy` token, and its methods are the API of the
+     module. The config handle alone holds a value, a `&'static`
+     reference to the mining info of the board, which no task changes.
+     Consumers take the concrete handle, not a trait. Nothing outside
+     the module reads or writes a static.
    - **Runner.** `Handle::take` returns the handle and a `Runner`. The
      runner is the right to run the task of the subsystem. It is not
      `Copy`, and the task function borrows it or takes it by value, so a
@@ -58,7 +60,8 @@ map and the dependency direction.
      returns a `Runner` alone.
    - **Where a handle is made.** A firmware takes each handle once at
      the start of `main`. It takes the handles of this repository
-     through `Handles::take` of `ubos-firmware`. It
+     through `Handles::take` of `ubos-firmware`, which takes the
+     mining info of the board for the config handle to hold. It
      passes copies of the handles to the tasks that use them and gives
      each runner to its task. A task that reports on every subsystem,
      as a listener does, takes the whole set. `take` is the only constructor, and a

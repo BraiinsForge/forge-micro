@@ -449,7 +449,7 @@ impl Board {
         let boot = embassy_net::Config::dhcpv4(DhcpConfig::default());
         let (stack, network, dhcp) = stack(boot, dhcp);
         let (publisher, net) = Handle::take();
-        let (config_runner, config) = ubos_config::Handle::take();
+        let (config_runner, config) = ubos_config::Handle::take(&MINING_INFO);
         let config_runner = leak(config_runner);
         let mut board = Self {
             stack,
@@ -463,7 +463,6 @@ impl Board {
                         config_runner,
                         MemoryStorage(BTreeMap::new()),
                         &ubos_machine::BMM101_HASHBOARD.defaults,
-                        &MINING_INFO,
                         &THERMAL_INFO,
                         None,
                         None,

@@ -140,14 +140,13 @@ fn board() -> Board {
     let (stack, runner) = embassy_net::new(NoNetwork, embassy_net::Config::default(), resources, 0);
     std::boxed::Box::leak(std::boxed::Box::new(runner));
     let (manager_runner, manager) = ubos_manager::Handle::take();
-    let (config_runner, config) = ubos_config::Handle::take();
+    let (config_runner, config) = ubos_config::Handle::take(&MINING_INFO);
     let (net_publisher, net) = ubos_net::net::Handle::take();
     let (mining_runner, mining) = ubos_mining::Handle::take();
     let (thermal_runner, thermal) = ubos_thermal::Handle::take();
     let service = crate::rest::RestApiService::new(
         "test",
         "test",
-        &MINING_INFO,
         &MINING_BOUNDS,
         &THERMAL_INFO,
         thermal,
@@ -177,7 +176,6 @@ fn board() -> Board {
                     config_runner,
                     storage,
                     &BOARD_DESCRIPTOR.defaults,
-                    &MINING_INFO,
                     &THERMAL_INFO,
                     None,
                     None,
