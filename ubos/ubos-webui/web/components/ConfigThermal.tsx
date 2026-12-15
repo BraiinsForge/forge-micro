@@ -9,18 +9,12 @@ import type {
   CoolingConfig,
   FanMode,
   Range,
-  Statistic,
   ThermalBounds,
   ThermalConfig,
 } from '../lib/types';
 import Checkbox from './Checkbox';
 import Field from './Field';
 import Section from './Section';
-
-const STATISTICS: [Statistic, string][] = [
-  ['max', 'Max'],
-  ['mean', 'Mean'],
-];
 
 export interface ConfigThermalProps {
   thermal?: ThermalConfig;
@@ -49,9 +43,8 @@ export default function ConfigThermal({ thermal, cooling, thermalBounds, cooling
   const [targetC, setTargetC] = useState<string | number>(() =>
     cooling?.target != null ? cooling.target.temp / MC_PER_C : '',
   );
-  // The kind and the statistic of the target. Only a machine that reads
-  // both kinds offers the kind, and the target's kind is the only reading
-  // the fan follows.
+  // The kind of the target. Only a machine that reads both kinds offers
+  // the kind, and the target's kind is the only reading the fan follows.
   const [input, setInput] = useState(cooling?.target);
   const [minFanPwm, setMinFanPwm] = useState<string | number>(() =>
     cooling && cooling.min_fan_pwm != null ? cooling.min_fan_pwm : '',
@@ -218,19 +211,6 @@ export default function ConfigThermal({ thermal, cooling, thermalBounds, cooling
               />
               <span class="fldUnit">°C</span>
             </span>
-            {input && (
-              <div class="seg">
-                {STATISTICS.map(([statistic, label]) => (
-                  <button
-                    type="button"
-                    class={input.statistic === statistic ? 'active' : ''}
-                    onClick={() => setInput({ ...input, statistic })}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            )}
           </div>
           <Field
             label="Min fan speed"

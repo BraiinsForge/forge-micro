@@ -141,7 +141,7 @@ const CONFIG = {
   },
   cooling: {
     mode: 'auto',
-    target: { source: 'chip', statistic: 'mean', temp: 65000 },
+    target: { source: 'chip', temp: 65000 },
     fixed_fan_pwm: 60,
     min_fan_pwm: 20,
   },

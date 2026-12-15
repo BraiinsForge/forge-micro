@@ -176,17 +176,15 @@ export type FanMode = 'auto' | 'fixed';
 
 /** What a temperature reading measures. */
 export type Source = 'chip' | 'hashboard';
-export type Statistic = 'max' | 'mean';
 export const SOURCES: Source[] = ['chip', 'hashboard'];
 export const SOURCE_LABEL: Record<Source, string> = { chip: 'Chip', hashboard: 'Hashboard' };
 
 /**
- * What the fan holds in auto mode: one statistic of one kind of reading,
- * at `temp` in millicelsius. That kind is the only reading it follows.
+ * What the fan holds in auto mode: the hottest reading of one kind, at
+ * `temp` in millicelsius. That kind is the only reading it follows.
  */
 export interface ControlTarget {
   source: Source;
-  statistic: Statistic;
   temp: number;
 }
 

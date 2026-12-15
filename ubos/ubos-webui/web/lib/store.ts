@@ -5,7 +5,8 @@
 
 import { createSignal } from './signal';
 import { getInfo, getTemperature } from './api';
-import type { Info, Source, Statistic, Temperature } from './types';
+import { SOURCES } from './types';
+import type { Info, Source, Temperature } from './types';
 
 export const SAMPLES = 150; // 150 × 2 s = 5-minute rolling window
 const FAIL_THRESHOLD = 3; // consecutive misses before the link reads Dead
@@ -16,24 +17,15 @@ type Sample = number | null;
 
 const emptyBuf = (): Sample[] => new Array<Sample>(SAMPLES).fill(null);
 
-/** The `/api/system/temperature` key of a kind's reading at a statistic. */
-export type TempKey = `${Source}${Capitalize<Statistic>}`;
-const TEMP_KEYS: TempKey[] = ['chipMax', 'chipMean', 'hashboardMax', 'hashboardMean'];
-
-const CAPITALIZED: Record<Statistic, Capitalize<Statistic>> = { max: 'Max', mean: 'Mean' };
-
-/** The key of `kind`'s reading at `statistic`. */
-export const tempKey = (kind: Source, statistic: Statistic): TempKey => `${kind}${CAPITALIZED[statistic]}`;
-
 export interface Dash {
   info: Info | null;
   temperature: Temperature | null;
   link: boolean;
   hr: Sample[];
-  // One buffer for each kind and statistic, so the chart draws each kind
-  // at the statistic the fan follows it at. The board sends `null` for a kind
-  // that a sample did not read, so a stale kind breaks its line.
-  temp: Record<TempKey, Sample[]>;
+  // The hottest reading of each kind, which the fan follows and the stop
+  // judges. The board sends `null` for a kind that a sample did not read,
+  // so a stale kind breaks its line.
+  temp: Record<Source, Sample[]>;
   pin: Sample[];
   pout: Sample[];
 }
@@ -43,7 +35,7 @@ export const dash: Dash = {
   temperature: null,
   link: false,
   hr: emptyBuf(),
-  temp: Object.fromEntries(TEMP_KEYS.map((key) => [key, emptyBuf()])) as Record<TempKey, Sample[]>,
+  temp: { chip: emptyBuf(), hashboard: emptyBuf() },
   pin: emptyBuf(),
   pout: emptyBuf(),
 };
@@ -70,7 +62,7 @@ async function tick(): Promise<void> {
     dash.info = data;
     dash.temperature = temperature;
     push(dash.hr, data.hashrate ?? null);
-    for (const key of TEMP_KEYS) push(dash.temp[key], temperature[key]);
+    for (const kind of SOURCES) push(dash.temp[kind], temperature[`${kind}Max`]);
     push(dash.pin, data.power_in_mw == null ? null : data.power_in_mw / 1000);
     push(dash.pout, data.power_out_mw == null ? null : data.power_out_mw / 1000);
   } catch (error) {

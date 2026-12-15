@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import Chart from './Chart';
-import { tempKey, useDash } from '../lib/store';
+import { useDash } from '../lib/store';
 import { getConfig } from '../lib/api';
 import { fmtHr, fmtUp, fmtPower, fmtVolts } from '../lib/format';
 import { MC_PER_C, MINING_STATE_CLASS, MINING_STATE_LABEL, STOP_LABEL, SOURCE_LABEL, SOURCES } from '../lib/types';
-import type { ChainInfo, CoolingConfig, Info, Source, Statistic } from '../lib/types';
+import type { ChainInfo, CoolingConfig, Info, Source } from '../lib/types';
 
 // The colour of each kind's temperature line. The temperature card puts
 // a dot of it before the reading the fan follows.
@@ -158,25 +158,22 @@ export default function Dashboard({ shown }: DashboardProps) {
     })();
   }, [shown]);
 
-  // The target's kind at its statistic, and the other kind at its
-  // hottest, which the stop judges. So the card's reading sits on the line
-  // of its dot's colour.
   const controlTarget = cooling?.target;
-  const statisticOf = (kind: Source): Statistic => (controlTarget?.source === kind ? controlTarget.statistic : 'max');
-  // One line for each kind with a reading in the window.
-  const tempLines = SOURCES.map((kind) => ({ kind, buf: dash.temp[tempKey(kind, statisticOf(kind))] }))
+  // One line for each kind with a reading in the hold, at its hottest,
+  // which the stop judges and whose low-pass the fan follows.
+  const tempLines = SOURCES.map((kind) => ({ kind, buf: dash.temp[kind] }))
     .filter(({ buf }) => buf.some((value) => value != null))
     .map(({ kind, buf }) => ({
       buf,
       color: TEMP_COLOR[kind],
       label: `${SOURCE_LABEL[kind]} Temp. (°C)`,
-      tip: `${SOURCE_LABEL[kind]} ${statisticOf(kind)} (°C)`,
+      tip: `${SOURCE_LABEL[kind]} max (°C)`,
     }));
   // The kind the fan follows, or the target's kind while it follows none,
   // which then has no target in force.
   const active = temperature?.controlSource;
   const cardKind = active ?? controlTarget?.source;
-  const cardTemp = cardKind ? temperature?.[tempKey(cardKind, statisticOf(cardKind))] : null;
+  const cardTemp = cardKind ? temperature?.[`${cardKind}Max`] : null;
   const cardTarget = active && controlTarget ? `${controlTarget.temp / MC_PER_C} °C` : '–';
 
   function tempCls(): string {
