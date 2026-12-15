@@ -398,6 +398,14 @@
               "null"
             ]
           },
+          "mean_chip_c": {
+            "description": "The mean of the chain's dies in whole degrees Celsius, or `null`\nwhen `hottest_chip_c` is `null`. It is the mean of the last\ncomplete pass over the dies, or of the dies read so far while the\nfirst pass runs, so it follows a change later than\n`hottest_chip_c` does.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "pool": {
             "description": "The pool slot the chain mines for, or `null` when it mines for none.",
             "format": "uint8",
@@ -421,6 +429,7 @@
           "frequency_khz",
           "hashrate",
           "hottest_chip_c",
+          "mean_chip_c",
           "pool"
         ],
         "type": "object"

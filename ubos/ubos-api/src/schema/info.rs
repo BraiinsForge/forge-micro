@@ -27,8 +27,9 @@
 use heapless::{String, Vec};
 use serde::Serialize;
 use ubos_config::POOL_SLOTS;
-use ubos_core::units::{FanPwm, FanRpm, Frequency, Hashrate, Power, Temperature, Voltage};
+use ubos_core::units::{FanPwm, FanRpm, Frequency, Hashrate, Power, Voltage};
 use ubos_mining::stats::{ChainSnapshot, MAX_CHAINS};
+use ubos_thermal::TempStats;
 
 use crate::hw_info::HwString;
 use crate::ota::{OtaPhase, OtaSessionSnapshot, OtaWritePhase, ResetDiag, ResetReason};
@@ -159,17 +160,21 @@ pub struct ApiInfoChain {
     /// a reading lands, while the chain is not present and while it
     /// reports no die.
     pub hottest_chip_c: Option<i32>,
+    /// The mean of the chain's dies in whole degrees Celsius, or `null`
+    /// when `hottest_chip_c` is `null`. It is the mean of the last
+    /// complete pass over the dies, or of the dies read so far while the
+    /// first pass runs, so it follows a change later than
+    /// `hottest_chip_c` does.
+    pub mean_chip_c: Option<i32>,
     /// The pool slot the chain mines for, or `null` when it mines for none.
     pub pool: Option<u8>,
 }
 
 impl ApiInfoChain {
     #[must_use]
-    pub(crate) fn new(chain: usize, stats: &ChainSnapshot, hottest: Option<Temperature>) -> Self {
-        // The thermal task clears a reading at the end of its next sample,
-        // so the reading of a chain that was just reset is still in the
-        // table.
-        let hottest = hottest.filter(|_| stats.presence.is_present());
+    pub(crate) fn new(chain: usize, stats: &ChainSnapshot, dies: Option<TempStats>) -> Self {
+        // The table of the readings lags a reset: see `ChainReadings`.
+        let dies = dies.filter(|_| stats.presence.is_present());
         Self {
             chain: index_u8(chain),
             state: stats.presence.into(),
@@ -177,7 +182,8 @@ impl ApiInfoChain {
             chips: stats.chips(),
             frequency: stats.frequency,
             hashrate: stats.hashrate,
-            hottest_chip_c: hottest.map(Temperature::celsius_i32),
+            hottest_chip_c: dies.map(|dies| dies.max.celsius_i32()),
+            mean_chip_c: dies.map(|dies| dies.mean.celsius_i32()),
             pool: stats.active_pool.map(index_u8),
         }
     }

@@ -54,7 +54,7 @@ use ubos_mining::stats::ChainPresence;
 
 /// Pinned exactly, so a field addition that still fits the buffer is
 /// noticed here.
-const WORST_CASE_INFO_BODY_LEN: usize = 1747;
+const WORST_CASE_INFO_BODY_LEN: usize = 1816;
 
 /// A `&'static str` of `len` copies of `text`. [`ApiInfo`] takes
 /// `&'static str`, and a leak in a test costs nothing.
@@ -75,6 +75,7 @@ fn api_info_body_fits_in_buffer() {
             frequency: Frequency::from_khz(u32::MAX),
             hashrate: Hashrate::from_hps(u64::MAX),
             hottest_chip_c: Some(chain_hottest_c),
+            mean_chip_c: Some(chain_hottest_c),
             pool: None,
         })
         .collect();
@@ -165,6 +166,7 @@ fn api_info_body_fits_in_buffer() {
              \"frequency_khz\":{max_u32},\
              \"hashrate\":{max_u64},\
              \"hottest_chip_c\":{chain_hottest_c},\
+             \"mean_chip_c\":{chain_hottest_c},\
              \"pool\":null}}",
             u16::MAX,
         );
@@ -384,8 +386,14 @@ fn api_info_chain_renders_each_chain() {
     let chains: heapless::Vec<ApiInfoChain, 2> = snapshots
         .iter()
         .enumerate()
-        .zip([72, 60].map(|celsius| Some(ubos_core::units::Temperature::from_celsius(celsius))))
-        .map(|((chain, stats), hottest)| ApiInfoChain::new(chain, stats, hottest))
+        .zip([(72, 65), (60, 55)].map(|(hottest, mean)| {
+            let celsius = ubos_core::units::Temperature::from_celsius;
+            ubos_thermal::TempStats {
+                max: celsius(hottest),
+                mean: celsius(mean),
+            }
+        }))
+        .map(|((chain, stats), dies)| ApiInfoChain::new(chain, stats, Some(dies)))
         .collect();
     let mut buffer = [0u8; 512];
     let len = serde_json_core::to_slice(&chains, &mut buffer).expect("two chains fit the probe");
@@ -398,15 +406,15 @@ fn api_info_chain_renders_each_chain() {
         "chain 0 fields missing or wrong: {json}"
     );
     assert!(
-        json.contains("\"hottest_chip_c\":72,\"pool\":null}"),
-        "chain 0 hottest_chip_c or pool missing or wrong: {json}"
+        json.contains("\"hottest_chip_c\":72,\"mean_chip_c\":65,\"pool\":null}"),
+        "chain 0 temperatures or pool missing or wrong: {json}"
     );
     assert!(
         json.contains("{\"chain\":1,\"state\":\"faulted\",\"failure\":\"chipCount\",\"chips\":0"),
         "chain 1 fields missing or wrong: {json}"
     );
     assert!(
-        json.contains("\"hottest_chip_c\":null,\"pool\":null}"),
+        json.contains("\"hottest_chip_c\":null,\"mean_chip_c\":null,\"pool\":null}"),
         "chain 1 is faulted and must not show a temperature: {json}"
     );
 }

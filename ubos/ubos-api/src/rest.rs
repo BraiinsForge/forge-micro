@@ -378,7 +378,7 @@ impl RestApiService {
                 .enumerate()
                 .zip(HashboardIndex::range(chain_readings.slots()))
                 .map(|((chain, stats), index)| {
-                    ApiInfoChain::new(chain, stats, chain_readings.hottest(index))
+                    ApiInfoChain::new(chain, stats, chain_readings.dies(index))
                 })
                 .collect(),
             ip: crate::system::build_ip_string(self.net),
