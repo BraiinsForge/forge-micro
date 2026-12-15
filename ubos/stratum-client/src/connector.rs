@@ -119,7 +119,9 @@ impl SessionError {
 /// This function does not own the outer reconnect loop: it makes
 /// exactly one connect attempt and runs exactly one session. The
 /// caller keeps looping, watching config-restart signals, and
-/// rebuilding protocol clients and connectors per iteration.
+/// rebuilding protocol clients and connectors per iteration. A caller
+/// that drops this future drops the loop, and has the duty that
+/// [`run_stratum_client`] states for it.
 ///
 /// # Errors
 ///

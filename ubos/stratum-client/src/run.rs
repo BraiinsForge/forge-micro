@@ -82,7 +82,9 @@ const CONNECTED_HOLD: Duration = Duration::from_secs(60);
 ///
 /// Empties the slot's work cell on return as well, so the dispatcher
 /// stops feeding the chip a dead session's job at once rather than
-/// after the caller's reconnect delay.
+/// after the caller's reconnect delay. A caller that drops the loop
+/// clears the alive bit, the work cell and the difficulty itself, as
+/// the loop does on return.
 ///
 /// Returns `Err` when the underlying `MiningClient` does — the
 /// firmware's outer reconnect loop drops `client` and `transport`,
