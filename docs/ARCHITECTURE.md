@@ -187,6 +187,13 @@ holds it.
   to the channel. Only `ubos_metrics::metrics::dropped` reads it. A
   build without the `metrics` feature has no channel, and a push returns
   at once.
+- **The event ring wakes the tasks that follow it.** `ubos_events::record`
+  wakes each task that waits in `ubos_events::Reader::wait`. The wake
+  carries no data. The task reads the records from the ring, which is
+  logging under principle 4, so the task needs no handle. This is the
+  one wake that crosses crates with no handle. The crate docs of
+  `ubos-events` state how many tasks can wait and name each task that
+  does.
 - **`StopReasons` records intent; `MiningState` records lifecycle status.**
   The manager publishes the stop mask before the miner completes a stop.
   OTA sends `OtaBegin` to the manager and then waits for `Stopped`,

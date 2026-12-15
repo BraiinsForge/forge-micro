@@ -72,6 +72,13 @@
 //! Unix time of the boot, and the reader adds it to each uptime `ts` of
 //! the same boot. A boot with no `ntp_synced` has no wall time.
 //!
+//! A task that follows the ring holds a [`Reader`]. The reader keeps the
+//! `seq` that the task is past, and its wait ends when [`record`] writes
+//! a record. The HTTP route reads with [`snapshot_after`] and the cursor
+//! that the request of a client carries. [`Reader::WAITERS`] tasks can
+//! wait at once. The one task that waits is the telemetry reporter of a
+//! product, which the internal repository holds.
+//!
 //! The ring counts the records of each severity since boot. It pushes
 //! each new count as the series `events_recorded`, and [`recorded`] reads
 //! one. A ring that survived a warm reset holds records of the boot
@@ -208,6 +215,7 @@ mod catalog;
 mod cause;
 mod counts;
 mod macros;
+mod reader;
 mod record;
 mod ring;
 #[cfg(feature = "test-util")]
@@ -217,6 +225,7 @@ pub use catalog::{
     ArgWidth, EventDef, MAX_CAUSE_JSON, MAX_FMT_LEN, catalog, cause_json_len, duplicate_code,
 };
 pub use cause::{Cause, words_valid};
+pub use reader::Reader;
 pub use record::{Arg, EventRecord, Severity, const_fnv1a};
 pub use ring::{RetainedHeader, RetainedRing, init, latest_seq, record, recorded, snapshot_after};
 pub use ubos_logging;

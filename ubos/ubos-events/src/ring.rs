@@ -18,9 +18,11 @@
 // shall be considered distinct from the grant above.
 
 use core::cell::RefCell;
+use core::task::{Context, Poll};
 
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
+use embassy_sync::waitqueue::MultiWakerRegistration;
 
 use crate::counts::{self, Counts};
 use crate::record::encode_args;
@@ -246,6 +248,24 @@ impl Ring {
         written
     }
 
+    /// Copies the records after `cursor` into `out` as
+    /// [`Self::snapshot_after`] does, returning their count and the cursor
+    /// that is past them. A cursor that no record is after moves to the
+    /// newest `seq`, which is the cursor that [`poll_after`] parks on.
+    pub(crate) fn read_after(&self, out: &mut [EventRecord], cursor: u32) -> (usize, u32) {
+        let count = self.snapshot_after(out, cursor);
+        // The greatest `seq` and not the last, because a reset in a push
+        // to a full ring leaves the newest record in the oldest place.
+        if let Some(newest) = out[..count].iter().map(|record| record.seq).max() {
+            return (count, newest);
+        }
+        // A buffer with no room copies nothing of the records that wait.
+        if out.is_empty() {
+            return (0, cursor);
+        }
+        (0, self.latest_seq())
+    }
+
     /// Returns the sequence number of the most recently recorded event, or
     /// zero when the ring is empty.
     pub(crate) fn latest_seq(&self) -> u32 {
@@ -260,6 +280,15 @@ impl Ring {
 /// critical section is what rules out a concurrent borrow, both within one
 /// core and across cores.
 static RING: Mutex<CriticalSectionRawMutex, RefCell<Option<Ring>>> = Mutex::new(RefCell::new(None));
+
+/// See [`Reader::WAITERS`](crate::Reader::WAITERS).
+pub(crate) const WAITERS: usize = 2;
+
+/// The tasks that wait for a record. The list holds wakers alone, because
+/// the ring holds the `seq` that a task waits for, and its mutex is a
+/// critical section, because an interrupt handler can record an event.
+static WAITING: Mutex<CriticalSectionRawMutex, RefCell<MultiWakerRegistration<WAITERS>>> =
+    Mutex::new(RefCell::new(MultiWakerRegistration::new()));
 
 /// Initialises the event ring from a firmware-owned [`RetainedRing`] and clock.
 ///
@@ -299,6 +328,7 @@ pub fn record(code: u32, severity: Severity, args: &[Arg]) {
             .and_then(|ring| ring.push(code, severity, args))
     });
     if let Some(count) = count {
+        WAITING.lock(|waiting| waiting.borrow_mut().wake());
         counts::publish(severity, count);
     }
 }
@@ -312,6 +342,32 @@ pub fn snapshot_after(out: &mut [EventRecord], after_seq: u32) -> usize {
             .as_ref()
             .map_or(0, |ring| ring.snapshot_after(out, after_seq))
     })
+}
+
+/// Copies the records after `cursor` into `out` as [`snapshot_after`] does,
+/// returning their count and the cursor that is past them. Zero and the
+/// same cursor before [`init`], so a reader keeps its place.
+pub(crate) fn read_after(out: &mut [EventRecord], cursor: u32) -> (usize, u32) {
+    RING.lock(|cell| {
+        cell.borrow()
+            .as_ref()
+            .map_or((0, cursor), |ring| ring.read_after(out, cursor))
+    })
+}
+
+/// Ready when the newest record is not the record `cursor`, and else
+/// leaves the waker of `context` for [`record`] to wake. Pending before
+/// [`init`], because a read then moves no cursor.
+pub(crate) fn poll_after(cursor: u32, context: &mut Context<'_>) -> Poll<()> {
+    // The waker is in place before the read of the ring, so a record
+    // between the two still wakes the task.
+    WAITING.lock(|waiting| waiting.borrow_mut().register(context.waker()));
+    let newest = RING.lock(|cell| cell.borrow().as_ref().map(Ring::latest_seq));
+    if newest.is_some_and(|newest| newest != cursor) {
+        Poll::Ready(())
+    } else {
+        Poll::Pending
+    }
 }
 
 /// Returns the highest sequence number recorded so far, or zero before

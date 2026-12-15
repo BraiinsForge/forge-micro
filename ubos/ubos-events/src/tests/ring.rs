@@ -188,6 +188,57 @@ fn ring_snapshot_after_streams_in_batches_on_wrapped_ring() {
     assert_eq!(seen, (7u32..=10).collect::<Vec<_>>());
 }
 
+/// The codes that one read after `cursor` copies, and the cursor past
+/// them.
+fn read_codes(ring: &Ring, cursor: u32) -> (Vec<u32>, u32) {
+    let mut out = [EventRecord::EMPTY; 8];
+    let (count, cursor) = ring.read_after(&mut out, cursor);
+    (
+        out[..count].iter().map(|record| record.code).collect(),
+        cursor,
+    )
+}
+
+#[test]
+fn read_after_moves_the_cursor_past_the_records_it_copies() {
+    let mut ring = make_ring(4);
+    ring.push(1, Severity::Info, &[]);
+    ring.push(2, Severity::Info, &[]);
+
+    assert_eq!(read_codes(&ring, 0), (vec![1, 2], 2));
+    assert_eq!(read_codes(&ring, 1), (vec![2], 2));
+    assert_eq!(read_codes(&ring, 2), (vec![], 2));
+}
+
+#[test]
+fn read_after_takes_as_many_records_as_the_buffer_holds() {
+    let mut ring = make_ring(4);
+    ring.push(1, Severity::Info, &[]);
+    ring.push(2, Severity::Info, &[]);
+
+    let mut one = [EventRecord::EMPTY; 1];
+    assert_eq!(ring.read_after(&mut one, 0), (1, 1));
+    assert_eq!(one[0].code, 1);
+}
+
+#[test]
+fn read_after_a_cursor_that_the_ring_passed_starts_at_the_oldest_record() {
+    let mut ring = make_ring(4);
+    for code in 1..=6 {
+        ring.push(code, Severity::Info, &[]);
+    }
+
+    assert_eq!(read_codes(&ring, 0), (vec![3, 4, 5, 6], 6));
+}
+
+#[test]
+fn read_after_a_cursor_ahead_of_the_ring_moves_to_the_newest_record() {
+    let mut ring = make_ring(4);
+    ring.push(1, Severity::Info, &[]);
+
+    assert_eq!(read_codes(&ring, u32::MAX), (vec![], 1));
+}
+
 #[test]
 fn header_is_valid_only_for_matching_build_and_ranges() {
     let mut header = RetainedHeader::FRESH;
@@ -239,6 +290,41 @@ fn retained_ring_adopts_a_valid_prior_session() {
     assert_eq!(out[0].seq, 1);
     assert_eq!(out[2].seq, 3);
     assert_eq!(ring.latest_seq(), 3);
+}
+
+#[test]
+fn read_after_a_seq_that_no_record_took_moves_past_it() {
+    let mut ring = make_ring(4);
+    ring.push(1, Severity::Info, &[]);
+    // A reset in a push leaves the `seq` of a record that the ring
+    // does not hold.
+    ring.header.seq = 2;
+
+    assert_eq!(read_codes(&ring, 1), (vec![], 2));
+}
+
+#[test]
+fn read_after_a_ring_that_a_reset_tore_moves_past_its_newest_record() {
+    const CAPACITY: usize = 4;
+    let mut ring = make_ring(CAPACITY);
+    for code in 1..=4 {
+        ring.push(code, Severity::Info, &[]);
+    }
+    // A reset in the next push wrote the record and not the new head.
+    ring.header.seq = 5;
+    ring.entries[0].seq = 5;
+    ring.entries[0].code = 5;
+
+    assert_eq!(read_codes(&ring, 1), (vec![5, 2, 3, 4], 5));
+    assert_eq!(read_codes(&ring, 5), (vec![], 5));
+}
+
+#[test]
+fn read_after_into_no_room_keeps_the_cursor() {
+    let mut ring = make_ring(4);
+    ring.push(1, Severity::Info, &[]);
+
+    assert_eq!(ring.read_after(&mut [], 0), (0, 0));
 }
 
 #[test]
