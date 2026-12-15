@@ -93,7 +93,7 @@ pub use connector::{
 };
 pub use extension::{NoExtension, SessionExtension};
 pub use job_ring::{JOB_RING_DEPTH, JobRing, JobSlot, JobSlotError};
-pub use metrics::{CountsTold, PoolCountersHandle};
+pub use metrics::{CountsTold, PoolCounters, PoolCountersHandle};
 pub use ntime::{NTIME_ROLL_PERIOD_SECS, NtimeRoll};
 pub use outage::{
     LostCause, Outages, RECONNECT_DELAY, RefusalCause, SESSION_REJECTED_DELAY, SessionEnd,

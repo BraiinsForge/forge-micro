@@ -26,7 +26,11 @@
 //! share counters, through the slot index `StratumState` already
 //! carries. Readers take a `PoolMetricsSnapshot` rather than the
 //! atomics themselves, and another crate reads through
-//! [`PoolCountersHandle`].
+//! [`PoolCountersHandle`]: the sums over all slots, or the
+//! [`PoolCounters`] of one slot.
+//! A session writes the count and the work of a submit one after the
+//! other with no lock, so a read between the two holds the count of a
+//! submit without its work.
 //!
 //! # Stale solutions
 //!
@@ -348,4 +352,32 @@ impl PoolCountersHandle {
     pub fn shares_rejected(&self) -> u64 {
         POOL_METRICS.iter().map(PoolMetrics::shares_rejected).sum()
     }
+
+    /// The share counters of the slot `pool_index`, or `None` for an
+    /// index that is no slot. A reader that shows each pool apart takes
+    /// them here, because the sums above mix the pools.
+    #[must_use]
+    pub fn slot(&self, pool_index: usize) -> Option<PoolCounters> {
+        let snapshot = for_slot(pool_index)?.snapshot();
+        Some(PoolCounters {
+            shares_accepted: snapshot.shares_accepted,
+            shares_rejected: snapshot.shares_rejected,
+            work_accepted: snapshot.work_accepted,
+            work_rejected: snapshot.work_rejected,
+        })
+    }
+}
+
+/// The share counters of one pool slot since boot. Each one wraps, so a
+/// reader that wants the growth between two reads subtracts with a wrap.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PoolCounters {
+    /// Submits that the pool accepted.
+    pub shares_accepted: u64,
+    /// Submits that the pool rejected.
+    pub shares_rejected: u64,
+    /// Work of the accepted submits, in shares of difficulty 1.
+    pub work_accepted: Shares,
+    /// Work of the rejected submits, in shares of difficulty 1.
+    pub work_rejected: Shares,
 }

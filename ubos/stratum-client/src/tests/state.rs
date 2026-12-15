@@ -20,8 +20,9 @@
 //! Tests for `StratumState`'s `MiningClientVisitor` impl.
 
 use super::*;
-use crate::metrics::{PoolCountersHandle, PoolMetricsSnapshot};
+use crate::metrics::{PoolCounters, PoolCountersHandle, PoolMetricsSnapshot};
 use rusty_fork::rusty_fork_test;
+use ubos_core::units::Shares;
 
 use crate::job_ring::JobSlot;
 use mining_protocol::{JobId, LazyMerkle, MAX_EXTRANONCE_2, MiningJob, SessionUpdate};
@@ -207,6 +208,29 @@ rusty_fork_test! {
         assert_eq!(handle.pool_alive_bitmap(), 0b1000_0100);
         assert_eq!(handle.shares_accepted(), 7);
         assert_eq!(handle.shares_rejected(), 1);
+    }
+}
+
+rusty_fork_test! {
+    #[test]
+    fn handle_reads_the_counters_of_one_slot() {
+        let handle = PoolCountersHandle::take();
+        let pools = &crate::metrics::POOL_METRICS;
+        pools[1].record_shares_accepted(3, 30);
+        pools[5].record_shares_accepted(4, 40);
+        pools[5].record_share_rejected(5);
+
+        assert_eq!(
+            handle.slot(5),
+            Some(PoolCounters {
+                shares_accepted: 4,
+                shares_rejected: 1,
+                work_accepted: Shares::new(40),
+                work_rejected: Shares::new(5),
+            })
+        );
+        assert_eq!(handle.slot(0), Some(PoolCounters::default()));
+        assert_eq!(handle.slot(crate::run::POOL_INDEX_SPACE), None);
     }
 }
 
