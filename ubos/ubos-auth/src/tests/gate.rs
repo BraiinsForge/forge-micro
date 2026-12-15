@@ -24,6 +24,8 @@ extern crate std;
 
 use core::net::{IpAddr, Ipv4Addr};
 
+use rusty_fork::rusty_fork_test;
+
 use crate::auth::AuthCtx;
 use crate::csprng::seed_csprng;
 use crate::gate::{Policy, Rejection, check_csrf, gate_identity};
@@ -103,41 +105,45 @@ fn dashboard_policy_admits_anonymous_requests() {
     assert!(matches!(outcome, Ok(AuthCtx::Anonymous)));
 }
 
-#[test]
-fn a_session_with_no_csrf_token_is_rejected() {
-    ensure_seeded();
-    let (_, cookie) = session_cookie();
-    let identity = gate_identity(LAN_IP, None, Some(cookie.as_str()), &DASHBOARD_POLICY)
-        .unwrap_or(AuthCtx::Anonymous);
-    assert!(matches!(identity, AuthCtx::Session(_)));
-    assert!(matches!(
-        check_csrf(&identity, None),
-        Err(Rejection::CsrfInvalid)
-    ));
-}
+// The CSPRNG and the two tables are of the process, and a test that
+// reseeds draws the tokens of another one, so each runs in its own.
+rusty_fork_test! {
+    #[test]
+    fn a_session_with_no_csrf_token_is_rejected() {
+        ensure_seeded();
+        let (_, cookie) = session_cookie();
+        let identity = gate_identity(LAN_IP, None, Some(cookie.as_str()), &DASHBOARD_POLICY)
+            .unwrap_or(AuthCtx::Anonymous);
+        assert!(matches!(identity, AuthCtx::Session(_)));
+        assert!(matches!(
+            check_csrf(&identity, None),
+            Err(Rejection::CsrfInvalid)
+        ));
+    }
 
-#[test]
-fn a_session_with_a_valid_csrf_token_passes() {
-    ensure_seeded();
-    let (token, cookie) = session_cookie();
-    let csrf_token = crate::csrf::issue_csrf_token(token.as_str());
-    let identity = gate_identity(LAN_IP, None, Some(cookie.as_str()), &DASHBOARD_POLICY)
-        .unwrap_or(AuthCtx::Anonymous);
-    assert!(check_csrf(&identity, Some(csrf_token.as_str())).is_ok());
-}
+    #[test]
+    fn a_session_with_a_valid_csrf_token_passes() {
+        ensure_seeded();
+        let (token, cookie) = session_cookie();
+        let csrf_token = crate::csrf::issue_csrf_token(token.as_str());
+        let identity = gate_identity(LAN_IP, None, Some(cookie.as_str()), &DASHBOARD_POLICY)
+            .unwrap_or(AuthCtx::Anonymous);
+        assert!(check_csrf(&identity, Some(csrf_token.as_str())).is_ok());
+    }
 
-#[test]
-fn a_token_issued_for_another_session_is_rejected() {
-    ensure_seeded();
-    let (_, cookie) = session_cookie();
-    let (other, _) = session_cookie();
-    let foreign_token = crate::csrf::issue_csrf_token(other.as_str());
-    let identity = gate_identity(LAN_IP, None, Some(cookie.as_str()), &DASHBOARD_POLICY)
-        .unwrap_or(AuthCtx::Anonymous);
-    assert!(matches!(
-        check_csrf(&identity, Some(foreign_token.as_str())),
-        Err(Rejection::CsrfInvalid)
-    ));
+    #[test]
+    fn a_token_issued_for_another_session_is_rejected() {
+        ensure_seeded();
+        let (_, cookie) = session_cookie();
+        let (other, _) = session_cookie();
+        let foreign_token = crate::csrf::issue_csrf_token(other.as_str());
+        let identity = gate_identity(LAN_IP, None, Some(cookie.as_str()), &DASHBOARD_POLICY)
+            .unwrap_or(AuthCtx::Anonymous);
+        assert!(matches!(
+            check_csrf(&identity, Some(foreign_token.as_str())),
+            Err(Rejection::CsrfInvalid)
+        ));
+    }
 }
 
 #[test]
@@ -146,15 +152,17 @@ fn basic_and_anonymous_identities_are_never_csrf_checked() {
     assert!(check_csrf(&AuthCtx::Anonymous, None).is_ok());
 }
 
-#[test]
-fn a_page_load_does_not_consume_a_csrf_token() {
-    ensure_seeded();
-    // A plain page load only resolves the identity; the token stays
-    // unspent for the mutating request that follows.
-    let (token, cookie) = session_cookie();
-    let csrf_token = crate::csrf::issue_csrf_token(token.as_str());
-    let identity = gate_identity(LAN_IP, None, Some(cookie.as_str()), &DASHBOARD_POLICY)
-        .unwrap_or(AuthCtx::Anonymous);
-    assert!(matches!(identity, AuthCtx::Session(_)));
-    assert!(check_csrf(&identity, Some(csrf_token.as_str())).is_ok());
+rusty_fork_test! {
+    #[test]
+    fn a_page_load_does_not_consume_a_csrf_token() {
+        ensure_seeded();
+        // A plain page load only resolves the identity; the token stays
+        // unspent for the mutating request that follows.
+        let (token, cookie) = session_cookie();
+        let csrf_token = crate::csrf::issue_csrf_token(token.as_str());
+        let identity = gate_identity(LAN_IP, None, Some(cookie.as_str()), &DASHBOARD_POLICY)
+            .unwrap_or(AuthCtx::Anonymous);
+        assert!(matches!(identity, AuthCtx::Session(_)));
+        assert!(check_csrf(&identity, Some(csrf_token.as_str())).is_ok());
+    }
 }
