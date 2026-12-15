@@ -355,7 +355,7 @@ impl RestApiService {
             name: self.board_name,
             hashrate: chains.machine_hashrate(),
             uptime: Instant::now().as_secs(),
-            fan_rpm: fan.map_or_else(FanRpm::default, |f| f.rpm),
+            fan_rpm: fan.map_or_else(FanRpm::default, |f| f.rpms.fastest()),
             fan_pwm: fan.map_or_else(FanPwm::default, |f| f.pwm),
             power_in: psu_reading.map_or_else(Power::default, |r| r.input_power),
             power_out: psu_reading.map_or_else(Power::default, |r| r.output_power),

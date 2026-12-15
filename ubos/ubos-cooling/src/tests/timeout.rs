@@ -130,7 +130,7 @@ rusty_fork_test! {
         ));
         let mut ingest = pin!(ubos_metrics::metrics::run_ingest(&METRICS_STATICS));
         drive!(cooling, ingest);
-        assert_eq!(rig.fan.current().expect("published").rpm.rpm(), 1000);
+        assert_eq!(rig.fan.current().expect("published").rpms.fastest().rpm(), 1000);
 
         stuck.set(true);
         driver.advance(CONTROL_INTERVAL);
@@ -138,16 +138,21 @@ rusty_fork_test! {
         driver.advance(CALL_TIMEOUT);
         drive!(cooling, ingest);
         assert_eq!(
-            rig.fan.current().expect("published").rpm.rpm(),
+            rig.fan.current().expect("published").rpms.fastest().rpm(),
             0,
             "a read that is late must give speeds of 0"
+        );
+        assert_eq!(
+            rig.fan.current().expect("published").rpms.as_slice(),
+            [FanRpm::from_rpm(0)],
+            "each fan of the list must read 0 too"
         );
 
         stuck.set(false);
         driver.advance(CONTROL_INTERVAL);
         drive!(cooling, ingest);
         assert_eq!(
-            rig.fan.current().expect("published").rpm.rpm(),
+            rig.fan.current().expect("published").rpms.fastest().rpm(),
             1000,
             "the loop must read the tach again on its next tick"
         );

@@ -18,7 +18,8 @@ defmt   = [
     "ubos-thermal/defmt",
 ]
 # Opens the simulator and the checks of `test_util.rs` to the tests of a
-# crate that fits a machine of its own.
+# crate that fits a machine of its own, and the publish of a fan state to
+# the tests of a crate that reads the handle.
 test-util = ["ubos-thermal/test-util"]
 
 [dependencies]

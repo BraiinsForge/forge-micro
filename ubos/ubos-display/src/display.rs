@@ -79,7 +79,7 @@ pub fn render<D: DrawTarget<Color = BinaryColor>>(
         let mut fan_buffer = [0u8; 24];
         if let Ok(text) = format_no_std::show(
             &mut fan_buffer,
-            format_args!("{}% {} RPM", fan.pwm.percent(), fan.rpm.rpm()),
+            format_args!("{}% {} RPM", fan.pwm.percent(), fan.rpms.fastest().rpm()),
         ) {
             Text::new(text, Point::new(0, 45), style).draw(display)?;
         }

@@ -32,14 +32,56 @@ type CSMutex = CriticalSectionRawMutex;
 /// subscribe.
 const WATCH_CAPACITY: usize = 1;
 
+/// The most fans that a [`FanState`] holds. A [`FanRpms`] refuses a
+/// board with more when `cargo build` generates the code of its
+/// [`crate::run_cooling`], which is the first step that reads the bound.
+pub const MAX_FANS: usize = 5;
+
+/// The speed of each fan of a board, in the order of
+/// [`crate::TachReader::LABELS`]. The capacity is [`MAX_FANS`] for every
+/// board, so [`FanState`] is one `Copy` type for all of them.
+#[derive(Clone, Copy)]
+pub struct FanRpms {
+    rpms: [FanRpm; MAX_FANS],
+    count: usize,
+}
+
+impl FanRpms {
+    pub(crate) fn new<const N: usize>(rpms: &[FanRpm; N]) -> Self {
+        const { assert!(N <= MAX_FANS, "the board has more fans than MAX_FANS") };
+        let mut all = [FanRpm::from_rpm(0); MAX_FANS];
+        all[..N].copy_from_slice(rpms);
+        Self {
+            rpms: all,
+            count: N,
+        }
+    }
+
+    /// One speed for each fan of the board.
+    #[must_use]
+    pub fn as_slice(&self) -> &[FanRpm] {
+        &self.rpms[..self.count]
+    }
+
+    /// The speed of the fastest fan, and 0 on a board with no fan.
+    #[must_use]
+    pub fn fastest(&self) -> FanRpm {
+        self.as_slice()
+            .iter()
+            .copied()
+            .max_by_key(|reading| reading.rpm())
+            .unwrap_or(FanRpm::from_rpm(0))
+    }
+}
+
 /// Fan telemetry; [`crate::run_cooling`] is the sole writer.
 #[derive(Clone, Copy)]
 pub struct FanState {
     /// The duty of the last write to the fan output.
     pub pwm: FanPwm,
-    /// The fastest fan at the last control tick, which is the only wake
-    /// that samples the tach, so a thermal wake republishes that sample.
-    pub rpm: FanRpm,
+    /// The speed of each fan at the last control tick, which is the only
+    /// wake that samples the tach, so a thermal wake republishes that sample.
+    pub rpms: FanRpms,
     /// The kind of reading the balance follows. `None` under
     /// [`ubos_config::FanMode::Fixed`], without a control temperature and
     /// under the dangerous temperature flag.
@@ -67,6 +109,20 @@ pub struct Runner(());
 impl Runner {
     pub(crate) fn publish(&self, state: FanState) {
         STATE_WATCH.sender().send(state);
+    }
+}
+
+#[cfg(feature = "test-util")]
+#[allow(clippy::unused_self)]
+impl Runner {
+    /// Publish a state of `pwm` and `rpms` as the cooling task does, for
+    /// a test of a reader of the handle that runs no cooling task.
+    pub fn publish_speeds<const N: usize>(&self, pwm: FanPwm, rpms: &[FanRpm; N]) {
+        self.publish(FanState {
+            pwm,
+            rpms: FanRpms::new(rpms),
+            control_source: None,
+        });
     }
 }
 

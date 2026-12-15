@@ -613,7 +613,7 @@ impl RestApiService {
         let chain_stats = self.mining.chains();
         let hashrate_hps = chain_stats.machine_hashrate();
         let fan = self.cooling.current();
-        let fan_speed = fan.map_or_else(FanRpm::default, |f| f.rpm);
+        let fan_speed = fan.map_or_else(FanRpm::default, |f| f.rpms.fastest());
         let fan_pwm = fan.map_or_else(FanPwm::default, |f| f.pwm);
         let pools_bitmap = self.stratum.pool_alive_bitmap();
         let shares_accepted = self.stratum.shares_accepted();

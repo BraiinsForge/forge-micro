@@ -34,7 +34,7 @@ use ubos_thermal::Handle as ThermalHandle;
 use crate::context::log_cooling;
 use crate::control::{CONTROL_INTERVAL, ControlInput, Cooling};
 use crate::machine::Rail;
-use crate::{FanOutput, FanState, Runner, TachReader};
+use crate::{FanOutput, FanRpms, FanState, Runner, TachReader};
 
 #[cfg(test)]
 #[path = "tests/run.rs"]
@@ -120,14 +120,9 @@ fn publish_state<const N: usize>(
     rpms: &[FanRpm; N],
     tach_labels: &[Option<&'static str>; N],
 ) {
-    let fastest = rpms
-        .iter()
-        .copied()
-        .max_by_key(|reading| reading.rpm())
-        .unwrap_or(FanRpm::from_rpm(0));
     runner.publish(FanState {
         pwm,
-        rpm: fastest,
+        rpms: FanRpms::new(rpms),
         control_source: control.map(|input| input.target.source),
     });
 

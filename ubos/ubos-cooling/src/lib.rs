@@ -21,7 +21,9 @@
 //! the board fan via the `FanOutput` trait, reads the tachometers via
 //! `TachReader`, and publishes the resulting `FanState` as the sole
 //! writer. Generic over the thermal source, fan output, and tach reader
-//! to stay portable across boards. A board may carry several fans; each
+//! to stay portable across boards. A board may carry several fans, up
+//! to `MAX_FANS`. `FanState` holds the speed of each fan as `FanRpms`,
+//! which also gives the fastest one, and each
 //! tachometer publishes its own labeled `fan_rpm` series. A board
 //! whose fans sit behind a fan controller chip takes its driver from
 //! here: [`emc2302_1`] drives the EMC2302-1.
@@ -70,7 +72,7 @@ mod run;
 pub mod test_util;
 
 pub use fan::{FanOutput, TachReader, pulses_to_rpm};
-pub use handle::{FanState, Handle, Runner};
+pub use handle::{FanRpms, FanState, Handle, MAX_FANS, Runner};
 pub use run::run_cooling;
 
 #[cfg(test)]
