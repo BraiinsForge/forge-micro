@@ -45,15 +45,29 @@
 //! the same series whether a sensor diode read it or the chain did. The
 //! other series carry no label, because a board has one of each.
 //!
+//! # Range series
+//!
+//! On each tick the loop writes the range of each kind of reading that
+//! the fan control can follow, as the API serves it:
+//!
+//! | Kind | Series |
+//! |------|--------|
+//! | Chip | `source_temperature_celsius{source="chip",stat}` |
+//! | Hashboard | `source_temperature_celsius{source="hashboard",stat}` |
+//!
+//! `stat` is `min`, `mean` or `max`, so each kind has three series. A
+//! kind with no reading inside its hold has no push, so its three series
+//! leave the exposition when their TTL passes.
+//!
 //! The path of a reading through the crates: `../../../docs/METRICS.md`.
 
-use crate::{Reading, SAMPLE_INTERVAL, TempSource, TempStats};
+use crate::{Reading, SAMPLE_INTERVAL, Source, TempSource, TempStats};
 use embedded_hal_async::i2c::SevenBitAddress;
 use ubos_core::index::{ChipAddress, HashboardIndex};
 use ubos_core::units::Temperature;
 use ubos_metrics::catalog::{
     AMBIENT_TEMPERATURE, CHIP_ADDR_LABEL, CHIP_TEMPERATURE, HASHBOARD_LABEL, ID_LABEL,
-    MCU_TEMPERATURE,
+    MCU_TEMPERATURE, SOURCE_LABEL, STAT_LABEL,
 };
 use ubos_metrics::consts::Metrics;
 use ubos_metrics::metric;
@@ -95,6 +109,17 @@ pub(crate) fn publish_chain(chain: HashboardIndex, dies: TempStats) {
     metric!("chain_mean_chip_temperature_celsius", dies.mean)
         .label(HASHBOARD_LABEL, chain)
         .try_push();
+}
+
+/// Push the coolest, the mean and the hottest reading of `source` as the
+/// tick filtered them, which are the values that the API serves.
+pub(crate) fn publish_source(source: Source, stats: TempStats) {
+    for (stat, temp) in [("min", stats.min), ("mean", stats.mean), ("max", stats.max)] {
+        metric!("source_temperature_celsius", temp)
+            .label(SOURCE_LABEL, source.as_str())
+            .label(STAT_LABEL, stat)
+            .try_push();
+    }
 }
 
 /// Push one reading of the circuit board of the hashboard `chain` under

@@ -33,11 +33,15 @@ pub struct SystemTemperature {
     /// The hottest chip reading of the window, or `null` when no chip
     /// reading is inside it.
     pub chip_max: Option<i32>,
+    /// The coolest chip reading, as `chipMax`.
+    pub chip_min: Option<i32>,
     /// The mean chip reading, as `chipMax`.
     pub chip_mean: Option<i32>,
     /// The hottest hashboard reading of the window, or `null` when no
     /// hashboard reading is inside it.
     pub hashboard_max: Option<i32>,
+    /// The coolest hashboard reading, as `hashboardMax`.
+    pub hashboard_min: Option<i32>,
     /// The mean hashboard reading, as `hashboardMax`.
     pub hashboard_mean: Option<i32>,
     /// The ambient temperature around the board, or `null` where the

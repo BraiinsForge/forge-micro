@@ -25,7 +25,7 @@ use ubos_config::Handle as ConfigHandle;
 use ubos_config::Source;
 use ubos_core::units::{FanPwm, FanRpm, Power, ThermalConductance};
 use ubos_logging::warn;
-use ubos_metrics::catalog::TYPE_LABEL;
+use ubos_metrics::catalog::{SOURCE_LABEL, TYPE_LABEL};
 use ubos_metrics::metric;
 use ubos_metrics::value::Flag;
 use ubos_psu::{Handle as PsuHandle, PsuReading};
@@ -157,7 +157,7 @@ fn publish_control(control: Option<ControlInput>) {
     for source in [Source::Chip, Source::Hashboard] {
         let followed = control.is_some_and(|input| input.target.source == source);
         metric!("control_source", Flag(followed))
-            .label("source", source.as_str())
+            .label(SOURCE_LABEL, source.as_str())
             .try_push();
     }
 }

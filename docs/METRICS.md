@@ -175,7 +175,7 @@ series holds. A series with labels shows them in braces.
 | `chips_expected`, `voltage_domains`, `hashboards` | `ubos-mining` | "Machine facts" in this file |
 | `application_version_details{commit,built}` | `ubos-firmware`, `host-runner` | "Machine facts" in this file |
 | `pool_submits{pool,type}`, `pool_shares{pool,type}`, `pool_difficulty{pool}`, `pool_reconnects{pool}`, `pool_stale_solutions{pool}` | `stratum-client` | module doc of `ubos/stratum-client/src/asic_session.rs` |
-| `pcb_temperature_celsius{hashboard,id}`, `chip_temperature_celsius{hashboard,chip_addr}`, `ambient_temperature_celsius`, `control_board_temperature_celsius`, `psu_temperature_celsius`, `mcu_temperature_celsius` | `ubos-thermal` | module doc of `ubos/ubos-thermal/src/metrics.rs` |
+| `pcb_temperature_celsius{hashboard,id}`, `chip_temperature_celsius{hashboard,chip_addr}`, `ambient_temperature_celsius`, `control_board_temperature_celsius`, `psu_temperature_celsius`, `mcu_temperature_celsius`, `source_temperature_celsius{source,stat}` | `ubos-thermal` | module doc of `ubos/ubos-thermal/src/metrics.rs` |
 | `chain_hottest_chip_temperature_celsius{hashboard}`, `chain_mean_chip_temperature_celsius{hashboard}` | `ubos-thermal` | "Board temperature" in this file |
 | `temperature_sensor_failures{id}`, `temperature_sensor_down{id}` | `ubos-temperature` | module doc of `ubos/ubos-temperature/src/temp_sensor.rs` |
 | `fan_speed_control`, `fan_rpm{fan}`, `control_temperature_celsius{type}`, `control_source{source}`, `cooling_conductance_wpc` | `ubos-cooling` | `publish_state`, `publish_control` and `publish_balance` in `ubos/ubos-cooling/src/run.rs` |

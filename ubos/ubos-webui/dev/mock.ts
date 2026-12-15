@@ -88,8 +88,10 @@ function temperatures() {
   const chipQuiet = stale || Math.floor(tick / 15) % 3 === 2;
   return {
     chipMax: chipQuiet ? null : temperature + 8,
+    chipMin: chipQuiet ? null : temperature - 2,
     chipMean: chipQuiet ? null : temperature + 4,
     hashboardMax: stale ? null : temperature - 15,
+    hashboardMin: stale ? null : temperature - 20,
     hashboardMean: stale ? null : temperature - 17,
     ambient: 28 + Math.round(Math.sin(tick / 13) * 2),
     controlSource: chipQuiet ? null : 'chip',

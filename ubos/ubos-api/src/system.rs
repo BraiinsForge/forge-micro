@@ -697,8 +697,10 @@ impl RestApiService {
         let hashboard = stats(Source::Hashboard);
         let body = SystemTemperature {
             chip_max: chip.map(|stats| stats.max.celsius_i32()),
+            chip_min: chip.map(|stats| stats.min.celsius_i32()),
             chip_mean: chip.map(|stats| stats.mean.celsius_i32()),
             hashboard_max: hashboard.map(|stats| stats.max.celsius_i32()),
+            hashboard_min: hashboard.map(|stats| stats.min.celsius_i32()),
             hashboard_mean: hashboard.map(|stats| stats.mean.celsius_i32()),
             ambient: self.thermal.ambient().map(Temperature::celsius_i32),
             control_source: self.cooling.current().and_then(|fan| fan.control_source),

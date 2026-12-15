@@ -1711,8 +1711,9 @@ rusty_fork_test! {
         let (_, scoreboard) = get("/api/system/scoreboard");
         assert_eq!(
             body(&temperature),
-            "{\"chipMax\":null,\"chipMean\":null,\"hashboardMax\":null,\
-             \"hashboardMean\":null,\"ambient\":null,\"controlSource\":null}"
+            "{\"chipMax\":null,\"chipMin\":null,\"chipMean\":null,\
+             \"hashboardMax\":null,\"hashboardMin\":null,\"hashboardMean\":null,\
+             \"ambient\":null,\"controlSource\":null}"
         );
         assert_eq!(
             body(&statistics),

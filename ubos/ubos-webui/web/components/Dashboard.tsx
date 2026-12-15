@@ -254,6 +254,15 @@ export default function Dashboard({ shown }: DashboardProps) {
             )
           }
         />
+        {SOURCES.map(
+          (kind) =>
+            temperature?.[`${kind}Max`] != null && (
+              <StatCard
+                label={`${SOURCE_LABEL[kind]} Temp. min / mean / max`}
+                value={`${temperature[`${kind}Min`]} / ${temperature[`${kind}Mean`]} / ${temperature[`${kind}Max`]} °C`}
+              />
+            ),
+        )}
         <StatCard
           label="Power in / out"
           value={<><span>{fmtPower(info?.power_in_mw)}</span> / <span>{fmtPower(info?.power_out_mw)}</span></>}

@@ -802,8 +802,10 @@ fn system_pools_body_at_its_widest_fits_the_scratch() {
 fn system_temperature_body_at_its_widest() {
     let body = crate::schema::SystemTemperature {
         chip_max: Some(i32::MIN),
+        chip_min: Some(i32::MIN),
         chip_mean: Some(i32::MIN),
         hashboard_max: Some(i32::MIN),
+        hashboard_min: Some(i32::MIN),
         hashboard_mean: None,
         ambient: Some(i32::MIN),
         control_source: Some(ubos_config::Source::Hashboard),
@@ -813,8 +815,9 @@ fn system_temperature_body_at_its_widest() {
         .expect("BUG: SystemTemperature serialize failed");
     assert_eq!(
         core::str::from_utf8(&buf[..len]),
-        Ok("{\"chipMax\":-2147483648,\"chipMean\":-2147483648,\
-            \"hashboardMax\":-2147483648,\"hashboardMean\":null,\
+        Ok("{\"chipMax\":-2147483648,\"chipMin\":-2147483648,\
+            \"chipMean\":-2147483648,\"hashboardMax\":-2147483648,\
+            \"hashboardMin\":-2147483648,\"hashboardMean\":null,\
             \"ambient\":-2147483648,\"controlSource\":\"hashboard\"}")
     );
 }

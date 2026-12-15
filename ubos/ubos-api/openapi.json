@@ -2092,6 +2092,14 @@
               "null"
             ]
           },
+          "chipMin": {
+            "description": "The coolest chip reading, as `chipMax`.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "controlSource": {
             "anyOf": [
               {
@@ -2118,12 +2126,22 @@
               "integer",
               "null"
             ]
+          },
+          "hashboardMin": {
+            "description": "The coolest hashboard reading, as `hashboardMax`.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "required": [
           "chipMax",
+          "chipMin",
           "chipMean",
           "hashboardMax",
+          "hashboardMin",
           "hashboardMean",
           "ambient",
           "controlSource"

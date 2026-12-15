@@ -167,6 +167,11 @@ fn die_reading(chain: HashboardIndex, chip: u8, celsius: i32) -> Reading {
     }
 }
 
+/// Series slots, bytes of the exposition and pushes between two polls of
+/// the ingest task, which hold what two ticks of the loop push.
+static METRICS_STATICS: ubos_metrics::metrics::MetricsStatics<64, 4096, 64> =
+    ubos_metrics::metrics::MetricsStatics::new();
+
 fn chip_reading(celsius: i32) -> Reading {
     die_reading(HashboardIndex(0), 0, celsius)
 }
@@ -198,6 +203,47 @@ rusty_fork_test! {
         // sample is reached only when nothing is left queued before it.
         tick(&mut thermal);
         assert_eq!(thermal_handle.ambient(), Some(Temperature::from_celsius(25)));
+    }
+
+    #[test]
+    fn a_tick_pushes_the_range_of_each_kind_with_a_reading() {
+        let _clock = clock();
+        MockDriver::get().reset();
+        METRICS_STATICS.install();
+        let (mut thermal_runner, thermal_handle) = crate::Handle::take();
+        let (mut config_runner, config) = ubos_config::Handle::take(&INFO);
+        let store = StoreDir::new();
+        let mut config_task = pin!(run_config(&store, &mut config_runner));
+        settle(&mut config_task);
+        let mut thermal = pin!(Thermal::new(&mut thermal_runner, config).run());
+        prime(&mut thermal);
+        thermal_handle.submit(die_reading(HashboardIndex(0), 0, 60));
+        thermal_handle.submit(die_reading(HashboardIndex(0), 1, 80));
+        thermal_handle.submit(Reading {
+            source: TempSource::hashboard(HashboardIndex(0), 0x48),
+            value: Temperature::from_celsius(50),
+        });
+        tick(&mut thermal);
+        let mut ingest = pin!(ubos_metrics::metrics::run_ingest(&METRICS_STATICS));
+        settle(&mut ingest);
+
+        // An epoch offset of 0 is a clock that is not set, so a line ends
+        // with its value.
+        let exposition = embassy_futures::block_on(METRICS_STATICS.render(0));
+        let text = core::str::from_utf8(exposition.as_bytes()).expect("the exposition is text");
+        for (source, stat, celsius) in [
+            ("chip", "min", 60),
+            ("chip", "mean", 70),
+            ("chip", "max", 80),
+            ("hashboard", "min", 50),
+            ("hashboard", "mean", 50),
+            ("hashboard", "max", 50),
+        ] {
+            let line = std::format!(
+                "source_temperature_celsius{{source=\"{source}\",stat=\"{stat}\"}} {celsius}.000"
+            );
+            assert!(text.lines().any(|found| found == line), "no {line} in:\n{text}");
+        }
     }
 
     #[test]

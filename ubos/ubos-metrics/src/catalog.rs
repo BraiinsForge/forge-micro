@@ -56,6 +56,10 @@ pub const TYPE_LABEL: &str = "type";
 /// `min`, `mean` and `max`, or `oldest` and `newest` for a set of ages.
 pub const STAT_LABEL: &str = "stat";
 
+/// The label that names the kind of reading that the fan control can
+/// follow, `chip` or `hashboard`.
+pub const SOURCE_LABEL: &str = "source";
+
 /// The label that tells apart how the attempts of one count ended, such
 /// as `passed` and `failed`.
 pub const OUTCOME_LABEL: &str = "outcome";

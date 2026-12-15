@@ -68,13 +68,16 @@ export interface Info {
 }
 
 /**
- * `GET /api/system/temperature` — polled beside `/api/info`. The readings
- * of the last sample in °C, `null` for a kind it did not read.
+ * `GET /api/system/temperature` — polled beside `/api/info`. The coolest,
+ * the mean and the hottest reading of each kind in the last sample in °C,
+ * `null` for a kind it did not read.
  */
 export interface Temperature {
   chipMax: number | null;
+  chipMin: number | null;
   chipMean: number | null;
   hashboardMax: number | null;
+  hashboardMin: number | null;
   hashboardMean: number | null;
   /** Ambient temperature near the board. `null` on a board without a sensor for it. */
   ambient: number | null;

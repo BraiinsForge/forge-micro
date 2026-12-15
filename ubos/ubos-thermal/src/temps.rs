@@ -34,6 +34,7 @@ use ubos_core::index::MAX_CHAINS;
 
 use crate::ambient::AmbientFilter;
 use crate::filter::TempFilter;
+use crate::metrics::publish_source;
 use crate::peak::Peak;
 use crate::{TempSample, TempStats};
 
@@ -207,9 +208,15 @@ impl Temperatures {
     }
 
     /// Publish the chip and hashboard values and the ambient value into
-    /// `watches`.
+    /// `watches`, and push the range of each kind that has a value.
     pub(crate) fn publish(&self, watches: &Watches) {
-        watches.filtered.sender().send(self.filtered());
+        let filtered = self.filtered();
+        for source in [Source::Chip, Source::Hashboard] {
+            if let Some(stats) = filtered.and_then(|filtered| filtered.temp_stats(source)) {
+                publish_source(source, stats);
+            }
+        }
+        watches.filtered.sender().send(filtered);
         watches.ambient.sender().send(self.ambient.value());
     }
 
