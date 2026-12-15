@@ -52,10 +52,11 @@
 //! filter when they arrive, because a chain reads each chip and the
 //! sampling task each sensor once in a pass. The task folds each into the
 //! peak of its chain or its hashboard, in `peak`, and on each tick it
-//! takes the hottest and the mean of each, in `chain` for the chains
-//! inside the window and in `temps` for the hashboards. It keeps the
-//! hottest and the mean die of each chain in [`ChainReadings`], which the
-//! API and the tuner read through [`Handle::chains`].
+//! takes the coolest, the mean and the hottest of each, in `chain` for
+//! the chains inside the window and in `temps` for the hashboards. It
+//! keeps the coolest, the mean and the hottest die of each chain in
+//! [`ChainReadings`], which the API and the tuner read through
+//! [`Handle::chains`].
 //!
 //! A board with nothing powered has no reading, which is no fault:
 //! "Chain presence" in `ubos_mining::chain::presence`.

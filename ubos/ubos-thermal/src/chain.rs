@@ -19,8 +19,8 @@
 
 //! The chips of the chains as the thermometer of the board. The thermal
 //! loop folds the die of each chip into the [`Peak`] of its chain, as the
-//! reading of the chip arrives. On each tick the thermal loop
-//! takes the hottest and the mean die across the chains for the chip
+//! reading of the chip arrives. On each tick the thermal loop takes the
+//! coolest, the mean and the hottest die across the chains for the chip
 //! filter, and every so often logs each chain's summary, so no task
 //! exists for that alone.
 //!
@@ -102,8 +102,8 @@ enum Standing {
 }
 
 /// The thermal loop's view of a board whose chips are its thermometer.
-/// The hottest and the mean die of each chain inside the window are
-/// written into [`ChainReadings`].
+/// The coolest, the mean and the hottest die of each chain inside the
+/// window are written into [`ChainReadings`].
 pub(crate) struct ChainTemperature {
     dies: [Peak; MAX_CHAINS],
     /// When a chip of each chain last answered, and `None` before the
@@ -194,9 +194,9 @@ impl ChainTemperature {
         true
     }
 
-    /// The hottest and the mean die of the chains that gave a die since
-    /// the last sample or are in the allowance of a first pass, and
-    /// `None` when no chain is.
+    /// The coolest, the mean and the hottest die of the chains that gave
+    /// a die since the last sample or are in the allowance of a first
+    /// pass, and `None` when no chain is.
     pub(crate) fn sample(&mut self) -> Option<TempStats> {
         let now = Instant::now();
         let report = self.report_is_due(now);

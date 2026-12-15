@@ -51,6 +51,7 @@ fn the_first_pass_answers_its_hottest_and_its_mean_so_far() {
     assert_eq!(
         peak.stats(),
         Some(TempStats {
+            min: celsius(60),
             max: celsius(80),
             mean: celsius(70),
         })
@@ -122,6 +123,7 @@ fn a_pass_ends_whatever_the_order_of_the_members() {
     assert_eq!(
         peak.stats(),
         Some(TempStats {
+            min: celsius(40),
             max: celsius(50),
             mean: celsius(45),
         })
@@ -135,6 +137,18 @@ fn the_mean_is_that_of_the_last_complete_pass() {
     // A pass in progress that has read only its cool member.
     peak.record(0, celsius(40));
     assert_eq!(peak.stats().map(|stats| stats.mean), Some(celsius(70)));
+}
+
+#[test]
+fn the_coolest_is_that_of_the_last_complete_pass() {
+    let mut peak = Peak::new();
+    pass(&mut peak, &[60, 80]);
+    // A pass in progress that has read only its cool member.
+    peak.record(0, celsius(40));
+    assert_eq!(peak.stats().map(|stats| stats.min), Some(celsius(60)));
+    peak.record(1, celsius(70));
+    peak.record(0, celsius(50));
+    assert_eq!(peak.stats().map(|stats| stats.min), Some(celsius(40)));
 }
 
 #[test]

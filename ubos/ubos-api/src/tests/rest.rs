@@ -386,13 +386,16 @@ fn api_info_chain_renders_each_chain() {
     let chains: heapless::Vec<ApiInfoChain, 2> = snapshots
         .iter()
         .enumerate()
-        .zip([(72, 65), (60, 55)].map(|(hottest, mean)| {
-            let celsius = ubos_core::units::Temperature::from_celsius;
-            ubos_thermal::TempStats {
-                max: celsius(hottest),
-                mean: celsius(mean),
-            }
-        }))
+        .zip(
+            [(58, 72, 65), (50, 60, 55)].map(|(coolest, hottest, mean)| {
+                let celsius = ubos_core::units::Temperature::from_celsius;
+                ubos_thermal::TempStats {
+                    min: celsius(coolest),
+                    max: celsius(hottest),
+                    mean: celsius(mean),
+                }
+            }),
+        )
         .map(|((chain, stats), dies)| ApiInfoChain::new(chain, stats, Some(dies)))
         .collect();
     let mut buffer = [0u8; 512];

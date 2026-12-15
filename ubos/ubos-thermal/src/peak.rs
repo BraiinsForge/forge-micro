@@ -17,9 +17,9 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! The hottest and the mean reading of a group whose members answer in
-//! turn, such as the chips of a chain or the sensors of a hashboard, held
-//! in a few numbers whatever the size of the group.
+//! The coolest, the mean and the hottest reading of a group whose
+//! members answer in turn, such as the chips of a chain or the sensors of
+//! a hashboard, held in a few numbers whatever the size of the group.
 //!
 //! Between two readings of the hottest member every reading is cooler,
 //! so the peak rises to a hotter reading at once and falls only when a
@@ -56,12 +56,13 @@ fn release(peak: Temperature, hottest: Temperature) -> Temperature {
     Temperature::from_millicelsius(peak.millicelsius().saturating_sub_unsigned(step))
 }
 
-/// The peak and the mean of the readings of one group.
+/// The peak, the mean and the coolest of the readings of one group.
 pub(crate) struct Peak {
     /// Absent until a member answers.
     max: Option<Temperature>,
-    /// The mean of the last complete pass, absent until a pass ends.
-    mean: Option<Temperature>,
+    /// The last complete pass, which gives the mean and the coolest
+    /// reading. Absent until a pass ends.
+    last_pass: Option<TempStats>,
     /// The readings of the pass in progress.
     pass: Option<Accumulator>,
     /// One bit for each member that answered in the pass in progress.
@@ -72,7 +73,7 @@ impl Peak {
     pub(crate) const fn new() -> Self {
         Self {
             max: None,
-            mean: None,
+            last_pass: None,
             pass: None,
             seen: [0; KEYS / u32::BITS as usize],
         }
@@ -94,29 +95,27 @@ impl Peak {
     }
 
     /// Lower the peak toward the hottest reading of the pass that ended,
-    /// and keep the mean of that pass.
+    /// and keep the mean and the coolest reading of that pass.
     fn end_pass(&mut self) {
         self.seen = [0; KEYS / u32::BITS as usize];
         let Some(pass) = self.pass.take().map(Accumulator::stats) else {
             return;
         };
-        self.mean = Some(pass.mean);
+        self.last_pass = Some(pass);
         self.max = self.max.map(|max| release(max, pass.max));
     }
 
     /// Whether no member answered a second time yet, so no pass ended.
     pub(crate) fn in_first_pass(&self) -> bool {
-        self.mean.is_none()
+        self.last_pass.is_none()
     }
 
-    /// The peak, and the mean of the last complete pass or, before the
-    /// first pass ends, of the readings so far. `None` until a member
-    /// answers.
+    /// The peak, with the mean and the coolest of the last complete pass
+    /// or, before the first pass ends, of the readings so far. `None`
+    /// until a member answers.
     pub(crate) fn stats(&self) -> Option<TempStats> {
         let max = self.max?;
-        let mean = self
-            .mean
-            .or_else(|| self.pass.map(|pass| pass.stats().mean))?;
-        Some(TempStats { max, mean })
+        let pass = self.last_pass.or(self.pass.map(Accumulator::stats))?;
+        Some(TempStats { max, ..pass })
     }
 }

@@ -173,8 +173,8 @@ impl Temperatures {
         }
     }
 
-    /// Fold the hottest and the mean die of the chains of a sample into
-    /// the chip filter. A chain reads each chip once in a pass, so its
+    /// Fold the summary of the dies of the chains of a sample into the
+    /// chip filter. A chain reads each chip once in a pass, so its
     /// dies reach the filter as the summary of every sample.
     pub(crate) fn update_dies(&mut self, dies: TempStats) {
         self.chip.update_stats(dies);
@@ -186,7 +186,7 @@ impl Temperatures {
         self.chip = TempFilter::new();
     }
 
-    /// Fold the peak and the mean of each hashboard whose sensors
+    /// Fold the summary of each hashboard whose sensors
     /// answered since the last sample into the hashboard filter. Each
     /// hashboard counts once, as each chain does in the chip filter.
     pub(crate) fn sample_hashboards(&mut self) {

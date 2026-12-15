@@ -17,8 +17,8 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! The hottest and the mean of one kind of reading, and the accumulator
-//! that reduces a sensor's readings to them.
+//! The coolest, the mean and the hottest of one kind of reading, and the
+//! accumulator that reduces a sensor's readings to them.
 
 use core::num::NonZeroU16;
 use ubos_core::units::Temperature;
@@ -29,9 +29,12 @@ use crate::Statistic;
 #[path = "tests/stats.rs"]
 mod tests;
 
-/// The hottest and the mean of one kind of reading in one sample.
+/// The coolest, the mean and the hottest of one kind of reading in one
+/// sample.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TempStats {
+    /// The coolest reading of the kind in the sample.
+    pub min: Temperature,
     /// The hottest reading of the kind in the sample.
     pub max: Temperature,
     /// The mean of the readings of the kind, in whole millidegrees.
@@ -49,13 +52,14 @@ impl TempStats {
     }
 }
 
-/// The running hottest, sum and count of one kind of reading, which
-/// [`stats`](Self::stats) reduces to [`TempStats`]. It starts from its
-/// first reading, so a kind that took none has no accumulator and the
-/// mean never divides by zero. The sum saturates, which no real count of
-/// readings comes near.
+/// The running coolest, hottest, sum and count of one kind of reading,
+/// which [`stats`](Self::stats) reduces to [`TempStats`]. It starts from
+/// its first reading, so a kind that took none has no accumulator and
+/// the mean never divides by zero. The sum saturates, which no real
+/// count of readings comes near.
 #[derive(Clone, Copy)]
 pub(crate) struct Accumulator {
+    min: Temperature,
     max: Temperature,
     total_millicelsius: i32,
     count: NonZeroU16,
@@ -64,6 +68,7 @@ pub(crate) struct Accumulator {
 impl From<Temperature> for Accumulator {
     fn from(value: Temperature) -> Self {
         Self {
+            min: value,
             max: value,
             total_millicelsius: value.millicelsius(),
             count: const { NonZeroU16::new(1).unwrap() },
@@ -72,10 +77,11 @@ impl From<Temperature> for Accumulator {
 }
 
 /// A chain counts once, whatever its count of dies, because it keeps its
-/// hottest and its mean die alone.
+/// coolest, its mean and its hottest die alone.
 impl From<TempStats> for Accumulator {
     fn from(chain: TempStats) -> Self {
         Self {
+            min: chain.min,
             max: chain.max,
             total_millicelsius: chain.mean.millicelsius(),
             count: const { NonZeroU16::new(1).unwrap() },
@@ -88,6 +94,7 @@ impl Accumulator {
     pub(crate) fn include(self, readings: impl Into<Self>) -> Self {
         let readings = readings.into();
         Self {
+            min: self.min.min(readings.min),
             max: self.max.max(readings.max),
             total_millicelsius: self
                 .total_millicelsius
@@ -96,10 +103,11 @@ impl Accumulator {
         }
     }
 
-    /// The hottest and the mean of the readings taken.
+    /// The coolest, the mean and the hottest of the readings taken.
     pub(crate) fn stats(self) -> TempStats {
         let mean = self.total_millicelsius / i32::from(self.count.get());
         TempStats {
+            min: self.min,
             max: self.max,
             mean: Temperature::from_millicelsius(mean),
         }

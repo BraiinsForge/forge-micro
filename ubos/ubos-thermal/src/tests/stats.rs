@@ -25,10 +25,11 @@ use super::{Accumulator, TempStats};
 use crate::Statistic;
 
 #[test]
-fn an_accumulator_answers_the_hottest_and_the_mean_reading() {
+fn an_accumulator_answers_the_coolest_the_mean_and_the_hottest_reading() {
     let sensors = Accumulator::from(Temperature::from_millicelsius(50_000))
         .include(Temperature::from_millicelsius(56_000));
     let chain = TempStats {
+        min: Temperature::from_millicelsius(51_000),
         max: Temperature::from_millicelsius(53_000),
         mean: Temperature::from_millicelsius(52_000),
     };
@@ -36,6 +37,7 @@ fn an_accumulator_answers_the_hottest_and_the_mean_reading() {
     assert_eq!(
         sensors.include(chain).stats(),
         TempStats {
+            min: Temperature::from_millicelsius(50_000),
             max: Temperature::from_millicelsius(56_000),
             mean: Temperature::from_millicelsius(52_666),
         }
@@ -43,8 +45,25 @@ fn an_accumulator_answers_the_hottest_and_the_mean_reading() {
 }
 
 #[test]
+fn a_chain_counts_once_and_gives_its_coolest_die() {
+    let chain = |min, mean, max| TempStats {
+        min: Temperature::from_celsius(min),
+        max: Temperature::from_celsius(max),
+        mean: Temperature::from_celsius(mean),
+    };
+
+    assert_eq!(
+        Accumulator::from(chain(48, 60, 70))
+            .include(chain(52, 64, 66))
+            .stats(),
+        chain(48, 62, 70)
+    );
+}
+
+#[test]
 fn a_statistic_names_the_hottest_or_the_mean_reading() {
     let stats = TempStats {
+        min: Temperature::from_millicelsius(60_000),
         max: Temperature::from_millicelsius(72_000),
         mean: Temperature::from_millicelsius(65_000),
     };

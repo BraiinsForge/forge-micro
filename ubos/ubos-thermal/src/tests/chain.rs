@@ -118,6 +118,7 @@ fn the_sample_is_the_hottest_and_the_mean_die_of_every_started_chain() {
     assert_eq!(
         sensor.sample(),
         Some(TempStats {
+            min: Temperature::from_millicelsius(60_000),
             max: Temperature::from_millicelsius(72_000),
             mean: Temperature::from_millicelsius(66_750),
         })
@@ -142,6 +143,7 @@ fn the_readings_of_a_chain_are_the_hottest_and_the_mean_of_its_dies() {
     assert_eq!(
         readings.dies(FIRST),
         Some(TempStats {
+            min: celsius(60),
             max: celsius(63),
             mean: Temperature::from_millicelsius(61_500),
         })

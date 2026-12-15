@@ -17,8 +17,8 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! The hottest and the mean die of each chain, as the thermal task last
-//! took them.
+//! The coolest, the mean and the hottest die of each chain, as the
+//! thermal task last took them.
 //!
 //! The chain reduction of `chain` is the one writer. The API and the tuner
 //! read them through [`crate::Handle::chains`].
@@ -58,6 +58,7 @@ impl Cell {
 
 /// The readings of one chain.
 pub(crate) struct ChainReading {
+    coolest: Cell,
     hottest: Cell,
     mean: Cell,
 }
@@ -65,6 +66,7 @@ pub(crate) struct ChainReading {
 impl ChainReading {
     pub(crate) const fn new() -> Self {
         Self {
+            coolest: Cell::new(),
             hottest: Cell::new(),
             mean: Cell::new(),
         }
@@ -100,13 +102,14 @@ impl ChainReadings {
         self.table.len()
     }
 
-    /// The hottest and the mean die of `chain`, or `None` while the chain
-    /// is outside its window and for a slot past the table. The module
-    /// doc of `chain` holds the window.
+    /// The coolest, the mean and the hottest die of `chain`, or `None`
+    /// while the chain is outside its window and for a slot past the
+    /// table. The module doc of `chain` holds the window.
     #[must_use]
     pub fn dies(&self, chain: HashboardIndex) -> Option<TempStats> {
         let reading = self.table.get(chain.slot())?;
         Some(TempStats {
+            min: reading.coolest.load()?,
             max: reading.hottest.load()?,
             mean: reading.mean.load()?,
         })
@@ -120,9 +123,10 @@ impl ChainReadings {
     }
 
     /// `None` clears the readings. Every reader runs on the executor of
-    /// the thermal task, so it takes both cells from one call of this.
+    /// the thermal task, so it takes each cell from one call of this.
     pub(crate) fn set(&self, chain: HashboardIndex, dies: Option<TempStats>) {
         let reading = &self.table[chain.slot()];
+        reading.coolest.store(dies.map(|dies| dies.min));
         reading.hottest.store(dies.map(|dies| dies.max));
         reading.mean.store(dies.map(|dies| dies.mean));
     }

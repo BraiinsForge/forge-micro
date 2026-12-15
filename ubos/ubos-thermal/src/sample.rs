@@ -20,8 +20,9 @@
 
 use crate::{Source, TempStats};
 
-/// One sample from a board temperature sensor: the hottest and the mean
-/// of each kind of reading it took, and `None` for a kind it took none of.
+/// One sample from a board temperature sensor: the coolest, the mean and
+/// the hottest of each kind of reading it took, and `None` for a kind it
+/// took none of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TempSample {
     /// The dies of the chips.

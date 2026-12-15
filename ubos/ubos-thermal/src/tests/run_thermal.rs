@@ -519,6 +519,7 @@ rusty_fork_test! {
         assert_eq!(
             thermal_handle.chains().dies(HashboardIndex(0)),
             Some(crate::TempStats {
+                min: Temperature::from_celsius(61),
                 max: Temperature::from_celsius(68),
                 mean: Temperature::from_millicelsius(64_500),
             })

@@ -19,10 +19,10 @@
 
 //! The window filter of one kind of temperature source.
 //!
-//! A [`TempFilter`] yields the maximum and the mean of the temperatures
-//! it is given over a window of the last samples. It keeps one summary
-//! for each sample, so the memory of a filter does not grow with the
-//! number of sensors or chips behind the source.
+//! A [`TempFilter`] yields the minimum, the mean and the maximum of the
+//! temperatures it is given over a window of the last samples. It keeps
+//! one summary for each sample, so the memory of a filter does not grow
+//! with the number of sensors or chips behind the source.
 
 use ubos_core::units::Temperature;
 
@@ -42,6 +42,7 @@ pub(crate) const SAMPLES: usize = 3;
 /// one operation each.
 #[derive(Clone, Copy)]
 struct Pane {
+    min: Temperature,
     max: Temperature,
     sum: i64,
     count: u32,
@@ -50,6 +51,7 @@ struct Pane {
 impl Pane {
     fn start(stats: TempStats) -> Self {
         Self {
+            min: stats.min,
             max: stats.max,
             sum: i64::from(stats.mean.millicelsius()),
             count: 1,
@@ -57,6 +59,7 @@ impl Pane {
     }
 
     fn merge(&mut self, other: &Self) {
+        self.min = self.min.min(other.min);
         self.max = self.max.max(other.max);
         self.sum += other.sum;
         self.count += other.count;
@@ -64,8 +67,8 @@ impl Pane {
 }
 
 /// A window over the temperatures of one kind of source. It keeps a ring
-/// of one pane for each sample, so one ring gives the maximum and the
-/// mean without a history. The thermal loop ends a sample on each of its
+/// of one pane for each sample, so one ring gives the minimum, the mean
+/// and the maximum without a history. The thermal loop ends a sample on each of its
 /// ticks, so a kind that is silent for [`SAMPLES`] ticks yields `None`.
 pub(crate) struct TempFilter {
     panes: [Option<Pane>; SAMPLES],
@@ -81,9 +84,9 @@ impl TempFilter {
         }
     }
 
-    /// Fold the maximum and the mean of one sample into its pane, as one
-    /// reading. A source that already holds both hands them over whole,
-    /// so the filter takes one value where the source read many.
+    /// Fold the summary of one sample into its pane, as one reading. A
+    /// source that already holds a summary hands it over whole, so the
+    /// filter takes one value where the source read many.
     pub(crate) fn update_stats(&mut self, stats: TempStats) {
         let pane = Pane::start(stats);
         match &mut self.panes[self.current] {
@@ -92,8 +95,8 @@ impl TempFilter {
         }
     }
 
-    /// The maximum and the mean of the window, or `None` if no
-    /// temperature fell inside it.
+    /// The minimum, the mean and the maximum of the window, or `None` if
+    /// no temperature fell inside it.
     pub(crate) fn value(&self) -> Option<TempStats> {
         let mut live = self.panes.iter().flatten();
         let mut total = *live.next()?;
@@ -101,6 +104,7 @@ impl TempFilter {
             total.merge(pane);
         }
         Some(TempStats {
+            min: total.min,
             max: total.max,
             // The mean of i32 values is an i32.
             #[allow(clippy::cast_possible_truncation)]

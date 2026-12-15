@@ -38,8 +38,9 @@ const fn reading(source: TempSource, celsius: i32) -> Reading {
     }
 }
 
-const fn stats(max: i32, mean: i32) -> TempStats {
+const fn stats(min: i32, mean: i32, max: i32) -> TempStats {
     TempStats {
+        min: Temperature::from_celsius(min),
         max: Temperature::from_celsius(max),
         mean: Temperature::from_celsius(mean),
     }
@@ -56,7 +57,7 @@ fn each_reading_reaches_the_watch_of_its_source() {
     static WATCHES: Watches = Watches::new();
     let mut temperatures = Temperatures::new();
     let chain = HashboardIndex(0);
-    temperatures.update_dies(stats(80, 80));
+    temperatures.update_dies(stats(80, 80, 80));
     temperatures.update(reading(TempSource::hashboard(chain, SENSOR), 60));
     temperatures.update(reading(TempSource::Ambient, 25));
     temperatures.sample_hashboards();
@@ -65,8 +66,8 @@ fn each_reading_reaches_the_watch_of_its_source() {
     assert_eq!(
         WATCHES.filtered.try_get().flatten(),
         Some(TempSample {
-            chip: Some(stats(80, 80)),
-            hashboard: Some(stats(60, 60)),
+            chip: Some(stats(80, 80, 80)),
+            hashboard: Some(stats(60, 60, 60)),
         })
     );
     assert_eq!(published(&WATCHES.ambient), degrees(25));
@@ -96,6 +97,7 @@ fn the_sample_carries_the_hottest_and_the_mean_of_a_kind() {
         Some(TempSample {
             chip: None,
             hashboard: Some(TempStats {
+                min: Temperature::from_celsius(60),
                 max: Temperature::from_celsius(80),
                 mean: Temperature::from_millicelsius(67_500),
             }),
@@ -107,7 +109,7 @@ fn the_sample_carries_the_hottest_and_the_mean_of_a_kind() {
 fn a_sample_with_neither_kind_inside_its_window_is_none() {
     static WATCHES: Watches = Watches::new();
     let mut temperatures = Temperatures::new();
-    temperatures.update_dies(stats(80, 80));
+    temperatures.update_dies(stats(80, 80, 80));
     for _ in 0..SILENT_SAMPLES {
         temperatures.end_sample();
     }
@@ -153,7 +155,7 @@ fn the_control_temperature_is_the_statistic_of_the_target_over_its_kind() {
     static WATCHES: Watches = Watches::new();
     let mut temperatures = Temperatures::new();
     let chain = HashboardIndex(0);
-    temperatures.update_dies(stats(90, 80));
+    temperatures.update_dies(stats(70, 80, 90));
     temperatures.update(reading(TempSource::hashboard(chain, SENSOR), 60));
     temperatures.sample_hashboards();
     let control = |source, statistic, celsius| ControlTemperature {
@@ -184,7 +186,7 @@ fn the_control_temperature_is_the_statistic_of_the_target_over_its_kind() {
 fn the_control_temperature_is_none_without_a_reading_of_the_target_kind() {
     static WATCHES: Watches = Watches::new();
     let mut temperatures = Temperatures::new();
-    temperatures.update_dies(stats(90, 90));
+    temperatures.update_dies(stats(90, 90, 90));
 
     // The die is never handed to a target that follows the hashboard.
     temperatures.publish_control(target(Source::Hashboard, Statistic::Max), &WATCHES);

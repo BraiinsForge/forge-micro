@@ -29,6 +29,7 @@ impl TempFilter {
     /// Fold one reading into the pane of this sample.
     fn update(&mut self, value: Temperature) {
         self.update_stats(TempStats {
+            min: value,
             max: value,
             mean: value,
         });
@@ -36,12 +37,13 @@ impl TempFilter {
 }
 
 #[test]
-fn a_burst_of_four_sensors_gives_the_hottest_and_the_mean() {
+fn a_burst_of_four_sensors_gives_the_coolest_the_mean_and_the_hottest() {
     let mut filter = TempFilter::new();
     for celsius in [60, 64, 58, 62] {
         filter.update(degrees(celsius));
     }
     let stats = filter.value().expect("four readings are inside");
+    assert_eq!(stats.min, degrees(58));
     assert_eq!(stats.max, degrees(64));
     assert_eq!(stats.mean, degrees(61));
 }
@@ -104,6 +106,7 @@ fn six_hundred_chips_fit_in_the_fixed_memory() {
     }
     assert_eq!(core::mem::size_of::<TempFilter>(), size);
     let stats = filter.value().expect("readings are in");
+    assert_eq!(stats.min, degrees(40));
     assert_eq!(stats.max, degrees(69));
     assert_eq!(stats.mean, Temperature::from_millicelsius(54_500));
 }
@@ -111,14 +114,16 @@ fn six_hundred_chips_fit_in_the_fixed_memory() {
 #[test]
 fn the_stats_of_a_sample_count_as_one_reading() {
     let mut filter = TempFilter::new();
-    let sample = |max, mean| TempStats {
+    let sample = |min, mean, max| TempStats {
+        min: degrees(min),
         max: degrees(max),
         mean: degrees(mean),
     };
-    filter.update_stats(sample(70, 60));
+    filter.update_stats(sample(50, 60, 70));
     filter.end_sample();
-    filter.update_stats(sample(66, 64));
+    filter.update_stats(sample(62, 64, 66));
     let stats = filter.value().expect("two samples are inside");
+    assert_eq!(stats.min, degrees(50));
     assert_eq!(stats.max, degrees(70));
     assert_eq!(stats.mean, degrees(62));
 }

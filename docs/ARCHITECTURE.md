@@ -117,14 +117,14 @@ map and the dependency direction.
     and takes no command, and its task samples the sensors of the board.
     It depends on `ubos-thermal`, and `ubos-thermal` reads no sensor. Its state is one private watch for each filtered
     temperature, one for the dangerous flag and one for the missing
-    control temperature flag. The hottest and the mean die
+    control temperature flag. The coolest, the mean and the hottest die
     of each chain are a private table of atomics and no
     watch, because no task waits for it: the thermal task writes the
     table, and the API and the tuner read it through the handle. The
     dies of each chain and the sensors of each hashboard are a peak
     that the thermal task owns: it folds each reading into the peak of
-    its chain or its hashboard, and takes the hottest and the mean of
-    each on each tick. No other task reads it. The
+    its chain or its hashboard, and takes the coolest, the mean and the
+    hottest of each on each tick. No other task reads it. The
     handle takes two commands, each through a private `Signal`: the
     acknowledge of the dangerous temperature flag, and the word of the
     miner that the rail is cut, which drops the dies of every chain.
