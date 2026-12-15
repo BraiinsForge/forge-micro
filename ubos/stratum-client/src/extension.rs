@@ -29,7 +29,10 @@
 //!
 //! The loop tells the extension when the session connects and as which
 //! user, and it hands over each frame of another extension that
-//! arrives. A session that carries nothing names [`NoExtension`].
+//! arrives. It tells the extension when that session ends, by an error
+//! or because its caller dropped the loop, so an extension knows that
+//! nothing it holds can be sent until the next connect. A session that
+//! carries nothing names [`NoExtension`].
 //!
 //! A share has priority over a frame. The loop keeps one solution while
 //! the outbound slot is busy, checks its job again before each retry,
@@ -45,6 +48,11 @@ pub trait SessionExtension {
     /// A session has connected, authorised as `user`. Whatever the
     /// extension held from an earlier session is gone.
     fn connected(&mut self, user: &str);
+
+    /// The session that connected has ended. The call follows each
+    /// `connected` once, before the slot of the session is cleared: by
+    /// the loop when it returns, or by the caller that dropped the loop.
+    fn disconnected(&mut self);
 
     /// A frame of a foreign extension arrived.
     fn frame(&mut self, frame: ExtensionFrame<'_>);
@@ -69,6 +77,8 @@ pub struct NoExtension;
 
 impl SessionExtension for NoExtension {
     fn connected(&mut self, _user: &str) {}
+
+    fn disconnected(&mut self) {}
 
     fn frame(&mut self, _frame: ExtensionFrame<'_>) {}
 

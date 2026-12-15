@@ -226,6 +226,7 @@ struct Recording {
 
 impl SessionExtension for Recording {
     fn connected(&mut self, _user: &str) {}
+    fn disconnected(&mut self) {}
 
     fn frame(&mut self, frame: ExtensionFrame<'_>) {
         self.frames
@@ -278,6 +279,7 @@ rusty_fork_test! {
     fn no_extension_has_no_deadline_and_nothing_to_send() {
         let mut none = NoExtension;
         none.connected("none");
+        none.disconnected();
         none.frame(ExtensionFrame {
             is_channel_message: false,
             extension_type: 0x1234,
@@ -425,6 +427,7 @@ struct QueuedExtension {
 
 impl SessionExtension for QueuedExtension {
     fn connected(&mut self, _user: &str) {}
+    fn disconnected(&mut self) {}
     fn frame(&mut self, _frame: ExtensionFrame<'_>) {}
     fn deadline(&self) -> Option<Instant> {
         None
@@ -828,6 +831,7 @@ struct TimedExtension {
 
 impl SessionExtension for TimedExtension {
     fn connected(&mut self, _user: &str) {}
+    fn disconnected(&mut self) {}
     fn frame(&mut self, _frame: ExtensionFrame<'_>) {}
     fn deadline(&self) -> Option<Instant> {
         self.due
@@ -923,5 +927,104 @@ rusty_fork_test! {
             &[ExtensionEvent::Sent, ExtensionEvent::Tick]
         );
         assert_eq!(sent.as_slice(), &[EXTENSION_SEND]);
+    }
+}
+
+/// What the loop told an extension about the life of its session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Life {
+    Connected,
+    Disconnected,
+}
+
+/// An extension that records when its session connects and ends.
+#[derive(Default)]
+struct Lifetime {
+    events: heapless::Vec<Life, 2>,
+}
+
+impl SessionExtension for Lifetime {
+    fn connected(&mut self, _user: &str) {
+        self.events.push(Life::Connected).expect("script fits");
+    }
+    fn disconnected(&mut self) {
+        self.events.push(Life::Disconnected).expect("script fits");
+    }
+    fn frame(&mut self, _frame: ExtensionFrame<'_>) {}
+    fn deadline(&self) -> Option<Instant> {
+        None
+    }
+    fn tick(&mut self) {}
+    fn outbound(&self) -> Option<ExtensionFrame<'_>> {
+        None
+    }
+    fn outbound_result(&mut self, _result: Result<(), Error>) {}
+}
+
+rusty_fork_test! {
+    #[test]
+    fn a_session_that_ends_with_an_error_tells_its_extension() {
+        let asic = AsicSession::new();
+        let mut state = StratumState::new(0);
+        let mut extension = Lifetime::default();
+        let result = run_stratum_client(
+            &mut ScriptedClient::new(&asic, &[DriveStep::End]),
+            &mut NullTransport,
+            asic.pool_handle(0),
+            &mut state,
+            None,
+            &mut extension,
+        )
+        .block_on_mock();
+
+        assert_eq!(result, Err(Error::Transport));
+        assert_eq!(
+            extension.events.as_slice(),
+            &[Life::Connected, Life::Disconnected]
+        );
+    }
+
+    #[test]
+    fn a_session_that_its_caller_drops_tells_its_extension() {
+        let asic = AsicSession::new();
+        let mut state = StratumState::new(0);
+        let mut extension = Lifetime::default();
+        {
+            let mut client = ScriptedClient::new(&asic, &[DriveStep::Block]);
+            let mut transport = NullTransport;
+            let mut session = core::pin::pin!(run_stratum_client(
+                &mut client,
+                &mut transport,
+                asic.pool_handle(0),
+                &mut state,
+                None,
+                &mut extension,
+            ));
+            assert!(embassy_futures::poll_once(session.as_mut()).is_pending());
+        }
+
+        assert_eq!(
+            extension.events.as_slice(),
+            &[Life::Connected, Life::Disconnected]
+        );
+    }
+
+    #[test]
+    fn a_session_whose_handshake_fails_tells_its_extension_nothing() {
+        let asic: AsicSession = AsicSession::new();
+        let mut state = StratumState::new(0);
+        let mut extension = Lifetime::default();
+        let result = run_stratum_client(
+            &mut FailingClient::new(Error::Transport),
+            &mut NullTransport,
+            asic.pool_handle(0),
+            &mut state,
+            None,
+            &mut extension,
+        )
+        .block_on_mock();
+
+        assert_eq!(result, Err(Error::Transport));
+        assert!(extension.events.is_empty());
     }
 }

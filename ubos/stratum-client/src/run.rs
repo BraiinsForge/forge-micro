@@ -109,10 +109,10 @@ const CONNECTED_HOLD: Duration = Duration::from_secs(60);
 ///
 /// `extension` is the protocol riding the session beside the mining
 /// traffic, [`crate::NoExtension`] when there is none. It is told when
-/// the session connects and as which user, handed every frame of
-/// another extension, and woken at its own deadline; the frame it
-/// holds is offered to the adapter after any pending share until the
-/// adapter takes it.
+/// the session connects and as which user and when it ends, handed
+/// every frame of another extension, and woken at its own deadline; the
+/// frame it holds is offered to the adapter after any pending share
+/// until the adapter takes it.
 ///
 /// # Errors
 ///
@@ -179,6 +179,8 @@ where
     let mut pushed = asic.counters();
     client.connect(transport).await?;
     extension.connected(client.user());
+    let session = Connected(extension);
+    let extension = &mut *session.0;
 
     let period_secs = ntime_roll_period_secs.map(|period| period.max(1));
     let mut work_ticker =
@@ -275,6 +277,17 @@ where
                 }
             }
         }
+    }
+}
+
+/// The extension of a session that connected. Its drop tells the
+/// extension that the session ended, because the caller can drop the
+/// loop at any await and no line after the loop runs then.
+struct Connected<'a>(&'a mut dyn SessionExtension);
+
+impl Drop for Connected<'_> {
+    fn drop(&mut self) {
+        self.0.disconnected();
     }
 }
 
