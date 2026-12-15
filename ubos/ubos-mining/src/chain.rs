@@ -1155,6 +1155,7 @@ where
                 solution.work_id,
                 BlockHash(&hash)
             );
+            self.handle.stats().record_invalid_share(difficulty);
             return;
         }
 

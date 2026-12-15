@@ -455,6 +455,51 @@ fn process_solution_rejects_a_solution_between_the_pool_target_and_a_harder_floo
     assert_eq!(submitted.assignment_id, genesis_assignment().assignment_id);
 }
 
+/// The difficulty of [`HARDER_THAN_DIFF_1_FLOOR`]: its 43 leading zero
+/// bits are 11 more than the 32 of difficulty one.
+const HARDER_FLOOR_SHARES: u64 = 1 << 11;
+
+#[test]
+fn process_solution_counts_a_solution_below_the_chip_difficulty() {
+    let session: AsicSession<1> = AsicSession::new();
+    let assignment = WorkAssignment {
+        target: *ShareTarget::DIFF_1,
+        ..genesis_assignment()
+    };
+    session.pool_handle(0).publish_work(assignment);
+
+    let mut harness = Harness::new(&session, 0);
+    harness.dispatch();
+
+    harness.process_solution(&GENESIS_SOLUTION, &HARDER_THAN_DIFF_1_FLOOR);
+
+    let stats = harness.chain.handle.snapshot();
+    assert_eq!(stats.invalid_shares.get(), HARDER_FLOOR_SHARES);
+    assert_eq!(stats.valid_shares.get(), 0);
+
+    harness.process_solution(&GENESIS_SOLUTION, &ShareTarget::DIFF_1);
+
+    let stats = harness.chain.handle.snapshot();
+    assert_eq!(
+        stats.invalid_shares.get(),
+        HARDER_FLOOR_SHARES,
+        "a good solution leaves the count of the bad ones"
+    );
+    assert_eq!(stats.valid_shares.get(), 1);
+}
+
+#[test]
+fn process_solution_leaves_the_invalid_count_for_a_solution_with_no_work() {
+    let session: AsicSession<1> = AsicSession::new();
+    let mut harness = Harness::new(&session, 0);
+
+    // Nothing was dispatched, so the registry holds no work for the id
+    // and the solution has no difficulty to count.
+    harness.process_solution(&GENESIS_SOLUTION, &HARDER_THAN_DIFF_1_FLOOR);
+
+    assert_eq!(harness.chain.handle.snapshot().invalid_shares.get(), 0);
+}
+
 /// Capability constants for [`StubDriver`]. The values are arbitrary:
 /// the command arm never reads them.
 static POLL_CHIP: ChipDescriptor = ChipDescriptor {

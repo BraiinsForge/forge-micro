@@ -86,7 +86,7 @@ impl HashrateEstimator {
     /// solution in the same unit.
     pub fn record_share(&self, target: &[u8; 32]) -> Shares {
         let hashes = hashes_per_solution(target);
-        let shares = Shares::new(hashes / Shares::HASHES_PER_SHARE);
+        let shares = solution_shares(target);
         self.share_count.fetch_add(shares.get(), Ordering::Relaxed);
 
         let now_ms = Instant::now().as_millis();
@@ -193,6 +193,13 @@ fn next_ewma(bucket_total: u64, elapsed_ms: u64, previous: u64) -> u64 {
     let delta = i128::from(bucket_rate) - i128::from(previous);
     let next = i128::from(previous) + (delta >> EWMA_ALPHA_SHIFT);
     u64::try_from(next.max(0)).unwrap_or(u64::MAX)
+}
+
+/// The weight of one solution against `target` in [`Shares`], which is
+/// the whole part of the difficulty of the target, so a target easier
+/// than difficulty one weighs 0.
+pub(crate) fn solution_shares(target: &[u8; 32]) -> Shares {
+    Shares::new(hashes_per_solution(target) / Shares::HASHES_PER_SHARE)
 }
 
 /// Expected hashes behind one solution found against `target`, from the

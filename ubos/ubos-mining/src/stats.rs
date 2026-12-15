@@ -33,7 +33,7 @@
 //! `Handle::chains`.
 
 use crate::consts::MAX_POOL_SLOTS;
-use crate::hashrate::HashrateEstimator;
+use crate::hashrate::{HashrateEstimator, solution_shares};
 use portable_atomic::{AtomicU8, AtomicU16, AtomicU32, AtomicU64, Ordering};
 use ubos_core::index::HashboardIndex;
 use ubos_core::units::{Frequency, Hashrate, Shares};
@@ -111,6 +111,9 @@ pub struct ChainStats {
     /// [`Self::take_dropped_shares`].
     dropped_shares: AtomicU32,
     pool_shares: [AtomicU64; MAX_POOL_SLOTS],
+    /// The work of the solutions that failed the chip difficulty, in
+    /// the unit of [`Shares`].
+    invalid_shares: AtomicU64,
     /// The frames that the driver wrote to the line of the chain.
     tx_messages: AtomicU64,
     /// The response frames that the driver parsed from the line.
@@ -137,6 +140,7 @@ impl ChainStats {
             uart_errors: AtomicU32::new(0),
             dropped_shares: AtomicU32::new(0),
             pool_shares: [const { AtomicU64::new(0) }; MAX_POOL_SLOTS],
+            invalid_shares: AtomicU64::new(0),
             tx_messages: AtomicU64::new(0),
             rx_messages: AtomicU64::new(0),
             frequency_khz: AtomicU32::new(0),
@@ -157,6 +161,15 @@ impl ChainStats {
         if let Some(counter) = self.pool_shares.get(pool_slot) {
             counter.fetch_add(shares.get(), Ordering::Relaxed);
         }
+    }
+
+    /// Count a solution that failed the chip difficulty of `target`, as
+    /// the difficulty of that target in [`Shares`], so the count has the
+    /// unit of [`Self::valid_share_count`]. The counter wraps, for the reason
+    /// of [`Self::record_share`].
+    pub fn record_invalid_share(&self, target: &[u8; 32]) {
+        self.invalid_shares
+            .fetch_add(solution_shares(target).get(), Ordering::Relaxed);
     }
 
     /// Saturating, because a mis-clocked line counts bytes at the baud
@@ -228,6 +241,13 @@ impl ChainStats {
     #[must_use]
     pub fn valid_share_count(&self) -> Shares {
         self.hashrate.share_count()
+    }
+
+    /// The lifetime work of the solutions that failed the chip
+    /// difficulty, in diff-1 share units.
+    #[must_use]
+    pub fn invalid_share_count(&self) -> Shares {
+        Shares::new(self.invalid_shares.load(Ordering::Relaxed))
     }
 
     /// Zero when `slot` is out of range.
@@ -343,6 +363,7 @@ impl ChainStats {
             hashrate,
             valid_shares: self.valid_share_count(),
             pool_shares,
+            invalid_shares: self.invalid_share_count(),
             desync_bytes: self.desync_bytes(),
             uart_errors: self.uart_errors(),
             active_pool: self.active_pool(),
@@ -386,6 +407,9 @@ pub struct ChainSnapshot {
     pub valid_shares: Shares,
     /// The lifetime chip shares that each pool slot was credited.
     pub pool_shares: [Shares; MAX_POOL_SLOTS],
+    /// The lifetime work of the solutions that failed the chip
+    /// difficulty, in the unit of `valid_shares`.
+    pub invalid_shares: Shares,
     /// The lifetime bytes that the frame parser dropped to find a
     /// frame start.
     pub desync_bytes: u32,

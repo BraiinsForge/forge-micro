@@ -225,6 +225,17 @@ fn the_error_counters_saturate_instead_of_wrapping() {
 }
 
 #[test]
+fn record_invalid_share_weighs_a_solution_by_its_difficulty() {
+    const LOG2: u32 = 10;
+    let stats = ChainStats::new();
+    stats.record_invalid_share(&pow2_target(LOG2));
+    stats.record_invalid_share(&some_target());
+
+    assert_eq!(stats.invalid_share_count().get(), (1 << LOG2) + 1);
+    assert_eq!(stats.valid_share_count().get(), 0);
+}
+
+#[test]
 fn desync_bytes_saturate_instead_of_wrapping() {
     let stats = ChainStats::new();
     stats.add_desync_bytes(u32::MAX - 1);
@@ -240,6 +251,7 @@ fn a_snapshot_carries_the_fields_of_each_chain() {
     chain.set_frequency(Frequency::from_khz(500_000));
     chain.set_active_pool(Some(1));
     chain.record_share(&some_target(), 1);
+    chain.record_invalid_share(&some_target());
     chain.add_desync_bytes(3);
 
     let chains = snapshot(&table);
@@ -252,6 +264,7 @@ fn a_snapshot_carries_the_fields_of_each_chain() {
     assert_eq!(snapshots[1].active_pool, Some(1));
     assert_eq!(snapshots[1].valid_shares.get(), 1);
     assert_eq!(snapshots[1].pool_shares[1].get(), 1);
+    assert_eq!(snapshots[1].invalid_shares.get(), 1);
     assert_eq!(snapshots[1].desync_bytes, 3);
     assert_eq!(chains.present_chain_count(), 1);
 }
