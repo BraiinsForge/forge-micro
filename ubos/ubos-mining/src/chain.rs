@@ -624,11 +624,13 @@ where
             .label(TYPE_LABEL, "rx")
             .try_push();
         self.handle.hashrate(stats.hashrate).try_push();
-        // The chain counts only the shares it found, so `valid` is the
-        // one type of this series.
         metric!("hashboard_shares", stats.valid_shares)
             .label(HASHBOARD_LABEL, index)
             .label(TYPE_LABEL, "valid")
+            .try_push();
+        metric!("hashboard_shares", stats.invalid_shares)
+            .label(HASHBOARD_LABEL, index)
+            .label(TYPE_LABEL, "invalid")
             .try_push();
         let limit = pool_slots.min(crate::consts::MAX_POOL_SLOTS);
         for (slot, shares) in stats.pool_shares.iter().take(limit).enumerate() {

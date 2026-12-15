@@ -98,8 +98,13 @@
 //! - `hashrate_hps` is the smoothed hashrate of the estimator of the
 //!   chain, which `hashrate.rs` holds.
 //! - `hashboard_shares{type="valid"}` counts the chip shares of the
-//!   chain since boot. `valid` is the only type, because a chain counts
-//!   only the shares that it found.
+//!   chain since boot. `hashboard_shares{type="invalid"}` counts the
+//!   solutions whose work ID names work in the registry and whose hash
+//!   is below the difficulty that the chip filters at, each as that
+//!   difficulty. A solution that arrives after its work ID went to
+//!   newer work is hashed with the newer work, so it counts here too.
+//!   The `invalid` count divided by the sum of both types is the share
+//!   of the checked work that failed.
 //! - `pool_work_shares{pool="..."}` counts the chip shares for the pool
 //!   slot that supplied the work. The ratio between the slots is the
 //!   work split that the dispatch scheduler delivered. A chain pushes it
@@ -111,11 +116,11 @@
 //! - `chips_discovered` is the number of chips that answered the last
 //!   enumeration of the chain.
 //!
-//! `hashrate_hps`, `hashboard_shares` and `pool_work_shares` describe
-//! chip output and not pool credit. A share is 2^32 expected hashes. A
-//! chip solution found against a filter of difficulty `d` adds `d` to
-//! the counter, so `rate(...) * 2^32` is a hashrate in hashes per second
-//! whatever difficulty the chip filters at.
+//! `hashrate_hps`, `hashboard_shares{type="valid"}` and `pool_work_shares`
+//! describe chip output and not pool credit. A share is 2^32 expected
+//! hashes. A chip solution found against a filter of difficulty `d` adds
+//! `d` to the counter, so `rate(...) * 2^32` is a hashrate in hashes per
+//! second whatever difficulty the chip filters at.
 //!
 //! ## When a chain pushes
 //!
