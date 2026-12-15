@@ -166,6 +166,13 @@ const THERMAL = { bounds: { dangerousHashboardTemp: { start: 70000, end: 110000 
 const COOLING = { bounds: { targetTemp: { start: 40000, end: 85000 }, minFanPwm: { start: 0, end: 100 }, fixedFanPwm: { start: 0, end: 100 } } };
 const SYSTEM_INFO = { hwInfo: { brandName: null, productName: 'Example Miner 1' } };
 const NETWORK = { mode: 'Dhcp', address: [192, 168, 1, 50], prefix_len: 24, gateway: [192, 168, 1, 1], dns: [[8, 8, 8, 8]] };
+// One entry for each pool slot of CONFIG, the fee slot last.
+const POOLS = [
+  { sharesAccepted: 1284, sharesRejected: 3, workAccepted: 5259264, workRejected: 12288 },
+  { sharesAccepted: 0, sharesRejected: 0, workAccepted: 0, workRejected: 0 },
+  { sharesAccepted: 0, sharesRejected: 0, workAccepted: 0, workRejected: 0 },
+  { sharesAccepted: 33, sharesRejected: 0, workAccepted: 135168, workRejected: 0 },
+];
 
 const EVENTS_CATALOG = [
   { code: 1, fmt: 'Pool {} connected', args: ['u8'] },
@@ -261,6 +268,7 @@ export function mockApi(): Middleware {
       case '/api/system/thermal': return send(res, THERMAL);
       case '/api/system/temperature': return send(res, temperatures());
       case '/api/system/cooling': return send(res, COOLING);
+      case '/api/system/pools': return send(res, POOLS);
       case '/api/system/network': return send(res, NETWORK);
       case '/api/system/events': return send(res, EVENTS);
       case '/api/system/events/catalog': return send(res, EVENTS_CATALOG);

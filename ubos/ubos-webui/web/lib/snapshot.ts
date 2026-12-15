@@ -14,6 +14,7 @@ const SECTIONS: [string, string][] = [
   ['thermal', '/api/system/thermal'],
   ['temperature', '/api/system/temperature'],
   ['cooling', '/api/system/cooling'],
+  ['pools', '/api/system/pools'],
   ['statistics', '/api/system/statistics'],
   ['scoreboard', '/api/system/scoreboard'],
   ['network', '/api/system/network'],
