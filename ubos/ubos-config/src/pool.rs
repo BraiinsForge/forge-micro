@@ -144,6 +144,17 @@ const POOL_WEIGHT_RANGE: [&str; MAX_POOLS] = [
     "pool 3: weight must be at most 100000",
 ];
 
+impl ProtocolKind {
+    /// The scheme of the URL of a pool that speaks this protocol.
+    #[must_use]
+    pub const fn scheme(&self) -> &'static str {
+        match self {
+            Self::Sv1 { .. } => "stratum+tcp",
+            Self::Sv2 { .. } => "stratum2+tcp",
+        }
+    }
+}
+
 impl PoolEntry {
     /// The message names the UI row from `slot`; an index past the tables
     /// gets a generic message instead of a panic.
@@ -282,3 +293,7 @@ mod pubkey_serde_tests {
 #[cfg(test)]
 #[path = "tests/fee_slot.rs"]
 mod fee_slot_tests;
+
+#[cfg(test)]
+#[path = "tests/pool.rs"]
+mod tests;
