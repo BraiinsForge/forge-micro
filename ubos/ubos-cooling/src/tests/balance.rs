@@ -282,17 +282,25 @@ fn settled_fan_does_not_swing() {
     test_util::settled_fan_does_not_swing(BENCH);
 }
 
+/// The bench board with an ambient sensor, which it does not have, for
+/// the checks in hot air.
+const BENCH_WITH_AIR_SENSOR: Case = Case {
+    machine: Machine {
+        ambient_step: AMBIENT_STEP_C,
+        ..BENCH_MACHINE
+    },
+    sensor: true,
+    ..BENCH
+};
+
 #[test]
 fn settled_fan_does_not_swing_in_hot_air() {
-    // The bench board has no ambient sensor, so this one is invented.
-    test_util::settled_fan_does_not_swing_in_hot_air(Case {
-        machine: Machine {
-            ambient_step: AMBIENT_STEP_C,
-            ..BENCH_MACHINE
-        },
-        sensor: true,
-        ..BENCH
-    });
+    test_util::settled_fan_does_not_swing_in_hot_air(BENCH_WITH_AIR_SENSOR);
+}
+
+#[test]
+fn settled_fan_does_not_follow_the_noise_of_the_sensor() {
+    test_util::settled_fan_does_not_follow_the_noise_of_the_sensor(BENCH_WITH_AIR_SENSOR);
 }
 
 #[test]

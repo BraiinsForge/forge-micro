@@ -32,7 +32,8 @@
 //! board_capacity * d(board)/dt = power - link * (board - sink)
 //! sink_capacity  * d(sink)/dt  = link * (board - sink) - air * (sink - ambient)
 //! air = full_conductance * (max(duty, lowest_duty) / 100) ^ curve_exponent
-//! sensor: board, late by the dead time, then through a lag, then in steps
+//! sensor: board, late by the dead time, then through a lag, then in steps,
+//!         then through the low-pass that thermal has on the control temperature
 //! ambient sensor: ambient, in steps, then through the filter of thermal
 //! ```
 //!
@@ -214,6 +215,8 @@ impl Case {
             sensed: machine.ambient,
             air: self.air(),
             ambient: LowPass::ambient(),
+            control: LowPass::control(),
+            noise: 0.0,
             duty: FanPwm::from_percent(self.floor),
         }
     }
@@ -255,6 +258,11 @@ struct Run {
     air: Option<Temperature>,
     /// The filter that thermal has between that reading and the balance.
     ambient: LowPass,
+    /// The filter that thermal has between the sensor and the balance.
+    control: LowPass,
+    /// How far the sensor reads above the board in this second, in
+    /// degrees.
+    noise: f64,
     duty: FanPwm,
 }
 
@@ -270,8 +278,21 @@ impl Run {
 
     fn read(&self) -> Temperature {
         let step = self.case.machine.sensor_step;
+        let sensed = self.sensed + self.noise;
         #[allow(clippy::cast_possible_truncation)]
-        Temperature::from_millicelsius((libm::round(self.sensed / step) * step * 1000.0) as i32)
+        Temperature::from_millicelsius((libm::round(sensed / step) * step * 1000.0) as i32)
+    }
+
+    /// Take one second of the sensor into the low-pass of the control
+    /// temperature and give its value. The thermal loop does so on each
+    /// tick with the rail on or off, because the sensor is that of a
+    /// hashboard, which answers with the rail off.
+    fn sample_sensor(&mut self) -> Temperature {
+        let reading = self.read();
+        self.control.update(reading);
+        let control = self.control.value().unwrap_or(reading);
+        self.control.end_sample();
+        control
     }
 
     /// Move the air of the machine to `ambient` degrees, which its sensor
@@ -289,7 +310,8 @@ impl Run {
                 self.heat(power);
                 let air = self.sample_air();
                 let (load, ambient) = self.inputs.take(seen.map(Power::from_watts_f64), air);
-                let duty = self.balance.update(self.read(), load, ambient, self.duty);
+                let control = self.sample_sensor();
+                let duty = self.balance.update(control, load, ambient, self.duty);
                 self.duty = duty.unwrap_or(FanPwm::FULL);
                 Second {
                     temp: self.sensed,
@@ -306,6 +328,7 @@ impl Run {
         for _ in 0..seconds {
             self.heat(0.0);
             self.sample_air();
+            self.sample_sensor();
         }
         self.balance.forget_input();
     }
@@ -926,6 +949,65 @@ pub fn settled_fan_does_not_swing_in_hot_air(case: Case) {
         "the settled duty of {} W swings from {lowest} to {} in hot air",
         case.power,
         highest_duty(settled),
+    );
+}
+
+/// How far the sensor of the noise check reads off the board in each
+/// second, to one side or the other, in degrees.
+const NOISE_SPAN_C: f64 = 0.5;
+
+/// The most that the settled duty deviates from its mean under that
+/// noise, as the root of the mean square, in percent. The bench fit gives
+/// 0.49 with the low-pass of thermal and 1.02 with the sensor as it reads.
+const NOISE_DEVIATION: f64 = 0.7;
+
+/// The settled duty of a machine keeps inside [`NOISE_DEVIATION`] in the
+/// air of [`HOT_DUTY`], with a sensor that reads off by [`NOISE_SPAN_C`]
+/// in each second.
+pub fn settled_fan_does_not_follow_the_noise_of_the_sensor(case: Case) {
+    let hot = case
+        .machine
+        .air_for(case.power, case.target(), FanPwm::from_percent(HOT_DUTY));
+    let mut run = case.in_air(hot).cold();
+    // A fixed sequence, so each run of the check judges the same noise.
+    let mut state: u32 = 1;
+    let seconds = (0..HOT_SECONDS)
+        .map(|_| {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            // The high bits, because the low bits of the sequence repeat
+            // in a few steps.
+            run.noise = if state < u32::MAX / 2 {
+                -NOISE_SPAN_C
+            } else {
+                NOISE_SPAN_C
+            };
+            case.run(&mut run, 1, 1.0)[0]
+        })
+        .collect::<Vec<_>>();
+    let settled = &seconds[HOT_SETTLED_AFTER..];
+    assert!(
+        highest_duty(settled) < 100,
+        "the fan of {} W stands at full duty, which cannot follow the noise",
+        case.power,
+    );
+    let duties = || {
+        settled
+            .iter()
+            .map(|second| f64::from(second.duty.percent()))
+    };
+    #[allow(clippy::cast_precision_loss)]
+    let count = settled.len() as f64;
+    let mean = duties().sum::<f64>() / count;
+    let deviation = libm::sqrt(
+        duties()
+            .map(|duty| (duty - mean) * (duty - mean))
+            .sum::<f64>()
+            / count,
+    );
+    assert!(
+        deviation <= NOISE_DEVIATION,
+        "the settled duty of {} W deviates by {deviation} percent under the noise of its sensor",
+        case.power,
     );
 }
 

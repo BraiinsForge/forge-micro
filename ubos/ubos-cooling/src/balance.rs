@@ -104,6 +104,9 @@
 //! ```
 //!
 //! `temp` is the control temperature, which is the value the loop regulates.
+//! Thermal gives it through a low-pass, which takes most of the noise of
+//! the sensor from the duty. The model has no state for that low-pass,
+//! and the checks of `test_util` hold its times with it in front.
 //! `board` is the part that the power heats and `sink` is the heatsink
 //! that the air cools, and no sensor reads the heatsink. Machines differ
 //! in two scales only, which [`Filter`] learns: `inner` is the rise from the heatsink
@@ -297,8 +300,10 @@
 //!   by the lag of [`ubos_thermal::Handle::ambient`], and the inner rise
 //!   takes that error.
 //! - The noise of the board sensor moves the inner rise by
-//!   [`INNER_DRIFT`], and no filter of the ambient changes that. In a
-//!   small room the duty thus varies more than in a large one.
+//!   [`INNER_DRIFT`]. The low-pass of thermal on the control temperature
+//!   makes that noise smaller and does not remove it, and no filter of
+//!   the ambient changes it. In a small room the duty thus varies more
+//!   than in a large one.
 //!
 //! After a gap in the samples the filter takes its two temperatures
 //! again from the next reading and keeps its scales, see
