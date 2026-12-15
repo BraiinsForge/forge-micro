@@ -431,8 +431,9 @@ const LONG_WAIT_SECONDS: usize = 600;
 const HANDOVER_SECONDS: usize = SENSOR_DELAY + 12;
 
 /// The factor within which the balance learns the air conductance of a
-/// machine whose fan curve is not the one of the model.
-const CONDUCTANCE_FACTOR: f64 = 2.0;
+/// machine whose fan curve is not the one of the model. The fits stand
+/// at up to 2.1, because one duty does not tell the two scales apart.
+const CONDUCTANCE_FACTOR: f64 = 2.5;
 
 /// Judge one boot of `case` from a board at `board` degrees and a
 /// heatsink at `sink`, with a sensor that reads `offset` degrees above
