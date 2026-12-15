@@ -1927,6 +1927,42 @@
         ],
         "type": "object"
       },
+      "SystemPool": {
+        "description": "The share counters of one pool slot since boot, which a change of\nthe pool in the slot keeps. The index of the entry is the slot, as\nin the `pools` bitmap of `GET /api/info`.",
+        "properties": {
+          "sharesAccepted": {
+            "description": "Submits that the pool accepted.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sharesRejected": {
+            "description": "Submits that the pool rejected.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "workAccepted": {
+            "description": "Work of the accepted submits, in shares of difficulty 1.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "workRejected": {
+            "description": "Work of the rejected submits, in shares of difficulty 1.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sharesAccepted",
+          "sharesRejected",
+          "workAccepted",
+          "workRejected"
+        ],
+        "type": "object"
+      },
       "SystemScoreboardEntry": {
         "description": "One entry in the best-shares scoreboard.\n\nFields match the stratum protocol metadata for the solution so\nclients can reconstruct and verify the block candidate if needed.",
         "properties": {
@@ -3399,6 +3435,40 @@
           }
         },
         "summary": "Revert a pending network preview"
+      }
+    },
+    "/api/system/pools": {
+      "get": {
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SystemPool"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "One entry for each pool slot, the fee slot of the build included"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenericResponse"
+                }
+              }
+            },
+            "description": "Not on the allow-list or not authenticated"
+          },
+          "405": {
+            "description": "Method not allowed on this path"
+          }
+        },
+        "summary": "Share counters of each pool slot"
       }
     },
     "/api/system/restart": {

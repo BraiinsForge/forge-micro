@@ -91,7 +91,7 @@ use crate::ota::{OtaError, OtaTarget, ota_session};
 use crate::rest::RestApiService;
 use crate::schema::events::{EventDefJson, EventRecordJson};
 use crate::schema::{
-    API_VARIANT, SystemInfo, SystemNetwork, SystemScoreboardEntry, SystemStatistics,
+    API_VARIANT, SystemInfo, SystemNetwork, SystemPool, SystemScoreboardEntry, SystemStatistics,
     SystemTemperature, system_info::HwInfo, system_statistics::LABELS,
 };
 
@@ -706,6 +706,22 @@ impl RestApiService {
             control_source: self.cooling.current().and_then(|fan| fan.control_source),
         };
         serialize_and_respond(connection, scratch, &body).await
+    }
+
+    /// Handle `GET /api/system/pools`: the share counters of each pool
+    /// slot, in the order of the slots.
+    async fn handle_pools<T, const N: usize>(
+        &self,
+        connection: &mut Connection<'_, T, N>,
+        scratch: &mut [u8],
+    ) -> Result<(), HttpError<T::Error>>
+    where
+        T: Read + Write + TcpSplit,
+    {
+        let pools: [SystemPool; ubos_config::POOL_SLOTS] = core::array::from_fn(|slot| {
+            SystemPool::from(self.stratum.slot(slot).unwrap_or_default())
+        });
+        serialize_and_respond(connection, scratch, &pools).await
     }
 
     /// Handle `GET /api/system/statistics`: the fixed label set with no rows.
@@ -1343,6 +1359,7 @@ impl RestApiService {
             Route::SystemThermal => handle_thermal(connection, scratch, self.thermal_info).await,
             Route::SystemTemperature => self.handle_temperature(connection, scratch).await,
             Route::SystemCooling => handle_cooling(connection, scratch).await,
+            Route::SystemPools => self.handle_pools(connection, scratch).await,
             Route::SystemStatistics => self.handle_statistics(connection, scratch).await,
             Route::SystemScoreboard => handle_scoreboard(connection, scratch).await,
             Route::SystemEvents => handle_events(connection, path).await,
@@ -1389,6 +1406,8 @@ pub(crate) enum Route {
     SystemTemperature,
     /// `GET /api/system/cooling`
     SystemCooling,
+    /// `GET /api/system/pools`
+    SystemPools,
     /// `GET /api/system/statistics`
     SystemStatistics,
     /// `GET /api/system/scoreboard`
@@ -1540,6 +1559,10 @@ pub(crate) const ROUTES: &[PathRoutes] = &[
     PathRoutes {
         path: "/api/system/cooling",
         methods: &[(Method::Get, Endpoint::System(Route::SystemCooling))],
+    },
+    PathRoutes {
+        path: "/api/system/pools",
+        methods: &[(Method::Get, Endpoint::System(Route::SystemPools))],
     },
     PathRoutes {
         path: "/api/system/statistics",

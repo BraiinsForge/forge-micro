@@ -774,6 +774,19 @@ fn worst_case_system_info_fits_the_scratch_buffer() {
     );
 }
 
+#[test]
+fn system_pools_body_at_its_widest_fits_the_scratch() {
+    let pools: [crate::schema::SystemPool; ubos_config::POOL_SLOTS] =
+        core::array::from_fn(|_| crate::schema::SystemPool {
+            shares_accepted: u64::MAX,
+            shares_rejected: u64::MAX,
+            work_accepted: ubos_core::units::Shares::new(u64::MAX),
+            work_rejected: ubos_core::units::Shares::new(u64::MAX),
+        });
+    let mut buf = [0u8; super::SCRATCH_SIZE];
+    serde_json_core::to_slice(&pools, &mut buf).expect("BUG: SystemPool serialize failed");
+}
+
 // The temperature body names its fields in camelCase, writes a reading
 // the sample did not take as `null`, and at its widest, every value at
 // `i32::MIN`, fits the scratch buffer.

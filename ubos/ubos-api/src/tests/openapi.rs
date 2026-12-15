@@ -37,7 +37,7 @@ use schemars::{JsonSchema, SchemaGenerator, generate::SchemaSettings};
 use serde_json::{Map, Value, json};
 
 use crate::schema::{
-    API_VARIANT, Ack, GenericResponse, OtaChunkAck, SystemInfo, SystemNetwork,
+    API_VARIANT, Ack, GenericResponse, OtaChunkAck, SystemInfo, SystemNetwork, SystemPool,
     SystemScoreboardEntry, SystemStatistics, SystemTemperature,
     events::{EventDefJson, EventsResponse},
     info::ApiInfo,
@@ -343,6 +343,12 @@ fn operations() -> Vec<Operation> {
             "Cooling setpoints and bounds",
             schema::<ubos_config::CoolingInfo>,
             "Cooling setpoints"
+        ),
+        read(
+            Route::SystemPools,
+            "Share counters of each pool slot",
+            array_of::<SystemPool>,
+            "One entry for each pool slot, the fee slot of the build included"
         ),
         read(
             Route::SystemStatistics,

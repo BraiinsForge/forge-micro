@@ -1690,6 +1690,15 @@ rusty_fork_test! {
     }
 
     #[test]
+    fn the_pools_route_serves_one_entry_for_each_pool_slot() {
+        let (_, pools) = get("/api/system/pools");
+        let entry = "{\"sharesAccepted\":0,\"sharesRejected\":0,\
+                     \"workAccepted\":0,\"workRejected\":0}";
+        let entries = [entry; ubos_config::POOL_SLOTS].join(",");
+        assert_eq!(body(&pools), std::format!("[{entries}]"));
+    }
+
+    #[test]
     fn the_routes_this_platform_lacks_answer_501() {
         let (scan, scan_response) = get("/api/system/wifi/scan");
         let (www, www_response) = post("/api/system/OTAWWW", &[]);
