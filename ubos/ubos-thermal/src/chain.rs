@@ -26,11 +26,16 @@
 //!
 //! # The window
 //!
-//! The dies have the window of the chip filter, [`SAMPLES`] ticks. A
-//! chain gives its peak to the filter only on a tick that follows one of
-//! its dies, so the peak leaves the chip temperature [`SAMPLES`] ticks
-//! after the last die. [`ChainReadings`] and the two series of the chain
-//! keep the peak and the mean for the same time.
+//! The window of a chain is the hold of the chip filter, [`SAMPLES`]
+//! ticks. A tick that follows a die of any chain gives the filter the
+//! peak of every chain inside its window, so a chain that misses a tick
+//! stays in the chip temperature beside the chains that answer. The
+//! filter holds the newest fold of the chains, so the peak of the last
+//! chain leaves the chip temperature [`SAMPLES`] ticks after its last
+//! die. That fold holds each chain that was inside its window, so the
+//! peak of a chain that stopped up to two ticks before the last one
+//! stays in the chip temperature for as long. [`ChainReadings`] and the
+//! two series of a chain keep its peak and its mean for its window alone.
 //!
 //! Freshness is the chain's, not the chip's. A chip's turn comes round
 //! once per pass, and each die of a chain renews the peak of the whole
@@ -61,7 +66,7 @@ use crate::chain_readings::ChainReadings;
 use crate::filter::SAMPLES;
 use crate::metrics::publish_chain;
 use crate::peak::Peak;
-use crate::stats::{Accumulator, TempStats};
+use crate::stats::{TempStats, TickFold};
 use embassy_time::{Duration, Instant};
 use ubos_core::index::{ChipAddress, HashboardIndex, MAX_CHAINS};
 use ubos_core::units::Temperature;
@@ -92,10 +97,10 @@ const REPORT_INTERVAL: Duration = Duration::from_secs(10);
 /// What one chain gives to a sample.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Standing {
-    /// Its peak counts in the chip filter.
+    /// It gave a die, so the tick has a fold for the chip filter.
     Fresh,
-    /// Its peak and its mean stay in [`ChainReadings`] and count in no
-    /// filter.
+    /// Its peak counts in the fold of a tick that has a fresh chain, and
+    /// alone it gives the filter nothing.
     Held,
     /// It is outside the window.
     Outside,
@@ -194,13 +199,13 @@ impl ChainTemperature {
         true
     }
 
-    /// The coolest, the mean and the hottest die of the chains that gave
-    /// a die since the last sample or are in the allowance of a first
-    /// pass, and `None` when no chain is.
+    /// The coolest, the mean and the hottest die of the chains inside
+    /// their window, and `None` on a tick in which no chain gave a die
+    /// since the last sample or is in the allowance of a first pass.
     pub(crate) fn sample(&mut self) -> Option<TempStats> {
         let now = Instant::now();
         let report = self.report_is_due(now);
-        let mut chips: Option<Accumulator> = None;
+        let mut chips = TickFold::default();
         for chain in HashboardIndex::range(MAX_CHAINS) {
             let standing = self.standing(chain, now);
             let summary = self.dies[chain.slot()]
@@ -222,12 +227,8 @@ impl ChainTemperature {
                     chain, summary.max, summary.mean
                 );
             }
-            if standing == Standing::Fresh {
-                chips = chips
-                    .map(|acc| acc.include(summary))
-                    .or_else(|| Some(summary.into()));
-            }
+            chips.include(summary, standing == Standing::Fresh);
         }
-        chips.map(Accumulator::stats)
+        chips.stats()
     }
 }

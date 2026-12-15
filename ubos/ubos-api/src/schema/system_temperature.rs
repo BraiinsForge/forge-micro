@@ -22,30 +22,30 @@
 use serde::Serialize;
 use ubos_config::Source;
 
-/// The temperatures the thermal loop filters over its window, the
+/// The temperatures of the newest tick that the thermal loop holds, the
 /// ambient reading and the kind the fan control follows, returned by
 /// `GET /api/system/temperature`. Each temperature is in whole degrees
-/// Celsius, and one with no reading inside the window is `null`.
+/// Celsius, and one with no reading inside the hold is `null`.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct SystemTemperature {
-    /// The hottest chip reading of the window, or `null` when no chip
-    /// reading is inside it.
+    /// The hottest chip reading of the newest tick with one, or `null`
+    /// when no chip reading is inside the hold.
     pub chip_max: Option<i32>,
     /// The coolest chip reading, as `chipMax`.
     pub chip_min: Option<i32>,
     /// The mean chip reading, as `chipMax`.
     pub chip_mean: Option<i32>,
-    /// The hottest hashboard reading of the window, or `null` when no
-    /// hashboard reading is inside it.
+    /// The hottest hashboard reading of the newest tick with one, or
+    /// `null` when no hashboard reading is inside the hold.
     pub hashboard_max: Option<i32>,
     /// The coolest hashboard reading, as `hashboardMax`.
     pub hashboard_min: Option<i32>,
     /// The mean hashboard reading, as `hashboardMax`.
     pub hashboard_mean: Option<i32>,
     /// The ambient temperature around the board, or `null` where the
-    /// board measures none or no ambient reading is inside the window.
+    /// board measures none or no ambient reading is inside the hold.
     pub ambient: Option<i32>,
     /// The kind of reading the fan control follows, or `null` under a
     /// fixed duty, without a temperature to follow and under the

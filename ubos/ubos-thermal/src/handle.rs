@@ -158,7 +158,7 @@ impl Handle {
     }
 
     /// The chip and hashboard temperatures, or `None` when neither kind has
-    /// a reading inside the window.
+    /// a reading inside the hold.
     #[must_use]
     pub fn filtered(&self) -> Option<TempSample> {
         WATCHES.filtered.try_get().flatten()
@@ -173,7 +173,7 @@ impl Handle {
 
     /// The air around the board, smoothed by the low-pass that the
     /// `low_pass` module describes, or `None` when no ambient reading is
-    /// inside the window. A board without an
+    /// inside the hold. A board without an
     /// ambient sensor always answers `None`, and so does every board
     /// before the first tick.
     #[must_use]
@@ -183,7 +183,7 @@ impl Handle {
 
     /// The temperature that the fan control follows, as the loop last
     /// sent it, or `None` when the kind of the cooling target has no
-    /// reading inside the window and before the first tick.
+    /// reading inside the hold and before the first tick.
     #[must_use]
     pub fn control_temperature(&self) -> Option<Temperature> {
         WATCHES.control.try_get().and_then(|control| control.temp)
@@ -191,9 +191,9 @@ impl Handle {
 
     /// Per-task subscription to the temperature that the fan control
     /// follows: the hottest reading of the kind of the cooling target, or
-    /// `None` when that kind has no reading inside the window, beside
-    /// the kind that selected it. The loop sends it on every tick. Call once per consumer task before
-    /// entering its loop.
+    /// `None` when that kind has no reading inside the hold, beside the
+    /// kind that selected it. The loop sends it on every tick. Call once
+    /// per consumer task before entering its loop.
     ///
     /// # Panics
     ///

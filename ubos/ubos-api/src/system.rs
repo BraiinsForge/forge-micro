@@ -681,8 +681,8 @@ impl RestApiService {
 
     /// Handle `GET /api/system/temperature`.
     ///
-    /// Returns the temperatures the thermal loop filters over its window,
-    /// the ambient reading and the kind the fan control follows.
+    /// Returns the temperatures of the newest tick that the thermal loop
+    /// holds, the ambient reading and the kind the fan control follows.
     async fn handle_temperature<T, const N: usize>(
         &self,
         connection: &mut Connection<'_, T, N>,

@@ -31,7 +31,7 @@
 //! [`Thermal::run`], see [`thermal_task!`].
 //!
 //! The missing flag is set while the kind that the fan control follows
-//! has no reading inside the window of its filter, see `missing`.
+//! has no reading inside the hold of its filter, see `missing`.
 //!
 //! A producer hands each reading over through [`Handle::submit`] when it
 //! measures it and judges none of them: a source of `ubos-temperature`
@@ -53,7 +53,7 @@
 //! sampling task each sensor once in a pass. The task folds each into the
 //! peak of its chain or its hashboard, in `peak`, and on each tick it
 //! takes the coolest, the mean and the hottest of each, in `chain` for
-//! the chains inside the window and in `temps` for the hashboards. It
+//! the chains inside the hold and in `temps` for the hashboards. It
 //! keeps the coolest, the mean and the hottest die of each chain in
 //! [`ChainReadings`], which the API and the tuner read through
 //! [`Handle::chains`].

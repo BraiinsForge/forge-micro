@@ -2066,10 +2066,10 @@
         "type": "object"
       },
       "SystemTemperature": {
-        "description": "The temperatures the thermal loop filters over its window, the\nambient reading and the kind the fan control follows, returned by\n`GET /api/system/temperature`. Each temperature is in whole degrees\nCelsius, and one with no reading inside the window is `null`.",
+        "description": "The temperatures of the newest tick that the thermal loop holds, the\nambient reading and the kind the fan control follows, returned by\n`GET /api/system/temperature`. Each temperature is in whole degrees\nCelsius, and one with no reading inside the hold is `null`.",
         "properties": {
           "ambient": {
-            "description": "The ambient temperature around the board, or `null` where the\nboard measures none or no ambient reading is inside the window.",
+            "description": "The ambient temperature around the board, or `null` where the\nboard measures none or no ambient reading is inside the hold.",
             "format": "int32",
             "type": [
               "integer",
@@ -2077,7 +2077,7 @@
             ]
           },
           "chipMax": {
-            "description": "The hottest chip reading of the window, or `null` when no chip\nreading is inside it.",
+            "description": "The hottest chip reading of the newest tick with one, or `null`\nwhen no chip reading is inside the hold.",
             "format": "int32",
             "type": [
               "integer",
@@ -2112,7 +2112,7 @@
             "description": "The kind of reading the fan control follows, or `null` under a\nfixed duty, without a temperature to follow and under the\ndangerous temperature flag."
           },
           "hashboardMax": {
-            "description": "The hottest hashboard reading of the window, or `null` when no\nhashboard reading is inside it.",
+            "description": "The hottest hashboard reading of the newest tick with one, or\n`null` when no hashboard reading is inside the hold.",
             "format": "int32",
             "type": [
               "integer",

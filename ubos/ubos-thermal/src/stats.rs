@@ -100,3 +100,32 @@ impl Accumulator {
         }
     }
 }
+
+/// The fold of one tick over the groups of one kind, which are the
+/// chains or the hashboards. Each group inside its hold counts once. The
+/// tick has a fold only when one of them is fresh, and that fold holds
+/// the others too, because the fresh ones alone would drop a group that
+/// misses one tick and move the value by the gap between two groups.
+#[derive(Default)]
+pub(crate) struct TickFold {
+    groups: Option<Accumulator>,
+    fresh: bool,
+}
+
+impl TickFold {
+    /// Count `group`, which is inside its hold and is `fresh` when it
+    /// gave a reading since the last tick.
+    pub(crate) fn include(&mut self, group: TempStats, fresh: bool) {
+        self.fresh |= fresh;
+        self.groups = Some(match self.groups {
+            Some(groups) => groups.include(group),
+            None => group.into(),
+        });
+    }
+
+    /// The coolest, the mean and the hottest of the groups, or `None` on
+    /// a tick with no fresh group.
+    pub(crate) fn stats(self) -> Option<TempStats> {
+        self.groups.filter(|_| self.fresh).map(Accumulator::stats)
+    }
+}

@@ -17,63 +17,45 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! Unit tests for the window filter.
+//! Unit tests for the hold.
+
+use ubos_core::units::Temperature;
 
 use super::*;
 
-const fn degrees(celsius: i32) -> Temperature {
-    Temperature::from_celsius(celsius)
-}
-
-impl TempFilter {
-    /// Fold one reading into the pane of this sample.
-    fn update(&mut self, value: Temperature) {
-        self.update_stats(TempStats {
-            min: value,
-            max: value,
-            mean: value,
-        });
+/// A fold of one sensor that reads `celsius` degrees.
+const fn fold(celsius: i32) -> TempStats {
+    let value = Temperature::from_celsius(celsius);
+    TempStats {
+        min: value,
+        max: value,
+        mean: value,
     }
 }
 
 #[test]
-fn a_burst_of_four_sensors_gives_the_coolest_the_mean_and_the_hottest() {
+fn the_value_is_the_fold_of_the_newest_tick() {
     let mut filter = TempFilter::new();
-    for celsius in [60, 64, 58, 62] {
-        filter.update(degrees(celsius));
-    }
-    let stats = filter.value().expect("four readings are inside");
-    assert_eq!(stats.min, degrees(58));
-    assert_eq!(stats.max, degrees(64));
-    assert_eq!(stats.mean, degrees(61));
+    filter.hold(fold(70));
+    filter.end_sample();
+    filter.hold(fold(66));
+    assert_eq!(filter.value(), Some(fold(66)));
 }
 
 #[test]
-fn a_rising_ramp_never_reads_below_the_last_reading() {
-    let mut filter = TempFilter::new();
-    for celsius in 40..100 {
-        filter.update(degrees(celsius));
-        let stats = filter.value().expect("a reading is in");
-        assert!(stats.max >= degrees(celsius));
-        filter.end_sample();
-    }
-}
-
-#[test]
-fn a_falling_ramp_reads_high_by_at_most_two_samples() {
+fn the_hottest_falls_on_the_tick_after_a_lower_fold() {
     let mut filter = TempFilter::new();
     for celsius in (40..100).rev() {
-        filter.update(degrees(celsius));
-        let stats = filter.value().expect("a reading is in");
-        assert!(stats.max <= degrees(celsius + 2));
+        filter.hold(fold(celsius));
+        assert_eq!(filter.value(), Some(fold(celsius)));
         filter.end_sample();
     }
 }
 
 #[test]
-fn a_silent_source_gives_none_after_the_window() {
+fn a_silent_source_gives_none_after_the_hold() {
     let mut filter = TempFilter::new();
-    filter.update(degrees(60));
+    filter.hold(fold(60));
     filter.end_sample();
     assert!(
         filter.value().is_some(),
@@ -86,44 +68,12 @@ fn a_silent_source_gives_none_after_the_window() {
 }
 
 #[test]
-fn a_pane_that_comes_round_again_starts_afresh() {
+fn a_fold_after_a_silence_is_the_value() {
     let mut filter = TempFilter::new();
-    filter.update(degrees(90));
+    filter.hold(fold(90));
     for _ in 0..SAMPLES {
         filter.end_sample();
     }
-    filter.update(degrees(50));
-    let stats = filter.value().expect("a reading is in");
-    assert_eq!(stats.max, degrees(50), "the old reading is gone");
-}
-
-#[test]
-fn six_hundred_chips_fit_in_the_fixed_memory() {
-    let mut filter = TempFilter::new();
-    let size = core::mem::size_of::<TempFilter>();
-    for index in 0..600i32 {
-        filter.update(degrees(40 + index / 20));
-    }
-    assert_eq!(core::mem::size_of::<TempFilter>(), size);
-    let stats = filter.value().expect("readings are in");
-    assert_eq!(stats.min, degrees(40));
-    assert_eq!(stats.max, degrees(69));
-    assert_eq!(stats.mean, Temperature::from_millicelsius(54_500));
-}
-
-#[test]
-fn the_stats_of_a_sample_count_as_one_reading() {
-    let mut filter = TempFilter::new();
-    let sample = |min, mean, max| TempStats {
-        min: degrees(min),
-        max: degrees(max),
-        mean: degrees(mean),
-    };
-    filter.update_stats(sample(50, 60, 70));
-    filter.end_sample();
-    filter.update_stats(sample(62, 64, 66));
-    let stats = filter.value().expect("two samples are inside");
-    assert_eq!(stats.min, degrees(50));
-    assert_eq!(stats.max, degrees(70));
-    assert_eq!(stats.mean, degrees(62));
+    filter.hold(fold(50));
+    assert_eq!(filter.value(), Some(fold(50)));
 }

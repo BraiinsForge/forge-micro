@@ -20,7 +20,7 @@
 //! The missing control temperature flag.
 //!
 //! [`Missing`] sets the flag on a tick in which the kind that the fan
-//! control follows has no reading inside the window of its filter, and clears
+//! control follows has no reading inside the hold of its filter, and clears
 //! it on a tick with a reading. Nothing else moves it, so a clear flag
 //! means that a reading exists.
 //! The flag states that the filter is empty and nothing more: it is also
@@ -80,7 +80,7 @@ impl Missing {
     }
 
     /// Take the result of a tick: `has_reading` is whether the control kind
-    /// has a reading inside the window of its filter. The window already
+    /// has a reading inside the hold of its filter. The hold already
     /// outlasts a late reading, so the first empty tick sets the flag.
     pub(crate) fn on_tick(&mut self, has_reading: bool) {
         if has_reading {

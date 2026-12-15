@@ -28,7 +28,7 @@ use ubos_config::Source;
 use ubos_core::index::HashboardIndex;
 
 /// Samples that end with no reading, which is enough for a reading
-/// before them to leave the window.
+/// before them to leave the hold.
 const SILENT_SAMPLES: usize = 3;
 
 const fn reading(source: TempSource, celsius: i32) -> Reading {
@@ -106,7 +106,36 @@ fn the_sample_carries_the_hottest_and_the_mean_of_a_kind() {
 }
 
 #[test]
-fn a_sample_with_neither_kind_inside_its_window_is_none() {
+fn a_hashboard_that_misses_a_tick_stays_in_the_sample_for_its_hold() {
+    static WATCHES: Watches = Watches::new();
+    let mut temperatures = Temperatures::new();
+    let hot = TempSource::hashboard(HashboardIndex(0), SENSOR);
+    let cool = TempSource::hashboard(HashboardIndex(1), SENSOR);
+    let hottest_of_a_tick = |temperatures: &mut Temperatures| {
+        temperatures.update(reading(cool, 50));
+        temperatures.sample_hashboards();
+        temperatures.publish(&WATCHES);
+        temperatures.end_sample();
+        let sample = WATCHES.filtered.try_get().flatten();
+        sample
+            .and_then(|sample| sample.hashboard)
+            .map(|stats| stats.max)
+    };
+    temperatures.update(reading(hot, 60));
+    for _ in 0..SILENT_SAMPLES {
+        assert_eq!(
+            hottest_of_a_tick(&mut temperatures),
+            Some(Temperature::from_celsius(60))
+        );
+    }
+    assert_eq!(
+        hottest_of_a_tick(&mut temperatures),
+        Some(Temperature::from_celsius(50))
+    );
+}
+
+#[test]
+fn a_sample_with_neither_kind_inside_its_hold_is_none() {
     static WATCHES: Watches = Watches::new();
     let mut temperatures = Temperatures::new();
     temperatures.update_dies(stats(80, 80, 80));
@@ -185,7 +214,7 @@ fn the_control_temperature_is_none_without_a_reading_of_the_target_kind() {
         None
     );
 
-    // The chip reading has left its window.
+    // The chip reading has left its hold.
     for _ in 0..SILENT_SAMPLES {
         temperatures.end_sample();
     }

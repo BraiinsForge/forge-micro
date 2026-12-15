@@ -70,7 +70,7 @@ pub(crate) struct Inputs {
     /// Whether the supply gave a power above zero in this run.
     powered: bool,
     /// The air changes in hours, so the last reading stands for one that
-    /// left the window of thermal.
+    /// left the hold of thermal.
     ambient: Option<Temperature>,
 }
 

@@ -331,14 +331,14 @@ rusty_fork_test! {
         thermal_handle.submit(hashboard_reading(70));
         tick(&mut thermal);
         // Nothing polls the loop while four of its ticks pass, which is
-        // more than the window of the filter holds.
+        // more than the filter holds a fold for.
         MockDriver::get().advance(SAMPLE_INTERVAL * 4);
         settle(&mut thermal);
         let hashboard = thermal_handle.filtered().and_then(|sample| sample.hashboard);
         assert_eq!(
             hashboard.map(|stats| stats.max),
             Some(Temperature::from_celsius(70)),
-            "the missed ticks emptied the window"
+            "the missed ticks emptied the hold"
         );
     }
 
@@ -457,7 +457,7 @@ fn hashboard_reading(celsius: i32) -> Reading {
 }
 
 /// Cool ticks that the flag tests run, which is more than the hot pane
-/// takes to leave the window of the filter.
+/// takes to leave the hold of the filter.
 const COOL_TICKS: usize = 6;
 
 rusty_fork_test! {
@@ -647,7 +647,7 @@ rusty_fork_test! {
         tick(&mut thermal);
         assert!(
             thermal_handle.filtered().is_none(),
-            "no die from before the cut stays in the window"
+            "no die from before the cut stays in the hold"
         );
         assert!(
             thermal_handle
@@ -704,10 +704,14 @@ rusty_fork_test! {
             thermal_handle.control_temperature(),
             Some(Temperature::from_celsius(70))
         );
-        for _ in 0..crate::filter::SAMPLES {
+        let mut control = thermal_handle.subscribe_control_temperature();
+        for _ in 1..crate::filter::SAMPLES {
             tick(&mut thermal);
+            assert!(!thermal_handle.is_missing_control(), "the reading still stands");
         }
-        assert!(thermal_handle.is_missing_control(), "the window ran out");
+        tick(&mut thermal);
+        assert_eq!(control.try_get().map(|control| control.temp), Some(None));
+        assert!(thermal_handle.is_missing_control(), "the hold ran out");
     }
 
     #[test]

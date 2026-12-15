@@ -64,7 +64,7 @@ pub(crate) enum Event<'a> {
     Config(&'a CoolingConfig),
     /// A reading of the target that the loop follows arrived from
     /// thermal. A reading without a temperature means that no reading of
-    /// the target's kind is inside the window of the thermal filter.
+    /// the target's kind is inside the hold of thermal.
     Reading(Option<Sample>),
     /// The rail at this wake. Each wake brings it, so a state takes the
     /// rail it already stands for as no change.

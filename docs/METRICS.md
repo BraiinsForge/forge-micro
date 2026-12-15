@@ -240,7 +240,7 @@ No series marks a held value. A read that returns nothing writes
 nothing, so the series keeps the last written value until its TTL
 passes. A consumer that must tell a held value from a fresh one reads
 `/api/system/temperature` instead. That endpoint reports `null` for a
-kind that has no reading inside the window of the thermal filter.
+kind that has no reading inside the hold of the thermal filter.
 
 ### Reading series
 

@@ -312,10 +312,13 @@ fn a_chain_that_stops_leaves_the_sample_and_the_other_chain_stays() {
     record_past_the_first_pass(&mut sensor, SECOND, 70);
     assert_eq!(hottest(&mut sensor), Some(70_000));
 
-    for _ in 0..SAMPLES {
+    // The hotter chain misses its ticks and stays for its window.
+    for _ in 1..SAMPLES {
         sensor.record(FIRST, CHIP, celsius(60));
-        assert_eq!(hottest(&mut sensor), Some(60_000));
+        assert_eq!(hottest(&mut sensor), Some(70_000));
     }
+    sensor.record(FIRST, CHIP, celsius(60));
+    assert_eq!(hottest(&mut sensor), Some(60_000));
     assert_eq!(readings.hottest(FIRST), Some(celsius(60)));
     assert_eq!(readings.hottest(SECOND), None);
 }

@@ -32,10 +32,11 @@ use ubos_core::units::Temperature;
 
 use ubos_core::index::MAX_CHAINS;
 
-use crate::filter::TempFilter;
+use crate::filter::{SAMPLES, TempFilter};
 use crate::low_pass::LowPass;
 use crate::metrics::publish_source;
 use crate::peak::Peak;
+use crate::stats::TickFold;
 use crate::{TempSample, TempStats};
 
 #[cfg(test)]
@@ -51,7 +52,7 @@ pub(crate) const WATCH_CAPACITY: usize = 4;
 pub(crate) type FlagWatch = Watch<CriticalSectionRawMutex, bool, WATCH_CAPACITY>;
 
 /// A published temperature. `None` means that no reading of the source
-/// is inside the window of its filter.
+/// is inside the hold of its filter.
 pub(crate) type TempWatch = Watch<CriticalSectionRawMutex, Option<Temperature>, WATCH_CAPACITY>;
 
 /// The temperature that the fan control follows, with the kind that
@@ -63,7 +64,7 @@ pub struct ControlTemperature {
     /// The kind of reading that the value is the hottest of.
     pub source: Source,
     /// The value, or `None` when that kind has no reading inside the
-    /// window of its filter.
+    /// hold of its filter.
     pub temp: Option<Temperature>,
 }
 
@@ -72,7 +73,7 @@ pub(crate) type ControlWatch = Watch<CriticalSectionRawMutex, ControlTemperature
 
 /// The published chip and hashboard temperatures. They travel together
 /// so that a reader sees both kinds of one tick. `None` means that neither
-/// kind has a reading inside the window of its filter.
+/// kind has a reading inside the hold of its filter.
 pub(crate) type FilteredWatch = Watch<CriticalSectionRawMutex, Option<TempSample>, WATCH_CAPACITY>;
 
 /// One watch for each published value.
@@ -111,9 +112,10 @@ pub(crate) struct Temperatures {
     /// The sensors of each hashboard, which the sampling task reads in
     /// turn as a chain reads its chips.
     hashboards: [Peak; MAX_CHAINS],
-    /// Whether a sensor of each hashboard answered since the last sample,
-    /// so a hashboard whose sensors fall silent leaves the window.
-    answered: [bool; MAX_CHAINS],
+    /// The samples in a row that found no answer of a sensor of each
+    /// hashboard, so a hashboard whose sensors fall silent leaves the
+    /// fold after [`SAMPLES`] of them.
+    quiet_samples: [u8; MAX_CHAINS],
     /// When a sensor of each hashboard last answered, so an outage
     /// restarts the peak as it does for a chain, see
     /// [`RESTART_PAUSE`](crate::chain::RESTART_PAUSE).
@@ -127,7 +129,7 @@ impl Temperatures {
             chip: TempFilter::new(),
             ambient: LowPass::ambient(),
             hashboards: [const { Peak::new() }; MAX_CHAINS],
-            answered: [false; MAX_CHAINS],
+            quiet_samples: [0; MAX_CHAINS],
             last_answer: [None; MAX_CHAINS],
         }
     }
@@ -146,9 +148,9 @@ impl Temperatures {
         match reading.source {
             TempSource::Hashboard { chain, address } => {
                 let slot = chain.slot();
-                let (Some(sensors), Some(answered), Some(last_answer)) = (
+                let (Some(sensors), Some(quiet_samples), Some(last_answer)) = (
                     self.hashboards.get_mut(slot),
-                    self.answered.get_mut(slot),
+                    self.quiet_samples.get_mut(slot),
                     self.last_answer.get_mut(slot),
                 ) else {
                     return;
@@ -161,7 +163,7 @@ impl Temperatures {
                     *sensors = Peak::new();
                 }
                 sensors.record(address, reading.value);
-                *answered = true;
+                *quiet_samples = 0;
                 *last_answer = Some(now);
             }
             TempSource::Ambient => self.ambient.update(reading.value),
@@ -172,35 +174,41 @@ impl Temperatures {
         }
     }
 
-    /// Fold the summary of the dies of the chains of a sample into the
-    /// chip filter. A chain reads each chip once in a pass, so its
-    /// dies reach the filter as the summary of every sample.
+    /// Give the summary of the dies of the chains of a sample to the chip
+    /// filter. A chain reads each chip once in a pass, so its dies reach
+    /// the filter as the summary of every sample.
     pub(crate) fn update_dies(&mut self, dies: TempStats) {
-        self.chip.update_stats(dies);
+        self.chip.hold(dies);
     }
 
     /// Empty the chip filter, so no die from before a rail cut stays in
-    /// its window.
+    /// its hold.
     pub(crate) fn forget_dies(&mut self) {
         self.chip = TempFilter::new();
     }
 
-    /// Fold the summary of each hashboard whose sensors
-    /// answered since the last sample into the hashboard filter. Each
-    /// hashboard counts once, as each chain does in the chip filter.
+    /// Give the summary of the hashboards whose sensors answered inside
+    /// the last [`SAMPLES`] samples to the hashboard filter, on a tick in
+    /// which a sensor answered. Each hashboard counts once, and one that
+    /// misses a tick stays beside the others, as a chain does in
+    /// [`ChainTemperature::sample`](crate::chain::ChainTemperature::sample).
     pub(crate) fn sample_hashboards(&mut self) {
-        for (sensors, answered) in self.hashboards.iter().zip(&mut self.answered) {
-            if !core::mem::take(answered) {
+        let mut hashboards = TickFold::default();
+        for (sensors, quiet_samples) in self.hashboards.iter().zip(&mut self.quiet_samples) {
+            let quiet = usize::from(*quiet_samples);
+            *quiet_samples = quiet_samples.saturating_add(1);
+            let Some(stats) = sensors.stats().filter(|_| quiet < SAMPLES) else {
                 continue;
-            }
-            if let Some(stats) = sensors.stats() {
-                self.hashboard.update_stats(stats);
-            }
+            };
+            hashboards.include(stats, quiet == 0);
+        }
+        if let Some(hashboards) = hashboards.stats() {
+            self.hashboard.hold(hashboards);
         }
     }
 
     /// The chip and hashboard values, or `None` when neither has
-    /// a reading inside its window.
+    /// a reading inside its hold.
     fn filtered(&self) -> Option<TempSample> {
         let chip = self.chip.value();
         let hashboard = self.hashboard.value();
@@ -222,9 +230,9 @@ impl Temperatures {
 
     /// Publish the temperature that the fan control follows into
     /// `watches`, and return it: the hottest reading of the kind of
-    /// `target`, or `None` when that kind has no reading inside its window. The
-    /// selection is made here because thermal holds every filter, so the
-    /// cooling loop wakes on the one value it steers by.
+    /// `target`, or `None` when that kind has no reading inside its hold.
+    /// The selection is made here because thermal holds every filter, so
+    /// the cooling loop wakes on the one value it steers by.
     pub(crate) fn publish_control(
         &self,
         target: ControlTarget,
