@@ -51,7 +51,7 @@ use mining_protocol::{
     DriveEvent, Error, ExtensionFrame, JobId, MiningClient, SessionRejection, Share,
 };
 use rand::TryRng;
-use stratum_v2::{MAX_EXTENSION_PAYLOAD_BYTES, StratumV2Client, Sv2Config, WIRE_BUFFER_BYTES};
+use stratum_v2::{MAX_EXTENSION_PAYLOAD_BYTES, StratumV2Client, Sv2Config};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
 mod common;
@@ -1358,12 +1358,6 @@ async fn partial_outbound_writes_flush_correctly() {
 // A corrupted byte in the encrypted payload → `drive` returns
 // `Error::Decode`. The next `drive` also returns `Error::Decode`
 // without reading from the transport (frame state is poisoned to `Broken`).
-//
-// Note: the `payload_total > WIRE_BUFFER_BYTES` (1024) branch in `drive`
-// is NOT reachable with real standard-channel messages because all
-// standard-channel messages encode to well under 1 KiB. This
-// corrupted-payload path exercises the `Broken`/`Decode` transition
-// instead.
 #[tokio::test]
 async fn corrupted_payload_returns_decode_then_decode_again() {
     let mut session = Session::new().await;
@@ -1600,16 +1594,19 @@ async fn the_largest_extension_payload_reaches_the_pool() {
     assert_eq!(received, largest);
 }
 
-// No standard-channel message is long enough to reach the read buffer,
-// so a foreign frame stands on each side of its bound.
+// No standard-channel message is as long as the largest extension
+// payload, so a foreign frame stands on each side of the bound.
 #[tokio::test]
-async fn an_inbound_frame_is_held_to_the_wire_buffer() {
+async fn an_inbound_frame_is_held_to_the_extension_payload_limit() {
     let mut session = Session::new().await;
     let mut visitor = RecordingVisitor::default();
-    let mac_bytes = EncryptedCodec::payload_wire_size(1) - 1;
-    let largest = vec![0xAB; WIRE_BUFFER_BYTES - mac_bytes];
+    let largest = vec![0xAB; MAX_EXTENSION_PAYLOAD_BYTES];
     let too_long = vec![0xAB; largest.len() + 1];
-    let mut wire = vec![0u8; EncryptedCodec::HEADER_WIRE_SIZE + WIRE_BUFFER_BYTES + 1];
+    let mut wire = vec![
+        0u8;
+        EncryptedCodec::HEADER_WIRE_SIZE
+            + EncryptedCodec::payload_wire_size(too_long.len())
+    ];
 
     for payload in [&largest, &too_long] {
         let length = session

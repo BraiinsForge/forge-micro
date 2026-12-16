@@ -55,21 +55,20 @@ use crate::state::{MAX_EXTRANONCE_PREFIX, V2SessionState};
 /// AEAD MAC bytes appended to each encrypted chunk.
 const MAC_BYTES: usize = 16;
 
-/// Inbound buffer for one frame, sized for the largest standard-channel
-/// mining message with its MAC. `drive` breaks the session with
-/// `Error::Decode` on a longer frame, and a frame of an extension is
-/// held to the same bound, which is below what `send_extension` sends.
-pub const WIRE_BUFFER_BYTES: usize = 1024;
-
-/// The largest payload `send_extension` seals, so a caller that builds
-/// frames into a buffer of this size is never refused for their length.
-/// The value is a RAM budget: every session holds one encode buffer
-/// sized from it.
+/// The largest payload of an extension frame in either direction:
+/// `send_extension` refuses a longer one as `BufferTooSmall`, and `drive`
+/// breaks the session with `Error::Decode` on a longer inbound frame.
+/// The value is a RAM budget: every session holds one encode buffer and
+/// one wire buffer sized from it.
 pub const MAX_EXTENSION_PAYLOAD_BYTES: usize = 2048;
+
+/// Inbound buffer for one frame: the largest extension payload with its
+/// MAC.
+const WIRE_BUFFER_BYTES: usize = MAX_EXTENSION_PAYLOAD_BYTES + MAC_BYTES;
 
 /// Outbound buffer for one encoded mining or extension message: the
 /// largest extension payload with its encrypted header and its MAC.
-pub const ENCODE_BUFFER_BYTES: usize =
+const ENCODE_BUFFER_BYTES: usize =
     MAX_EXTENSION_PAYLOAD_BYTES + EncryptedCodec::HEADER_WIRE_SIZE + MAC_BYTES;
 
 /// Most-permissive 32-byte target — `OpenStandardMiningChannel` asks
@@ -160,8 +159,7 @@ pub struct StratumV2Client<'a, R: Rng, C: secp256k1::Signing + secp256k1::Verifi
     ctx: &'a CryptoCtx<C>,
     rng: Option<R>,
     state: V2State,
-    /// Receive buffer for the encrypted payload — sized for the
-    /// largest standard-channel frame plus the trailing MAC.
+    /// Receive buffer for the encrypted payload and its MAC.
     wire_buffer: [u8; WIRE_BUFFER_BYTES],
     /// Receive buffer for the encrypted header (separate so the
     /// header decrypt can complete while leaving the wire buffer
