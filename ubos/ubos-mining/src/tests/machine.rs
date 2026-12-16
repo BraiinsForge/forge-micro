@@ -1211,6 +1211,89 @@ rusty_fork_test! {
     }
 }
 
+/// The states that the miner gave to the function of the board. The test
+/// that reads it runs in a process of its own.
+static STATED: std::sync::Mutex<std::vec::Vec<Option<u8>>> =
+    std::sync::Mutex::new(std::vec::Vec::new());
+
+/// A tuner of a machine with one chain that states how many steps it made
+/// and commands nothing.
+struct StatingTuner(u8);
+
+impl MachineTuner<1> for StatingTuner {
+    type PlatformReadings = ();
+    type State = u8;
+
+    // The miner never reads the list.
+    const TUNERS: &'static [TunerInfo] = &[];
+
+    fn select(_: &ubos_config::Tuning, _: &'static HashboardDescriptor) -> Option<Self> {
+        Some(Self(0))
+    }
+
+    fn step(&mut self, _: &ubos_config::Tuning, _: &Readings<1>, (): &()) -> Plan<1> {
+        self.0 += 1;
+        Plan {
+            rail: None,
+            frequencies: [None; 1],
+            delay: Duration::from_secs(1),
+        }
+    }
+
+    fn state(&self) -> Option<u8> {
+        Some(self.0)
+    }
+}
+
+rusty_fork_test! {
+    #[test]
+    fn the_board_takes_the_state_of_the_tuner_after_a_step_and_none_when_the_run_ends() {
+        critical_section::with(|_| {
+            static CHAIN: chain::Handle = chain::Handle::new(HashboardIndex(0), 1);
+            static LOG: HardwareLog = Mutex::new(RefCell::new(heapless::Vec::new()));
+            let (psu_driver, psu) = test_psu(TestPsu {
+                mining: mining_handle(),
+                log: &LOG,
+                disable_fails: false,
+                behavior: Cell::new(VoltageWrite::Succeed),
+            });
+            CHAIN.stats().set_presence(ChainPresence::Present {
+                chips: BMM101_HASHBOARD.num_chips,
+            });
+            seed_voltage(psu_driver, psu, BMM101_HASHBOARD.max_rail_voltage());
+            let mut miner = test_miner::<StatingTuner, 1>(psu_driver, psu, [&CHAIN]);
+            miner.publish_tuner =
+                |state| STATED.lock().expect("no test panics under the lock").push(state);
+            let stated = || STATED.lock().expect("no test panics under the lock").clone();
+            let mut subscription = test_config().0;
+            let step = |tuner| {
+                MinerState::Step(Step {
+                    run: Run {
+                        tuner,
+                        selected: fixed_selection(),
+                        failures: 0,
+                        pool: PoolWatch::default(),
+                    },
+                })
+            };
+
+            assert!(matches!(
+                block_on_with(psu, miner.advance(step(StatingTuner(0)), &mut subscription)),
+                Some(MinerState::Settle(_))
+            ));
+            assert_eq!(stated(), [Some(1)]);
+
+            // A stop that is ready ends the run before another step.
+            block_on_with(psu, psu_driver.mining.stop());
+            assert!(matches!(
+                block_on_with(psu, miner.advance(step(StatingTuner(1)), &mut subscription)),
+                Some(MinerState::Stopped(_))
+            ));
+            assert_eq!(stated(), [Some(1), None]);
+        });
+    }
+}
+
 /// A miner of three chains at a tuner step, where the chain in the middle
 /// is absent and the config allows a failed chain or not. Returns the
 /// state after the step with the status the miner published and whether
