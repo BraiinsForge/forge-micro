@@ -28,11 +28,13 @@ product on that reservation and not on the repository layout, so a file
 carrying the grant alone weakens the claim for that file.
 
 Two kinds of file keep a licence that is not ours to touch. Vendored
-`patches/*` trees keep upstream's. `assets/69-probe-rs.rules` and
-`ubos/ubos-webui/web/icons.svg` are bundled material under another
-licence, and each keeps its own licence text next to it:
-`assets/LICENSE-PROBE-RS` for the udev rules file and
-`ubos/ubos-webui/web/LICENSE-CARBON` for the icon set.
+`patches/*` trees keep upstream's. `assets/69-probe-rs.rules`,
+`ubos/ubos-webui/web/icons.svg` and the glyph files in
+`ubos/ubos-screen/fonts/` are bundled material under another licence,
+and each keeps its own licence text next to it:
+`assets/LICENSE-PROBE-RS` for the udev rules file,
+`ubos/ubos-webui/web/LICENSE-CARBON` for the icon set and
+`ubos/ubos-screen/fonts/LICENSE-BRAIINS-SANS` for the glyphs.
 
 The manifests are the other half of the statement. Every crate spells
 `license.workspace = true` and the root `[workspace.package]` supplies
