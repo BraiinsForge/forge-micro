@@ -1,0 +1,21 @@
+[package]
+publish.workspace = true
+license.workspace = true
+name    = "ubos-screen"
+edition.workspace = true
+version = "0.1.0"
+
+[lints]
+workspace = true
+
+[dependencies]
+embassy-time      = { workspace = true }
+embedded-graphics = { workspace = true }
+embedded-hal      = { workspace = true }
+embedded-hal-async = { workspace = true }
+format_no_std     = { workspace = true }
+profont           = { workspace = true }
+ubos-cooling      = { workspace = true, default-features = false }
+ubos-display      = { workspace = true }
+ubos-mining       = { workspace = true, default-features = false }
+ubos-net          = { workspace = true, default-features = false }

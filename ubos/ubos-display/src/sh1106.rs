@@ -25,9 +25,6 @@ use embedded_graphics::pixelcolor::BinaryColor;
 use embedded_graphics::prelude::*;
 use embedded_hal::digital::OutputPin;
 
-/// How often the display loops re-render, blocking and async alike.
-const RENDER_INTERVAL: embassy_time::Duration = embassy_time::Duration::from_secs(1);
-
 const WIDTH: u32 = 128;
 const HEIGHT: u32 = 64;
 const WIDTH_USIZE: usize = WIDTH as usize;
@@ -150,46 +147,9 @@ impl<SPI: embedded_hal::spi::SpiDevice, DC: OutputPin> Sh1106<SPI, DC> {
         }
         Ok(())
     }
-
-    /// Run the display loop forever over a blocking SPI bus, rendering once
-    /// per second.
-    ///
-    /// For a board whose DMA channels are all claimed, so the display bus
-    /// cannot go async. Each flush stalls the executor for one full-frame
-    /// transfer, about two milliseconds at the usual clock.
-    ///
-    /// Every result is dropped because a transient SPI fault must not stop
-    /// the display for good.
-    pub async fn run_blocking(
-        &mut self,
-        cooling: ubos_cooling::Handle,
-        net: ubos_net::net::Handle,
-        mining: ubos_mining::Handle,
-    ) -> ! {
-        let _ = self.init();
-        loop {
-            let _ = crate::display::render(self, cooling, net, mining);
-            let _ = self.flush();
-            embassy_time::Timer::after(RENDER_INTERVAL).await;
-        }
-    }
 }
 
 impl<SPI: embedded_hal_async::spi::SpiDevice, DC: OutputPin> Sh1106<SPI, DC> {
-    /// Run the display loop forever, rendering once per second.
-    pub async fn run(
-        &mut self,
-        cooling: ubos_cooling::Handle,
-        net: ubos_net::net::Handle,
-        mining: ubos_mining::Handle,
-    ) -> ! {
-        loop {
-            let _ = crate::display::render(self, cooling, net, mining);
-            let _ = self.flush_async().await;
-            embassy_time::Timer::after(RENDER_INTERVAL).await;
-        }
-    }
-
     /// Send the SH1106 initialization sequence asynchronously.
     ///
     /// # Errors

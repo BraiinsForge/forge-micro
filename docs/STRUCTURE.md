@@ -88,7 +88,7 @@ estimator and the accounting of each chain. `ubos-thermal` holds the
 coolest, the mean and the hottest die temperature of each chain and the peak of the dies of
 each chain, and no other crate reads the dies of the chips. `ubos-api`
 reads both through the mining handle and the thermal handle, and
-`ubos-display` reads the accounting through the mining handle.
+`ubos-screen` reads the accounting through the mining handle.
 `ubos-metrics` holds the metric store and no state of another
 crate.
 
@@ -131,7 +131,8 @@ typed `TaskPool` static and so rejects generic task functions.
 | `ubos-webui`       | Zopfli-gzipped `index.html`, `login.html`, `dashboard-logo.svg` and `login-logo.svg`; dashboard handler and `WEBUI_SERVICE` mDNS entry on port 80 |
 | `ubos-mdns`        | DNS-SD responder; per-service `declare_service!` macro composed by firmware |
 | `ubos-metrics`     | metric types, metric store and ingest task, exposition render. It holds no state of another crate and calculates no value |
-| `ubos-display`     | SH1106 OLED driver and render task                 |
+| `ubos-display`     | the SH1106 OLED driver |
+| `ubos-screen`      | what the displays show: the render task of the SH1106 OLED |
 | `ubos-logging`     | `defmt`/`log` macro facade                         |
 | `ubos-thermal`     | the loop that filters the readings, the hold of the newest fold of each kind, the low-pass of the ambient temperature and of the control temperature, the series of every temperature reading, the `Reading` and `TempSource` types, the one input channel with its `Handle::submit`, `ThermalHandle` publisher of the filtered temperatures, the coolest, the mean and the hottest die of each chain, the peak of the dies of each chain and of the sensors of each hashboard, thermal guard. It reads no sensor |
 | `ubos-cooling`     | fan control task, heat balance or fixed duty, `FanOutput` HAL trait, EMC2302-1 fan controller driver |

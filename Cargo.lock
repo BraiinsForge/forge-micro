@@ -312,6 +312,7 @@ dependencies = [
  "ubos-ota",
  "ubos-psu",
  "ubos-rp",
+ "ubos-screen",
  "ubos-temperature",
  "ubos-thermal",
  "ubos-webui",
@@ -1896,6 +1897,7 @@ dependencies = [
  "ubos-net",
  "ubos-ota",
  "ubos-psu",
+ "ubos-screen",
  "ubos-temperature",
  "ubos-thermal",
  "ubos-webui",
@@ -2027,6 +2029,7 @@ dependencies = [
  "ubos-ota",
  "ubos-psu",
  "ubos-rp",
+ "ubos-screen",
  "ubos-temperature",
  "ubos-thermal",
  "ubos-webui",
@@ -2246,6 +2249,7 @@ dependencies = [
  "ubos-ota",
  "ubos-psu",
  "ubos-rp",
+ "ubos-screen",
  "ubos-temperature",
  "ubos-thermal",
  "ubos-webui",
@@ -3364,6 +3368,7 @@ dependencies = [
  "ubos-ota",
  "ubos-psu",
  "ubos-rp",
+ "ubos-screen",
  "ubos-temperature",
  "ubos-thermal",
  "ubos-webui",
@@ -3426,6 +3431,7 @@ dependencies = [
  "ubos-ota",
  "ubos-psu",
  "ubos-rp",
+ "ubos-screen",
  "ubos-temperature",
  "ubos-thermal",
  "ubos-webui",
@@ -4329,15 +4335,9 @@ dependencies = [
 name = "ubos-display"
 version = "0.1.0"
 dependencies = [
- "embassy-time",
  "embedded-graphics",
  "embedded-hal 1.0.0",
  "embedded-hal-async",
- "format_no_std",
- "profont",
- "ubos-cooling",
- "ubos-mining",
- "ubos-net",
 ]
 
 [[package]]
@@ -4669,6 +4669,22 @@ dependencies = [
  "ubos-mining",
  "ubos-net",
  "ubos-ota",
+]
+
+[[package]]
+name = "ubos-screen"
+version = "0.1.0"
+dependencies = [
+ "embassy-time",
+ "embedded-graphics",
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+ "format_no_std",
+ "profont",
+ "ubos-cooling",
+ "ubos-display",
+ "ubos-mining",
+ "ubos-net",
 ]
 
 [[package]]

@@ -21,13 +21,19 @@
 //!
 //! Architecture: `../../../docs/OVERVIEW.md`.
 
+use embassy_time::{Duration, Timer};
 use embedded_graphics::mono_font::MonoTextStyle;
 use embedded_graphics::pixelcolor::BinaryColor;
 use embedded_graphics::prelude::*;
 use embedded_graphics::text::Text;
+use embedded_hal::digital::OutputPin;
 use profont::PROFONT_12_POINT;
 
+use ubos_display::sh1106::Sh1106;
 use ubos_net::ntp;
+
+/// How often the display loops re-render, blocking and async alike.
+const RENDER_INTERVAL: Duration = Duration::from_secs(1);
 
 /// Render IP, UTC time, fan PWM and RPM where a fan is present, and
 /// hashrate onto the display.
@@ -96,7 +102,44 @@ pub fn render<D: DrawTarget<Color = BinaryColor>>(
     Ok(())
 }
 
-/// Task shell around [`crate::sh1106::Sh1106::run_blocking`], for a board
+/// Run the display loop forever over a blocking SPI bus, rendering once
+/// per second.
+///
+/// For a board whose DMA channels are all claimed, so the display bus
+/// cannot go async. Each flush stalls the executor for one full-frame
+/// transfer, about two milliseconds at the usual clock.
+///
+/// Every result is dropped because a transient SPI fault must not stop
+/// the display for good.
+pub async fn run_blocking<SPI: embedded_hal::spi::SpiDevice, DC: OutputPin>(
+    display: &mut Sh1106<SPI, DC>,
+    cooling: ubos_cooling::Handle,
+    net: ubos_net::net::Handle,
+    mining: ubos_mining::Handle,
+) -> ! {
+    let _ = display.init();
+    loop {
+        let _ = render(display, cooling, net, mining);
+        let _ = display.flush();
+        Timer::after(RENDER_INTERVAL).await;
+    }
+}
+
+/// Run the display loop forever, rendering once per second.
+pub async fn run<SPI: embedded_hal_async::spi::SpiDevice, DC: OutputPin>(
+    display: &mut Sh1106<SPI, DC>,
+    cooling: ubos_cooling::Handle,
+    net: ubos_net::net::Handle,
+    mining: ubos_mining::Handle,
+) -> ! {
+    loop {
+        let _ = render(display, cooling, net, mining);
+        let _ = display.flush_async().await;
+        Timer::after(RENDER_INTERVAL).await;
+    }
+}
+
+/// Task shell around [`run_blocking`], for a board
 /// whose display bus is blocking. The reset pin is held for the same reason
 /// as in [`display_task!`](crate::display_task).
 #[macro_export]
@@ -110,12 +153,12 @@ macro_rules! blocking_display_task {
             net: ubos_net::net::Handle,
             mining: ubos_mining::Handle,
         ) -> ! {
-            display.run_blocking(cooling, net, mining).await
+            $crate::display::run_blocking(&mut display, cooling, net, mining).await
         }
     };
 }
 
-/// Task shell around [`crate::sh1106::Sh1106::run`], which renders the OLED
+/// Task shell around [`run`], which renders the OLED
 /// display.
 ///
 /// The reset pin is moved in and held for the task's lifetime so the
@@ -132,7 +175,7 @@ macro_rules! display_task {
             net: ubos_net::net::Handle,
             mining: ubos_mining::Handle,
         ) -> ! {
-            display.run(cooling, net, mining).await
+            $crate::display::run(&mut display, cooling, net, mining).await
         }
     };
 }

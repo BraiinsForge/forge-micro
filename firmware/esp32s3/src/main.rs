@@ -151,7 +151,7 @@ type OledDisplay = Sh1106<
 >;
 
 #[cfg(feature = "display")]
-ubos_display::display_task!(OledDisplay, Output<'static>);
+ubos_screen::display_task!(OledDisplay, Output<'static>);
 
 ubos_core::reset_task!(esp_hal::system::software_reset());
 

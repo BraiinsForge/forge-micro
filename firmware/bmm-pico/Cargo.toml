@@ -42,6 +42,7 @@ ubos-cooling         = { workspace = true, features = ["defmt"] }
 ubos-core            = { workspace = true }
 ubos-led             = { workspace = true }
 ubos-display         = { workspace = true }
+ubos-screen          = { workspace = true }
 ubos-eeprom          = { workspace = true, features = ["defmt"] }
 ubos-events          = { workspace = true, features = ["defmt"] }
 ubos-firmware        = { workspace = true, features = ["defmt"] }

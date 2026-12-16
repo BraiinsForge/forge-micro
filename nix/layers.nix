@@ -68,6 +68,7 @@ let
         "ubos-config"
         "ubos-eeprom"
         "ubos-temperature"
+        "ubos-display"
         "ubos-thermal"
         "ubos-auth"
         "ubos-http"
@@ -89,7 +90,7 @@ let
         "ubos-mining"
         "ubos-manager"
         "ubos-cooling"
-        "ubos-display"
+        "ubos-screen"
         "ubos-api"
         "ubos-ota"
       ];

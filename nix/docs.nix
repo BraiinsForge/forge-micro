@@ -218,6 +218,7 @@ rec {
       "stratum-client"
       "ubos-temperature"
       "ubos-display"
+      "ubos-screen"
       "ubos-logging"
       "embassy-net-afpacket"
       "embedded-serial-unix"

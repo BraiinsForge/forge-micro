@@ -175,6 +175,10 @@ let
       crate = "ubos-display";
       tests = false;
     };
+    clippy-ubos-screen = {
+      crate = "ubos-screen";
+      tests = false;
+    };
     clippy-ubos-logging = {
       crate = "ubos-logging";
       tests = false;

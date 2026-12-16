@@ -23,6 +23,7 @@ ubos-net               = { workspace = true, features = ["defmt"] }
 ubos-events            = { workspace = true, features = ["defmt"] }
 ubos-firmware          = { workspace = true, features = ["defmt"] }
 ubos-display           = { workspace = true }
+ubos-screen            = { workspace = true }
 ubos-core              = { workspace = true }
 ubos-machine           = { workspace = true }
 ubos-esp32             = { workspace = true }
