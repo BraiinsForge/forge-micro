@@ -47,7 +47,7 @@ fn record_share_bumps_share_count_and_pool_slot() {
     let stats = ChainStats::new();
     stats.record_share(&some_target(), 2);
 
-    assert_eq!(stats.share_count().get(), 1);
+    assert_eq!(stats.valid_share_count().get(), 1);
     assert_eq!(stats.pool_shares(2).get(), 1);
     assert_eq!(stats.pool_shares(0).get(), 0);
 }
@@ -60,7 +60,7 @@ fn record_share_weighs_a_solution_by_its_difficulty() {
     stats.record_share(&pow2_target(10), 1);
     stats.record_share(&some_target(), 1);
 
-    assert_eq!(stats.share_count().get(), 1024 + 1);
+    assert_eq!(stats.valid_share_count().get(), 1024 + 1);
     assert_eq!(stats.pool_shares(1).get(), 1024 + 1);
 }
 
@@ -69,7 +69,7 @@ fn record_share_out_of_range_slot_still_counts_share() {
     let stats = ChainStats::new();
     stats.record_share(&some_target(), 99);
 
-    assert_eq!(stats.share_count().get(), 1);
+    assert_eq!(stats.valid_share_count().get(), 1);
     for slot in 0..MAX_POOL_SLOTS {
         assert_eq!(stats.pool_shares(slot).get(), 0);
     }
@@ -103,9 +103,9 @@ fn clear_resets_bring_up_fields_but_not_lifetime_counters() {
     stats.clear();
 
     assert_eq!(
-        stats.share_count().get(),
+        stats.valid_share_count().get(),
         1,
-        "clear must not touch share_count"
+        "clear must not touch valid_share_count"
     );
     assert_eq!(
         stats.pool_shares(0).get(),
@@ -190,10 +190,10 @@ fn share_counts_sum_across_chains() {
         table[1].record_share(&some_target(), 0);
     }
 
-    assert_eq!(snapshot(&table).machine_share_count().get(), 8);
-    assert_eq!(table[0].share_count().get(), 3);
-    assert_eq!(table[1].share_count().get(), 5);
-    assert_eq!(table[2].share_count().get(), 0);
+    assert_eq!(snapshot(&table).machine_valid_share_count().get(), 8);
+    assert_eq!(table[0].valid_share_count().get(), 3);
+    assert_eq!(table[1].valid_share_count().get(), 5);
+    assert_eq!(table[2].valid_share_count().get(), 0);
 }
 
 #[test]
@@ -250,7 +250,7 @@ fn a_snapshot_carries_the_fields_of_each_chain() {
     assert_eq!(snapshots[1].chips(), 4);
     assert_eq!(snapshots[1].frequency.khz(), 500_000);
     assert_eq!(snapshots[1].active_pool, Some(1));
-    assert_eq!(snapshots[1].shares.get(), 1);
+    assert_eq!(snapshots[1].valid_shares.get(), 1);
     assert_eq!(snapshots[1].pool_shares[1].get(), 1);
     assert_eq!(snapshots[1].desync_bytes, 3);
     assert_eq!(chains.present_chain_count(), 1);

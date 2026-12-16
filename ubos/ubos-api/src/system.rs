@@ -616,7 +616,7 @@ impl RestApiService {
         let pools_bitmap = self.stratum.pool_alive_bitmap();
         let shares_accepted = self.stratum.shares_accepted();
         let shares_rejected = self.stratum.shares_rejected();
-        let shares_total = chain_stats.machine_share_count();
+        let shares_total = chain_stats.machine_valid_share_count();
         // The `Config` snapshot is dropped before the await, so only the
         // hostname rides the response future.
         let configured_hostname = self.config.current().await.network.hostname;

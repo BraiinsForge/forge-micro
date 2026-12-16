@@ -626,7 +626,7 @@ where
         self.handle.hashrate(stats.hashrate).try_push();
         // The chain counts only the shares it found, so `valid` is the
         // one type of this series.
-        metric!("hashboard_shares", stats.shares)
+        metric!("hashboard_shares", stats.valid_shares)
             .label(HASHBOARD_LABEL, index)
             .label(TYPE_LABEL, "valid")
             .try_push();

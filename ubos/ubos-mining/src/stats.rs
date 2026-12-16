@@ -226,7 +226,7 @@ impl ChainStats {
 
     /// The lifetime chip shares of the chain, in diff-1 share units.
     #[must_use]
-    pub fn share_count(&self) -> Shares {
+    pub fn valid_share_count(&self) -> Shares {
         self.hashrate.share_count()
     }
 
@@ -341,7 +341,7 @@ impl ChainStats {
             failure: self.failure(),
             frequency: self.frequency(),
             hashrate,
-            shares: self.share_count(),
+            valid_shares: self.valid_share_count(),
             pool_shares,
             desync_bytes: self.desync_bytes(),
             uart_errors: self.uart_errors(),
@@ -383,7 +383,7 @@ pub struct ChainSnapshot {
     /// The smoothed hashrate of the chain.
     pub hashrate: Hashrate,
     /// The lifetime chip shares of the chain.
-    pub shares: Shares,
+    pub valid_shares: Shares,
     /// The lifetime chip shares that each pool slot was credited.
     pub pool_shares: [Shares; MAX_POOL_SLOTS],
     /// The lifetime bytes that the frame parser dropped to find a
@@ -423,9 +423,9 @@ impl Chains {
 
     /// Saturating sum over the wired chains.
     #[must_use]
-    pub fn machine_share_count(&self) -> Shares {
+    pub fn machine_valid_share_count(&self) -> Shares {
         self.iter().fold(Shares::default(), |total, chain| {
-            total.saturating_add(chain.shares)
+            total.saturating_add(chain.valid_shares)
         })
     }
 
