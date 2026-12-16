@@ -114,6 +114,8 @@ rand_chacha       = { version = "0.10", default-features = false }
 embedded-graphics = { version = "0.8", default-features = false }
 profont           = { version = "0.7.0", default-features = false }
 format_no_std     = "1.2.0"
+# Decodes the logo of a front panel into a buffer the caller owns.
+minipng           = { version = "1.0.0", default-features = false }
 sha2              = { version = "0.11", default-features = false }
 crc               = { version = "3", default-features = false }
 # The ZIP archive of the brand assets: a no_std reader that hands out each
