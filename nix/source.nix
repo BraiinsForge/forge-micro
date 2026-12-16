@@ -81,8 +81,9 @@ let
   # ubos-webui's build.rs reads and gzips into OUT_DIR, the icon set the
   # frontend imports, the build.rs sibling at the ubos-webui crate root,
   # the stratum-v2 golden transcript fixtures that the replay tests pull
-  # in via include_bytes!, and the snapshot JSON fixture its report
-  # tests pull in via include_str!.
+  # in via include_bytes!, the snapshot JSON fixture its report tests
+  # pull in via include_str!, and the logo of the front panel that
+  # forge-axe pulls in via include_bytes!.
   #
   # The brand directories are deliberately absent. Nothing in a nix build
   # reads a brand out of this source: `brands.envFor` in nix/brands.nix
@@ -99,6 +100,7 @@ let
     || (builtins.match ".*\\.css$" path != null)
     || (builtins.match ".*\\.js$" path != null)
     || (builtins.match ".*\\.svg$" path != null)
+    || (builtins.match ".*\\.png$" path != null)
     || (builtins.match ".*/tests/fixtures/.*\\.bin$" path != null)
     || (builtins.match ".*/tests/fixtures/.*\\.json$" path != null)
     # The generated OpenAPI document, read by the ubos-api host tests.
