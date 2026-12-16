@@ -101,23 +101,21 @@ mod tests;
 
 /// Serialization scratch buffer size in bytes.
 ///
-/// The largest schema struct is `SystemInfo`, which serializes to roughly
-/// 950 bytes with all string fields at their maximums: a ~600-byte base
-/// plus roughly 350 bytes for `hwInfo`, whose string fields (bootloader
-/// and fan-controller versions, PSU model, three hashboard serials) each
-/// hold up to `HW_STRING_LEN` characters, and the build id.
+/// The largest schema struct is `SystemInfo`. Its worst case has every
+/// list full and every string field at its maximum: the string fields
+/// of `hwInfo` (bootloader and fan-controller versions, PSU model, three
+/// hashboard serials) each hold up to `HW_STRING_LEN` characters.
 /// The build id is written through a JSON string escaper, so its worst
 /// case is twice `crate::ota::MAX_BUILD_ID_LEN` rather than that bound
 /// itself: the build environment can hand the id whole with a quote or a
 /// backslash in it. The brand and product names
 /// come from a board's stored identity and can be all control
 /// characters, each escaped to six bytes. 2048
-/// bytes covers all of it and leaves headroom for fields added in later
-/// phases without revisiting this constant.
+/// bytes covers all of it.
 ///
 /// `worst_case_system_info_fits_the_scratch_buffer` in `tests/system.rs`
-/// holds that claim, so a field added to this body fails a test rather
-/// than silently eating the headroom.
+/// pins the length of that worst case, so a field added to this body
+/// fails a test rather than silently growing the body.
 ///
 /// Per-connection stack cost is `SCRATCH_SIZE` bytes; this multiplies by
 /// `HttpPoolSizes::http` for concurrent connections. If you
