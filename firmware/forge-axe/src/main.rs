@@ -173,6 +173,9 @@ ubos_cooling::cooling_task!(emc2302_1::Fan<i2c::Device>, emc2302_1::Tach<i2c::De
 
 ubos_rp::cpu_load_task!(2);
 
+#[cfg(feature = "display")]
+ubos_screen::dashboard_task!(display::Lcd);
+
 ubos_core::reset_task!(cortex_m::peripheral::SCB::sys_reset());
 
 ubos_api::sync_credentials_task!();
@@ -409,10 +412,19 @@ async fn boot(spawner: Spawner) {
     spawner.spawn(unwrap!(reset_task()));
 
     // Before the config task, the first task that writes the flash, for the
-    // reason `display::show_logo` gives. Forgetting the LCD keeps its pins
-    // driven.
+    // reason `display::show_logo` gives.
     #[cfg(feature = "display")]
-    core::mem::forget(display::bring_up(hw.display, psram).await);
+    if let Some(lcd) = display::bring_up(hw.display, psram).await {
+        let sources = ubos_screen::dashboard::Sources {
+            mining: handles.mining,
+            thermal: handles.thermal,
+            psu: handles.psu,
+            cooling: handles.cooling,
+            net: handles.net,
+            config: handles.config,
+        };
+        spawner.spawn(unwrap!(dashboard_task(lcd, sources)));
+    }
 
     // The LEDs are active-low; start HIGH (LED off) so the initial blink
     // phase matches the active-low convention.
