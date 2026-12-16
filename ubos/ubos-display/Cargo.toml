@@ -9,6 +9,7 @@ version = "0.1.0"
 workspace = true
 
 [dependencies]
+embassy-time      = { workspace = true }
 embedded-graphics = { workspace = true }
 embedded-hal      = { workspace = true }
 embedded-hal-async = { workspace = true }
