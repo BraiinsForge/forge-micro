@@ -516,6 +516,10 @@ impl<R: Rng, C: secp256k1::Signing + secp256k1::Verification> MiningClient
                         let payload_total =
                             EncryptedCodec::payload_wire_size(header.msg_length as usize);
                         if payload_total > self.wire_buffer.len() {
+                            warn!(
+                                "stratum-v2: inbound frame is too long (msg_length={}, limit={})",
+                                header.msg_length, MAX_EXTENSION_PAYLOAD_BYTES,
+                            );
                             self.frame_state = FrameState::Broken;
                             return Err(Error::Decode);
                         }
