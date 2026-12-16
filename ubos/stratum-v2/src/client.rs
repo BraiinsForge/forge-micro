@@ -581,14 +581,6 @@ impl<R: Rng, C: secp256k1::Signing + secp256k1::Verification> MiningClient
         self.frame_state = FrameState::ReadingHeader { received: 0 };
 
         let payload_len = header.msg_length as usize;
-        if payload_len > self.wire_buffer.len() {
-            warn!(
-                "stratum-v2: frame dropped, payload_len {} > wire buffer {}",
-                payload_len,
-                self.wire_buffer.len(),
-            );
-            return;
-        }
         let Ok(frame) = FrameView::try_new(header, &self.wire_buffer[..payload_len]) else {
             warn!(
                 "stratum-v2: FrameView::try_new failed (msg_length={})",
