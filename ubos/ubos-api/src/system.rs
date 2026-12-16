@@ -103,8 +103,9 @@ mod tests;
 ///
 /// The largest schema struct is `SystemInfo`. Its worst case has every
 /// list full and every string field at its maximum: the string fields
-/// of `hwInfo` (bootloader and fan-controller versions, PSU model, three
-/// hashboard serials) each hold up to `HW_STRING_LEN` characters.
+/// of `hwInfo` (hardware ID, bootloader and fan-controller versions, PSU
+/// model, three hashboard serials) each hold up to `HW_STRING_LEN`
+/// characters.
 /// The build id is written through a JSON string escaper, so its worst
 /// case is twice `crate::ota::MAX_BUILD_ID_LEN` rather than that bound
 /// itself: the build environment can hand the id whole with a quote or a
@@ -639,6 +640,7 @@ impl RestApiService {
             brand_name: crate::hw_info::brand_name(),
             product_name: crate::hw_info::product_name(),
             nominal_hashrate: crate::hw_info::nominal_hashrate(),
+            hardware_id: crate::hw_info::hardware_id(),
             bootloader_version: crate::hw_info::bootloader_version(),
             fan_controller_version: crate::hw_info::fan_controller_version(),
             psu_model: self.psu.model(),

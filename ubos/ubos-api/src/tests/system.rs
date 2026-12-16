@@ -553,12 +553,13 @@ rusty_fork_test! {
 
 /// Build a default `HwInfo` for tests that do not exercise hardware
 /// version fields: no PSU model and no published brand or product name,
-/// nominal hashrate, versions or hashboard serials.
+/// nominal hashrate, hardware ID, versions or hashboard serials.
 fn default_hw_info() -> crate::schema::system_info::HwInfo {
     crate::schema::system_info::HwInfo {
         brand_name: None,
         product_name: None,
         nominal_hashrate: None,
+        hardware_id: None,
         bootloader_version: None,
         fan_controller_version: None,
         psu_model: None,
@@ -680,6 +681,11 @@ fn system_info_hw_info_serializes_published_versions() {
         brand_name: Some("Example Brand".parse().expect("BUG: fits in HwString")),
         product_name: Some("Example Miner 1".parse().expect("BUG: fits in HwString")),
         nominal_hashrate: Some(Hashrate::from_hps(175_000_000_000_000)),
+        hardware_id: Some(
+            "chip:0011223344556677"
+                .parse()
+                .expect("BUG: fits in HwString"),
+        ),
         bootloader_version: Some("deadbeef".parse().expect("BUG: fits in HwString")),
         fan_controller_version: Some("12.34.56 build 777".parse().expect("BUG: fits in HwString")),
         psu_model: Some("PSU3300 rev a".parse().expect("BUG: fits in HwString")),
@@ -690,7 +696,8 @@ fn system_info_hw_info_serializes_published_versions() {
     assert!(
         json.contains(
             "\"hwInfo\":{\"brandName\":\"Example Brand\",\"productName\":\"Example Miner 1\",\
-             \"nominalHashrate\":175000000000000,\"bootloaderVersion\":\"deadbeef\",\
+             \"nominalHashrate\":175000000000000,\"hardwareId\":\"chip:0011223344556677\",\
+             \"bootloaderVersion\":\"deadbeef\",\
              \"fanControllerVersion\":\"12.34.56 build 777\",\"psuModel\":\"PSU3300 rev a\",\
              \"hashboardIds\":[\"SERIAL0\",null,\"SERIAL2\"],\"chainsPresent\":2}"
         ),
@@ -700,7 +707,7 @@ fn system_info_hw_info_serializes_published_versions() {
 
 /// Pinned exactly, so a field addition that still fits the buffer is
 /// noticed here; the `const` block keeps it under `SCRATCH_SIZE`.
-const WORST_CASE_SYSTEM_INFO_LEN: usize = 1609;
+const WORST_CASE_SYSTEM_INFO_LEN: usize = 1665;
 const _: () = assert!(WORST_CASE_SYSTEM_INFO_LEN <= super::SCRATCH_SIZE);
 
 // The scratch buffer `system.rs` serializes into must hold the largest
@@ -747,6 +754,7 @@ fn worst_case_system_info_fits_the_scratch_buffer() {
                 .expect("BUG: fills HwString exactly"),
         ),
         nominal_hashrate: Some(Hashrate::from_hps(u64::MAX)),
+        hardware_id: Some(max_string.clone()),
         bootloader_version: Some(max_string.clone()),
         fan_controller_version: Some(max_string.clone()),
         psu_model: Some(max_string),
@@ -816,12 +824,12 @@ fn system_info_hw_info_serializes_unpublished_versions_as_null() {
     let json = serialize_system_info(false, None, default_hw_info());
     assert!(
         json.contains(
-            "\"productName\":null,\"nominalHashrate\":null,\"bootloaderVersion\":null,\
-             \"fanControllerVersion\":null,\"psuModel\":null,\"hashboardIds\":null,\
-             \"chainsPresent\":0"
+            "\"productName\":null,\"nominalHashrate\":null,\"hardwareId\":null,\
+             \"bootloaderVersion\":null,\"fanControllerVersion\":null,\"psuModel\":null,\
+             \"hashboardIds\":null,\"chainsPresent\":0"
         ),
-        "expected null productName, nominalHashrate, bootloaderVersion, fanControllerVersion, \
-         and hashboardIds in {json}"
+        "expected null productName, nominalHashrate, hardwareId, bootloaderVersion, \
+         fanControllerVersion, and hashboardIds in {json}"
     );
 }
 

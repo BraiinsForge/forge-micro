@@ -52,8 +52,9 @@ pub struct OtaInfo {
 /// before that read and on every board that reports neither.
 /// `hashboardIds` comes from every board's boot-time hashboard EEPROM
 /// read the same way, `brandName` and `productName` from a board whose
-/// stored identity names the machine and its brand, and `nominalHashrate`
-/// from a board that knows the hashrate its maker rates the machine at.
+/// stored identity names the machine and its brand, `nominalHashrate`
+/// from a board that knows the hashrate its maker rates the machine at,
+/// and `hardwareId` from a board with a factory-unique ID.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -71,6 +72,10 @@ pub struct HwInfo {
     /// second, or `null` before the boot-time read publishes it and on
     /// boards that publish none.
     pub nominal_hashrate: Option<Hashrate>,
+    /// The factory-unique ID of the control board, or `null` before the
+    /// boot-time read publishes it and on boards that publish none.
+    #[cfg_attr(feature = "schema", schemars(with = "Option<&str>", length(max = crate::hw_info::HW_STRING_LEN)))]
+    pub hardware_id: Option<HwString>,
     /// Bootloader CRC-32 fingerprint as 8-char lowercase hex, or `null`
     /// before the boot-time capture runs or on boards that do not
     /// publish one.

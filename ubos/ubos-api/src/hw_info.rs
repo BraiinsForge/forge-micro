@@ -27,8 +27,9 @@
 //! a board whose stored identity names the machine and its brand
 //! publishes that product name and brand name. A board that knows the
 //! hashrate its maker rates the machine at publishes that nominal
-//! hashrate. Boards that never publish a given cell leave its reader
-//! returning `None`.
+//! hashrate, and a board with a factory-unique ID publishes that ID.
+//! Boards that never publish a given cell leave its reader returning
+//! `None`.
 
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::watch::Watch;
@@ -51,6 +52,7 @@ static FAN_CONTROLLER_VERSION: Watch<CriticalSectionRawMutex, HwString, 1> = Wat
 static PRODUCT_NAME: Watch<CriticalSectionRawMutex, HwString, 1> = Watch::new();
 static BRAND_NAME: Watch<CriticalSectionRawMutex, HwString, 1> = Watch::new();
 static NOMINAL_HASHRATE: Watch<CriticalSectionRawMutex, Hashrate, 1> = Watch::new();
+static HARDWARE_ID: Watch<CriticalSectionRawMutex, HwString, 1> = Watch::new();
 
 /// Per-slot hashboard serials, indexed by physical chain. A board with
 /// fewer chains leaves the tail empty.
@@ -106,6 +108,16 @@ pub fn publish_nominal_hashrate(nominal: Hashrate) {
 
 pub(crate) fn nominal_hashrate() -> Option<Hashrate> {
     NOMINAL_HASHRATE.try_get()
+}
+
+/// Publishes the ID the control board carries from its factory, which
+/// no configuration and no reflash changes. Called once at boot.
+pub fn publish_hardware_id(id: HwString) {
+    HARDWARE_ID.sender().send(id);
+}
+
+pub(crate) fn hardware_id() -> Option<HwString> {
+    HARDWARE_ID.try_get()
 }
 
 /// Publishes the per-chain hashboard serials. Called once at boot.
