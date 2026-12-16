@@ -36,8 +36,8 @@ use embassy_rp::peripherals::{
 };
 #[cfg(feature = "display")]
 use embassy_rp::peripherals::{
-    DMA_CH2, I2C0, PIN_15, PIN_21, PIN_25, PIN_26, PIN_27, PIN_29, PIN_35, PIN_36, PIN_37, PIN_46,
-    SPI1,
+    DMA_CH2, I2C0, PIN_0, PIN_15, PIN_21, PIN_25, PIN_26, PIN_27, PIN_29, PIN_35, PIN_36, PIN_37,
+    PIN_46, QMI_CS1, SPI1,
 };
 use embassy_time::Duration;
 #[cfg(feature = "display")]
@@ -94,6 +94,8 @@ pub struct Board {
     pub flash: Peri<'static, FLASH>,
     #[cfg(feature = "display")]
     pub display: Display,
+    #[cfg(feature = "display")]
+    pub psram: Psram,
     pub core1: Peri<'static, CORE1>,
     /// Drawn once at boot; see `ubos_rp::boot::seeds_from_trng`.
     pub trng: Peri<'static, TRNG>,
@@ -128,6 +130,14 @@ pub struct Display {
     pub i2c: Peri<'static, I2C0>,
     pub sda: Peri<'static, PIN_36>,
     pub scl: Peri<'static, PIN_37>,
+}
+
+/// The PSRAM the logo of the front panel decodes into, on the second chip
+/// select of the flash bus (GPIO0).
+#[cfg(feature = "display")]
+pub struct Psram {
+    pub qmi_cs1: Peri<'static, QMI_CS1>,
+    pub cs: Peri<'static, PIN_0>,
 }
 
 /// The board descriptor this firmware targets: the four-chip single-domain
@@ -226,6 +236,11 @@ impl Board {
                 i2c: peripherals.I2C0,
                 sda: peripherals.PIN_36,
                 scl: peripherals.PIN_37,
+            },
+            #[cfg(feature = "display")]
+            psram: Psram {
+                qmi_cs1: peripherals.QMI_CS1,
+                cs: peripherals.PIN_0,
             },
             core1: peripherals.CORE1,
             trng: peripherals.TRNG,

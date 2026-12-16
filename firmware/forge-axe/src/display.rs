@@ -23,10 +23,13 @@
 //! because dropping an `Output` releases its pin: the supplies would fall
 //! and the backlight pin would float.
 
-use defmt::{error, info};
+use defmt::{Debug2Format, error, info};
+use embassy_rp::clocks::clk_sys_freq;
 use embassy_rp::gpio::{Level, Output};
 use embassy_rp::i2c::{self, I2c};
 use embassy_rp::peripherals::{I2C0, SPI1};
+use embassy_rp::psram::{self, Psram};
+use embassy_rp::qmi_cs1::QmiCs1;
 use embassy_rp::spi::{self, Spi};
 use embassy_time::{Duration, Timer, with_timeout};
 use ubos_eeprom::forge::RECORD_LEN;
@@ -47,10 +50,33 @@ const EEPROM_ANSWER: Duration = Duration::from_millis(100);
 /// The panel supplies settle within this long after they are switched on.
 const SUPPLY_SETTLE: Duration = Duration::from_millis(120);
 
+/// The logo of the boot screen, white on a transparent background.
+// TODO: draw the logo of the assets partition when it holds one, and this
+// one when it does not.
+const LOGO: &[u8] = include_bytes!("logo.png");
+
+/// Maps the PSRAM that the logo decodes into, `None` when it does not
+/// answer.
+///
+/// The mapping pauses core 1, and that pause can outlast the watchdog, for
+/// the reason the `ubos_rp::ota` module gives, so this runs before core 1
+/// starts.
+pub fn map_psram(psram: config::Psram) -> Option<&'static mut [u8]> {
+    let mut config = psram::Config::aps6404l();
+    config.clock_hz = clk_sys_freq();
+    let psram = Psram::new(QmiCs1::new(psram.qmi_cs1, psram.cs), config)
+        .inspect_err(|e| error!("display: the PSRAM failed: {}", e))
+        .ok()?;
+    // Safety: the window stays mapped for good, and nothing else in the
+    // firmware reads or writes it.
+    Some(unsafe { core::slice::from_raw_parts_mut(psram.base_address(), psram.size()) })
+}
+
 /// Switches the panel on, reads which panel it is from its EEPROM and
-/// starts its LCD. `None` when the EEPROM names no known panel, which
-/// leaves the backlight off.
-pub async fn bring_up(display: config::Display) -> Option<Lcd> {
+/// starts its LCD with the logo, decoded in `psram`, or a blank screen.
+/// `None` when the EEPROM names no known panel, which leaves the backlight
+/// off.
+pub async fn bring_up(display: config::Display, psram: Option<&mut [u8]>) -> Option<Lcd> {
     // Chip select stays low because the LCD is alone on SPI1.
     core::mem::forget(Output::new(display.cs, Level::Low));
     let supplies = [
@@ -96,14 +122,36 @@ pub async fn bring_up(display: config::Display) -> Option<Lcd> {
         switch_off(supplies, backlight);
         return None;
     }
-    if let Err(e) = lcd.clear().await {
-        error!("display: the LCD clear failed: {}", e);
+    match psram {
+        Some(buffer) => show_logo(&mut lcd, buffer).await,
+        None => clear(&mut lcd).await,
     }
     // The backlight lights only once the panel holds an image, so no
     // garbage shows.
     backlight.set_high();
     core::mem::forget((supplies, backlight));
     Some(lcd)
+}
+
+/// Draws the logo decoded in `psram`, or a blank screen when it does not
+/// draw.
+///
+/// A flash write resets the PSRAM settings of the flash bus, so this runs
+/// only before the first task that writes the flash starts.
+// TODO: to show a logo after the boot, as during an OTA update, save the
+// PSRAM settings of the flash bus before each flash write and restore them
+// after it, with the XIP cache cleaned first.
+async fn show_logo(lcd: &mut Lcd, psram: &mut [u8]) {
+    if let Err(e) = lcd.draw_png(LOGO, psram).await {
+        error!("display: the logo failed: {}", Debug2Format(&e));
+        clear(lcd).await;
+    }
+}
+
+async fn clear(lcd: &mut Lcd) {
+    if let Err(e) = lcd.clear().await {
+        error!("display: the LCD clear failed: {}", e);
+    }
 }
 
 /// The front panel that its EEPROM names.

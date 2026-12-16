@@ -217,7 +217,8 @@ assets. `cargo run` erases and writes only the sectors of the application
 image, so it keeps the assets too. `probe-rs erase` erases the whole chip, the
 assets included.
 
-The pages do not use the assets yet. At boot, the firmware reads each asset
+The pages and the display do not use the assets yet. The display shows the
+logo that the firmware image holds. At boot, the firmware reads each asset
 and logs one line for it:
 
 ```text
