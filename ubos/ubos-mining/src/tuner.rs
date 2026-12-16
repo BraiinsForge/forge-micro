@@ -53,6 +53,12 @@
 //! The miner calls it once per step and passes the result to the tuner, which reads nothing itself.
 //! Both shared policies take `()`, and the three-argument form of the macro supplies it.
 //!
+//! What a tuner holds for a reader outside the miner is the set's `State`.
+//! The miner reads it from the set after each step and gives it to the function that the firmware passes as the fifth argument of `miner_task!`.
+//! It gives `None` to that function at each cut of the rail, where it also ends the power target, so the board holds a state only while the tuner runs.
+//! The miner reads no field of the state, so a set outside this repository can state what only its reader knows.
+//! Both shared policies state nothing, and the shorter forms of the macro supply a function that takes nothing.
+//!
 //! The set lists the tuners it offers in `MachineTuner::TUNERS`: each one's name, the `Tuning` variant it reads, and whether a power tuner reads the efficiency.
 //! The firmware passes the list to `MachineDescriptor::bounds`, so the config accepts only a tuning one of these tuners reads, and the mining form shows only these tuners and the fields they read.
 //! The machine states the other ranges: the PSU descriptor holds the input-power range a power target may ask for, and the voltage range runs from the lowest output of the PSU to the rail ceiling of the hashboard.
@@ -122,6 +128,10 @@ pub trait MachineTuner<const CHAINS: usize>: Sized {
     /// What the machine's platform reports beyond [`Readings`].
     type PlatformReadings;
 
+    /// What the set states of its tuner to a reader outside the miner,
+    /// which is `()` for a set that states nothing.
+    type State;
+
     /// The tuners [`select`](Self::select) builds, in the order the
     /// mining form shows them. The firmware passes this list to
     /// `MachineDescriptor::bounds`, and the config accepts only a [`Tuning`]
@@ -160,6 +170,12 @@ pub trait MachineTuner<const CHAINS: usize>: Sized {
         readings: &Readings<CHAINS>,
         platform: &Self::PlatformReadings,
     ) -> Plan<CHAINS>;
+
+    /// What the tuner holds after its last step, or `None` when it has
+    /// nothing to state. The miner reads it after each step.
+    fn state(&self) -> Option<Self::State> {
+        None
+    }
 }
 
 /// The fixed and the power-ramp policy, for a machine that serves both kinds.
@@ -178,6 +194,7 @@ pub enum Tuners {
 
 impl<const CHAINS: usize> MachineTuner<CHAINS> for Tuners {
     type PlatformReadings = ();
+    type State = ();
 
     const TUNERS: &'static [TunerInfo] =
         &[fixed::FixedTuner::INFO, power_ramp::PowerRampTuner::INFO];

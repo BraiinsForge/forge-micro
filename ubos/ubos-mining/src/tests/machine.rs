@@ -105,6 +105,7 @@ struct OnePlanTuner(Plan<1>);
 
 impl MachineTuner<1> for OnePlanTuner {
     type PlatformReadings = ();
+    type State = ();
 
     // The miner never reads the list.
     const TUNERS: &'static [TunerInfo] = &[];
@@ -233,6 +234,7 @@ impl WaitingTuner {
 
 impl<const CHAINS: usize> MachineTuner<CHAINS> for WaitingTuner {
     type PlatformReadings = ();
+    type State = ();
 
     // The miner never reads the list.
     const TUNERS: &'static [TunerInfo] = &[];
@@ -273,6 +275,7 @@ struct RailStepTuner {
 
 impl<const CHAINS: usize> MachineTuner<CHAINS> for RailStepTuner {
     type PlatformReadings = ();
+    type State = ();
 
     // The miner never reads the list.
     const TUNERS: &'static [TunerInfo] = &[];
@@ -299,6 +302,7 @@ struct HoldingRailTuner {
 
 impl<const CHAINS: usize> MachineTuner<CHAINS> for HoldingRailTuner {
     type PlatformReadings = ();
+    type State = ();
 
     // The miner never reads the list.
     const TUNERS: &'static [TunerInfo] = &[];
@@ -1108,6 +1112,7 @@ struct RecordingTuner;
 
 impl MachineTuner<3> for RecordingTuner {
     type PlatformReadings = ();
+    type State = ();
 
     // The miner never reads the list.
     const TUNERS: &'static [TunerInfo] = &[];
@@ -1345,6 +1350,7 @@ rusty_fork_test! {
 struct LiveTuner(crate::tuner::fixed::FixedTuner);
 impl MachineTuner<1> for LiveTuner {
     type PlatformReadings = ();
+    type State = ();
 
     const TUNERS: &'static [TunerInfo] =
         <crate::tuner::fixed::FixedTuner as MachineTuner<1>>::TUNERS;

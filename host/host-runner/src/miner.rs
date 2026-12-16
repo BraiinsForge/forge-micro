@@ -34,6 +34,7 @@ pub async fn miner_task(
         &crate::MACHINE,
         crate::miner_serial::CHAINS.each_ref(),
         || (),
+        |_| (),
         mining_runner,
     );
     miner.run(subsystems.config).await;

@@ -361,6 +361,7 @@ where
         let readings = miner.readings(snapshot.thermal.dangerous.chip);
         let tuning = miner.scaled_tuning(snapshot.miner.tuning, &readings);
         let plan = run.tuner.step(&tuning, &readings, &(miner.read_platform)());
+        (miner.publish_tuner)(run.tuner.state());
         match miner.apply_plan(&plan).await {
             Ok(true) => run.failures = 0,
             Ok(false) => {}

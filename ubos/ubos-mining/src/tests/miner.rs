@@ -959,6 +959,7 @@ fn test_miner<T: MachineTuner<CHAINS, PlatformReadings = ()>, const CHAINS: usiz
         })),
         chains,
         read_platform: || (),
+        publish_tuner: |_| (),
         mining: psu_driver.mining.runner(),
         thermal: crate::fixture::thermal(),
         empty_cycles: 0,

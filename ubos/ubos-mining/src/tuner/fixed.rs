@@ -133,6 +133,7 @@ impl FixedTuner {
 
 impl<const CHAINS: usize> MachineTuner<CHAINS> for FixedTuner {
     type PlatformReadings = ();
+    type State = ();
 
     const TUNERS: &'static [TunerInfo] = &[Self::INFO];
 

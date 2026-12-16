@@ -259,6 +259,9 @@ where
     /// Readings only this board's platform has. Read once per step and
     /// passed to the tuner.
     read_platform: fn() -> T::PlatformReadings,
+    /// Where the board takes the state of the tuner. Called after each
+    /// step, and with `None` at each cut of the rail, which ends a run.
+    publish_tuner: fn(Option<T::State>),
     /// The mining handle the API reads; the miner publishes its lifecycle
     /// status and reads stop and start through it.
     mining: Runner,
@@ -281,8 +284,9 @@ where
 {
     /// Construct a `Miner` from the handles of the other subsystems, the
     /// descriptor of the machine, the handle of each chain of the
-    /// machine, in chain order, and the function that reads
-    /// what the platform reports beyond the common readings.
+    /// machine, in chain order, the function that reads
+    /// what the platform reports beyond the common readings, and the
+    /// function that takes the state of the tuner.
     ///
     /// # Panics
     ///
@@ -300,6 +304,7 @@ where
         machine: &'static MachineDescriptor<P>,
         chains: [&'static chain::Handle; CHAINS],
         read_platform: fn() -> T::PlatformReadings,
+        publish_tuner: fn(Option<T::State>),
         mining: Runner,
     ) -> Self {
         const {
@@ -329,6 +334,7 @@ where
             machine,
             chains,
             read_platform,
+            publish_tuner,
             mining,
             thermal: subsystems.thermal,
             empty_cycles: 0,
@@ -445,6 +451,10 @@ where
             }
             Err(error) => crate::events::psu_disable_failed(PsuFailure::from(&error)),
         }
+        // The state of the tuner ends with the power target and no await
+        // stands between them, so a reader on this executor never has one
+        // without the other.
+        (self.publish_tuner)(None);
         // After the cut, because a push waits for room in the metrics
         // channel.
         self.mining.publish_no_power_target().await;
@@ -641,9 +651,13 @@ where
 /// The first argument is the machine descriptor. A board that knows its
 /// machine only after boot writes `machine: <Psu>` there instead, and its
 /// task then takes the descriptor as its last spawn argument.
+///
+/// The fourth and the fifth argument are the two functions of the tuner
+/// set that the docs of [`tuner`](crate::tuner) name. The `machine:` form
+/// takes neither.
 #[macro_export]
 macro_rules! miner_task {
-    (@task $machine:expr, $chains:expr, $tuner:ty, $platform:expr, $($spawned:tt)*) => {
+    (@task $machine:expr, $chains:expr, $tuner:ty, $platform:expr, $publish:expr, $($spawned:tt)*) => {
         #[embassy_executor::task]
         pub async fn miner_task(
             chains: [&'static ubos_mining::chain::Handle; $chains],
@@ -655,7 +669,7 @@ macro_rules! miner_task {
             const PARK_INTERVAL: embassy_time::Duration = embassy_time::Duration::from_secs(60);
 
             let mut miner = ubos_mining::Miner::<$tuner, _, { $chains }>::new(
-                subsystems, $machine, chains, $platform, mining,
+                subsystems, $machine, chains, $platform, $publish, mining,
             );
             miner.run(subsystems.config).await;
             defmt::info!("ubos-mining miner exited");
@@ -666,7 +680,7 @@ macro_rules! miner_task {
     };
     (machine: $psu:ty, $chains:expr, $tuner:ty) => {
         ubos_mining::miner_task!(
-            @task machine, $chains, $tuner, || (),
+            @task machine, $chains, $tuner, || (), |_| (),
             machine: &'static ubos_machine::MachineDescriptor<$psu>,
         );
     };
@@ -674,6 +688,9 @@ macro_rules! miner_task {
         ubos_mining::miner_task!($machine, $chains, $tuner, || ());
     };
     ($machine:expr, $chains:expr, $tuner:ty, $platform:expr) => {
-        ubos_mining::miner_task!(@task $machine, $chains, $tuner, $platform,);
+        ubos_mining::miner_task!($machine, $chains, $tuner, $platform, |_| ());
+    };
+    ($machine:expr, $chains:expr, $tuner:ty, $platform:expr, $publish:expr) => {
+        ubos_mining::miner_task!(@task $machine, $chains, $tuner, $platform, $publish,);
     };
 }

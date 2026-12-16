@@ -436,6 +436,7 @@ impl PowerRampTuner {
 
 impl<const CHAINS: usize> MachineTuner<CHAINS> for PowerRampTuner {
     type PlatformReadings = ();
+    type State = ();
 
     const TUNERS: &'static [TunerInfo] = &[Self::INFO];
 
