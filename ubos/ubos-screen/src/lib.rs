@@ -17,8 +17,10 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! What the displays show: the render task of the SH1106 OLED. Its driver
-//! lives in `ubos-display`.
+//! What the displays show: the render task of the SH1106 OLED and the
+//! dashboard of the front panel. Their drivers live in `ubos-display`.
 #![no_std]
 
+pub mod dashboard;
 pub mod display;
+mod font;

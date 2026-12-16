@@ -43,7 +43,8 @@ const WATCH_SUBSCRIBERS: usize = 8;
 /// Receiver slots that tasks hold while they wait in [`Handle::current`]
 /// for the first publish. It covers every task that can wait: cooling,
 /// thermal, net control, the pool-weights watcher, one stratum session for
-/// each pool slot, and the serve task, with spare slots.
+/// each pool slot, the serve task and the dashboard of the front panel,
+/// with spare slots.
 const FIRST_PUBLISH_WAITERS: usize = 32;
 
 /// Receiver slots of the config watch: the subscribers and the waiters.

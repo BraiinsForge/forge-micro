@@ -53,7 +53,9 @@ const LANDSCAPE_BGR: Param = 0x28;
 /// The MIPI DCS command that inverts every pixel.
 const ENTER_INVERT_MODE: Command = 0x21;
 
-const SIZE: Size = Size::new(480, 320);
+/// The screen in pixels, landscape, the same for every controller that the
+/// driver drives.
+pub const SIZE: Size = Size::new(480, 320);
 
 /// The controller ignores commands for this long after a reset or a
 /// sleep-out.
@@ -276,7 +278,8 @@ fn address(start: i32, end: i32) -> Option<[u8; 4]> {
 }
 
 /// The color of an 8-bit RGBA pixel laid over [`BACKGROUND_COLOR`].
-fn over_background([red, green, blue, alpha]: [u8; 4]) -> Rgb888 {
+#[must_use]
+pub fn over_background([red, green, blue, alpha]: [u8; 4]) -> Rgb888 {
     let blend = |channel: u8, background: u8| {
         let shown = u16::from(channel) * u16::from(alpha);
         let behind = u16::from(background) * u16::from(u8::MAX - alpha);
