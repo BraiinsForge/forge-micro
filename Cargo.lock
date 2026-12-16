@@ -4690,10 +4690,13 @@ dependencies = [
  "embedded-hal-async",
  "format_no_std",
  "profont",
+ "ubos-config",
  "ubos-cooling",
  "ubos-display",
  "ubos-mining",
  "ubos-net",
+ "ubos-psu",
+ "ubos-thermal",
 ]
 
 [[package]]
