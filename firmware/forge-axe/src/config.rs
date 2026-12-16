@@ -35,8 +35,13 @@ use embassy_rp::peripherals::{
     SPI0, TRNG, UART1, WATCHDOG,
 };
 #[cfg(feature = "display")]
-use embassy_rp::peripherals::{DMA_CH2, PIN_15, PIN_26, PIN_27, PIN_28, PIN_29, SPI1};
+use embassy_rp::peripherals::{
+    DMA_CH2, I2C0, PIN_15, PIN_21, PIN_25, PIN_26, PIN_27, PIN_29, PIN_35, PIN_36, PIN_37, PIN_46,
+    SPI1,
+};
 use embassy_time::Duration;
+#[cfg(feature = "display")]
+use ubos_core::units::Frequency;
 
 pub struct Board {
     pub watchdog: Peri<'static, WATCHDOG>,
@@ -87,31 +92,42 @@ pub struct Board {
     /// DMA channel feeding the WS2812 PIO FIFO.
     pub rgb_dma: Peri<'static, DMA_CH3>,
     pub flash: Peri<'static, FLASH>,
-    // TODO: The final board switches the display supplies. GPIO46 is
-    // 3V3_OUT_EN and GPIO47 is 3V3_OUT_OCS.
     #[cfg(feature = "display")]
-    pub display_spi: Peri<'static, SPI1>,
-    /// Display SPI1: SCK=GPIO26, MOSI=GPIO27.
-    #[cfg(feature = "display")]
-    pub display_sck: Peri<'static, PIN_26>,
-    #[cfg(feature = "display")]
-    pub display_mosi: Peri<'static, PIN_27>,
-    // TODO: The final board moves display D/C to GPIO35.
-    // GPIO28 becomes DISP_MISO.
-    /// Display data/command select (GPIO28).
-    #[cfg(feature = "display")]
-    pub display_dc: Peri<'static, PIN_28>,
-    /// Display SPI CS (GPIO29, active-low, driven as GPIO Output).
-    #[cfg(feature = "display")]
-    pub display_cs: Peri<'static, PIN_29>,
-    /// Display reset (GPIO15, active-low output).
-    #[cfg(feature = "display")]
-    pub display_rst: Peri<'static, PIN_15>,
-    #[cfg(feature = "display")]
-    pub display_tx_dma: Peri<'static, DMA_CH2>,
+    pub display: Display,
     pub core1: Peri<'static, CORE1>,
     /// Drawn once at boot; see `ubos_rp::boot::seeds_from_trng`.
     pub trng: Peri<'static, TRNG>,
+}
+
+/// The front panel on the display connector.
+// TODO: GPIO47 is 3V3_OUT_OCS, the overcurrent flag of the 3.3 V supply,
+// GPIO11 the fault flag of the 12 V eFuse, and GPIO38 is low while a panel
+// is plugged in. The touch controller of the panel sits on I2C0.
+#[cfg(feature = "display")]
+pub struct Display {
+    /// SPI1: SCK=GPIO26, MOSI=GPIO27.
+    pub spi: Peri<'static, SPI1>,
+    pub sck: Peri<'static, PIN_26>,
+    pub mosi: Peri<'static, PIN_27>,
+    pub tx_dma: Peri<'static, DMA_CH2>,
+    /// Data/command select (GPIO35).
+    pub dc: Peri<'static, PIN_35>,
+    /// Chip select (GPIO29, active-low).
+    pub cs: Peri<'static, PIN_29>,
+    /// Reset (GPIO15, active-low).
+    pub reset: Peri<'static, PIN_15>,
+    /// Backlight enable (GPIO21, active-high).
+    // TODO: dim the backlight by PWM on this pin.
+    pub backlight: Peri<'static, PIN_21>,
+    /// `3V3_OUT_EN` (GPIO46), the 3.3 V supply of the panel and of its
+    /// EEPROM.
+    pub supply_3v3: Peri<'static, PIN_46>,
+    /// `eFUSE_EN` (GPIO25), the 12 V supply of the backlight.
+    pub supply_12v: Peri<'static, PIN_25>,
+    /// I2C0 of the front-panel EEPROM: SDA=GPIO36, SCL=GPIO37.
+    pub i2c: Peri<'static, I2C0>,
+    pub sda: Peri<'static, PIN_36>,
+    pub scl: Peri<'static, PIN_37>,
 }
 
 /// The board descriptor this firmware targets: the four-chip single-domain
@@ -196,19 +212,21 @@ impl Board {
             rgb_dma: peripherals.DMA_CH3,
             flash: peripherals.FLASH,
             #[cfg(feature = "display")]
-            display_spi: peripherals.SPI1,
-            #[cfg(feature = "display")]
-            display_sck: peripherals.PIN_26,
-            #[cfg(feature = "display")]
-            display_mosi: peripherals.PIN_27,
-            #[cfg(feature = "display")]
-            display_dc: peripherals.PIN_28,
-            #[cfg(feature = "display")]
-            display_cs: peripherals.PIN_29,
-            #[cfg(feature = "display")]
-            display_rst: peripherals.PIN_15,
-            #[cfg(feature = "display")]
-            display_tx_dma: peripherals.DMA_CH2,
+            display: Display {
+                spi: peripherals.SPI1,
+                sck: peripherals.PIN_26,
+                mosi: peripherals.PIN_27,
+                tx_dma: peripherals.DMA_CH2,
+                dc: peripherals.PIN_35,
+                cs: peripherals.PIN_29,
+                reset: peripherals.PIN_15,
+                backlight: peripherals.PIN_21,
+                supply_3v3: peripherals.PIN_46,
+                supply_12v: peripherals.PIN_25,
+                i2c: peripherals.I2C0,
+                sda: peripherals.PIN_36,
+                scl: peripherals.PIN_37,
+            },
             core1: peripherals.CORE1,
             trng: peripherals.TRNG,
         }
@@ -224,7 +242,10 @@ impl Spi {
 pub struct DisplaySpi;
 #[cfg(feature = "display")]
 impl DisplaySpi {
-    pub const FREQUENCY: u32 = 10_000_000;
+    // TODO: run at 37.5 MHz, which the panel takes when SCK, MOSI, CS and D/C
+    // drive 2 mA with a slow slew rate; a full-screen redraw then takes 66 ms
+    // instead of 246 ms.
+    pub const FREQUENCY: Frequency = Frequency::from_mhz(10);
 }
 
 pub struct Watchdog;

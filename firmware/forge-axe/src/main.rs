@@ -39,7 +39,7 @@ use embassy_rp::flash::{Blocking as FlashBlocking, Flash};
 use embassy_rp::gpio::{AnyPin, Input, Level, Output, Pull};
 use embassy_rp::peripherals::{DMA_CH0, DMA_CH1, DMA_CH3, I2C1, PIO1, SPI0, TRNG, UART1};
 #[cfg(feature = "display")]
-use embassy_rp::peripherals::{DMA_CH2, SPI1};
+use embassy_rp::peripherals::{DMA_CH2, I2C0};
 use embassy_rp::pio::{InterruptHandler as PioInterruptHandler, Pio};
 use embassy_rp::pio_programs::ws2812::{PioWs2812, PioWs2812Program};
 use embassy_rp::spi::{Async, Config as SpiConfig, Spi};
@@ -50,14 +50,10 @@ use embassy_rp::{Peri, bind_interrupts, dma};
 use embassy_sync::blocking_mutex::Mutex as BlockingMutex;
 use embassy_sync::mutex::Mutex;
 use embassy_time::Delay;
-#[cfg(feature = "display")]
-use embassy_time::{Duration, Timer};
 use embedded_hal_bus::spi::ExclusiveDevice;
 use static_cell::{ConstStaticCell, StaticCell};
 use ubos_config::{FlashStorage, SyncFlash};
 use ubos_cooling::emc2302_1;
-#[cfg(feature = "display")]
-use ubos_display::sh1106::{Rotation, Sh1106};
 use ubos_eeprom::forge::RECORD_LEN;
 use ubos_eeprom::i2c::I2cEeprom;
 use ubos_machine::forge_axe::{
@@ -72,6 +68,8 @@ use ubos_rp::rgb::Ws2812Ring;
 use ubos_net::net;
 
 mod config;
+#[cfg(feature = "display")]
+mod display;
 mod mining;
 mod psu;
 mod rgb;
@@ -103,6 +101,8 @@ bind_interrupts!(struct Irqs {
         #[cfg(feature = "display")]
         dma::InterruptHandler<DMA_CH2>;
     I2C1_IRQ => embassy_rp::i2c::InterruptHandler<I2C1>;
+    #[cfg(feature = "display")]
+    I2C0_IRQ => embassy_rp::i2c::InterruptHandler<I2C0>;
     UART1_IRQ => BufferedInterruptHandler<UART1>;
     TRNG_IRQ => trng::InterruptHandler<TRNG>;
     PIO1_IRQ_0 => PioInterruptHandler<PIO1>;
@@ -173,15 +173,6 @@ ubos_cooling::cooling_task!(emc2302_1::Fan<i2c::Device>, emc2302_1::Tach<i2c::De
 
 ubos_rp::cpu_load_task!(2);
 
-#[cfg(feature = "display")]
-type OledDisplay = Sh1106<
-    ExclusiveDevice<Spi<'static, SPI1, Async>, Output<'static>, embedded_hal_bus::spi::NoDelay>,
-    Output<'static>,
->;
-
-#[cfg(feature = "display")]
-ubos_screen::display_task!(OledDisplay, Output<'static>);
-
 ubos_core::reset_task!(cortex_m::peripheral::SCB::sys_reset());
 
 ubos_api::sync_credentials_task!();
@@ -243,8 +234,8 @@ async fn read_machine(
     bus: &'static i2c::Bus,
 ) -> Option<(MachineDescriptor<ForgeAxePsu>, Option<EthernetAddress>)> {
     let mut device = I2cDevice::new(bus);
-    let mut raw = [[0; RECORD_LEN]; 4];
-    let [hashboard, psu, control_board, front_panel] = &mut raw;
+    let mut raw = [[0; RECORD_LEN]; 3];
+    let [hashboard, psu, control_board] = &mut raw;
     let hashboard = I2cEeprom::new(ForgeAxeEeprom::HASHBOARD, &mut device)
         .read_record(hashboard)
         .await;
@@ -254,14 +245,9 @@ async fn read_machine(
     let control_board = I2cEeprom::new(ForgeAxeEeprom::CONTROL_BOARD, &mut device)
         .read_record(control_board)
         .await;
-    // TODO: the front panel takes the descriptor that its record names, with
-    // the code that drives the panel.
-    let front_panel = I2cEeprom::new(ForgeAxeEeprom::FRONT_PANEL, &mut device)
-        .read_record(front_panel)
-        .await;
     info!(
-        "EEPROM: hashboard {}, PSU {}, control board {}, front panel {}",
-        hashboard, psu, control_board, front_panel
+        "EEPROM: hashboard {}, PSU {}, control board {}",
+        hashboard, psu, control_board
     );
     let hashboard = hashboard.ok().and_then(|record| {
         forge_axe_hashboard(&record)
@@ -417,6 +403,10 @@ async fn boot(spawner: Spawner) {
     ))));
     spawner.spawn(unwrap!(reset_task()));
 
+    // Forgetting the LCD keeps its pins driven.
+    #[cfg(feature = "display")]
+    core::mem::forget(display::bring_up(hw.display).await);
+
     // The LEDs are active-low; start HIGH (LED off) so the initial blink
     // phase matches the active-low convention.
     let off = |pin: Peri<'static, AnyPin>| Output::new(pin, Level::High);
@@ -536,46 +526,6 @@ async fn boot(spawner: Spawner) {
     spawner.spawn(unwrap!(config_task(runners.config, config_storage, None)));
 
     spawner.spawn(unwrap!(cpu_load_task()));
-
-    // Placed before the network block so the display comes up early. The reset
-    // pin moves into `display_task` so it stays driven high for the display's
-    // lifetime.
-    #[cfg(feature = "display")]
-    let (reset, display) = {
-        let rst = {
-            let mut pin = Output::new(hw.display_rst, Level::Low);
-            Timer::after(Duration::from_millis(10)).await;
-            pin.set_high();
-            Timer::after(Duration::from_millis(10)).await;
-            pin
-        };
-        let mut display_spi_config = SpiConfig::default();
-        display_spi_config.frequency = config::DisplaySpi::FREQUENCY;
-        let display_spi = Spi::new_txonly(
-            hw.display_spi,
-            hw.display_sck,
-            hw.display_mosi,
-            hw.display_tx_dma,
-            Irqs,
-            display_spi_config,
-        );
-        let display_cs = Output::new(hw.display_cs, Level::High);
-        let display_dc = Output::new(hw.display_dc, Level::Low);
-        let Ok(spi_device) = ExclusiveDevice::new_no_delay(display_spi, display_cs);
-        let mut display = Sh1106::new(spi_device, display_dc, Rotation::Rotate180);
-        // Display is reset and SPI is valid; init cannot fail.
-        display.init().expect("BUG: SH1106 init failed");
-        (rst, display)
-    };
-
-    #[cfg(feature = "display")]
-    spawner.spawn(unwrap!(display_task(
-        display,
-        reset,
-        handles.cooling,
-        handles.net,
-        handles.mining
-    )));
 
     let mut spi_config = SpiConfig::default();
     spi_config.frequency = config::Spi::FREQUENCY;

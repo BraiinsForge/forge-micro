@@ -52,7 +52,9 @@
 //! | `FACB0001` | Control board, with control-board data of version 1 |
 //! | `FAFP0001` | Front panel |
 //!
-//! The Forge Axe has its EEPROMs on I2C1. `ForgeAxeEeprom` in the same module
+//! The Forge Axe has the EEPROMs of the PSU, the hashboard and the control
+//! board on I2C1. The EEPROM of the front panel is on I2C0, and the 3.3 V
+//! supply of the display powers it. `ForgeAxeEeprom` in the same module
 //! names their addresses:
 //!
 //! | Board | Address |
@@ -66,6 +68,10 @@
 //! these EEPROMs name. If the EEPROM of the hashboard, the PSU or the
 //! control board names no known board, the firmware logs an error and stops
 //! the boot. It does not power the rail, and the network does not start.
+//!
+//! The front panel is not part of the machine. The firmware reads its EEPROM
+//! after it switches on the supplies of the display. If that EEPROM names no
+//! known front panel, the backlight stays off and the boot continues.
 
 use core::mem::offset_of;
 
