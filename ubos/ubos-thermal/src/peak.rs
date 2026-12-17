@@ -29,8 +29,10 @@
 //! stands below it, and a member that stops answering fades from it in a
 //! few passes.
 
+use embassy_time::Instant;
 use ubos_core::units::Temperature;
 
+use crate::chain::RESTART_PAUSE;
 use crate::stats::{Accumulator, TempStats};
 
 #[cfg(test)]
@@ -117,5 +119,64 @@ impl Peak {
         let max = self.max?;
         let pass = self.last_pass.or(self.pass.map(Accumulator::stats))?;
         Some(TempStats { max, ..pass })
+    }
+}
+
+/// One group with what the thermal loop knows of its answers: its peak,
+/// when a member last answered, and the samples that found no answer
+/// since.
+pub(crate) struct Group {
+    peak: Peak,
+    /// `None` before the first answer of a member.
+    last_answer: Option<Instant>,
+    /// The samples in a row that found no new answer.
+    quiet_samples: u8,
+}
+
+impl Group {
+    pub(crate) const fn new() -> Self {
+        Self {
+            peak: Peak::new(),
+            last_answer: None,
+            quiet_samples: 0,
+        }
+    }
+
+    /// Take `value`, which the member `key` of the group read. An answer
+    /// that follows a gap of [`RESTART_PAUSE`] starts the peak anew.
+    pub(crate) fn record(&mut self, key: u8, value: Temperature) {
+        let now = Instant::now();
+        let paused = self
+            .last_answer
+            .is_some_and(|last| now.saturating_duration_since(last) >= RESTART_PAUSE);
+        if paused {
+            self.peak = Peak::new();
+        }
+        self.peak.record(key, value);
+        self.last_answer = Some(now);
+        self.quiet_samples = 0;
+    }
+
+    /// When a member last answered, and `None` before the first answer.
+    pub(crate) fn last_answer(&self) -> Option<Instant> {
+        self.last_answer
+    }
+
+    /// Whether no member answered a second time yet, so no pass ended.
+    pub(crate) fn in_first_pass(&self) -> bool {
+        self.peak.in_first_pass()
+    }
+
+    /// The stats of the peak, see [`Peak::stats`].
+    pub(crate) fn stats(&self) -> Option<TempStats> {
+        self.peak.stats()
+    }
+
+    /// Count one sample, and give the samples in a row before it that
+    /// found no new answer.
+    pub(crate) fn end_sample(&mut self) -> usize {
+        let quiet = self.quiet_samples;
+        self.quiet_samples = quiet.saturating_add(1);
+        usize::from(quiet)
     }
 }

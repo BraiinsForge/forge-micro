@@ -26,7 +26,6 @@
 use crate::{Reading, TempSource};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::watch::Watch;
-use embassy_time::Instant;
 use ubos_config::{ControlTarget, Source};
 use ubos_core::units::Temperature;
 
@@ -35,7 +34,7 @@ use ubos_core::index::MAX_CHAINS;
 use crate::filter::{SAMPLES, TempFilter};
 use crate::low_pass::LowPass;
 use crate::metrics::publish_source;
-use crate::peak::Peak;
+use crate::peak::Group;
 use crate::stats::TickFold;
 use crate::{TempSample, TempStats};
 
@@ -152,15 +151,7 @@ pub(crate) struct Temperatures {
     control: ControlFilter,
     /// The sensors of each hashboard, which the sampling task reads in
     /// turn as a chain reads its chips.
-    hashboards: [Peak; MAX_CHAINS],
-    /// The samples in a row that found no answer of a sensor of each
-    /// hashboard, so a hashboard whose sensors fall silent leaves the
-    /// fold after [`SAMPLES`] of them.
-    quiet_samples: [u8; MAX_CHAINS],
-    /// When a sensor of each hashboard last answered, so an outage
-    /// restarts the peak as it does for a chain, see
-    /// [`RESTART_PAUSE`](crate::chain::RESTART_PAUSE).
-    last_answer: [Option<Instant>; MAX_CHAINS],
+    hashboards: [Group; MAX_CHAINS],
 }
 
 impl Temperatures {
@@ -170,9 +161,7 @@ impl Temperatures {
             chip: TempFilter::new(),
             ambient: LowPass::ambient(),
             control: ControlFilter::new(),
-            hashboards: [const { Peak::new() }; MAX_CHAINS],
-            quiet_samples: [0; MAX_CHAINS],
-            last_answer: [None; MAX_CHAINS],
+            hashboards: [const { Group::new() }; MAX_CHAINS],
         }
     }
 
@@ -190,24 +179,9 @@ impl Temperatures {
     pub(crate) fn update(&mut self, reading: Reading) {
         match reading.source {
             TempSource::Hashboard { chain, address } => {
-                let slot = chain.slot();
-                let (Some(sensors), Some(quiet_samples), Some(last_answer)) = (
-                    self.hashboards.get_mut(slot),
-                    self.quiet_samples.get_mut(slot),
-                    self.last_answer.get_mut(slot),
-                ) else {
-                    return;
-                };
-                let now = Instant::now();
-                let paused = last_answer.is_some_and(|last| {
-                    now.saturating_duration_since(last) >= crate::chain::RESTART_PAUSE
-                });
-                if paused {
-                    *sensors = Peak::new();
+                if let Some(sensors) = self.hashboards.get_mut(chain.slot()) {
+                    sensors.record(address, reading.value);
                 }
-                sensors.record(address, reading.value);
-                *quiet_samples = 0;
-                *last_answer = Some(now);
             }
             TempSource::Ambient => self.ambient.update(reading.value),
             TempSource::Chip { .. }
@@ -238,9 +212,8 @@ impl Temperatures {
     /// [`ChainTemperature::sample`](crate::chain::ChainTemperature::sample).
     pub(crate) fn sample_hashboards(&mut self) {
         let mut hashboards = TickFold::default();
-        for (sensors, quiet_samples) in self.hashboards.iter().zip(&mut self.quiet_samples) {
-            let quiet = usize::from(*quiet_samples);
-            *quiet_samples = quiet_samples.saturating_add(1);
+        for sensors in &mut self.hashboards {
+            let quiet = sensors.end_sample();
             let Some(stats) = sensors.stats().filter(|_| quiet < SAMPLES) else {
                 continue;
             };

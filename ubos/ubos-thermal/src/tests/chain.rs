@@ -104,7 +104,7 @@ fn a_reading_is_stamped_when_the_chip_answers_and_not_when_it_is_sampled() {
     sensor.record(FIRST, CHIP, celsius(50));
     advance(Duration::from_secs(5));
     let _ = sensor.sample();
-    assert_eq!(sensor.last_answer[0], Some(answered));
+    assert_eq!(sensor.dies[0].last_answer(), Some(answered));
 }
 
 #[test]

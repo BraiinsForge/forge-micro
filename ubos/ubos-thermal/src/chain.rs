@@ -61,11 +61,13 @@
 //! the chip filter empties and the missing control temperature flag
 //! follows. A board with nothing powered has no dies, which is no fault:
 //! "Chain presence" in `ubos_mining::chain::presence`.
+//!
+//! [`Peak`]: crate::peak::Peak
 
 use crate::chain_readings::ChainReadings;
 use crate::filter::SAMPLES;
 use crate::metrics::publish_chain;
-use crate::peak::Peak;
+use crate::peak::Group;
 use crate::stats::{TempStats, TickFold};
 use embassy_time::{Duration, Instant};
 use ubos_core::index::{ChipAddress, HashboardIndex, MAX_CHAINS};
@@ -110,12 +112,9 @@ enum Standing {
 /// The coolest, the mean and the hottest die of each chain inside the
 /// window are written into [`ChainReadings`].
 pub(crate) struct ChainTemperature {
-    dies: [Peak; MAX_CHAINS],
-    /// When a chip of each chain last answered, and `None` before the
-    /// first die of a chain and after a rail cut.
-    last_answer: [Option<Instant>; MAX_CHAINS],
-    /// The samples in a row that found no new die of each chain.
-    quiet_samples: [u8; MAX_CHAINS],
+    /// The dies of each chain, which hold no answer before the first die
+    /// of a chain and after a rail cut.
+    dies: [Group; MAX_CHAINS],
     readings: ChainReadings,
     /// When the next summary of the chains is due.
     report_due: Instant,
@@ -124,9 +123,7 @@ pub(crate) struct ChainTemperature {
 impl ChainTemperature {
     pub(crate) fn new() -> Self {
         Self {
-            dies: [const { Peak::new() }; MAX_CHAINS],
-            last_answer: [None; MAX_CHAINS],
-            quiet_samples: [0; MAX_CHAINS],
+            dies: [const { Group::new() }; MAX_CHAINS],
             readings: ChainReadings::board(),
             report_due: Instant::now() + REPORT_INTERVAL,
         }
@@ -135,34 +132,19 @@ impl ChainTemperature {
     /// Fold `die`, which `chip` of `chain` read, into the dies of
     /// `chain`. A chain past the slots of a machine has no place for it.
     pub(crate) fn record(&mut self, chain: HashboardIndex, chip: ChipAddress, die: Temperature) {
-        let slot = chain.slot();
-        let (Some(dies), Some(last_answer), Some(quiet_samples)) = (
-            self.dies.get_mut(slot),
-            self.last_answer.get_mut(slot),
-            self.quiet_samples.get_mut(slot),
-        ) else {
+        let Some(dies) = self.dies.get_mut(chain.slot()) else {
             return;
         };
-        let now = Instant::now();
-        let paused =
-            last_answer.is_some_and(|last| now.saturating_duration_since(last) >= RESTART_PAUSE);
-        if paused {
-            *dies = Peak::new();
-        }
         // A slot indexes a chip of a one-byte address, so it fits.
         #[allow(clippy::cast_possible_truncation)]
         dies.record(chip.slot() as u8, die);
-        *last_answer = Some(now);
-        *quiet_samples = 0;
     }
 
     /// Drop everything that is known of every chain. A rail cut ends the
     /// dies of all of them, and the next bring-up may not start each one.
     pub(crate) fn forget_all(&mut self) {
         for chain in HashboardIndex::range(MAX_CHAINS) {
-            let slot = chain.slot();
-            self.dies[slot] = Peak::new();
-            self.last_answer[slot] = None;
+            self.dies[chain.slot()] = Group::new();
             self.readings.set(chain, None);
         }
     }
@@ -170,17 +152,16 @@ impl ChainTemperature {
     /// Count one sample for `chain` and judge it by the window and by
     /// the allowance of a first pass.
     fn standing(&mut self, chain: HashboardIndex, now: Instant) -> Standing {
-        let slot = chain.slot();
-        let Some(last) = self.last_answer[slot] else {
+        let dies = &mut self.dies[chain.slot()];
+        let Some(last) = dies.last_answer() else {
             return Standing::Outside;
         };
-        let quiet = self.quiet_samples[slot];
-        self.quiet_samples[slot] = quiet.saturating_add(1);
-        let allowed = self.dies[slot].in_first_pass()
-            && now.saturating_duration_since(last) < FIRST_PASS_ALLOWANCE;
+        let quiet = dies.end_sample();
+        let allowed =
+            dies.in_first_pass() && now.saturating_duration_since(last) < FIRST_PASS_ALLOWANCE;
         if quiet == 0 || allowed {
             Standing::Fresh
-        } else if usize::from(quiet) < SAMPLES {
+        } else if quiet < SAMPLES {
             Standing::Held
         } else {
             Standing::Outside
