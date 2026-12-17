@@ -47,8 +47,9 @@
 //! | [`ubos_asic::ChipDescriptor`] | `ubos-asic` | one for each chip model, from [`ubos_asic::Chip::chip_descriptor`] |
 //! | [`ubos_temperature::SensorDescriptor`] | `ubos-temperature` | none: the `temp` field of a hashboard lists the sensors |
 //!
-//! A chip, a sensor and a PSU each have a driver, and the descriptor is
-//! the input of that driver, so it lives in the driver crate. The
+//! A chip, a sensor, a PSU and an LCD each have a driver, and the
+//! descriptor is the input of that driver, so it lives in the driver
+//! crate. The
 //! descriptor of a PSU also names the builder of its driver, which is the
 //! one way to a driver. The type of that builder is the type parameter of
 //! a [`MachineDescriptor`], because each supply builds a driver of its own

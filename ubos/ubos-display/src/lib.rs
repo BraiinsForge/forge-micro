@@ -19,8 +19,8 @@
 
 //! The drivers of the displays that a board carries.
 //!
-//! [`sh1106::Sh1106`] drives the SH1106 OLED. What the displays show lives
-//! in `ubos-screen`.
+//! [`lcd::Lcd`] drives the LCD of a front panel, and [`sh1106::Sh1106`] the
+//! SH1106 OLED. What the displays show lives in `ubos-screen`.
 #![no_std]
 
 pub mod lcd;
