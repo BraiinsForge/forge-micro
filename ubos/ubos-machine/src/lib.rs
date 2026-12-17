@@ -43,6 +43,7 @@
 //! | [`ControlBoardDescriptor`] | this crate | `CONTROL_BOARD_*` |
 //! | [`MachineDescriptor`] | this crate | `MINIMINER_*`, [`HASHNODE`] |
 //! | [`ubos_psu::PsuDescriptor`] | `ubos-psu` | [`ubos_psu::BMM_PSU`], [`ubos_psu::BFM_PSU`], and the one that [`forge_axe::forge_axe_psu`] returns for the PSU an EEPROM names |
+//! | [`ubos_display::lcd::LcdDescriptor`] | `ubos-display` | [`ubos_display::lcd::ST7365P`] |
 //! | [`ubos_asic::ChipDescriptor`] | `ubos-asic` | one for each chip model, from [`ubos_asic::Chip::chip_descriptor`] |
 //! | [`ubos_temperature::SensorDescriptor`] | `ubos-temperature` | none: the `temp` field of a hashboard lists the sensors |
 //!

@@ -19,10 +19,14 @@
 
 //! Front-panel descriptors.
 
+use ubos_display::lcd::{LcdDescriptor, ST7365P};
+
 /// The front panel of a machine.
-// TODO: the fields of the front panel come with the code that drives it.
 #[derive(Clone, Copy)]
-pub struct FrontPanelDescriptor;
+pub struct FrontPanelDescriptor {
+    /// The LCD controller that the front panel carries.
+    pub lcd: &'static LcdDescriptor,
+}
 
 /// The Forge Axe front panel.
-pub const FRONT_PANEL_FORGE_AXE: FrontPanelDescriptor = FrontPanelDescriptor;
+pub const FRONT_PANEL_FORGE_AXE: FrontPanelDescriptor = FrontPanelDescriptor { lcd: &ST7365P };

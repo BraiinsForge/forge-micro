@@ -23,4 +23,5 @@
 //! in `ubos-screen`.
 #![no_std]
 
+pub mod lcd;
 pub mod sh1106;

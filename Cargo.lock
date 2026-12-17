@@ -4477,6 +4477,7 @@ dependencies = [
  "ubos-asic",
  "ubos-config",
  "ubos-core",
+ "ubos-display",
  "ubos-eeprom",
  "ubos-psu",
  "ubos-temperature",
