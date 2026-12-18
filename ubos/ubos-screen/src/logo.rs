@@ -30,8 +30,9 @@ use embedded_graphics::geometry::Size;
 use embedded_graphics::pixelcolor::Rgb888;
 use embedded_graphics::prelude::*;
 
-use ubos_display::lcd::{BACKGROUND_COLOR, SIZE};
+use ubos_display::lcd::SIZE;
 
+use crate::color::BACKGROUND_COLOR;
 use crate::font::{self, PIXELS_PER_BYTE};
 
 /// A logo file holds the shape of the logo and no color, and the screen

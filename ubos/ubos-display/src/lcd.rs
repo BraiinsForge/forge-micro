@@ -65,11 +65,6 @@ const WAKE: Duration = Duration::from_millis(120);
 /// One row of pixels, two bytes a pixel.
 const LINE_BYTES: usize = SIZE.width as usize * 2;
 
-/// The color of the screen where nothing is drawn, and under every
-/// transparent pixel. It is fixed: to show another, draw an image that
-/// covers the whole screen with no transparent pixel.
-pub const BACKGROUND_COLOR: Rgb888 = Rgb888::BLACK;
-
 /// What sets one LCD controller apart from another.
 pub struct LcdDescriptor {
     /// The format in which the driver sends each pixel.
@@ -140,17 +135,6 @@ where
         self.command(SET_DISPLAY_ON, &[]).await
     }
 
-    /// Paints the whole screen in [`BACKGROUND_COLOR`].
-    ///
-    /// # Errors
-    ///
-    /// Returns the SPI error if a transfer fails.
-    pub async fn clear(&mut self) -> Result<(), SPI::Error> {
-        let screen = self.bounding_box();
-        self.fill(screen, screen.points().map(|_| BACKGROUND_COLOR))
-            .await
-    }
-
     /// Fills `area` with `colors`, row by row from its top-left corner. An
     /// area that is empty or reaches left of or above the screen draws
     /// nothing.
@@ -179,6 +163,15 @@ where
         match self.descriptor.pixel_format {
             PixelFormat::Rgb565 => self.write_pixels(colors.map(rgb565)).await,
         }
+    }
+
+    /// Fills `area` with `color`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the SPI error if a transfer fails.
+    pub async fn fill_solid(&mut self, area: Rectangle, color: Rgb888) -> Result<(), SPI::Error> {
+        self.fill(area, area.points().map(|_| color)).await
     }
 
     /// Sends `code` with D/C low, then its parameters with D/C high, where
@@ -227,21 +220,6 @@ fn address(start: i32, end: i32) -> Option<[u8; 4]> {
     let [start_high, start_low] = u16::try_from(start).ok()?.to_be_bytes();
     let [end_high, end_low] = u16::try_from(end).ok()?.to_be_bytes();
     Some([start_high, start_low, end_high, end_low])
-}
-
-/// The color of an 8-bit RGBA pixel laid over [`BACKGROUND_COLOR`].
-#[must_use]
-pub fn over_background([red, green, blue, alpha]: [u8; 4]) -> Rgb888 {
-    let blend = |channel: u8, background: u8| {
-        let shown = u16::from(channel) * u16::from(alpha);
-        let behind = u16::from(background) * u16::from(u8::MAX - alpha);
-        u8::try_from((shown + behind) / u16::from(u8::MAX)).unwrap_or(u8::MAX)
-    };
-    Rgb888::new(
-        blend(red, BACKGROUND_COLOR.r()),
-        blend(green, BACKGROUND_COLOR.g()),
-        blend(blue, BACKGROUND_COLOR.b()),
-    )
 }
 
 fn rgb565(color: Rgb888) -> [u8; 2] {

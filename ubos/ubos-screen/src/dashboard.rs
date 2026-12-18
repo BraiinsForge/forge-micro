@@ -32,8 +32,10 @@ use embedded_hal_async::spi::SpiBus;
 use ubos_config::ControlTarget;
 use ubos_mining::MiningState;
 
+use ubos_display::lcd::{Lcd, SCREEN, SIZE};
+
+use crate::color::BACKGROUND_COLOR;
 use crate::font::Font;
-use ubos_display::lcd::{BACKGROUND_COLOR, Lcd, SIZE};
 
 /// How long the boot logo stays before the grid replaces it.
 const LOGO_HOLD: Duration = Duration::from_secs(3);
@@ -170,7 +172,7 @@ where
     );
     let value = label + Size::new(0, LABEL_FONT.height());
     Timer::after(LOGO_HOLD).await;
-    let _ = lcd.clear().await;
+    let _ = lcd.fill_solid(SCREEN, BACKGROUND_COLOR).await;
     for (cell, (text, _)) in cells().zip(CELLS) {
         let _ = draw_text(lcd, cell + label, &LABEL_FONT, text, LABEL_COLOR).await;
     }
@@ -214,8 +216,7 @@ where
         top_left + Size::new(x, 0),
         Size::new(LINE_WIDTH - x, font.height()),
     );
-    lcd.fill(rest, rest.points().map(|_| BACKGROUND_COLOR))
-        .await
+    lcd.fill_solid(rest, BACKGROUND_COLOR).await
 }
 
 /// The top-left corner of each cell, in the order of [`CELLS`].

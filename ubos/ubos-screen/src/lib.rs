@@ -21,6 +21,7 @@
 //! dashboard of the front panel. Their drivers live in `ubos-display`.
 #![no_std]
 
+pub mod color;
 pub mod dashboard;
 pub mod display;
 mod font;

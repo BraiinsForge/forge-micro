@@ -25,7 +25,7 @@ use core::num::NonZeroU8;
 use embedded_graphics::pixelcolor::Rgb888;
 use embedded_graphics::prelude::*;
 
-use ubos_display::lcd::over_background;
+use crate::color::over_background;
 
 /// The characters of a glyph file: printable ASCII and the degree sign.
 const GLYPHS: usize = 96;

@@ -34,6 +34,7 @@ use ubos_eeprom::forge::RECORD_LEN;
 use ubos_eeprom::i2c::I2cEeprom;
 use ubos_machine::FrontPanelDescriptor;
 use ubos_machine::forge_axe::{ForgeAxeEeprom, forge_axe_front_panel};
+use ubos_screen::color::BACKGROUND_COLOR;
 
 use crate::{Irqs, config};
 
@@ -114,7 +115,7 @@ async fn show_logo(lcd: &mut Lcd) {
 }
 
 async fn clear(lcd: &mut Lcd) {
-    if let Err(e) = lcd.clear().await {
+    if let Err(e) = lcd.fill_solid(SCREEN, BACKGROUND_COLOR).await {
         error!("display: the LCD clear failed: {}", e);
     }
 }
