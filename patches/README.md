@@ -9,4 +9,4 @@ GPL-3.0-or-later grant.
 
 | Series | Upstream project | Pin | License |
 |--------|------------------|-----|---------|
-| `edge-nal-embassy-*.patch` | [ivmarkov/edge-net](https://github.com/ivmarkov/edge-net), `edge-nal-embassy` subdirectory | git `6f7e384ff738aef38f3c38a38225a6ed1cfbac20` | MIT OR Apache-2.0 |
+| `edge-nal-embassy-*.patch` | [sysgrok/edge-net](https://github.com/sysgrok/edge-net), `edge-nal-embassy` subdirectory | crates.io `0.9.1` | MIT OR Apache-2.0 |

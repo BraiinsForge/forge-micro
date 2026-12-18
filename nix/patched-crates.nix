@@ -25,17 +25,6 @@
 # copies it into the cleaned check sources. The patch files live in
 # `patches/` and keep the upstream license of the crate they patch.
 { pkgs }:
-let
-  # The edge-net workspace at the rev the workspace deps pin; the
-  # edge-nal-embassy override below is cut from its subdir so the
-  # whole edge-net family keeps resolving to one source.
-  edge-net = pkgs.fetchFromGitHub {
-    owner = "ivmarkov";
-    repo = "edge-net";
-    rev = "6f7e384ff738aef38f3c38a38225a6ed1cfbac20";
-    hash = "sha256-38mEJoN6XMAO3yVM7EQ6oxPEJd0p+oOXz8trWfTtnPQ=";
-  };
-in
 {
   # embassy-net-wiznet 0.3.0 with the read_frame hardening and the
   # RECV-interrupt drain rework applied in order; see the patch
@@ -89,22 +78,19 @@ in
     ];
   };
 
-  # edge-nal-embassy from the pinned edge-net rev with the local patch
-  # series applied in order; each patch's preamble explains its change.
-  # The series starts with the standalone-manifest rewrite because the
-  # subdir only resolves workspace-inherited deps inside the edge-net
-  # workspace.
+  # edge-nal-embassy 0.9.1 with the idle timeout of a socket exposed,
+  # which the HTTP server sets on each connection; see the patch
+  # preamble.
   edge-nal-embassy = pkgs.applyPatches {
-    name = "edge-nal-embassy-0.9.0-patched";
-    src = "${edge-net}/edge-nal-embassy";
+    name = "edge-nal-embassy-0.9.1-patched";
+    src = pkgs.fetchzip {
+      name = "edge-nal-embassy-0.9.1";
+      url = "https://static.crates.io/crates/edge-nal-embassy/edge-nal-embassy-0.9.1.crate";
+      extension = "tar.gz";
+      hash = "sha256-f3kOyS25cbU06CIKuEFn31Pjja6UY6g62RwEAB+2c9I=";
+    };
     patches = [
-      ../patches/edge-nal-embassy-01-standalone-manifest.patch
-      ../patches/edge-nal-embassy-02-accept-peer-endpoint.patch
-      ../patches/edge-nal-embassy-03-accept-reset-drop.patch
-      ../patches/edge-nal-embassy-04-embassy-time-dep.patch
-      ../patches/edge-nal-embassy-05-idle-timeout.patch
-      ../patches/edge-nal-embassy-06-edition-2024.patch
-      ../patches/edge-nal-embassy-07-accept-timeout.patch
+      ../patches/edge-nal-embassy-idle-timeout.patch
     ];
   };
 }

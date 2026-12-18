@@ -878,8 +878,9 @@ checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
 
 [[package]]
 name = "edge-http"
-version = "0.8.0"
-source = "git+https://github.com/ivmarkov/edge-net?rev=6f7e384ff738aef38f3c38a38225a6ed1cfbac20#6f7e384ff738aef38f3c38a38225a6ed1cfbac20"
+version = "0.9.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4e09f83017d7bf0751a2e0cdaf89743e55687a94916d38a0c85c580c107307c0"
 dependencies = [
  "base64",
  "defmt 1.2.0",
@@ -894,8 +895,9 @@ dependencies = [
 
 [[package]]
 name = "edge-mdns"
-version = "0.8.0"
-source = "git+https://github.com/ivmarkov/edge-net?rev=6f7e384ff738aef38f3c38a38225a6ed1cfbac20#6f7e384ff738aef38f3c38a38225a6ed1cfbac20"
+version = "0.9.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ecb039f13789309d485dced905585dfbd8b902b5d0e46da819cfb69aba7595f4"
 dependencies = [
  "defmt 1.2.0",
  "domain",
@@ -910,7 +912,8 @@ dependencies = [
 [[package]]
 name = "edge-nal"
 version = "0.7.0"
-source = "git+https://github.com/ivmarkov/edge-net?rev=6f7e384ff738aef38f3c38a38225a6ed1cfbac20#6f7e384ff738aef38f3c38a38225a6ed1cfbac20"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "590182a48668fa4988cd97b9b500bcc9a213e9b122b4e0008e934b3916c64031"
 dependencies = [
  "embassy-time",
  "embedded-io-async 0.7.0",
@@ -918,7 +921,7 @@ dependencies = [
 
 [[package]]
 name = "edge-nal-embassy"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "defmt 1.2.0",
  "edge-nal",

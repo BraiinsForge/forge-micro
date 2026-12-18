@@ -221,7 +221,7 @@ where
 /// wait for headers, so an abandoned browser socket frees its worker
 /// fast. One value cannot do both.
 async fn accept_loop<S>(
-    mut acceptor: TcpAccept<'static>,
+    acceptor: TcpAccept<'static>,
     parse_buffer: &'static mut [u8],
     service: &'static S,
     counter: &RequestCounter,
@@ -231,10 +231,6 @@ async fn accept_loop<S>(
 where
     S: Service,
 {
-    // On the acceptor, so the bound also covers a handshake the peer never
-    // completes; see `TcpAccept::set_timeout`.
-    acceptor.set_timeout(Some(socket_timeout));
-
     loop {
         let (peer_addr, mut socket): (SocketAddr, _) = match acceptor.accept().await {
             Ok(pair) => pair,
@@ -243,6 +239,9 @@ where
                 continue;
             }
         };
+        // The acceptor bounds the handshake by a constant of its own, which
+        // no pool sets, and returns the socket with no timeout.
+        socket.set_timeout(Some(socket_timeout));
 
         loop {
             match serve_one(

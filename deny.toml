@@ -68,5 +68,3 @@ skip = [
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
-# The edge-net crates are pinned to a commit that no release carries.
-allow-git = ["https://github.com/ivmarkov/edge-net"]
