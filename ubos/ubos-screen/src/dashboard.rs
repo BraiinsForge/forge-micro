@@ -100,7 +100,7 @@ const CELLS: [(&str, Value); 8] = [
     // The target is in force only while the fan control follows it.
     ("Temperature / Target", |sources, target, buffer| {
         let measured = sources.thermal.filtered()?.temp_stats(target.source)?;
-        let celsius = measured.temp(target.statistic).celsius_i32();
+        let celsius = measured.max.celsius_i32();
         if sources.cooling.current()?.control_source.is_some() {
             let target = target.temp.celsius_i32();
             text(buffer, format_args!("{celsius} °C / {target} °C"))
