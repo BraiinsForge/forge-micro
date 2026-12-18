@@ -15,7 +15,7 @@ embassy-boot-rp = { version = "0.10.0" }
 # the chip.
 embassy-rp      = { version = "0.10.0", default-features = false }
 embassy-sync    = { version = "0.8", default-features = false }
-embassy-time    = { version = "0.5.1", default-features = false }
+embassy-time    = { version = "0.5.2", default-features = false }
 # critical-section-single-core avoids the embassy-rp/critical-section-impl
 # feature that would conflict with the main firmware's feature unification
 # when both are in the same buildDepsOnly bag.

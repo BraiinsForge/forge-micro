@@ -85,7 +85,7 @@ ignored = ["critical-section"]
 [workspace.dependencies]
 embassy-executor  = { version = "0.10.0", default-features = false }
 embassy-sync      = { version = "0.8", default-features = false }
-embassy-time      = { version = "0.5.1", default-features = false }
+embassy-time      = { version = "0.5.2", default-features = false }
 embassy-net       = { version = "0.9.1", default-features = false }
 embassy-net-wiznet = { version = "0.3.0", default-features = false }
 edge-http         = { git = "https://github.com/ivmarkov/edge-net", rev = "6f7e384ff738aef38f3c38a38225a6ed1cfbac20", default-features = false }
