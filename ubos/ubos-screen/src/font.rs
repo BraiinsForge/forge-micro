@@ -33,6 +33,10 @@ use embedded_graphics::primitives::Rectangle;
 
 use crate::color::over_background;
 
+#[cfg(test)]
+#[path = "tests/font.rs"]
+mod tests;
+
 /// The characters of a glyph file: printable ASCII and the degree sign.
 const GLYPHS: usize = 96;
 pub(crate) const PIXELS_PER_BYTE: usize = 2;
