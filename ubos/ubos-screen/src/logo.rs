@@ -35,6 +35,10 @@ use ubos_display::lcd::SIZE;
 use crate::color::BACKGROUND_COLOR;
 use crate::font::{self, PIXELS_PER_BYTE};
 
+#[cfg(test)]
+#[path = "tests/logo.rs"]
+mod tests;
+
 /// A logo file holds the shape of the logo and no color, and the screen
 /// shows it in this one.
 const COLOR: Rgb888 = Rgb888::WHITE;
