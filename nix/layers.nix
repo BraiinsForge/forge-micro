@@ -101,7 +101,6 @@ let
         "ubos-rp"
         "ubos-esp32"
         "rp-bootloader"
-        "esp32s3-tsens"
         "rp235x-sha256"
       ];
     }

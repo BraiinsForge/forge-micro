@@ -536,7 +536,7 @@ let
   # Grouped so they drop as a unit when the board is not a member, which
   # is what keeps a tree without it from pulling in an Xtensa toolchain
   # at all. Everything needing that toolchain is gated here for that
-  # reason, esp32s3-tsens and ubos-esp32 included. The `-on` pair is
+  # reason, ubos-esp32 included. The `-on` pair is
   # the other fee state on Xtensa; see `feeOnChecks`.
   espChecks =
     mkEspChecks "" (feeEnv "esp32s3")
@@ -546,11 +546,6 @@ let
       # on first build, cached until the nixpkgs-esp-dev input or the stub
       # project changes.
       build-esp32s3-bootloader = esp32s3Bootloader;
-
-      clippy-esp32s3-tsens = mkLibraryCheck "clippy-esp32s3-tsens" {
-        name = "esp32s3-tsens";
-        target = espTarget;
-      };
 
       clippy-ubos-esp32 = mkLibraryCheck "clippy-ubos-esp32" {
         name = "ubos-esp32";

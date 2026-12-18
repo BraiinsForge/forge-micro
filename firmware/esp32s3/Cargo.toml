@@ -27,7 +27,6 @@ ubos-screen            = { workspace = true }
 ubos-core              = { workspace = true }
 ubos-machine           = { workspace = true }
 ubos-esp32             = { workspace = true }
-esp32s3-tsens          = { workspace = true }
 embassy-executor       = { workspace = true, features = ["defmt"] }
 embassy-time           = { workspace = true, features = ["defmt", "generic-queue-8"] }
 embassy-net            = { workspace = true, features = ["defmt", "tcp", "udp", "dns", "dhcpv4", "medium-ethernet"] }

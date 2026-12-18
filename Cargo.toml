@@ -15,7 +15,6 @@ members = [
     "host/host-runner",
     "host/ubos-build",
     "host/ubos-main-host",
-    "ubos/esp32s3-tsens",
     "ubos/mining-protocol",
     "ubos/ubos-asic",
     "ubos/ubos-assets",
@@ -133,7 +132,6 @@ postcard-schema        = { version = "0.2", default-features = false, features =
 sequential-storage     = { version = "8.0", default-features = false }
 embedded-storage       = { version = "0.3", default-features = false }
 embedded-storage-async = { version = "0.4", default-features = false }
-esp32s3-tsens     = { path = "ubos/esp32s3-tsens" }
 mining-protocol   = { path = "ubos/mining-protocol" }
 rp-bootloader     = { path = "ubos/rp-bootloader" }
 serial-baudrate   = { path = "ubos/serial-baudrate" }

@@ -1882,7 +1882,6 @@ dependencies = [
  "esp-bootloader-esp-idf",
  "esp-hal",
  "esp-rtos",
- "esp32s3-tsens",
  "static_cell",
  "ubos-api",
  "ubos-asic",
@@ -1917,16 +1916,6 @@ checksum = "93230d29aab0e399f82f8e3554d5bab42bee370842537e0b6fbdac23c313625c"
 dependencies = [
  "defmt 1.2.0",
  "vcell",
-]
-
-[[package]]
-name = "esp32s3-tsens"
-version = "0.1.0"
-dependencies = [
- "defmt 1.2.0",
- "embassy-time",
- "esp-hal",
- "ubos-core",
 ]
 
 [[package]]

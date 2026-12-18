@@ -29,7 +29,7 @@
 #![no_std]
 #![no_main]
 
-use defmt::{error, info, unwrap};
+use defmt::{error, info, unwrap, warn};
 use embassy_executor::Spawner;
 use embassy_net::StackResources;
 use embassy_net_wiznet::chip::W5100S;
@@ -105,16 +105,51 @@ ubos_esp32::cpu_load_task!(2);
 ubos_mining::pool_weights_task!(&mining::CHAINS);
 
 struct McuTempSensor {
-    tsens: esp32s3_tsens::Tsens<'static>,
+    tsens: esp_hal::tsens::TemperatureSensor<'static>,
     thermal: ubos_thermal::Handle,
+}
+
+/// Polls of the ready flag before a conversion counts as lost. A
+/// conversion takes a few microseconds.
+const TSENS_READY_POLLS: u32 = 20;
+
+/// Wait between two polls of the ready flag.
+const TSENS_READY_POLL_INTERVAL: Duration = Duration::from_micros(5);
+
+impl McuTempSensor {
+    /// Starts a conversion and waits for its end within a bound. The
+    /// read of esp-hal waits for the same flag with no bound and no
+    /// yield, so a conversion that never ends would stop every task of
+    /// this core.
+    async fn conversion_ready(&self) -> bool {
+        let control = esp_hal::peripherals::SENS::regs().sar_tsens_ctrl();
+        control.modify(|_, w| w.sar_tsens_dump_out().set_bit());
+        for _ in 0..TSENS_READY_POLLS {
+            if control.read().sar_tsens_ready().bit_is_set() {
+                return true;
+            }
+            Timer::after(TSENS_READY_POLL_INTERVAL).await;
+        }
+        control.modify(|_, w| w.sar_tsens_dump_out().clear_bit());
+        false
+    }
 }
 
 impl ubos_temperature::ReadingSource for McuTempSensor {
     async fn sample(&mut self) {
-        if let Some(value) = self.tsens.read_temperature().await {
-            let source = ubos_thermal::TempSource::Mcu;
-            self.thermal.submit(ubos_thermal::Reading { source, value });
+        if !self.conversion_ready().await {
+            warn!("The chip temperature sensor did not finish a conversion.");
+            return;
         }
+        let sample = self.tsens.get_temperature();
+        // A chip without the factory calibration reads by the nominal
+        // formula.
+        let celsius = sample
+            .to_celsius()
+            .unwrap_or_else(|| sample.to_uncalibrated_celsius());
+        let source = ubos_thermal::TempSource::Mcu;
+        let value = ubos_core::units::Temperature::from_celsius_f64(f64::from(celsius));
+        self.thermal.submit(ubos_thermal::Reading { source, value });
     }
 }
 
@@ -441,7 +476,9 @@ async fn boot(spawner: Spawner) {
     spawner.spawn(unwrap!(cpu_load_task()));
     spawner.spawn(unwrap!(pool_weights_task(handles.config)));
     // No LED blink task: board wiring does not include an accessible LED.
-    let tsens = esp32s3_tsens::Tsens::new(hw.sens, esp32s3_tsens::Range::Standard).await;
+    // The driver has no config that it refuses.
+    let tsens = esp_hal::tsens::TemperatureSensor::new(hw.tsens, esp_hal::tsens::Config::default())
+        .expect("BUG: the temperature sensor refused its default config");
 
     #[cfg(feature = "display")]
     let (reset, display) = {

@@ -148,7 +148,6 @@ typed `TaskPool` static and so rejects generic task functions.
 | `stratum-client`   | integration layer between the protocol adapters and `AsicSession`: job ring, work ring, work generator |
 | `stratum-v1`       | no_std Stratum V1 wire types, parser, and adapter |
 | `stratum-v2`       | Stratum V2 adapter wrapping the vendored `micro-sv2` library |
-| `esp32s3-tsens`    | ESP32-S3 on-die temperature sensor driver          |
 | `rp235x-sha256`    | RP2350 hardware SHA-256 driver                     |
 | `serial-baudrate`  | trait for runtime baud-rate changes on a serial line |
 | `transitions`      | state machine types: states own their data and name the states they lead to, checked for unreachable states and dead ends |

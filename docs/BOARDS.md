@@ -21,10 +21,6 @@ product-board rows.
 | `firmware/bmm-pico` | RP2350A (BMM Adapter) | W5500 (SPI) | `thumbv8m.main-none-eabihf` |
 | `firmware/esp32s3` | ESP32-S3 | W5100S (SPI) | `xtensa-esp32s3-none-elf` |
 
-The esp32s3 board's on-die temperature sensor is supported by
-`ubos/esp32s3-tsens/`, since esp-hal 1.0.0 does not expose it. That
-board is the crate's only consumer.
-
 ## Debug probe wiring (Pico 2 debugprobe to EVB-Pico)
 
 | Probe GPIO | EVB-Pico GPIO | Function |

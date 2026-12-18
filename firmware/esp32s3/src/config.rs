@@ -30,7 +30,7 @@ pub const CHAINS: usize = MACHINE.num_chains;
 
 use esp_hal::peripherals::{
     CPU_CTRL, FLASH, GPIO1, GPIO2, GPIO5, GPIO7, GPIO10, GPIO11, GPIO15, GPIO39, GPIO40, GPIO41,
-    GPIO42, GPIO43, GPIO44, I2C0, LEDC, PCNT0_UNIT0, SENS, SPI2, TIMG0, TIMG1, UART0,
+    GPIO42, GPIO43, GPIO44, I2C0, LEDC, PCNT0_UNIT0, SPI2, TIMG0, TIMG1, TSENS, UART0,
 };
 #[cfg(feature = "display")]
 use esp_hal::peripherals::{GPIO6, GPIO12, GPIO13, GPIO16, GPIO17, SPI3};
@@ -84,7 +84,7 @@ pub struct Board<'d> {
     pub phy_int: GPIO41<'d>,
     pub phy_reset: GPIO40<'d>,
     pub dma: esp_hal::peripherals::DMA_CH0<'d>,
-    pub sens: SENS<'d>,
+    pub tsens: TSENS<'d>,
     pub cpu_ctrl: CPU_CTRL<'d>,
     /// UART0 peripheral for the BM1362 chip serial link.
     pub uart0: UART0<'d>,
@@ -182,7 +182,7 @@ impl Board<'static> {
             phy_int: peripherals.GPIO41,
             phy_reset: peripherals.GPIO40,
             dma: peripherals.DMA_CH0,
-            sens: peripherals.SENS,
+            tsens: peripherals.TSENS,
             cpu_ctrl: peripherals.CPU_CTRL,
             uart0: peripherals.UART0,
             uart_tx: peripherals.GPIO43,

@@ -247,7 +247,6 @@ rec {
       "ubos-firmware"
     ]
     ++ [
-      (library xtensa "esp32s3-tsens")
       # `docs/` points at the module doc of its private `idle`.
       (library xtensa "ubos-esp32" // { privateItems = true; })
       (host "ubos-core" // { features = [ "schema" ]; })
