@@ -365,11 +365,6 @@ async fn boot(spawner: Spawner) {
     // good image.
     log_assets();
 
-    // After `mark_booted` and before core 1 starts, for the reasons
-    // `display::map_psram` and `display::show_logo` give.
-    #[cfg(feature = "display")]
-    let psram = display::map_psram(hw.psram);
-
     let ota_target = OTA_TARGET.init(ubos_ota::OtaEngine::new(
         ubos_rp::ota::RpBackend::new(shared_flash),
         &PARK,
@@ -411,10 +406,8 @@ async fn boot(spawner: Spawner) {
     ))));
     spawner.spawn(unwrap!(reset_task()));
 
-    // Before the config task, the first task that writes the flash, for the
-    // reason `display::show_logo` gives.
     #[cfg(feature = "display")]
-    if let Some(lcd) = display::bring_up(hw.display, psram).await {
+    if let Some(lcd) = display::bring_up(hw.display).await {
         let sources = ubos_screen::dashboard::Sources {
             mining: handles.mining,
             thermal: handles.thermal,

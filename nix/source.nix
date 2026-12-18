@@ -82,9 +82,8 @@ let
   # frontend imports, the build.rs sibling at the ubos-webui crate root,
   # the stratum-v2 golden transcript fixtures that the replay tests pull
   # in via include_bytes!, the snapshot JSON fixture its report tests
-  # pull in via include_str!, and the logo of the front panel and the
-  # glyph files of the display that forge-axe and ubos-screen pull in
-  # via include_bytes!.
+  # pull in via include_str!, and the glyph files of the display that
+  # ubos-screen pulls in via include_bytes!.
   #
   # The brand directories are deliberately absent. Nothing in a nix build
   # reads a brand out of this source: `brands.envFor` in nix/brands.nix
@@ -101,7 +100,6 @@ let
     || (builtins.match ".*\\.css$" path != null)
     || (builtins.match ".*\\.js$" path != null)
     || (builtins.match ".*\\.svg$" path != null)
-    || (builtins.match ".*\\.png$" path != null)
     || (builtins.match ".*/fonts/.*\\.bin$" path != null)
     || (builtins.match ".*/tests/fixtures/.*\\.bin$" path != null)
     || (builtins.match ".*/tests/fixtures/.*\\.json$" path != null)
