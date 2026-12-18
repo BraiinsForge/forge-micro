@@ -15,6 +15,7 @@ all-features = true
 allow = [
     "0BSD",
     "Apache-2.0",
+    "BSD-2-Clause",
     "BSD-3-Clause",
     "CC0-1.0",
     "ISC",
@@ -56,6 +57,7 @@ skip = [
     { crate = "embedded-io-async@0.6", reason = "held by esp-hal and embassy-usb-driver" },
     { crate = "jiff@0.2", reason = "held by domain and esp-bootloader-esp-idf" },
     { crate = "jiff-core@0.1", reason = "held by jiff 0.2" },
+    { crate = "miniz_oxide@0.8", reason = "held by png" },
     { crate = "nb@0.1", reason = "held by embedded-hal 0.2" },
     { crate = "rand_core@0.6", reason = "held by embassy-rp and esp-hal" },
     { crate = "rand_core@0.9", reason = "held by embassy-rp and esp-hal" },

@@ -8,6 +8,14 @@ version = "0.1.0"
 [lints]
 workspace = true
 
+[build-dependencies]
+# Used by `build.rs` to render the logo of the brand for each screen. The
+# logo is plain paths, so the features for text, fonts and raster images
+# stay off.
+resvg = { workspace = true }
+# Used by `build.rs` to hold each rendering to its recorded hash.
+sha2  = { workspace = true }
+
 [dependencies]
 embassy-time      = { workspace = true }
 embedded-graphics = { workspace = true }
