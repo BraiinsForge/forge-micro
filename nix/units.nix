@@ -239,6 +239,13 @@ let
             env = webuiHostEnv;
             optional = true;
           };
+          # Its build.rs renders the logo of the brand for the screens.
+          ubos-screen = {
+            env = {
+              inherit (webuiHostEnv) UBOS_BRAND;
+            };
+            optional = true;
+          };
         }
       ) overrides;
     };
@@ -294,6 +301,13 @@ let
         // {
           ubos-webui = {
             env = webuiEnv name;
+            optional = true;
+          };
+          # See `hostPlan`.
+          ubos-screen = {
+            env = {
+              inherit (webuiEnv name) UBOS_BRAND;
+            };
             optional = true;
           };
           # The key is the package and not the name, so a dependency
