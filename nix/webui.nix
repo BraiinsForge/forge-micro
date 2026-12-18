@@ -84,7 +84,7 @@ buildNpmPackage {
 
   # See the header for how to regenerate this when package-lock.json
   # moves.
-  npmDepsHash = "sha256-bpXnw71ceiO9/YyaztgB7EeRAXnaxVVF4OoNtUwReWQ=";
+  npmDepsHash = "sha256-NX8Rd1dTsBMECJr1aTJmXW9nzecR6LhYs5cy5p8Rb1k=";
 
   # No revision or time is baked in here. The bundle carries two fixed
   # tokens for them, and the crate's build.rs stamps the pages when it
