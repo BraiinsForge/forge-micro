@@ -148,7 +148,6 @@ let
     "esp-bootloader-esp-idf"
     "esp-hal"
     "esp-rtos"
-    "esp-storage"
     "riscv"
     "riscv-rt"
     "rp-pac"

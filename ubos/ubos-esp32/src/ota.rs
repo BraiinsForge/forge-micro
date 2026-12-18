@@ -27,110 +27,46 @@
 //! the next reset unless the firmware confirms it. [`confirm_running`] performs
 //! that confirmation at boot.
 //!
-//! Unlike the RP backend there is no per-sector updater dance: `esp-storage`'s
-//! [`embedded_storage::Storage::write`] does read-modify-erase-write at sector
-//! granularity, so a sequential stream of arbitrary-sized chunks lands
-//! correctly. The partition-table scratch buffer lives in the backend rather
-//! than on the stack because each flash op already needs `esp-storage`'s 4 KiB
-//! sector buffer on the stack.
+//! Every chunk but the last covers exactly one erase sector, which
+//! `ubos-api` enforces, so [`write`] erases the sector of the chunk and then
+//! programs it. The driver takes whole words, so the last chunk is padded to
+//! a word with erased bytes.
+//!
+//! The writer takes the flash driver through [`EspSharedFlash`], because
+//! [`OtaUpdater`] accepts no other type; [`crate::flash`] says how the
+//! config store shares that driver.
 //!
 //! Core 1 runs the ubos-mining serial worker; the [`OtaEngine`]
 //! parks it before any flash access, polling [`EspBackend::park_poll_delay`]
 //! between park-ack checks.
 //!
 //! [`activate`]: EspBackend::activate
-
-use core::cell::RefCell;
+//! [`write`]: EspBackend::write
 
 use defmt::{info, warn};
-use embassy_sync::blocking_mutex::Mutex;
-use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
-use embedded_storage::Storage;
-use embedded_storage::nor_flash::{ErrorType, NorFlash, ReadNorFlash};
 use esp_bootloader_esp_idf::ota::OtaImageState;
 use esp_bootloader_esp_idf::ota_updater::OtaUpdater;
 use esp_bootloader_esp_idf::partitions::{
     AppPartitionSubType, Error as PtError, PARTITION_TABLE_MAX_LEN,
 };
+use esp_hal::flash::Flash;
 use ubos_api::{ConfirmOutcome, OtaError as ApiError, OtaWritePhase, record_confirm};
 use ubos_ota::{OtaBackend, OtaEngine};
+
+use crate::flash::EspSharedFlash;
 
 /// Microseconds spun per core-1 park-ack poll, matching the per-poll delay
 /// `PARK_POLL_MAX_ATTEMPTS`'s budget assumes.
 const PARK_POLL_DELAY_US: u32 = 100;
 
-/// Type of the `'static` mutex guarding the one `esp-storage` flash driver;
-/// see [`ubos_ota::shared_flash`] for why one mutex serves both consumers.
-///
-/// Exposed so `main` can declare the backing `static`.
-pub type EspFlashMutex =
-    Mutex<CriticalSectionRawMutex, RefCell<esp_storage::FlashStorage<'static>>>;
+/// Bytes in one word of the flash driver.
+const WORD_BYTES: usize = 4;
 
-/// `Copy` handle to the shared `esp-storage` flash driver.
-///
-/// Implements [`embedded_storage::nor_flash::NorFlash`] for the config store,
-/// which reaches it through `ubos_config::SyncFlash`, by locking the mutex for
-/// the span of each operation. The OTA writer takes the driver itself through
-/// `EspSharedFlash::with_driver`, because [`OtaUpdater`] accepts no other
-/// type.
-#[derive(Clone, Copy)]
-pub struct EspSharedFlash {
-    mutex: &'static EspFlashMutex,
-}
+/// The value of an erased flash byte.
+const ERASED_BYTE: u8 = 0xFF;
 
-impl EspSharedFlash {
-    /// Wraps the `'static` flash mutex in a fresh `Copy` handle.
-    #[must_use]
-    pub const fn new(mutex: &'static EspFlashMutex) -> Self {
-        Self { mutex }
-    }
-
-    /// Runs `operation` on the flash driver with the mutex held.
-    ///
-    /// One OTA step reads the partition table and then writes, and the
-    /// updater borrows the driver for both, so the lock spans the whole step.
-    fn with_driver<R>(self, operation: impl FnOnce(&mut Inner) -> R) -> R {
-        self.mutex.lock(|cell| operation(&mut cell.borrow_mut()))
-    }
-}
-
-// `esp_storage::FlashStorage` implements both the `Storage` and `NorFlash`
-// trait families, so every delegating call is fully qualified to avoid the
-// ambiguity between the same-named methods.
-type Inner = esp_storage::FlashStorage<'static>;
-
-impl ErrorType for EspSharedFlash {
-    type Error = esp_storage::FlashStorageError;
-}
-
-impl ReadNorFlash for EspSharedFlash {
-    const READ_SIZE: usize = <Inner as ReadNorFlash>::READ_SIZE;
-
-    fn read(&mut self, offset: u32, bytes: &mut [u8]) -> Result<(), Self::Error> {
-        self.mutex
-            .lock(|cell| ReadNorFlash::read(&mut *cell.borrow_mut(), offset, bytes))
-    }
-
-    fn capacity(&self) -> usize {
-        self.mutex
-            .lock(|cell| ReadNorFlash::capacity(&*cell.borrow()))
-    }
-}
-
-impl NorFlash for EspSharedFlash {
-    const WRITE_SIZE: usize = <Inner as NorFlash>::WRITE_SIZE;
-    const ERASE_SIZE: usize = <Inner as NorFlash>::ERASE_SIZE;
-
-    fn write(&mut self, offset: u32, bytes: &[u8]) -> Result<(), Self::Error> {
-        self.mutex
-            .lock(|cell| NorFlash::write(&mut *cell.borrow_mut(), offset, bytes))
-    }
-
-    fn erase(&mut self, from: u32, to: u32) -> Result<(), Self::Error> {
-        self.mutex
-            .lock(|cell| NorFlash::erase(&mut *cell.borrow_mut(), from, to))
-    }
-}
+// `EspBackend::write` erases one sector for each chunk.
+const _: () = assert!(ubos_api::system::OTA_CHUNK_SIZE == Flash::SECTOR_SIZE as usize);
 
 /// Maps an `esp-bootloader-esp-idf` partition error to the coarser
 /// [`ubos_api::OtaError`].
@@ -180,7 +116,9 @@ impl EspBackend {
     pub fn new(flash: EspSharedFlash) -> Self {
         let mut buffer = [0u8; PARTITION_TABLE_MAX_LEN];
         let running_slot = flash
-            .with_driver(|driver| OtaUpdater::new(driver, &mut buffer)?.selected_partition())
+            .with_partition_driver(|driver| {
+                OtaUpdater::new(driver, &mut buffer)?.selected_partition()
+            })
             .map_or("unknown", slot_label);
         Self {
             flash,
@@ -192,39 +130,51 @@ impl EspBackend {
 
 impl OtaBackend for EspBackend {
     /// Validates the partition table (otadata plus at least two OTA slots) by
-    /// constructing the updater. Erase happens lazily inside
-    /// [`write`](Self::write) via `esp-storage`, so there is nothing to
-    /// pre-erase here. Unlike the RP backend, this does not reject an update
-    /// started during an unconfirmed `PendingVerify` boot: the esp-idf two-slot
-    /// scheme always writes the new image into the inactive slot, so a re-flash
-    /// before confirming is a valid recovery path rather than an error.
+    /// constructing the updater. An update that starts in an unconfirmed
+    /// `PendingVerify` boot is accepted, because the esp-idf two-slot scheme
+    /// always writes the new image into the inactive slot.
     fn prepare(&mut self) -> Result<(), ApiError> {
         let buffer = &mut self.buffer;
         self.flash
-            .with_driver(|driver| OtaUpdater::new(driver, buffer).map(drop))
+            .with_partition_driver(|driver| OtaUpdater::new(driver, buffer).map(drop))
             .map_err(map_error)
     }
 
-    /// Writes the chunk into the inactive OTA slot at `offset` (relative to
-    /// the slot start); see the module doc for why an arbitrary chunk size
-    /// is safe.
+    /// Erases the sector at `offset` (relative to the slot start) in the
+    /// inactive OTA slot and writes the chunk into it; see the module doc
+    /// for why one chunk is one sector.
     ///
     /// Rebuilding the `OtaUpdater` per chunk is safe: `next_partition` only
     /// reads the partition table and `otadata` to locate the inactive slot,
     /// and the slot is not selected until [`activate`](Self::activate), so
     /// every chunk targets the same slot.
     fn write(&mut self, offset: usize, data: &[u8]) -> Result<(), ApiError> {
+        // A longer chunk would be programmed past the one erased sector.
+        if data.len() > Flash::SECTOR_SIZE as usize {
+            warn!("OTA chunk of {} bytes is longer than a sector", data.len());
+            return Err(ApiError::Flash);
+        }
         // The region borrows the driver through the updater, so one lock
         // spans the partition lookup and the write.
         let buffer = &mut self.buffer;
         self.flash
-            .with_driver(|driver| {
+            .with_partition_driver(|driver| {
                 let mut updater = OtaUpdater::new(driver, buffer)?;
                 let (mut region, _slot) = updater.next_partition()?;
-                // FlashRegion implements both Storage and NorFlash; use the
-                // Storage write, which read-modify-erase-writes each sector.
+                let start = u32::try_from(offset).map_err(|_| PtError::OutOfBounds)?;
+                let (words, rest) = data.as_chunks::<WORD_BYTES>();
+                let whole = words.as_flattened();
+                // The offsets below stay in one sector, which `start` is in.
                 #[allow(clippy::cast_possible_truncation)]
-                Storage::write(&mut region, offset as u32, data)
+                let rest_start = start + whole.len() as u32;
+                region.erase(start, start + Flash::SECTOR_SIZE)?;
+                region.write(start, whole)?;
+                if !rest.is_empty() {
+                    let mut word = [ERASED_BYTE; WORD_BYTES];
+                    word[..rest.len()].copy_from_slice(rest);
+                    region.write(rest_start, &word)?;
+                }
+                Ok(())
             })
             .map_err(map_error)
     }
@@ -240,15 +190,16 @@ impl OtaBackend for EspBackend {
     /// fallback still boots a valid image, but rollback arming for this update
     /// is lost.
     fn activate(&mut self) -> Result<(), ApiError> {
-        // Each otadata write erases a sector with interrupts masked, so
-        // the two writes take the lock one at a time and interrupts run
-        // between them.
+        // Each write builds an updater of its own, because an updater
+        // borrows the driver and the buffer.
         let buffer = &mut self.buffer;
         self.flash
-            .with_driver(|driver| OtaUpdater::new(driver, buffer)?.activate_next_partition())
+            .with_partition_driver(|driver| {
+                OtaUpdater::new(driver, buffer)?.activate_next_partition()
+            })
             .map_err(map_error)?;
         self.flash
-            .with_driver(|driver| {
+            .with_partition_driver(|driver| {
                 OtaUpdater::new(driver, buffer)?.set_current_ota_state(OtaImageState::New)
             })
             .map_err(map_error)
@@ -292,8 +243,6 @@ impl OtaBackend for EspBackend {
 /// not propagated.
 pub fn confirm_running(flash: EspSharedFlash) {
     let mut buffer = [0u8; PARTITION_TABLE_MAX_LEN];
-    // The log lines wait until the lock is released, because the lock masks
-    // interrupts and a log write is slow.
     let outcome = flash.with_driver(|driver| {
         let mut updater =
             OtaUpdater::new(driver, &mut buffer).map_err(|error| ("updater init", error))?;
@@ -307,6 +256,7 @@ pub fn confirm_running(flash: EspSharedFlash) {
         }
         Ok::<_, (&str, PtError)>(state)
     });
+    let outcome = outcome.unwrap_or(Err(("flash lock", PtError::StorageError)));
     match outcome {
         Ok(OtaImageState::New | OtaImageState::PendingVerify) => {
             info!("OTA boot: image was pending verify, confirmed");

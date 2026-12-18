@@ -32,7 +32,6 @@
 /// ```text
 /// ubos_esp32::spawn_miner_core1!(
 ///     cpu_ctrl = hw.cpu_ctrl,
-///     sw_interrupt = hw.scheduler_interrupt1,
 ///     stack = APP_CORE_STACK,
 ///     uart = (hw.uart0, hw.uart_tx, hw.uart_rx),
 ///     run = |miner_serial| {
@@ -59,14 +58,12 @@
 macro_rules! spawn_miner_core1 {
     (
         cpu_ctrl = $cpu_ctrl:expr,
-        sw_interrupt = $sw_int:expr,
         stack = $stack:expr,
         uart = ($uart:expr, $tx:expr, $rx:expr),
         run = |$serial:ident| $body:block $(,)?
     ) => {{
         esp_rtos::start_second_core(
             $cpu_ctrl,
-            $sw_int,
             $stack.init(esp_hal::system::Stack::new()),
             // The uart, tx, and rx expressions move into the closure
             // individually, so passing fields of one struct captures only

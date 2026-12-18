@@ -28,9 +28,9 @@ use esp_hal::gpio::{Input, InputConfig, Pull};
 use esp_hal::ledc::channel::ChannelIFace;
 use esp_hal::ledc::timer::TimerIFace;
 use esp_hal::ledc::{LSGlobalClkSource, Ledc, LowSpeed};
-use esp_hal::pcnt::Pcnt;
+use esp_hal::pcnt::Unit;
 use esp_hal::pcnt::channel::{CtrlMode, EdgeMode};
-use esp_hal::peripherals::{GPIO10, GPIO11, LEDC, PCNT};
+use esp_hal::peripherals::{GPIO10, GPIO11, LEDC, PCNT0_UNIT0};
 use esp_hal::time::Rate;
 use static_cell::StaticCell;
 use ubos_cooling::{FanOutput, TachReader, pulses_to_rpm};
@@ -106,14 +106,14 @@ impl FanOutput for BoardFan {
 /// Tachometer reader backed by PCNT Unit0 counting rising tach edges.
 pub struct BoardTach {
     /// Owned to keep PCNT Unit0 configured for the lifetime of the reader.
-    pcnt: Pcnt<'static>,
-    counter: esp_hal::pcnt::unit::Counter<'static, 0>,
+    unit: Unit<'static>,
+    counter: esp_hal::pcnt::unit::Counter<'static>,
     last: Instant,
     pulses_per_rev: u64,
 }
 
 impl BoardTach {
-    /// The PCNT peripheral is consumed here, so it must come from
+    /// The PCNT unit is consumed here, so it must come from
     /// `Board::take` and cannot be claimed twice.
     ///
     /// # Panics
@@ -121,38 +121,33 @@ impl BoardTach {
     /// Panics if PCNT rejects the high limit or the filter setting,
     /// which cannot happen for the fixed values used here.
     #[must_use]
-    pub fn new(pcnt: PCNT<'static>, tach_pin: GPIO11<'static>, pulses_per_rev: u64) -> Self {
-        let pcnt_driver = Pcnt::new(pcnt);
+    pub fn new(pcnt: PCNT0_UNIT0<'static>, tach_pin: GPIO11<'static>, pulses_per_rev: u64) -> Self {
+        let unit = Unit::new(pcnt);
         // Wrap at i16::MAX to defer overflow handling; the high limit must be
         // positive.
-        pcnt_driver
-            .unit0
-            .set_high_limit(Some(i16::MAX))
+        unit.set_high_limit(Some(i16::MAX))
             .expect("BUG: PCNT high limit invalid");
-        pcnt_driver
-            .unit0
-            .set_filter(None)
-            .expect("BUG: PCNT filter");
+        unit.set_filter(None).expect("BUG: PCNT filter");
 
         // The tach output is open-collector, so the pull-up idles the line
         // high between pulses.
         let tach_input = Input::new(tach_pin, InputConfig::default().with_pull(Pull::Up));
         let tach_signal = tach_input.peripheral_input();
 
-        let ch0 = &pcnt_driver.unit0.channel0;
+        let ch0 = &unit.channel0;
         ch0.set_edge_signal(tach_signal);
         // No control signal; keep counter regardless of level.
         ch0.set_ctrl_mode(CtrlMode::Keep, CtrlMode::Keep);
         ch0.set_input_mode(EdgeMode::Hold, EdgeMode::Increment);
 
-        pcnt_driver.unit0.clear();
-        pcnt_driver.unit0.resume();
+        unit.clear();
+        unit.resume();
 
-        let counter = pcnt_driver.unit0.counter.clone();
+        let counter = unit.counter.clone();
 
         info!("fan tach: {} pulses/rev", pulses_per_rev);
         Self {
-            pcnt: pcnt_driver,
+            unit,
             counter,
             last: Instant::now(),
             pulses_per_rev,
@@ -167,7 +162,7 @@ impl TachReader<1> for BoardTach {
         let now = Instant::now();
         // A negative value means a spurious decrement; treat as zero.
         let counts = u64::try_from(self.counter.get().max(0)).unwrap_or(0);
-        self.pcnt.unit0.clear();
+        self.unit.clear();
         let elapsed_us = (now - self.last).as_micros();
         self.last = now;
         [pulses_to_rpm(counts, self.pulses_per_rev, elapsed_us)]

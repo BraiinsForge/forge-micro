@@ -19,14 +19,16 @@
 
 //! Per-platform support for the Xtensa ESP32-S3 control board.
 //!
-//! The `ota` module owns the OTA flash backend; the other modules own the
-//! platform boot, idle and watchdog code.
+//! The `flash` module owns the one flash driver and its lock, and the `ota`
+//! module owns the OTA backend over it; the other modules own the platform
+//! boot, idle and watchdog code.
 
 #![no_std]
 
 pub mod cpu_load;
 pub mod expander;
 pub mod fan;
+pub mod flash;
 pub mod i2c;
 pub mod ota;
 pub mod uart;

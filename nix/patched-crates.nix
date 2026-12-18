@@ -56,22 +56,6 @@ in
     ];
   };
 
-  # esp-hal 1.2.2 with the pre-init literals kept in the RAM text
-  # section, without which the ESP32-S3 image does not link; see the
-  # patch preamble.
-  esp-hal = pkgs.applyPatches {
-    name = "esp-hal-1.2.2-patched";
-    src = pkgs.fetchzip {
-      name = "esp-hal-1.2.2";
-      url = "https://static.crates.io/crates/esp-hal/esp-hal-1.2.2.crate";
-      extension = "tar.gz";
-      hash = "sha256-8eMojFBqNKrvvdcCmMAZYsV+MHPImb0b9zBj3pGHuqg=";
-    };
-    patches = [
-      ../patches/esp-hal-pre-init-literals.patch
-    ];
-  };
-
   # smoltcp 0.13.1 with its generated configuration written in a fixed
   # order, so that two builds of it are the same crate, and with the
   # lints its feature set trips allowed; see the patch preambles.

@@ -72,6 +72,11 @@ pub trait OtaBackend: Send {
 
     /// Writes one chunk of image bytes at `offset` into the staging slot.
     ///
+    /// `offset` is a multiple of [`ubos_api::system::OTA_CHUNK_SIZE`], and
+    /// `data` has that length, except the last chunk of an image, which
+    /// may be shorter. `ubos-api` holds every upload to this, so a backend
+    /// may erase one sector for each call.
+    ///
     /// # Errors
     ///
     /// Returns [`OtaError::SlotOverflow`] if the write runs past the slot, or

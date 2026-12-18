@@ -124,9 +124,9 @@ mod tests;
 /// consumers.
 const SCRATCH_SIZE: usize = 2048;
 
-/// OTA upload chunk size: one RP flash sector, so the target flushes
-/// aligned sectors without buffering. Public so the RP target can assert
-/// it equals the erase size, which its per-chunk updater relies on.
+/// OTA upload chunk size: one flash sector, so the target flushes
+/// aligned sectors without buffering. Public so each target can assert
+/// it equals its erase size, which its per-chunk writer relies on.
 pub const OTA_CHUNK_SIZE: usize = 4096;
 
 /// Delay between sector writes in a streaming OTA upload. The flash write

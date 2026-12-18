@@ -29,7 +29,7 @@
 #![no_std]
 #![no_main]
 
-use defmt::{info, unwrap};
+use defmt::{error, info, unwrap};
 use embassy_executor::Spawner;
 use embassy_net::StackResources;
 use embassy_net_wiznet::chip::W5100S;
@@ -127,9 +127,9 @@ ubos_temperature::temperature_task!((
 
 ubos_manager::manager_task!();
 
-/// Storage chain behind [`config_task`]: `esp-storage FlashStorage →
-/// SyncFlash → ubos-config FlashStorage`.
-type BoardConfigStorage = FlashStorage<SyncFlash<ubos_esp32::ota::EspSharedFlash>>;
+/// Storage chain behind [`config_task`]: `EspConfigFlash → SyncFlash →
+/// ubos-config FlashStorage`.
+type BoardConfigStorage = FlashStorage<SyncFlash<ubos_esp32::flash::EspConfigFlash>>;
 
 ubos_config::config_task!(
     BoardConfigStorage,
@@ -187,6 +187,10 @@ const TACH_PULSES_PER_REV: u64 = 2;
 /// so the log line reaches the probe first.
 const WIZNET_RETRY_DELAY: Duration = Duration::from_millis(500);
 
+/// How long the board waits before it resets after a failed flash setup,
+/// so the log line reaches the probe first.
+const FLASH_RETRY_DELAY: Duration = Duration::from_millis(500);
+
 static ASIC_SESSION: ubos_firmware::AsicSession<POOL_SLOTS> = ubos_firmware::AsicSession::new();
 
 static PARK: ubos_mining::Park = ubos_mining::Park::new();
@@ -233,6 +237,14 @@ fn main() -> ! {
     )
 }
 
+/// Resets the chip after the flash setup failed, so the bootloader rolls
+/// an unconfirmed image back. A panic would hang instead: no watchdog is
+/// armed this early in the boot, and the panic handler never resets.
+async fn reset_after_boot_failure() -> ! {
+    Timer::after(FLASH_RETRY_DELAY).await;
+    esp_hal::system::software_reset()
+}
+
 #[embassy_executor::task]
 #[allow(
     clippy::too_many_lines,
@@ -263,7 +275,7 @@ async fn boot(spawner: Spawner) {
     );
 
     let timg0 = TimerGroup::new(hw.timg0);
-    esp_rtos::start(timg0.timer0, hw.scheduler_interrupt0);
+    esp_rtos::start(timg0.timer0);
 
     static APP_EXECUTOR: StaticCell<esp_rtos::embassy::Executor> = StaticCell::new();
     // The executor of this core keeps the chain it spawns in its own
@@ -272,7 +284,6 @@ async fn boot(spawner: Spawner) {
     static APP_CORE_STACK: StaticCell<Stack<32768>> = StaticCell::new();
     ubos_esp32::spawn_miner_core1!(
         cpu_ctrl = hw.cpu_ctrl,
-        sw_interrupt = hw.scheduler_interrupt1,
         stack = APP_CORE_STACK,
         uart = (hw.uart0, hw.uart_tx, hw.uart_rx),
         run = |miner_serial| {
@@ -296,18 +307,40 @@ async fn boot(spawner: Spawner) {
     );
 
     // The chip has one flash peripheral, so the config store and the OTA
-    // writer share this driver; `multicore_auto_park` parks core 1 around
-    // each op so a flash write never races the mining serial worker.
-    static SHARED_FLASH: StaticCell<ubos_esp32::ota::EspFlashMutex> = StaticCell::new();
-    let shared_flash: &'static ubos_esp32::ota::EspFlashMutex = SHARED_FLASH.init(
-        ubos_esp32::ota::EspFlashMutex::new(core::cell::RefCell::new(
-            esp_storage::FlashStorage::new(hw.flash).multicore_auto_park(),
-        )),
-    );
+    // writer share this driver, which parks core 1 around each op.
+    // `ubos_esp32::flash` names the users that its lock rests on.
+    static SHARED_FLASH: StaticCell<ubos_esp32::flash::EspFlashMutex> = StaticCell::new();
+    let Ok(flash_driver) = esp_hal::flash::Flash::new(
+        hw.flash,
+        esp_hal::flash::Config::default()
+            .with_multi_core_strategy(esp_hal::flash::MultiCoreStrategy::AutoPark),
+    ) else {
+        error!("The flash chip reports no size.");
+        reset_after_boot_failure().await
+    };
+    let shared_flash: &'static ubos_esp32::flash::EspFlashMutex =
+        SHARED_FLASH.init(ubos_esp32::flash::EspFlashMutex::new(flash_driver));
+
+    // Before the confirm, so an image that cannot reach its config store
+    // stays unconfirmed and the bootloader rolls it back.
+    let config_flash = match ubos_esp32::flash::EspConfigFlash::new(
+        ubos_esp32::flash::EspSharedFlash::new(shared_flash),
+        config::Flash::CONFIG_PARTITION,
+    ) {
+        Ok(config_flash) => config_flash,
+        Err(error) => {
+            error!(
+                "The `{}` partition cannot be opened: {}. A board that never got the partition table must be provisioned.",
+                config::Flash::CONFIG_PARTITION,
+                defmt::Debug2Format(&error)
+            );
+            reset_after_boot_failure().await
+        }
+    };
 
     // Run before the watchdog is armed and before the first yield, so the
     // synchronous otadata write stays off the watchdog's clock.
-    ubos_esp32::ota::confirm_running(ubos_esp32::ota::EspSharedFlash::new(shared_flash));
+    ubos_esp32::ota::confirm_running(ubos_esp32::flash::EspSharedFlash::new(shared_flash));
 
     // Before every pusher, for the reason `ubos_metrics::metrics::run_ingest`
     // gives.
@@ -365,15 +398,12 @@ async fn boot(spawner: Spawner) {
     };
     spawner.spawn(unwrap!(ethernet_task(runner)));
 
-    let config_storage = FlashStorage::new(
-        SyncFlash(ubos_esp32::ota::EspSharedFlash::new(shared_flash)),
-        config::Flash::CONFIG_RANGE,
-    );
+    let config_storage = FlashStorage::new(SyncFlash(config_flash), config::Flash::CONFIG_RANGE);
     spawner.spawn(unwrap!(config_task(runners.config, config_storage, None)));
 
     static OTA_TARGET: StaticCell<ubos_esp32::ota::EspOtaTarget> = StaticCell::new();
     let ota_target = OTA_TARGET.init(ubos_ota::OtaEngine::new(
-        ubos_esp32::ota::EspBackend::new(ubos_esp32::ota::EspSharedFlash::new(shared_flash)),
+        ubos_esp32::ota::EspBackend::new(ubos_esp32::flash::EspSharedFlash::new(shared_flash)),
         &PARK,
         config::Ota::MAX_IMAGE_BYTES,
     ));

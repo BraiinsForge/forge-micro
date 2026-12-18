@@ -29,9 +29,8 @@ pub use ubos_machine::MINIMINER_ESP32S3 as MACHINE;
 pub const CHAINS: usize = MACHINE.num_chains;
 
 use esp_hal::peripherals::{
-    CPU_CTRL, FLASH, FROM_CPU_INTR0, FROM_CPU_INTR1, GPIO1, GPIO2, GPIO5, GPIO7, GPIO10, GPIO11,
-    GPIO15, GPIO39, GPIO40, GPIO41, GPIO42, GPIO43, GPIO44, I2C0, LEDC, PCNT, SENS, SPI2, TIMG0,
-    TIMG1, UART0,
+    CPU_CTRL, FLASH, GPIO1, GPIO2, GPIO5, GPIO7, GPIO10, GPIO11, GPIO15, GPIO39, GPIO40, GPIO41,
+    GPIO42, GPIO43, GPIO44, I2C0, LEDC, PCNT0_UNIT0, SENS, SPI2, TIMG0, TIMG1, UART0,
 };
 #[cfg(feature = "display")]
 use esp_hal::peripherals::{GPIO6, GPIO12, GPIO13, GPIO16, GPIO17, SPI3};
@@ -51,12 +50,12 @@ impl DisplaySpi {
     pub const FREQUENCY: Rate = Rate::from_mhz(10);
 }
 
-/// The first two 4 KiB sectors of the `config` data partition, which begins
-/// at `0x61_0000` above the `ota_1` app slot. The offset is absolute from
-/// the flash base, so it must follow any move in `partitions.csv`.
+/// The config store: the label of its partition in `partitions.csv`, and
+/// the first two 4 KiB sectors of that partition, as offsets from its start.
 pub struct Flash;
 impl Flash {
-    pub const CONFIG_RANGE: core::ops::Range<u32> = 0x0061_0000..0x0061_2000;
+    pub const CONFIG_PARTITION: &str = "config";
+    pub const CONFIG_RANGE: core::ops::Range<u32> = 0..0x2000;
 }
 
 /// OTA upload limit, reported through `OtaTarget::max_image_bytes`. Equals
@@ -86,10 +85,6 @@ pub struct Board<'d> {
     pub phy_reset: GPIO40<'d>,
     pub dma: esp_hal::peripherals::DMA_CH0<'d>,
     pub sens: SENS<'d>,
-    /// Software interrupt the scheduler switches tasks with on core 0.
-    pub scheduler_interrupt0: FROM_CPU_INTR0<'d>,
-    /// The same for core 1.
-    pub scheduler_interrupt1: FROM_CPU_INTR1<'d>,
     pub cpu_ctrl: CPU_CTRL<'d>,
     /// UART0 peripheral for the BM1362 chip serial link.
     pub uart0: UART0<'d>,
@@ -111,8 +106,8 @@ pub struct Board<'d> {
     pub ledc: LEDC<'d>,
     /// Fan PWM output pin (GPIO10).
     pub fan_pwm_pin: GPIO10<'d>,
-    /// PCNT peripheral for fan tach pulse counting on GPIO11.
-    pub pcnt: PCNT<'d>,
+    /// PCNT unit 0 for fan tach pulse counting on GPIO11.
+    pub pcnt: PCNT0_UNIT0<'d>,
     /// Fan tach input pin (GPIO11).
     pub fan_tach_pin: GPIO11<'d>,
     /// On-board SPI flash for the ubos-config record store.
@@ -188,8 +183,6 @@ impl Board<'static> {
             phy_reset: peripherals.GPIO40,
             dma: peripherals.DMA_CH0,
             sens: peripherals.SENS,
-            scheduler_interrupt0: peripherals.FROM_CPU_INTR0,
-            scheduler_interrupt1: peripherals.FROM_CPU_INTR1,
             cpu_ctrl: peripherals.CPU_CTRL,
             uart0: peripherals.UART0,
             uart_tx: peripherals.GPIO43,
@@ -200,7 +193,7 @@ impl Board<'static> {
             hb_plug: peripherals.GPIO5,
             ledc: peripherals.LEDC,
             fan_pwm_pin: peripherals.GPIO10,
-            pcnt: peripherals.PCNT,
+            pcnt: peripherals.PCNT0_UNIT0,
             fan_tach_pin: peripherals.GPIO11,
             flash: peripherals.FLASH,
             #[cfg(feature = "display")]

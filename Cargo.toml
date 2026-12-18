@@ -206,6 +206,14 @@ incremental   = false
 lto           = "fat"
 opt-level     = "s"
 
+# esp-hal suspends the flash cache around each flash operation, and the
+# code that runs in that time stays out of flash only at level 2 or 3.
+[profile.dev.package.esp-hal]
+opt-level = 2
+
+[profile.release.package.esp-hal]
+opt-level = 2
+
 # embassy-net-wiznet 0.3.0 from crates.io with the read_frame underflow
 # fix from upstream commit 14592448 applied on top, plus a local rework
 # that drains every buffered RX frame per RECV interrupt instead of one.
@@ -221,11 +229,6 @@ opt-level     = "s"
 # See embassy-rs/embassy#1389 and #4500 for the class of failure.
 [patch.crates-io]
 embassy-net-wiznet = { path = "patches/embassy-net-wiznet" }
-
-# esp-hal 1.2.2 from crates.io with one patch that keeps the pre-init
-# literals in the RAM text section; the ESP32-S3 image does not link
-# without it. The patch preamble explains the fault.
-esp-hal = { path = "patches/esp-hal" }
 
 # smoltcp 0.13.1 from crates.io with its generated configuration
 # written in a fixed order. Two builds of the crate are then the same

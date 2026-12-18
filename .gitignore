@@ -13,7 +13,6 @@ target/
 /patches/embassy-net-wiznet
 /patches/edge-http
 /patches/edge-nal-embassy
-/patches/esp-hal
 /patches/smoltcp
 /patches/riscv-macros
 

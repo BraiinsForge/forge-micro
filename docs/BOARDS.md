@@ -207,11 +207,12 @@ out of that document.
   through a full cycle, and the other two boards need the same before
   they can be trusted for OTA.
 - esp32s3 is code-complete and gated in CI, but the upload → activate
-  → rollback cycle has not yet been run on hardware. Two interactions
+  → rollback cycle has not yet been run on hardware. Three interactions
   need on-board confirmation: the engine's `ubos_mining` core-1 park
-  composed with `esp-storage`'s `multicore_auto_park` during a flash
-  write, and whether the nix-built rollback bootloader reverts a
-  broken image as expected.
+  composed with the park that the flash driver of `esp-hal` asks of
+  core 1 during a flash write, a write of the config store while
+  core 1 mines, and whether the nix-built rollback bootloader reverts
+  a broken image as expected.
 
 ### ESP32-S3 OTA
 
@@ -238,8 +239,8 @@ flashed at `0x8000`):
 There is no `factory` slot: an empty `otadata` boots `ota_0`. There is no `nvs`
 or `phy_init` partition because the board has no esp-wifi. The running image is
 ~760 KiB, well under the 952 KiB OTA upload limit and a fraction of the 3 MiB
-slot. `config::Flash::CONFIG_RANGE` (`0x610000..0x612000`) must stay in sync with
-the `config` partition offset.
+slot. The firmware finds the `config` partition by its label, and
+`config::Flash::CONFIG_RANGE` (`0..0x2000`) counts from the start of it.
 
 Provisioning this table rewrites the flash layout, so a board carrying config
 from an earlier layout loses it and boots from defaults. This only happens
@@ -259,9 +260,9 @@ that espflash and probe-rs bundle has rollback **disabled**, so the
 `EspBackend` (`ubos/ubos-esp32/src/ota.rs`) implements `OtaBackend`
 over `esp-bootloader-esp-idf`'s `OtaUpdater`:
 
-1. `write` streams chunks into the inactive slot. `esp-storage`'s `Storage::write`
-   does read-modify-erase-write per 4 KiB sector, so no per-sector updater dance
-   is needed (unlike the RP backend).
+1. `write` erases one 4 KiB sector of the inactive slot for each chunk and
+   then programs the chunk. `ubos-api` gives every chunk but the last exactly
+   one sector, as the RP backend also needs.
 2. `activate` flips `otadata` to the freshly written slot and marks it
    `OtaImageState::New`. The rollback-enabled bootloader boots a `New` slot once
    as `PendingVerify` and reverts on the next reset unless it is confirmed.
@@ -272,9 +273,10 @@ cancelling the pending revert — the analogue of the RP `mark_booted`. A crash 
 hang before that call leaves the slot unconfirmed, so the next reset reverts to
 the previous slot.
 
-The single `esp-storage` flash driver is shared between the config store and the
-OTA writer through `ubos_esp32::ota::EspFlashMutex`; `multicore_auto_park` halts core 1
-around each flash op so a write never races the mining serial worker. The
+The single flash driver of `esp-hal` is shared between the config store and the
+OTA writer through `ubos_esp32::flash::EspFlashMutex`. The driver parks core 1
+around each flash op, so a write never races the mining serial worker. The
+rustdoc of `ubos_esp32::flash` says why that lock is not a critical section. The
 core-1 park that the engine performs before an upload still applies.
 
 #### Build and flashing
@@ -291,7 +293,9 @@ package rejects an image over the 952 KiB upload limit.
 A fresh board needs the rollback bootloader and partition table flashed
 alongside the app; the plain `cargo run` runner does **not** pass the esp-idf
 flags, so it would flash the app on top of whatever bootloader is already
-present (espflash's default has rollback **disabled**). Provision in one shot
+present (espflash's default has rollback **disabled**). The firmware also
+needs the `config` partition of that table: on a board without it, the
+firmware logs the error and resets at each boot. Provision in one shot
 with the idf flags — the `esp32s3-bootloader` package supplies the rollback
 bootloader and the partition table is `partitions.csv`:
 
