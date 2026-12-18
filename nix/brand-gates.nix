@@ -123,6 +123,12 @@ let
     ++ lib.optional (
       !builtins.pathExists (root + "/${dir}/login-logo.svg")
     ) "${dir} has no login-logo.svg, which is the wordmark the login page serves"
+    ++ lib.optional (
+      !builtins.pathExists (root + "/${dir}/screen-logo.svg")
+    ) "${dir} has no screen-logo.svg, which is the logo a board shows on its screen at boot"
+    ++ lib.optional (
+      !builtins.pathExists (root + "/${dir}/screen-logo.sha256")
+    ) "${dir} has no screen-logo.sha256, which records how screen-logo.svg renders for each screen"
     ++ lib.optional (malformed brand "icon" brandIconPattern) (
       "${dir}/brand.json: `icon` is neither favicon.png nor favicon.svg; "
       + "build.rs reads the icon's type from its extension"

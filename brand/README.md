@@ -49,16 +49,19 @@ through this submodule and leaves that half to the call here.
 Every key is required. `ubos/ubos-webui/build.rs` reads the file and
 fails the build when a key is absent.
 
-## The three files beside it
+## The five files beside it
 
 | File | Use |
 |------|-----|
 | `dashboard-logo.svg` | the wordmark of the dashboard, gzipped and served at `/dashboard-logo.svg` |
 | `login-logo.svg` | the wordmark of the login page, gzipped and served at `/login-logo.svg` |
 | the file that `icon` names | the tab icon, encoded into each page as a `data:` URI |
+| `screen-logo.svg` | the logo that a board shows on its screen at boot |
+| `screen-logo.sha256` | the hash of each rendering of `screen-logo.svg` |
 
-`build.rs` reads all three. A wordmark is the published asset, taken from
-the brand's page on the design site and not redrawn.
+`ubos/ubos-webui/build.rs` reads the first three. A wordmark is the
+published asset, taken from the brand's page on the design site and not
+redrawn.
 
 The icon is a `.png` or an `.svg` file. `build.rs` gets the type of the
 `data:` URI from the extension, and it stops the build on any other
@@ -91,6 +94,33 @@ budget over each one. Keep a PNG icon at 32x32. The design site
 publishes each icon at 192x192 and at 512x512, and either one at full
 size puts both pages over budget. Remove the IDs and the size
 attributes from an SVG icon, and do not change its paths.
+
+## The logo of the screens
+
+`screen-logo.svg` is the logo of the brand for a dark background, also
+taken from the design site and not redrawn. It is the only source for
+every screen. `ubos/ubos-screen/build.rs` renders it for each screen at
+build time, and the firmware embeds the result:
+
+| Screen | Size | Rendering |
+|--------|------|-----------|
+| SH1106 OLED | 128x64 | one bit a pixel, lit where the logo covers half of the pixel or more |
+| LCD of the front panel | 480x320 | 16 levels of coverage a pixel, which the screen shows in white |
+
+The build script scales the logo by one factor, so the logo keeps its
+shape. The logo gets the largest size that fits the screen inside a
+margin, and it stands in the middle of the screen. A rendering holds the
+shape of the logo and no color, so use a logo of one color. Use a logo
+whose strokes stay wider than one pixel at 128x64. A long wordmark on
+one line does not: use the stacked form of the logo.
+
+The rasterizer decides each pixel, so a new version of it can change a
+rendering with no edit here. `screen-logo.sha256` holds one line for
+each screen, the hash of the rendering and the name of the screen. The
+build stops when a rendering has a different hash. The message then
+gives the paths of the two images and the two lines to record. Look at
+the images first. Do the same after a change to `screen-logo.svg`, and
+for a new brand, which starts with an empty `screen-logo.sha256`.
 
 ## Four rules a new brand must obey
 
