@@ -13,4 +13,3 @@ embassy-time      = { workspace = true }
 embedded-graphics = { workspace = true }
 embedded-hal      = { workspace = true }
 embedded-hal-async = { workspace = true }
-minipng           = { workspace = true }
