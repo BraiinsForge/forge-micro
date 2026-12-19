@@ -106,8 +106,10 @@ map and the dependency direction.
     the handle of thermal the ambient temperature. A subsystem whose one
     command is a setting that replaces the last takes it through a method
     of its handle over a private `Watch`, and it has no `State` when no
-    task reads one. Thermal takes readings where
-    another module takes commands. Every producer submits each reading
+    task reads one. `ubos-display` is no subsystem of this template: it
+    has no state and takes no command, and its task draws on the panel
+    of the board what the handles of the other subsystems say. Thermal
+    takes readings where another module takes commands. Every producer submits each reading
     through the handle of thermal when it measures it: a source of
     `ubos-temperature`, and the actor of a chain for the die of a chip,
     and the PSU task for the sensor of a supply. All of them go to one
