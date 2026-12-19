@@ -55,9 +55,12 @@ pub enum Rotation {
     Rotate180,
 }
 
+/// The command that turns the panel on.
+const DISPLAY_ON: u8 = 0xAF;
+
 /// Build the SH1106 init sequence with the rotation-dependent bytes
-/// patched in.
-fn init_commands(rotation: Rotation) -> [u8; 23] {
+/// patched in. It leaves the panel off.
+fn init_commands(rotation: Rotation) -> [u8; 22] {
     let (seg_remap, com_scan) = match rotation {
         Rotation::Normal => (0xA0, 0xC0),
         Rotation::Rotate180 => (0xA1, 0xC8),
@@ -77,7 +80,6 @@ fn init_commands(rotation: Rotation) -> [u8; 23] {
         0xD9, 0xF1, // Pre-charge period.
         0xDB, 0x20, // VCOMH deselect level.
         0xAD, 0x8B, // DC-DC converter: enable.
-        0xAF, // Display on.
     ]
 }
 
@@ -127,14 +129,20 @@ impl<SPI, DC: OutputPin, RST> Sh1106<SPI, DC, RST> {
 }
 
 impl<SPI: embedded_hal::spi::SpiDevice, DC: OutputPin, RST> Sh1106<SPI, DC, RST> {
-    /// Send the SH1106 initialization sequence.
+    /// Send the SH1106 initialization sequence, write the framebuffer
+    /// and turn the panel on.
+    ///
+    /// The reset leaves the RAM of the controller undefined, so the
+    /// framebuffer goes out before the panel shows it.
     ///
     /// # Errors
     ///
-    /// Returns the SPI error if any command transfer fails.
+    /// Returns the SPI error if any transfer fails.
     pub fn init(&mut self) -> Result<(), SPI::Error> {
         let commands = init_commands(self.rotation);
-        self.send_commands(&commands)
+        self.send_commands(&commands)?;
+        self.flush()?;
+        self.send_commands(&[DISPLAY_ON])
     }
 
     /// Write the framebuffer to the display, one page at a time.
@@ -160,14 +168,16 @@ impl<SPI: embedded_hal::spi::SpiDevice, DC: OutputPin, RST> Sh1106<SPI, DC, RST>
 }
 
 impl<SPI: embedded_hal_async::spi::SpiDevice, DC: OutputPin, RST> Sh1106<SPI, DC, RST> {
-    /// Send the SH1106 initialization sequence asynchronously.
+    /// [`init`](Self::init) on an asynchronous bus.
     ///
     /// # Errors
     ///
-    /// Returns the SPI error if any command transfer fails.
+    /// Returns the SPI error if any transfer fails.
     pub async fn init_async(&mut self) -> Result<(), SPI::Error> {
         let commands = init_commands(self.rotation);
-        self.send_commands_async(&commands).await
+        self.send_commands_async(&commands).await?;
+        self.flush_async().await?;
+        self.send_commands_async(&[DISPLAY_ON]).await
     }
 
     /// Write the framebuffer to the display asynchronously, one page
