@@ -39,6 +39,10 @@ use crate::color::BACKGROUND_COLOR;
 use crate::font::{self, Font, TEXT_BYTES, text};
 use crate::logo;
 
+#[cfg(test)]
+#[path = "tests/dashboard.rs"]
+mod tests;
+
 const COLUMNS: u32 = 2;
 const ROWS: u32 = 4;
 const CELL: Size = Size::new(SIZE.width / COLUMNS, SIZE.height / ROWS);

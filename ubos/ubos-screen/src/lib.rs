@@ -39,6 +39,9 @@
 //! files in `fonts/`.
 #![no_std]
 
+#[cfg(test)]
+extern crate std;
+
 pub mod color;
 pub mod dashboard;
 mod font;
