@@ -17,8 +17,8 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! Text in color for the display, from the glyph files that
-//! `fonts/glyphs.py` renders, because the firmware has no font rasterizer.
+//! Text in color for the display, from the glyph files that `build.rs`
+//! renders, because the firmware has no font rasterizer.
 
 use core::num::NonZeroU8;
 

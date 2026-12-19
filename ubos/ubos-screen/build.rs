@@ -17,7 +17,11 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! Renders the logo of the brand for each screen that shows it at boot.
+//! Renders what a screen draws and the firmware cannot render: the logo
+//! of the brand for each screen that shows it at boot, and the glyphs of
+//! the text.
+//!
+//! # The logo
 //!
 //! A brand keeps one logo, `screen-logo.svg` in the directory that
 //! `UBOS_BRAND` names, and a screen needs it in its own size and color
@@ -28,13 +32,22 @@
 //! a logo with no edit to the brand. `screen-logo.sha256` beside the logo
 //! records the hash of each rendering, and the build stops when a
 //! rendering has another hash.
+//!
+//! # The glyphs
+//!
+//! The firmware has no font rasterizer, so each font that a screen draws
+//! is rendered here from its file in `fonts/`, into a glyph file that
+//! `Font::new` in `src/font.rs` parses. A glyph file holds printable
+//! ASCII and the degree sign at whole-pixel advances, without kerning and
+//! without hinting. `glyphs.sha256` beside the fonts records the hash of
+//! each glyph file, for the reason the hash file of a logo has.
 
 use std::env;
 use std::fmt::Write as _;
 use std::fs;
 use std::path::PathBuf;
 
-use resvg::tiny_skia::{IntSize, Pixmap, Size, Transform};
+use resvg::tiny_skia::{FillRule, IntSize, Paint, PathBuilder, Pixmap, Size, Transform};
 use resvg::usvg;
 use sha2::{Digest, Sha256};
 
@@ -45,10 +58,121 @@ const HASH_FILE: &str = "screen-logo.sha256";
 const LIT: u8 = 0x80;
 const BITS_PER_BYTE: u32 = u8::BITS;
 
-/// The LCD takes 16 levels of coverage, two pixels to a byte.
+/// The LCD takes 16 levels of coverage, two pixels to a byte, and so does
+/// a glyph file.
 const ALPHA_PER_COVERAGE: u8 = 0x11;
 const NIBBLE_BITS: u8 = 4;
 const PIXELS_PER_BYTE: usize = 2;
+
+const FONT_DIR: &str = "fonts";
+const GLYPH_HASH_FILE: &str = "glyphs.sha256";
+/// The characters of a glyph file.
+const CHARACTERS: [std::ops::RangeInclusive<char>; 2] = [' '..='~', '°'..='°'];
+
+/// A font at one size.
+struct GlyphFile {
+    /// The font file in [`FONT_DIR`].
+    font: &'static str,
+    /// The size of the em square in pixels.
+    pixels: u16,
+    /// The output file, and the name of the font in the hash file.
+    name: &'static str,
+}
+
+const GLYPH_FILES: [GlyphFile; 2] = [
+    GlyphFile {
+        font: "braiinssans-semibold.otf",
+        pixels: 16,
+        name: "braiins-sans-semibold-16.bin",
+    },
+    GlyphFile {
+        font: "braiinssans-regular.otf",
+        pixels: 24,
+        name: "braiins-sans-regular-24.bin",
+    },
+];
+
+/// The outline of a glyph as a path of the rasterizer.
+struct Outline(PathBuilder);
+
+// The fault that bars `f32` is one of an FPU of the firmware, and a build
+// script runs on the host. The font parser and the rasterizer take `f32`.
+#[expect(clippy::disallowed_types)]
+impl ttf_parser::OutlineBuilder for Outline {
+    fn move_to(&mut self, x: f32, y: f32) {
+        self.0.move_to(x, y);
+    }
+
+    fn line_to(&mut self, x: f32, y: f32) {
+        self.0.line_to(x, y);
+    }
+
+    fn quad_to(&mut self, x1: f32, y1: f32, x: f32, y: f32) {
+        self.0.quad_to(x1, y1, x, y);
+    }
+
+    fn curve_to(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) {
+        self.0.cubic_to(x1, y1, x2, y2, x, y);
+    }
+
+    fn close(&mut self) {
+        self.0.close();
+    }
+}
+
+impl GlyphFile {
+    /// The file that `Font::new` parses: the line height, then the code,
+    /// the width and the rows of coverage of each character. A glyph
+    /// stands on the baseline in a box as wide as its advance, and what
+    /// reaches out of the box is cut.
+    // See `Outline`.
+    #[expect(clippy::disallowed_types)]
+    fn render(&self, face: &ttf_parser::Face) -> Vec<u8> {
+        let scale = f32::from(self.pixels) / f32::from(face.units_per_em());
+        // Whole pixels that hold the whole line: the ascent up, the
+        // descent down.
+        let ascent = (f32::from(face.ascender()) * scale).ceil();
+        let descent = (f32::from(face.descender()) * scale).floor();
+        let place = Transform::from_scale(scale, -scale).post_translate(0.0, ascent);
+        let height = byte((ascent - descent).into());
+        let mut file = vec![height];
+        for character in CHARACTERS.into_iter().flatten() {
+            let glyph = face
+                .glyph_index(character)
+                .unwrap_or_else(|| panic!("BUG: {} has no {character:?}", self.font));
+            let advance = face
+                .glyph_hor_advance(glyph)
+                .unwrap_or_else(|| panic!("BUG: {character:?} of {} has no advance", self.font));
+            let width = byte((f32::from(advance) * scale).round().into());
+            let mut pixmap = Pixmap::new(width.into(), height.into())
+                .unwrap_or_else(|| panic!("BUG: {character:?} of {} has no box", self.font));
+            let mut outline = Outline(PathBuilder::new());
+            // A space has no outline.
+            let path = face
+                .outline_glyph(glyph, &mut outline)
+                .and_then(|_| outline.0.finish());
+            if let Some(path) = path {
+                pixmap.fill_path(&path, &Paint::default(), FillRule::Winding, place, None);
+            }
+            let code = u8::try_from(character).expect("BUG: a glyph file holds Latin-1");
+            file.extend([code, width]);
+            file.extend(rows(&pixmap));
+        }
+        file
+    }
+}
+
+/// A whole count of pixels, in the one byte that a glyph file gives it.
+fn byte(pixels: f64) -> u8 {
+    assert!(
+        pixels.fract() == 0.0 && (0.0..=f64::from(u8::MAX)).contains(&pixels),
+        "BUG: {pixels} pixels do not fit a byte of a glyph file"
+    );
+    // Checked above, so the cast keeps the value.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let byte = pixels as u8;
+    byte
+}
 
 /// A screen and the margin that the logo keeps to each of its edges.
 struct Screen {
@@ -133,13 +257,10 @@ fn hash_line(name: &str, rendering: &[u8]) -> String {
     format!("{hash}  {name}")
 }
 
-/// The file that `logo::Logo::new` parses: the width and the height of
-/// `logo`, then its rows of coverage in the layout of a glyph file.
-fn coverage(logo: &Pixmap) -> Vec<u8> {
-    let size = [logo.width(), logo.height()]
-        .map(|pixels| u16::try_from(pixels).expect("BUG: a logo fits two bytes a side"));
-    let width = usize::from(size[0]);
-    let rows = logo.pixels().chunks(width).flat_map(|row| {
+/// The rows of coverage of `pixmap`, each row starting on a byte.
+fn rows(pixmap: &Pixmap) -> impl Iterator<Item = u8> {
+    let width = pixmap.width() as usize;
+    pixmap.pixels().chunks(width).flat_map(|row| {
         row.chunks(PIXELS_PER_BYTE).map(|pair| {
             let [left, right] = [0, 1].map(|pixel| {
                 // The nearest of the 16 levels.
@@ -149,10 +270,17 @@ fn coverage(logo: &Pixmap) -> Vec<u8> {
             });
             left << NIBBLE_BITS | right
         })
-    });
-    size.into_iter()
+    })
+}
+
+/// The file that `logo::Logo::new` parses: the width and the height of
+/// `logo`, then its rows of coverage in the layout of a glyph file.
+fn coverage(logo: &Pixmap) -> Vec<u8> {
+    [logo.width(), logo.height()]
+        .map(|pixels| u16::try_from(pixels).expect("BUG: a logo fits two bytes a side"))
+        .into_iter()
         .flat_map(u16::to_le_bytes)
-        .chain(rows)
+        .chain(rows(logo))
         .collect()
 }
 
@@ -203,6 +331,36 @@ fn main() {
         hash_path.display(),
         lines.join("\n"),
     );
+
+    let fonts = PathBuf::from(
+        env::var_os("CARGO_MANIFEST_DIR").expect("BUG: CARGO_MANIFEST_DIR unset by cargo"),
+    )
+    .join(FONT_DIR);
+    let glyph_hash_path = fonts.join(GLYPH_HASH_FILE);
+    let mut glyph_lines = Vec::new();
+    for glyph_file in GLYPH_FILES {
+        let font_path = fonts.join(glyph_file.font);
+        let font = fs::read(&font_path)
+            .unwrap_or_else(|_| panic!("BUG: read font {}", font_path.display()));
+        let face = ttf_parser::Face::parse(&font, 0)
+            .unwrap_or_else(|e| panic!("BUG: parse font {}: {e}", font_path.display()));
+        let glyphs = glyph_file.render(&face);
+        glyph_lines.push(hash_line(glyph_file.name, &glyphs));
+        fs::write(out_dir.join(glyph_file.name), glyphs)
+            .unwrap_or_else(|_| panic!("BUG: write glyph file {}", glyph_file.name));
+        println!("cargo:rerun-if-changed={}", font_path.display());
+    }
+    let recorded = fs::read_to_string(&glyph_hash_path)
+        .unwrap_or_else(|_| panic!("BUG: read hash file {}", glyph_hash_path.display()));
+    assert!(
+        recorded.lines().eq(&glyph_lines),
+        "The fonts do not render to the recorded glyphs. \
+         If a font, a size or the rasterizer changed and the text on the \
+         screens is correct, make these the lines of {}:\n{}",
+        glyph_hash_path.display(),
+        glyph_lines.join("\n"),
+    );
+    println!("cargo:rerun-if-changed={}", glyph_hash_path.display());
 
     println!("cargo:rerun-if-env-changed=UBOS_BRAND");
     for path in [&logo_path, &hash_path] {

@@ -46,8 +46,14 @@ const COLUMNS: u32 = 2;
 const ROWS: u32 = 4;
 const CELL: Size = Size::new(SIZE.width / COLUMNS, SIZE.height / ROWS);
 
-static LABEL_FONT: Font = Font::new(include_bytes!("../fonts/braiins-sans-semibold-16.bin"));
-static VALUE_FONT: Font = Font::new(include_bytes!("../fonts/braiins-sans-regular-24.bin"));
+static LABEL_FONT: Font = Font::new(include_bytes!(concat!(
+    env!("OUT_DIR"),
+    "/braiins-sans-semibold-16.bin"
+)));
+static VALUE_FONT: Font = Font::new(include_bytes!(concat!(
+    env!("OUT_DIR"),
+    "/braiins-sans-regular-24.bin"
+)));
 const LABEL_COLOR: Rgb888 = Rgb888::new(0x8D, 0x8D, 0x8D);
 const VALUE_COLOR: Rgb888 = Rgb888::WHITE;
 
