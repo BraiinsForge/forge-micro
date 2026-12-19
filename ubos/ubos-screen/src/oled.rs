@@ -153,7 +153,7 @@ macro_rules! blocking_display_task {
             net: ubos_net::net::Handle,
             mining: ubos_mining::Handle,
         ) -> ! {
-            $crate::display::run_blocking(&mut display, cooling, net, mining).await
+            $crate::oled::run_blocking(&mut display, cooling, net, mining).await
         }
     };
 }
@@ -175,7 +175,7 @@ macro_rules! display_task {
             net: ubos_net::net::Handle,
             mining: ubos_mining::Handle,
         ) -> ! {
-            $crate::display::run(&mut display, cooling, net, mining).await
+            $crate::oled::run(&mut display, cooling, net, mining).await
         }
     };
 }

@@ -23,6 +23,6 @@
 
 pub mod color;
 pub mod dashboard;
-pub mod display;
 mod font;
 pub mod logo;
+pub mod oled;
