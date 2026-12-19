@@ -34,6 +34,10 @@ use ubos_net::ntp;
 
 use crate::font::{self, COVERAGE_MAX, Font, TEXT_BYTES, text};
 
+#[cfg(test)]
+#[path = "tests/oled.rs"]
+mod tests;
+
 /// A boot logo: each pixel of the screen as one bit, in rows from the top,
 /// with the leftmost pixel of a byte in its highest bit.
 type Logo = [u8; (SIZE.width * SIZE.height / u8::BITS) as usize];
