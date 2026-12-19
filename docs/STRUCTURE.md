@@ -75,7 +75,8 @@ and drives the mining handle from the stop reasons it aggregates;
 hardware and protocol crates sit beside the chain without participating
 in it. `ubos-machine`'s pure descriptor data sits below the crates
 that read it: `ubos-mining` depends on
-`ubos-machine` for the machine descriptor, and `MAX_CHAINS`, which
+`ubos-machine` for the machine descriptor, `ubos-display` depends on it
+for the name of the LCD controller of a front panel, and `MAX_CHAINS`, which
 `ubos-core` defines, reaches them through `ubos-machine` or `ubos-core`. `ubos-cooling` depends on
 `transitions` for the machine of its fan states, and on `ubos-psu` for
 the PSU handle, where it reads whether the rail is cut and the output
@@ -87,9 +88,11 @@ state through the handle of the crate. `ubos-mining` holds the hashrate
 estimator and the accounting of each chain. `ubos-thermal` holds the
 coolest, the mean and the hottest die temperature of each chain and the peak of the dies of
 each chain, and no other crate reads the dies of the chips. `ubos-api`
-reads both through the mining handle and the thermal handle, and
-`ubos-screen` reads the accounting through the mining handle and the
-temperatures through the thermal handle.
+reads both through the mining handle and the thermal handle.
+The display task of `ubos-display` reads six handles: mining, thermal,
+PSU, cooling, network and config. It copies what a screen shows into a
+snapshot. `ubos-screen` draws a screen from the snapshot alone and
+reads no handle.
 `ubos-metrics` holds the metric store and no state of another
 crate.
 
@@ -132,8 +135,8 @@ typed `TaskPool` static and so rejects generic task functions.
 | `ubos-webui`       | Zopfli-gzipped `index.html`, `login.html`, `dashboard-logo.svg` and `login-logo.svg`; dashboard handler and `WEBUI_SERVICE` mDNS entry on port 80 |
 | `ubos-mdns`        | DNS-SD responder; per-service `declare_service!` macro composed by firmware |
 | `ubos-metrics`     | metric types, metric store and ingest task, exposition render. It holds no state of another crate and calculates no value |
-| `ubos-display`     | the `LcdDescriptor` of each LCD controller, the LCD driver, which also draws a PNG, and the SH1106 OLED driver |
-| `ubos-screen`      | what the displays show: the render task of the SH1106 OLED and the dashboard grid of the front panel |
+| `ubos-display`     | the LCD driver, the SH1106 OLED driver, and the one display task: `display_task!`, the handles that it reads, the `Snapshot` that it builds, and the `Screen` trait that a screen implements; it maps the `LcdController` of a front panel to what the LCD driver sends |
+| `ubos-screen`      | what the displays show, one `Screen` for each panel: `oled`, the boot logo and the status lines of the SH1106 OLED; `dashboard`, the boot logo and the grid of the front panel; `color`, its background; `build.rs` renders the logo of the brand for both screens and the glyphs of the text from the font files in `fonts/` |
 | `ubos-logging`     | `defmt`/`log` macro facade                         |
 | `ubos-thermal`     | the loop that filters the readings, the hold of the newest fold of each kind, the low-pass of the ambient temperature and of the control temperature, the series of every temperature reading, the `Reading` and `TempSource` types, the one input channel with its `Handle::submit`, `ThermalHandle` publisher of the filtered temperatures, the coolest, the mean and the hottest die of each chain, the peak of the dies of each chain and of the sensors of each hashboard, thermal guard. It reads no sensor |
 | `ubos-cooling`     | fan control task, heat balance or fixed duty, `FanOutput` HAL trait, EMC2302-1 fan controller driver |
@@ -153,7 +156,7 @@ typed `TaskPool` static and so rejects generic task functions.
 | `transitions`      | state machine types: states own their data and name the states they lead to, checked for unreachable states and dead ends |
 | `ubos-psu`         | async PSU drivers over I2C, the `PsuDescriptor` of each supply with the builder of its driver, and the PSU task every other task reaches through its handle |
 | `ubos-temperature` | LM75A, TMP102, TMP461 and TMP464 drivers, the sensor descriptor types a board declares its topology with, the `Sensor` trait of a driver, the `TempSensor` that samples one driver and tells when it is down, the descriptor-driven `SensorArray`, the `ReadingSource` trait, and the task that samples the sources. It produces the readings and reads nothing back: it depends on `ubos-thermal`. Its metrics are the two series of each sensor |
-| `ubos-machine`     | the `HashboardDescriptor` consts, and the per-board `MachineDescriptor` consts composing the hashboard and PSU descriptors with a control-board and platform descriptor; pure const data read by firmware and the host runner, and the re-exported `MAX_CHAINS` ceiling |
+| `ubos-machine`     | the `HashboardDescriptor` consts, and the per-board `MachineDescriptor` consts composing the hashboard and PSU descriptors with a control-board and platform descriptor; the `FrontPanelDescriptor`, which names its LCD controller; pure const data read by firmware and the host runner, and the re-exported `MAX_CHAINS` ceiling |
 | `ubos-rp`          | per-platform support for the RP2040 and RP2350 control boards: the `#[panic_handler]` and `HardFault` symbols, reset diagnostic, `BoardWatchdog`, fan PWM and tachometer, the shared I2C bus aliases, `MinerUart`, the WS2812 adapter for the breathing status LED, the boot glue for the MAC, the seeds, the in-place view of a flash partition and the WIZnet bring-up, the Cortex-M executor shell `run_cortex_m_executor`, the idle counter of each core, the `cpu_load_task!` macro, the `embassy-boot` OTA backend, and the `spawn_miner_core1!` macro |
 | `rp-bootloader`    | the `embassy-boot-rp` swap sequence shared by `rp2040-bootloader` and `rp2350-bootloader`; no `ubos` library above it |
 | `ubos-esp32`       | per-platform support for the ESP32-S3 control board: reset diagnostic, idle-accounting executor callbacks, the persistent event ring, `BoardWatchdog`, `MinerUart`, fan PWM and tachometer, the shared I2C bus aliases, the expander-driven reset pin, the idle counter of each core, the one flash driver with its lock and the view of the config partition, the esp-idf OTA backend, the `cpu_load_task!` macro, and the `spawn_miner_core1!` macro |
