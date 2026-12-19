@@ -4894,14 +4894,17 @@ dependencies = [
 name = "ubos-screen"
 version = "0.1.0"
 dependencies = [
+ "embassy-time",
  "embedded-graphics",
  "format_no_std",
  "resvg",
  "sha2 0.11.3",
  "ttf-parser",
+ "ubos-core",
  "ubos-display",
  "ubos-mining",
  "ubos-net",
+ "ubos-psu",
 ]
 
 [[package]]
