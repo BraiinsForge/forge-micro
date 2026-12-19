@@ -20,15 +20,8 @@ sha2  = { workspace = true }
 ttf-parser = { workspace = true }
 
 [dependencies]
-embassy-time      = { workspace = true }
 embedded-graphics = { workspace = true }
-embedded-hal      = { workspace = true }
-embedded-hal-async = { workspace = true }
 format_no_std     = { workspace = true }
-ubos-config       = { workspace = true }
-ubos-cooling      = { workspace = true, default-features = false }
 ubos-display      = { workspace = true }
 ubos-mining       = { workspace = true, default-features = false }
 ubos-net          = { workspace = true, default-features = false }
-ubos-psu          = { workspace = true }
-ubos-thermal      = { workspace = true }
