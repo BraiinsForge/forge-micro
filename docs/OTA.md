@@ -236,7 +236,7 @@ The file name in the archive tells the firmware what the file is:
 |---------------|-------------------------|
 | `logo.svg`    | the logo of the web pages |
 | `icon.png`    | the icon of the browser tab |
-| `display.png` | the logo on the display |
+| `display.png` | a logo for the display, which the firmware stores and does not show |
 
 The firmware ignores every other name.
 

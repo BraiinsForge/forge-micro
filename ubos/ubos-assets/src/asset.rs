@@ -27,7 +27,7 @@ pub enum Asset {
     WebLogo,
     /// The icon of the browser tab.
     Favicon,
-    /// The logo on the 480x320 display.
+    /// A logo for the display, which the firmware stores and does not show.
     DisplayLogo,
 }
 
