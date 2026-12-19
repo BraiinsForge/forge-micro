@@ -31,11 +31,12 @@ use embedded_graphics::prelude::*;
 use embedded_graphics::primitives::Rectangle;
 use embedded_hal::digital::OutputPin;
 use embedded_hal_async::spi::SpiBus;
+use ubos_machine::LcdController;
 
 /// The code of a MIPI DCS command.
-pub type Command = u8;
+type Command = u8;
 /// A byte of the parameters of a MIPI DCS command.
-pub type Param = u8;
+type Param = u8;
 
 const EXIT_SLEEP_MODE: Command = 0x11;
 const SET_DISPLAY_ON: Command = 0x29;
@@ -66,32 +67,40 @@ const WAKE: Duration = Duration::from_millis(120);
 const LINE_BYTES: usize = SIZE.width as usize * 2;
 
 /// What sets one LCD controller apart from another.
-pub struct LcdDescriptor {
+struct LcdDescriptor {
     /// The format in which the driver sends each pixel.
-    pub pixel_format: PixelFormat,
+    pixel_format: PixelFormat,
     /// The commands between sleep-out and display-on, each with its
     /// parameters.
-    pub init: &'static [(Command, &'static [Param])],
+    init: &'static [(Command, &'static [Param])],
 }
 
 /// The format of the pixels the controller takes over the bus. The
 /// discriminant is the parameter of the MIPI DCS `set_pixel_format`.
 #[derive(Clone, Copy)]
 #[repr(u8)]
-pub enum PixelFormat {
+enum PixelFormat {
     /// 16 bits a pixel, in two bytes.
     Rgb565 = 0x55,
 }
 
 /// The ST7365P, mounted landscape. Its IPS panel shows true colors only
 /// when inverted.
-pub const ST7365P: LcdDescriptor = LcdDescriptor {
+const ST7365P: LcdDescriptor = LcdDescriptor {
     pixel_format: PixelFormat::Rgb565,
     init: &[
         (SET_ADDRESS_MODE, &[LANDSCAPE_BGR]),
         (ENTER_INVERT_MODE, &[]),
     ],
 };
+
+/// How to drive the controller that a front panel names. The name is a
+/// fact of the machine and lives in `ubos-machine`, which this crate reads.
+const fn descriptor(controller: LcdController) -> &'static LcdDescriptor {
+    match controller {
+        LcdController::St7365p => &ST7365P,
+    }
+}
 
 /// The controller, its data/command select and its reset line.
 pub struct Lcd<SPI, DC, RST> {
@@ -107,13 +116,13 @@ where
     DC: OutputPin<Error = Infallible>,
     RST: OutputPin<Error = Infallible>,
 {
-    /// Takes the controller held in reset, with its chip select held low.
-    pub fn new(spi: SPI, dc: DC, reset: RST, descriptor: &'static LcdDescriptor) -> Self {
+    /// Takes the `controller` held in reset, with its chip select held low.
+    pub fn new(spi: SPI, dc: DC, reset: RST, controller: LcdController) -> Self {
         Self {
             spi,
             dc,
             reset,
-            descriptor,
+            descriptor: descriptor(controller),
         }
     }
 

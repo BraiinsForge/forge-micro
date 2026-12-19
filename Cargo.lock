@@ -4559,6 +4559,7 @@ dependencies = [
  "embedded-graphics",
  "embedded-hal 1.0.0",
  "embedded-hal-async",
+ "ubos-machine",
 ]
 
 [[package]]
@@ -4697,7 +4698,6 @@ dependencies = [
  "ubos-asic",
  "ubos-config",
  "ubos-core",
- "ubos-display",
  "ubos-eeprom",
  "ubos-psu",
  "ubos-temperature",

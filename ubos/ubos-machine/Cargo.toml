@@ -29,6 +29,5 @@ ubos-asic        = { workspace = true }
 ubos-config      = { workspace = true }
 ubos-core        = { workspace = true }
 ubos-eeprom      = { workspace = true }
-ubos-display     = { workspace = true }
 ubos-psu         = { workspace = true }
 ubos-temperature = { workspace = true }

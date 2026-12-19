@@ -19,14 +19,22 @@
 
 //! Front-panel descriptors.
 
-use ubos_display::lcd::{LcdDescriptor, ST7365P};
+/// An LCD controller that a front panel can carry. The name is the whole
+/// fact of the machine: `ubos-display` holds how to drive each one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LcdController {
+    /// The ST7365P.
+    St7365p,
+}
 
 /// The front panel of a machine.
 #[derive(Clone, Copy)]
 pub struct FrontPanelDescriptor {
     /// The LCD controller that the front panel carries.
-    pub lcd: &'static LcdDescriptor,
+    pub lcd: LcdController,
 }
 
 /// The Forge Axe front panel.
-pub const FRONT_PANEL_FORGE_AXE: FrontPanelDescriptor = FrontPanelDescriptor { lcd: &ST7365P };
+pub const FRONT_PANEL_FORGE_AXE: FrontPanelDescriptor = FrontPanelDescriptor {
+    lcd: LcdController::St7365p,
+};

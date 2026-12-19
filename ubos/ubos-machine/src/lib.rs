@@ -42,24 +42,30 @@
 //! | [`PlatformDescriptor`] | this crate | [`RP2040`], [`RP2350`], [`ESP32S3`] |
 //! | [`ControlBoardDescriptor`] | this crate | `CONTROL_BOARD_*` |
 //! | [`MachineDescriptor`] | this crate | `MINIMINER_*`, [`HASHNODE`] |
+//! | [`FrontPanelDescriptor`] | this crate | [`FRONT_PANEL_FORGE_AXE`] |
 //! | [`ubos_psu::PsuDescriptor`] | `ubos-psu` | [`ubos_psu::BMM_PSU`], [`ubos_psu::BFM_PSU`], and the one that [`forge_axe::forge_axe_psu`] returns for the PSU an EEPROM names |
-//! | [`ubos_display::lcd::LcdDescriptor`] | `ubos-display` | [`ubos_display::lcd::ST7365P`] |
 //! | [`ubos_asic::ChipDescriptor`] | `ubos-asic` | one for each chip model, from [`ubos_asic::Chip::chip_descriptor`] |
 //! | [`ubos_temperature::SensorDescriptor`] | `ubos-temperature` | none: the `temp` field of a hashboard lists the sensors |
 //!
-//! A chip, a sensor, a PSU and an LCD each have a driver, and the
-//! descriptor is the input of that driver, so it lives in the driver
-//! crate. The
+//! A chip, a sensor and a PSU each have a driver, and the descriptor is
+//! the input of that driver, so it lives in the driver crate. The
 //! descriptor of a PSU also names the builder of its driver, which is the
 //! one way to a driver. The type of that builder is the type parameter of
 //! a [`MachineDescriptor`], because each supply builds a driver of its own
 //! type, so a firmware builds the driver that its machine names and no
 //! other: a firmware that pairs a machine with the driver of another
-//! supply does not compile. A hashboard, a control
-//! board and a platform are parts of a machine with no driver of their
-//! own, so they live here. This crate depends on the
-//! driver crates, so a chip driver cannot name a hashboard, and it takes
-//! a [`ubos_asic::ChainTopology`] in its place.
+//! supply does not compile. A hashboard, a control board, a platform and
+//! a front panel are parts of a machine with no driver of their own, so
+//! they live here. This crate depends on those driver crates, so a chip
+//! driver cannot name a hashboard, and it takes a
+//! [`ubos_asic::ChainTopology`] in its place.
+//!
+//! The LCD is the other way around. `ubos-display` holds the display task
+//! beside the drivers, and that task reads the state of the miner, which
+//! `ubos-mining` builds from this crate. So `ubos-display` depends on this
+//! crate, and a front panel names its controller with an [`LcdController`]
+//! and holds no descriptor of it. `ubos-display` maps the name to what
+//! its driver sends.
 //!
 //! The fan has no descriptor, because the output and tachometer traits
 //! of `ubos-cooling` hold all that a binary configures. Mining identity

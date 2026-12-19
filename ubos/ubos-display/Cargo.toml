@@ -13,3 +13,5 @@ embassy-time      = { workspace = true }
 embedded-graphics = { workspace = true }
 embedded-hal      = { workspace = true }
 embedded-hal-async = { workspace = true }
+# Names the LCD controller of a front panel.
+ubos-machine      = { workspace = true }
