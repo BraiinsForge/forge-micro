@@ -238,6 +238,14 @@ impl Handle {
             .await
     }
 
+    /// The most recently published config, `None` before the first
+    /// publish. It is for a reader that only shows a value, which has
+    /// no reason to wait for the config task.
+    #[must_use]
+    pub fn try_current(&self) -> Option<Config> {
+        STATE_WATCH.try_get()
+    }
+
     /// The entry a session slot runs: the fee pool's at the fee slot, the
     /// operator's elsewhere. Owned, because the fee entry is built on each
     /// read, and its worker name follows the operator pools the board runs.
