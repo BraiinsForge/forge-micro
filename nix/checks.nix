@@ -175,10 +175,7 @@ let
       crate = "ubos-display";
       tests = false;
     };
-    clippy-ubos-screen = {
-      crate = "ubos-screen";
-      tests = false;
-    };
+    clippy-ubos-screen.crate = "ubos-screen";
     clippy-ubos-logging = {
       crate = "ubos-logging";
       tests = false;
@@ -238,6 +235,7 @@ let
     test-ubos-mdns.crate = "ubos-mdns";
     test-ubos-net.crate = "ubos-net";
     test-ubos-psu.crate = "ubos-psu";
+    test-ubos-screen.crate = "ubos-screen";
     test-snapshot.crate = "snapshot";
     test-ubos-eeprom.crate = "ubos-eeprom";
     test-ubos-assets.crate = "ubos-assets";

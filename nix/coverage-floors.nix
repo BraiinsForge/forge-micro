@@ -73,6 +73,7 @@ in
     embedded-i2c-unix = 97;
     host-runner = 14;
     ubos-http = 72;
+    ubos-screen = 76;
     ubos-webui = 99;
   };
 }
