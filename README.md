@@ -45,7 +45,7 @@ text in
 [`ubos/ubos-webui/web/LICENSE-CARBON`](ubos/ubos-webui/web/LICENSE-CARBON)),
 the probe-rs udev rules at `assets/69-probe-rs.rules` (GPL-2.0, full
 text in [`assets/LICENSE-PROBE-RS`](assets/LICENSE-PROBE-RS)), the
-glyph files of the Braiins Sans font in `ubos/ubos-screen/fonts/`
+font files of Braiins Sans in `ubos/ubos-screen/fonts/`
 (SIL Open Font License 1.1, full text in
 [`ubos/ubos-screen/fonts/LICENSE-BRAIINS-SANS`](ubos/ubos-screen/fonts/LICENSE-BRAIINS-SANS)),
 and the upstream sources the `patches/` series modify (see
@@ -62,8 +62,9 @@ is upstream probe-rs material under the GNU General Public License,
 version 2.0 (full text in
 [`assets/LICENSE-PROBE-RS`](assets/LICENSE-PROBE-RS)). It is a standalone
 configuration file and is not combined with the GPL-3.0-or-later sources.
-The glyph files in `ubos/ubos-screen/fonts/` are under the SIL Open Font
-License 1.1, and the firmware image includes them.
+The font files in `ubos/ubos-screen/fonts/` are under the SIL Open Font
+License 1.1, and the firmware image includes glyphs that the build
+renders from them.
 
 Braiins Systems s.r.o. reserves the right to license this program, or
 any part thereof, under separate terms.
