@@ -24,3 +24,4 @@
 pub mod dashboard;
 pub mod display;
 mod font;
+pub mod logo;

@@ -29,7 +29,7 @@ use ubos_display::lcd::over_background;
 
 /// The characters of a glyph file: printable ASCII and the degree sign.
 const GLYPHS: usize = 96;
-const PIXELS_PER_BYTE: usize = 2;
+pub(crate) const PIXELS_PER_BYTE: usize = 2;
 const NIBBLE_BITS: u8 = 4;
 const COVERAGE_MAX: u8 = 0x0F;
 const ALPHA_PER_COVERAGE: u8 = u8::MAX / COVERAGE_MAX;
@@ -115,21 +115,30 @@ impl Glyph {
 
     /// Its pixels in `color` over the background of the screen, row by row.
     pub(crate) fn pixels(self, color: Rgb888) -> impl Iterator<Item = Rgb888> {
-        let width = usize::from(self.width.get());
-        self.rows
-            .chunks(width.div_ceil(PIXELS_PER_BYTE))
-            .flat_map(move |row| {
-                row.iter()
-                    .flat_map(|byte| [byte >> NIBBLE_BITS, byte & COVERAGE_MAX])
-                    .take(width)
-            })
-            .map(move |coverage| {
-                over_background([
-                    color.r(),
-                    color.g(),
-                    color.b(),
-                    coverage * ALPHA_PER_COVERAGE,
-                ])
-            })
+        coverage(self.rows, usize::from(self.width.get()))
+            .map(move |coverage| shade(color, coverage))
     }
+}
+
+/// The coverage of the pixels of `rows`, row by row. A row holds `width`
+/// pixels, two to a byte with the left one in the high nibble, and starts
+/// on a byte.
+pub(crate) fn coverage(rows: &'static [u8], width: usize) -> impl Iterator<Item = u8> {
+    rows.chunks(width.div_ceil(PIXELS_PER_BYTE))
+        .flat_map(move |row| {
+            row.iter()
+                .flat_map(|byte| [byte >> NIBBLE_BITS, byte & COVERAGE_MAX])
+                .take(width)
+        })
+}
+
+/// The color of a pixel that `color` covers at `coverage`, over the
+/// background of the screen.
+pub(crate) fn shade(color: Rgb888, coverage: u8) -> Rgb888 {
+    over_background([
+        color.r(),
+        color.g(),
+        color.b(),
+        coverage * ALPHA_PER_COVERAGE,
+    ])
 }
