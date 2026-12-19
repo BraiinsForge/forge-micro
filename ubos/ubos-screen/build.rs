@@ -39,8 +39,10 @@
 //! is rendered here from its file in `fonts/`, into a glyph file that
 //! `Font::new` in `src/font.rs` parses. A glyph file holds printable
 //! ASCII and the degree sign at whole-pixel advances, without kerning and
-//! without hinting. `glyphs.sha256` beside the fonts records the hash of
-//! each glyph file, for the reason the hash file of a logo has.
+//! without hinting. The font of the OLED is fitted to the pixels instead,
+//! as [`GlyphFile::fitted`] says. `glyphs.sha256` beside the fonts records
+//! the hash of each glyph file, for the reason the hash file of a logo
+//! has.
 
 use std::env;
 use std::fmt::Write as _;
@@ -77,7 +79,18 @@ struct GlyphFile {
     pixels: u16,
     /// The output file, and the name of the font in the hash file.
     name: &'static str,
+    /// Whether the glyphs are fitted to the pixels. A panel of one bit a
+    /// pixel lights a pixel or leaves it dark, so an edge that falls
+    /// inside a pixel shows as a stem of uneven width, and a panel that
+    /// takes the coverage needs no fit.
+    fitted: bool,
 }
+
+/// The eighths of a pixel that a fitted glyph is tried at. No move stands
+/// last, because the last of the sharpest renderings wins.
+const PHASES: [i8; 8] = [4, -3, 3, -2, 2, -1, 1, 0];
+/// The eighths of a pixel in a pixel.
+const PHASES_PER_PIXEL: i8 = 8;
 
 const GLYPH_FILES: [GlyphFile; 3] = [
     GlyphFile {
@@ -86,16 +99,19 @@ const GLYPH_FILES: [GlyphFile; 3] = [
         // shows four lines.
         pixels: 11,
         name: "braiins-sans-regular-11.bin",
+        fitted: true,
     },
     GlyphFile {
         font: "braiinssans-semibold.otf",
         pixels: 16,
         name: "braiins-sans-semibold-16.bin",
+        fitted: false,
     },
     GlyphFile {
         font: "braiinssans-regular.otf",
         pixels: 24,
         name: "braiins-sans-regular-24.bin",
+        fitted: false,
     },
 ];
 
@@ -131,7 +147,8 @@ impl GlyphFile {
     /// The file that `Font::new` parses: the line height, then the code,
     /// the width and the rows of coverage of each character. A glyph
     /// stands on the baseline in a box as wide as its advance, and what
-    /// reaches out of the box is cut.
+    /// reaches out of the box is cut. A fitted glyph is moved along the
+    /// line to where its rendering is the sharpest.
     // See `Outline`.
     #[expect(clippy::disallowed_types)]
     fn render(&self, face: &ttf_parser::Face) -> Vec<u8> {
@@ -140,7 +157,19 @@ impl GlyphFile {
         // descent down.
         let ascent = (f32::from(face.ascender()) * scale).ceil();
         let descent = (f32::from(face.descender()) * scale).floor();
-        let place = Transform::from_scale(scale, -scale).post_translate(0.0, ascent);
+        // A capital that ends inside a row of pixels has a soft top, so a
+        // fitted font is stretched until its capitals end on a row.
+        let rise = if self.fitted {
+            let capital = f32::from(
+                face.capital_height()
+                    .unwrap_or_else(|| panic!("BUG: {} has no capital height", self.font)),
+            ) * scale;
+            scale * capital.round() / capital
+        } else {
+            scale
+        };
+        let place = Transform::from_scale(scale, -rise).post_translate(0.0, ascent);
+        let phases: &[i8] = if self.fitted { &PHASES } else { &[0] };
         let height = byte((ascent - descent).into());
         let mut file = vec![height];
         for character in CHARACTERS.into_iter().flatten() {
@@ -151,22 +180,43 @@ impl GlyphFile {
                 .glyph_hor_advance(glyph)
                 .unwrap_or_else(|| panic!("BUG: {character:?} of {} has no advance", self.font));
             let width = byte((f32::from(advance) * scale).round().into());
-            let mut pixmap = Pixmap::new(width.into(), height.into())
-                .unwrap_or_else(|| panic!("BUG: {character:?} of {} has no box", self.font));
             let mut outline = Outline(PathBuilder::new());
             // A space has no outline.
             let path = face
                 .outline_glyph(glyph, &mut outline)
                 .and_then(|_| outline.0.finish());
-            if let Some(path) = path {
-                pixmap.fill_path(&path, &Paint::default(), FillRule::Winding, place, None);
-            }
+            let pixmap = phases
+                .iter()
+                .map(|&phase| {
+                    let mut pixmap =
+                        Pixmap::new(width.into(), height.into()).unwrap_or_else(|| {
+                            panic!("BUG: {character:?} of {} has no box", self.font)
+                        });
+                    if let Some(path) = &path {
+                        let moved = f32::from(phase) / f32::from(PHASES_PER_PIXEL);
+                        let place = place.post_translate(moved, 0.0);
+                        pixmap.fill_path(path, &Paint::default(), FillRule::Winding, place, None);
+                    }
+                    pixmap
+                })
+                .max_by_key(sharpness)
+                .expect("BUG: a glyph is tried at one phase or more");
             let code = u8::try_from(character).expect("BUG: a glyph file holds Latin-1");
             file.extend([code, width]);
             file.extend(rows(&pixmap));
         }
         file
     }
+}
+
+/// How far the pixels of `pixmap` are from the coverage that lights a
+/// pixel of the OLED, which is how surely each one is lit or dark.
+fn sharpness(pixmap: &Pixmap) -> u32 {
+    pixmap
+        .pixels()
+        .iter()
+        .map(|pixel| u32::from(pixel.alpha().abs_diff(LIT)))
+        .sum()
 }
 
 /// A whole count of pixels, in the one byte that a glyph file gives it.
