@@ -33,6 +33,8 @@ use embedded_hal::digital::OutputPin;
 use embedded_hal_async::spi::SpiBus;
 use ubos_machine::LcdController;
 
+use crate::task::Panel;
+
 /// The code of a MIPI DCS command.
 type Command = u8;
 /// A byte of the parameters of a MIPI DCS command.
@@ -214,6 +216,29 @@ where
             }
             self.spi.write(&line[..len]).await?;
         }
+    }
+}
+
+impl<SPI, DC, RST> Panel for Lcd<SPI, DC, RST>
+where
+    SPI: SpiBus,
+    DC: OutputPin<Error = Infallible>,
+    RST: OutputPin<Error = Infallible>,
+{
+    type Color = Rgb888;
+    type Error = SPI::Error;
+
+    async fn fill(
+        &mut self,
+        area: Rectangle,
+        colors: impl IntoIterator<Item = Rgb888>,
+    ) -> Result<(), SPI::Error> {
+        Lcd::fill(self, area, colors).await
+    }
+
+    /// The controller shows each fill as it comes.
+    async fn show(&mut self) -> Result<(), SPI::Error> {
+        Ok(())
     }
 }
 

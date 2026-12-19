@@ -17,11 +17,30 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! The drivers of the displays that a board carries.
+//! The displays that a board carries: their drivers and the one task that
+//! draws on them.
 //!
-//! [`lcd::Lcd`] drives the LCD of a front panel, and [`sh1106::Sh1106`] the
-//! SH1106 OLED. What the displays show lives in `ubos-screen`.
+//! | Module | Holds |
+//! |--------|-------|
+//! | [`lcd`] | [`lcd::Lcd`], the driver of the LCD of a front panel |
+//! | [`sh1106`] | [`sh1106::Sh1106`], the driver of the SH1106 OLED |
+//! | [`screen`] | [`screen::Screen`] and the [`screen::Snapshot`] that it draws from |
+//! | [`task`] | [`display_task!`], its loop and the [`task::Sources`] that it reads |
+//!
+//! A driver moves pixels to its controller. [`task::run`] reads the
+//! handles of the services into one snapshot, gives it to the screen of
+//! the board and sends the fills that the screen yields to the driver,
+//! through [`task::Panel`]. What a panel shows lives in `ubos-screen`,
+//! which implements [`screen::Screen`] once for each panel and reaches no
+//! handle, no clock and no bus.
+//!
+//! A front panel names its LCD controller with
+//! [`ubos_machine::LcdController`], and [`lcd::Lcd::new`] maps that name
+//! to what the driver sends. The rustdoc of `ubos-machine` says why the
+//! name lives there.
 #![no_std]
 
 pub mod lcd;
+pub mod screen;
 pub mod sh1106;
+pub mod task;
