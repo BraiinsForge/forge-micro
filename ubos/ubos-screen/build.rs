@@ -79,7 +79,14 @@ struct GlyphFile {
     name: &'static str,
 }
 
-const GLYPH_FILES: [GlyphFile; 2] = [
+const GLYPH_FILES: [GlyphFile; 3] = [
+    GlyphFile {
+        font: "braiinssans-regular.otf",
+        // The largest size whose line is a quarter of the OLED, which
+        // shows four lines.
+        pixels: 11,
+        name: "braiins-sans-regular-11.bin",
+    },
     GlyphFile {
         font: "braiinssans-semibold.otf",
         pixels: 16,

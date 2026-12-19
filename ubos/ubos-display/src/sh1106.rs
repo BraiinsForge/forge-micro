@@ -27,6 +27,8 @@ use embedded_hal::digital::OutputPin;
 
 const WIDTH: u32 = 128;
 const HEIGHT: u32 = 64;
+/// The screen in pixels.
+pub const SIZE: Size = Size::new(WIDTH, HEIGHT);
 const WIDTH_USIZE: usize = WIDTH as usize;
 
 /// Number of 8-pixel-high pages covering the display (64 / 8 = 8).
@@ -217,6 +219,6 @@ impl<SPI, DC> DrawTarget for Sh1106<SPI, DC> {
 
 impl<SPI, DC> OriginDimensions for Sh1106<SPI, DC> {
     fn size(&self) -> Size {
-        Size::new(WIDTH, HEIGHT)
+        SIZE
     }
 }

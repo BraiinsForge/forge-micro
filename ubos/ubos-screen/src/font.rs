@@ -37,7 +37,7 @@ use crate::color::over_background;
 const GLYPHS: usize = 96;
 pub(crate) const PIXELS_PER_BYTE: usize = 2;
 const NIBBLE_BITS: u8 = 4;
-const COVERAGE_MAX: u8 = 0x0F;
+pub(crate) const COVERAGE_MAX: u8 = 0x0F;
 const ALPHA_PER_COVERAGE: u8 = u8::MAX / COVERAGE_MAX;
 
 /// Room for the longest text that a line shows.
@@ -106,8 +106,8 @@ impl Font {
         }
     }
 
-    pub(crate) fn height(&self) -> u32 {
-        self.height.into()
+    pub(crate) const fn height(&self) -> u32 {
+        self.height as u32
     }
 
     /// The glyph of the character with the Latin-1 `code`, `None` when
