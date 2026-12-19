@@ -183,10 +183,11 @@ type OledDisplay = Sh1106<
         embedded_hal_bus::spi::NoDelay,
     >,
     Output<'static>,
+    Output<'static>,
 >;
 
 #[cfg(feature = "display")]
-ubos_screen::display_task!(OledDisplay, Output<'static>);
+ubos_display::display_task!(OledDisplay, ubos_screen::oled::Oled);
 
 ubos_core::reset_task!(esp_hal::system::software_reset());
 
@@ -481,7 +482,7 @@ async fn boot(spawner: Spawner) {
         .expect("BUG: the temperature sensor refused its default config");
 
     #[cfg(feature = "display")]
-    let (reset, display) = {
+    let display = {
         let rst = {
             let mut pin = Output::new(hw.display_rst, Level::Low, OutputConfig::default());
             Timer::after(Duration::from_millis(10)).await;
@@ -509,19 +510,27 @@ async fn boot(spawner: Spawner) {
         let display_cs = Output::new(hw.display_cs, Level::High, OutputConfig::default());
         let display_dc = Output::new(hw.display_dc, Level::Low, OutputConfig::default());
         let Ok(spi_device) = ExclusiveDevice::new_no_delay(display_spi, display_cs);
-        let mut display = Sh1106::new(spi_device, display_dc, Rotation::Normal);
+        let mut display = Sh1106::new(spi_device, display_dc, rst, Rotation::Normal);
         // Display is reset and SPI is valid; init cannot fail.
         display.init_async().await.expect("BUG: SH1106 init failed");
-        (rst, display)
+        display
+    };
+
+    #[cfg(feature = "display")]
+    let display_sources = ubos_display::task::Sources {
+        mining: handles.mining,
+        thermal: handles.thermal,
+        psu: handles.psu,
+        cooling: handles.cooling,
+        net: handles.net,
+        config: handles.config,
     };
 
     #[cfg(feature = "display")]
     spawner.spawn(unwrap!(display_task(
         display,
-        reset,
-        handles.cooling,
-        handles.net,
-        handles.mining
+        ubos_screen::oled::Oled,
+        display_sources
     )));
 
     {

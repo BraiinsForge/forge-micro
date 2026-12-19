@@ -159,10 +159,11 @@ ubos_mining::pool_weights_task!(&mining::CHAINS);
 type OledDisplay = Sh1106<
     ExclusiveDevice<Spi<'static, SPI1, Async>, Output<'static>, embedded_hal_bus::spi::NoDelay>,
     Output<'static>,
+    Output<'static>,
 >;
 
 #[cfg(feature = "display")]
-ubos_screen::display_task!(OledDisplay, Output<'static>);
+ubos_display::display_task!(OledDisplay, ubos_screen::oled::Oled);
 
 ubos_core::reset_task!(cortex_m::peripheral::SCB::sys_reset());
 
@@ -411,10 +412,8 @@ async fn main(spawner: Spawner) {
 
     spawner.spawn(unwrap!(pool_weights_task(handles.config)));
 
-    // The reset pin moves into `display_task` so it stays driven high for the
-    // display's lifetime.
     #[cfg(feature = "display")]
-    let (reset, display) = {
+    let display = {
         let rst = {
             let mut pin = Output::new(hw.display_rst, Level::Low);
             Timer::after(Duration::from_millis(10)).await;
@@ -435,19 +434,27 @@ async fn main(spawner: Spawner) {
         let display_cs = Output::new(hw.display_cs, Level::High);
         let display_dc = Output::new(hw.display_dc, Level::Low);
         let Ok(spi_device) = ExclusiveDevice::new_no_delay(display_spi, display_cs);
-        let mut display = Sh1106::new(spi_device, display_dc, Rotation::Normal);
+        let mut display = Sh1106::new(spi_device, display_dc, rst, Rotation::Normal);
         // Display is reset and SPI is valid; init cannot fail.
         display.init().expect("BUG: SH1106 init failed");
-        (rst, display)
+        display
+    };
+
+    #[cfg(feature = "display")]
+    let display_sources = ubos_display::task::Sources {
+        mining: handles.mining,
+        thermal: handles.thermal,
+        psu: handles.psu,
+        cooling: handles.cooling,
+        net: handles.net,
+        config: handles.config,
     };
 
     #[cfg(feature = "display")]
     spawner.spawn(unwrap!(display_task(
         display,
-        reset,
-        handles.cooling,
-        handles.net,
-        handles.mining
+        ubos_screen::oled::Oled,
+        display_sources
     )));
 
     info!("waiting for dhcp");

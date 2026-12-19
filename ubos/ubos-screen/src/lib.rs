@@ -17,8 +17,26 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! What the displays show: the render task of the SH1106 OLED and the
-//! dashboard of the front panel. Their drivers live in `ubos-display`.
+//! What the displays show. Their drivers and the task that draws live in
+//! `ubos-display`.
+//!
+//! | Module | Holds |
+//! |--------|-------|
+//! | [`oled`] | [`oled::Oled`], the boot logo and the status lines of the SH1106 OLED |
+//! | [`dashboard`] | [`dashboard::Dashboard`], the boot logo and the grid of the front panel |
+//! | [`color`] | the background of the front panel |
+//!
+//! A screen implements [`ubos_display::screen::Screen`]: it draws from a
+//! [`ubos_display::screen::Snapshot`], a plain struct of the values that
+//! it shows, and yields fills. It reads no handle, no clock and no bus, so
+//! a host test states a snapshot and reads the frame. A board names the
+//! screen of its panel in `ubos_display::display_task!` and links no
+//! other.
+//!
+//! `build.rs` renders what the firmware cannot: the logo of the brand that
+//! the board ships, for both screens, from the one file that
+//! `brand/README.md` describes, and the glyphs of the text from the font
+//! files in `fonts/`.
 #![no_std]
 
 pub mod color;

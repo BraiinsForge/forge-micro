@@ -23,7 +23,10 @@ use core::convert::Infallible;
 
 use embedded_graphics::pixelcolor::BinaryColor;
 use embedded_graphics::prelude::*;
+use embedded_graphics::primitives::Rectangle;
 use embedded_hal::digital::OutputPin;
+
+use crate::task::Panel;
 
 const WIDTH: u32 = 128;
 const HEIGHT: u32 = 64;
@@ -81,20 +84,25 @@ fn init_commands(rotation: Rotation) -> [u8; 23] {
 /// SH1106 driver with an internal framebuffer.
 ///
 /// Purpose-built because no maintained embedded-hal 1.0 driver exists.
-pub struct Sh1106<SPI, DC> {
+pub struct Sh1106<SPI, DC, RST> {
     spi: SPI,
     dc: DC,
+    /// Held and never driven: a dropped pin releases its pad, which blanks
+    /// the panel.
+    _reset: RST,
     rotation: Rotation,
     buffer: [u8; BUFFER_SIZE],
 }
 
-impl<SPI, DC: OutputPin> Sh1106<SPI, DC> {
-    /// Create a new driver. Call [`init`](Self::init) or
+impl<SPI, DC: OutputPin, RST> Sh1106<SPI, DC, RST> {
+    /// Create a new driver around a panel whose `reset` line is already
+    /// released. Call [`init`](Self::init) or
     /// [`init_async`](Self::init_async) before use.
-    pub fn new(spi: SPI, dc: DC, rotation: Rotation) -> Self {
+    pub fn new(spi: SPI, dc: DC, reset: RST, rotation: Rotation) -> Self {
         Self {
             spi,
             dc,
+            _reset: reset,
             rotation,
             buffer: [0; BUFFER_SIZE],
         }
@@ -118,7 +126,7 @@ impl<SPI, DC: OutputPin> Sh1106<SPI, DC> {
     }
 }
 
-impl<SPI: embedded_hal::spi::SpiDevice, DC: OutputPin> Sh1106<SPI, DC> {
+impl<SPI: embedded_hal::spi::SpiDevice, DC: OutputPin, RST> Sh1106<SPI, DC, RST> {
     /// Send the SH1106 initialization sequence.
     ///
     /// # Errors
@@ -151,7 +159,7 @@ impl<SPI: embedded_hal::spi::SpiDevice, DC: OutputPin> Sh1106<SPI, DC> {
     }
 }
 
-impl<SPI: embedded_hal_async::spi::SpiDevice, DC: OutputPin> Sh1106<SPI, DC> {
+impl<SPI: embedded_hal_async::spi::SpiDevice, DC: OutputPin, RST> Sh1106<SPI, DC, RST> {
     /// Send the SH1106 initialization sequence asynchronously.
     ///
     /// # Errors
@@ -187,7 +195,26 @@ impl<SPI: embedded_hal_async::spi::SpiDevice, DC: OutputPin> Sh1106<SPI, DC> {
     }
 }
 
-impl<SPI, DC> DrawTarget for Sh1106<SPI, DC> {
+impl<SPI: embedded_hal_async::spi::SpiDevice, DC: OutputPin, RST> Panel for Sh1106<SPI, DC, RST> {
+    type Color = BinaryColor;
+    type Error = SPI::Error;
+
+    /// Writes into the framebuffer, which only [`show`](Panel::show) sends.
+    async fn fill(
+        &mut self,
+        area: Rectangle,
+        colors: impl IntoIterator<Item = BinaryColor>,
+    ) -> Result<(), SPI::Error> {
+        let Ok(()) = self.fill_contiguous(&area, colors);
+        Ok(())
+    }
+
+    async fn show(&mut self) -> Result<(), SPI::Error> {
+        self.flush_async().await
+    }
+}
+
+impl<SPI, DC, RST> DrawTarget for Sh1106<SPI, DC, RST> {
     type Color = BinaryColor;
     type Error = Infallible;
 
@@ -217,7 +244,7 @@ impl<SPI, DC> DrawTarget for Sh1106<SPI, DC> {
     }
 }
 
-impl<SPI, DC> OriginDimensions for Sh1106<SPI, DC> {
+impl<SPI, DC, RST> OriginDimensions for Sh1106<SPI, DC, RST> {
     fn size(&self) -> Size {
         SIZE
     }
