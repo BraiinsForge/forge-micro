@@ -4391,6 +4391,12 @@ name = "transitions"
 version = "0.1.0"
 
 [[package]]
+name = "ttf-parser"
+version = "0.25.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d2df906b07856748fa3f6e0ad0cbaa047052d4a7dd609e231c4f72cee8c36f31"
+
+[[package]]
 name = "typenum"
 version = "1.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4898,6 +4904,7 @@ dependencies = [
  "profont",
  "resvg",
  "sha2 0.11.3",
+ "ttf-parser",
  "ubos-config",
  "ubos-cooling",
  "ubos-display",

@@ -15,6 +15,9 @@ workspace = true
 resvg = { workspace = true }
 # Used by `build.rs` to hold each rendering to its recorded hash.
 sha2  = { workspace = true }
+# Used by `build.rs` to read the outlines of the fonts, which the
+# rasterizer of `resvg` then fills.
+ttf-parser = { workspace = true }
 
 [dependencies]
 embassy-time      = { workspace = true }
