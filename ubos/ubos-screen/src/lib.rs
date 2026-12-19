@@ -24,5 +24,5 @@
 pub mod color;
 pub mod dashboard;
 mod font;
-pub mod logo;
+mod logo;
 pub mod oled;

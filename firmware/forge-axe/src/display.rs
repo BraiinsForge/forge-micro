@@ -50,8 +50,9 @@ const EEPROM_ANSWER: Duration = Duration::from_millis(100);
 const SUPPLY_SETTLE: Duration = Duration::from_millis(120);
 
 /// Switches the panel on, reads which panel it is from its EEPROM and
-/// starts its LCD with the logo of the brand. `None` when the EEPROM names
-/// no known panel, which leaves the backlight off.
+/// starts its LCD with a blank screen, which the display task draws on.
+/// `None` when the EEPROM names no known panel, which leaves the backlight
+/// off.
 pub async fn bring_up(display: config::Display) -> Option<Lcd> {
     // Chip select stays low because the LCD is alone on SPI1.
     core::mem::forget(Output::new(display.cs, Level::Low));
@@ -98,20 +99,12 @@ pub async fn bring_up(display: config::Display) -> Option<Lcd> {
         switch_off(supplies, backlight);
         return None;
     }
-    show_logo(&mut lcd).await;
+    clear(&mut lcd).await;
     // The backlight lights only once the panel holds an image, so no
     // garbage shows.
     backlight.set_high();
     core::mem::forget((supplies, backlight));
     Some(lcd)
-}
-
-/// Draws the logo of the brand, or a blank screen when it does not draw.
-async fn show_logo(lcd: &mut Lcd) {
-    if let Err(e) = lcd.fill(SCREEN, ubos_screen::logo::BRAND.colors()).await {
-        error!("display: the logo failed: {}", e);
-        clear(lcd).await;
-    }
 }
 
 async fn clear(lcd: &mut Lcd) {

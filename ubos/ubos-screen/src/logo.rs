@@ -40,10 +40,11 @@ use crate::font::{self, PIXELS_PER_BYTE};
 const COLOR: Rgb888 = Rgb888::WHITE;
 
 /// The logo of the brand that the board ships.
-pub static BRAND: Logo = Logo::new(include_bytes!(concat!(env!("OUT_DIR"), "/lcd-logo.bin")));
+pub(crate) static BRAND: Logo =
+    Logo::new(include_bytes!(concat!(env!("OUT_DIR"), "/lcd-logo.bin")));
 
 /// A logo that fits the screen, as rows of coverage.
-pub struct Logo {
+pub(crate) struct Logo {
     size: Size,
     rows: &'static [u8],
 }
@@ -79,7 +80,7 @@ impl Logo {
 
     /// The colors of the screen row by row, with the logo in the middle
     /// on [`BACKGROUND_COLOR`].
-    pub fn colors(&self) -> impl Iterator<Item = Rgb888> {
+    pub(crate) fn colors(&self) -> impl Iterator<Item = Rgb888> {
         let Size { width, height } = SIZE - self.size;
         let (left, top) = (width / 2, height / 2);
         let background = |pixels: u32| iter::repeat_n(BACKGROUND_COLOR, pixels as usize);

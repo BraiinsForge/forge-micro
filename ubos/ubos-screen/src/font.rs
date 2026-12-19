@@ -17,13 +17,19 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! Text in color for the display, from the glyph files that `build.rs`
-//! renders, because the firmware has no font rasterizer.
+//! Text for the displays, from the glyph files that `build.rs` renders,
+//! because the firmware has no font rasterizer.
+//!
+//! A glyph holds coverage and no color. The screen that draws it gives
+//! each level of coverage a color, so one font serves a screen of one bit
+//! and a screen in color.
 
+use core::iter;
 use core::num::NonZeroU8;
 
 use embedded_graphics::pixelcolor::Rgb888;
 use embedded_graphics::prelude::*;
+use embedded_graphics::primitives::Rectangle;
 
 use crate::color::over_background;
 
@@ -33,6 +39,9 @@ pub(crate) const PIXELS_PER_BYTE: usize = 2;
 const NIBBLE_BITS: u8 = 4;
 const COVERAGE_MAX: u8 = 0x0F;
 const ALPHA_PER_COVERAGE: u8 = u8::MAX / COVERAGE_MAX;
+
+/// Room for the longest text that a line shows.
+pub(crate) const TEXT_BYTES: usize = 32;
 
 /// A proportional font with 16 levels of coverage per pixel.
 pub(crate) struct Font {
@@ -101,9 +110,9 @@ impl Font {
         self.height.into()
     }
 
-    /// The glyph of `character`, `None` when the font lacks it.
-    pub(crate) fn glyph(&self, character: char) -> Option<Glyph> {
-        let code = u8::try_from(character).ok()?;
+    /// The glyph of the character with the Latin-1 `code`, `None` when
+    /// the font lacks it.
+    pub(crate) fn glyph(&self, code: u8) -> Option<Glyph> {
         self.glyphs.iter().copied().find(|glyph| glyph.code == code)
     }
 }
@@ -113,10 +122,9 @@ impl Glyph {
         self.width.get().into()
     }
 
-    /// Its pixels in `color` over the background of the screen, row by row.
-    pub(crate) fn pixels(self, color: Rgb888) -> impl Iterator<Item = Rgb888> {
+    /// The coverage of its pixels, row by row.
+    fn coverage(self) -> impl Iterator<Item = u8> {
         coverage(self.rows, usize::from(self.width.get()))
-            .map(move |coverage| shade(color, coverage))
     }
 }
 
@@ -141,4 +149,60 @@ pub(crate) fn shade(color: Rgb888, coverage: u8) -> Rgb888 {
         color.b(),
         coverage * ALPHA_PER_COVERAGE,
     ])
+}
+
+/// The fills of a line of text, `width` wide, at `top_left`: each glyph
+/// that fits, then the rest of the line with no coverage. `shade` gives
+/// the color of each level of coverage.
+pub(crate) fn line<Color, Shade: Fn(u8) -> Color + Copy>(
+    top_left: Point,
+    width: u32,
+    font: &'static Font,
+    text: &str,
+    shade: Shade,
+) -> impl Iterator<Item = (Rectangle, impl Iterator<Item = Color> + use<Color, Shade>)> + use<Color, Shade>
+{
+    let glyphs = codes(text)
+        .into_iter()
+        .filter_map(|code| font.glyph(code))
+        .scan(0, move |x, glyph| {
+            let left = *x;
+            *x += glyph.width();
+            (*x <= width).then_some((left, glyph))
+        });
+    let used = glyphs
+        .clone()
+        .last()
+        .map_or(0, |(left, glyph)| left + glyph.width());
+    let rest = (used, width - used, None);
+    glyphs
+        .map(|(left, glyph)| (left, glyph.width(), Some(glyph)))
+        .chain(iter::once(rest))
+        .map(move |(left, width, glyph)| {
+            let size = Size::new(width, font.height());
+            let colors = glyph
+                .into_iter()
+                .flat_map(Glyph::coverage)
+                .chain(iter::repeat(0))
+                .take((size.width * size.height) as usize)
+                .map(shade);
+            (Rectangle::new(top_left + Size::new(left, 0), size), colors)
+        })
+}
+
+/// The Latin-1 code of each character of `text`, owned so that the fills
+/// of a line outlive the buffer that holds its text. A slot past the text
+/// and a character outside Latin-1 are zero, which [`line`] draws as
+/// nothing.
+fn codes(text: &str) -> [u8; TEXT_BYTES] {
+    let mut codes = [0; TEXT_BYTES];
+    for (code, character) in codes.iter_mut().zip(text.chars()) {
+        *code = u8::try_from(character).unwrap_or_default();
+    }
+    codes
+}
+
+/// Writes `args` into `buffer`, `None` when the text does not fit.
+pub(crate) fn text<'a>(buffer: &'a mut [u8], args: core::fmt::Arguments<'_>) -> Option<&'a str> {
+    format_no_std::show(buffer, args).ok()
 }

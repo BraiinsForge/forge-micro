@@ -174,7 +174,7 @@ ubos_cooling::cooling_task!(emc2302_1::Fan<i2c::Device>, emc2302_1::Tach<i2c::De
 ubos_rp::cpu_load_task!(2);
 
 #[cfg(feature = "display")]
-ubos_screen::dashboard_task!(display::Lcd);
+ubos_display::display_task!(display::Lcd, ubos_screen::dashboard::Dashboard);
 
 ubos_core::reset_task!(cortex_m::peripheral::SCB::sys_reset());
 
@@ -408,7 +408,7 @@ async fn boot(spawner: Spawner) {
 
     #[cfg(feature = "display")]
     if let Some(lcd) = display::bring_up(hw.display).await {
-        let sources = ubos_screen::dashboard::Sources {
+        let sources = ubos_display::task::Sources {
             mining: handles.mining,
             thermal: handles.thermal,
             psu: handles.psu,
@@ -416,7 +416,11 @@ async fn boot(spawner: Spawner) {
             net: handles.net,
             config: handles.config,
         };
-        spawner.spawn(unwrap!(dashboard_task(lcd, sources)));
+        spawner.spawn(unwrap!(display_task(
+            lcd,
+            ubos_screen::dashboard::Dashboard,
+            sources
+        )));
     }
 
     // The LEDs are active-low; start HIGH (LED off) so the initial blink
