@@ -13,5 +13,12 @@ embassy-time      = { workspace = true }
 embedded-graphics = { workspace = true }
 embedded-hal      = { workspace = true }
 embedded-hal-async = { workspace = true }
+ubos-config       = { workspace = true }
+ubos-cooling      = { workspace = true, default-features = false }
+ubos-core         = { workspace = true }
 # Names the LCD controller of a front panel.
 ubos-machine      = { workspace = true }
+ubos-mining       = { workspace = true, default-features = false }
+ubos-net          = { workspace = true, default-features = false }
+ubos-psu          = { workspace = true }
+ubos-thermal      = { workspace = true }
