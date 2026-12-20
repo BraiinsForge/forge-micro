@@ -202,6 +202,10 @@ Gray 100, at `design.braiins.com/braiins-forge/colors`. Take the Forge
 colours from that page and not from the Braiins palette, which has an
 Orange 50 of its own.
 
+The design site also names Braiins Sans as the font of both brands. The
+pages do not use it, and a brand directory holds no font. The comment on
+the `font` of `body` in `common.css` gives the reason.
+
 ## uBOS keeps white text on its accent
 
 The Braiins palette shows Violet 60 `#6b50ff` with black text. Black on

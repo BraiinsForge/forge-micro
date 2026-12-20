@@ -90,6 +90,11 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--fg);
+  /* The system font, and not Braiins Sans, which the design site names
+     for both brands, is a decision and not a gap. One weight of it, cut
+     to the characters the pages use, adds about 9 KB to each gzipped
+     page, which is more than the budget in src/tests/dashboard.rs leaves
+     either page. */
   font: var(--fs-body)/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
   /* Confine the configuration page's left-bleed nav rail so its
      box-shadow does not stretch the document beyond the viewport.
