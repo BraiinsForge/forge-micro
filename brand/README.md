@@ -149,7 +149,7 @@ rejected.
 them lighten that background to `accentHi` on hover while the text
 colour stays. So the text colour meets two backgrounds, not one, and
 both pairs must clear WCAG AA for normal text. White on the Forge
-orange `#eb6307` gives 3.32:1 and fails, which is why that brand puts
+orange `#fe4e27` gives 3.32:1 and fails, which is why that brand puts
 near-black text there instead. Measure both pairs before you choose
 them: no gate measures them for you. `brand-declaration` checks that
 each colour is a six-digit hex value and nothing more, because the
@@ -195,7 +195,11 @@ shows in the browser tab.
 
 The design site also holds the colours. The uBOS accent is Violet 60
 and its hover colour is Violet 50, at
-`design.braiins.com/braiins/colors`.
+`design.braiins.com/braiins/colors`. The Forge accent is Forge Orange
+50, its hover colour is Forge Orange 40, and its text colour is Forge
+Gray 100, at `design.braiins.com/braiins-forge/colors`. Take the Forge
+colours from that page and not from the Braiins palette, which has an
+Orange 50 of its own.
 
 ## uBOS keeps white text on its accent
 
@@ -215,10 +219,10 @@ design team rather than to this file.
 ## The Forge accent needs one more decision
 
 `common.css` defines `--orange: #fe8431` for warning text, and the Forge
-accent `#eb6307` sits close to it. The two measure 1.35:1 against each
+accent `#fe4e27` sits close to it. The two measure 1.35:1 against each
 other, which is the number behind "close": a pair that far apart is one
-colour to a reader, not two. The design site makes it closer still:
-`#eb6307` is Orange 50 there, and Orange 50 is also the warning colour.
-A warning chip and a primary button must not read as the same colour.
+colour to a reader, not two. The hues are different, because the accent
+is more red, but the lightness is almost the same. A warning chip and a
+primary button must not read as the same colour.
 Either the status orange moves, or somebody confirms on a real screen
 that the two are far enough apart.

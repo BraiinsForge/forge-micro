@@ -1,7 +1,7 @@
 {
   "name": "Forge Firmware",
-  "accent": "#eb6307",
-  "accentHi": "#f5924a",
-  "accentText": "#161616",
+  "accent": "#fe4e27",
+  "accentHi": "#fe7859",
+  "accentText": "#1b1511",
   "icon": "favicon.svg"
 }
