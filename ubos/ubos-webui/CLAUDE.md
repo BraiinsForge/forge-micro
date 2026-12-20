@@ -12,7 +12,7 @@ contract — read it before touching `web/`.
 
 Three boards ship Forge Firmware and every other board ships uBOS, from
 one build of this crate. So nothing here names a brand. `UBOS_BRAND`
-names a directory holding the name, three colours, the wordmark and the
+names a directory holding the name, the colours, the wordmark and the
 tab icon;
 `build.rs` reads it and replaces a token per value, and each board
 declares which directory it ships. **`../../brand/README.md` is the
@@ -21,7 +21,9 @@ wordmark.
 
 What this costs an edit here:
 
-- A new value a page needs is a key in `brand.json`, a token in
+- A new colour is a line in every `brand.css` and nothing else here:
+  `build.rs` puts the whole `:root` rule into each page.
+- Any other new value a page needs is a key in `brand.json`, a token in
   `build.rs`, a row in its `PAGES` list, and a parameter in
   `rsbuild.config.ts`. Both halves of that last file are needed:
   `source.define` substitutes into the bundle and never into an HTML

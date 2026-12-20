@@ -74,45 +74,22 @@ fn gzip_to(bytes: &[u8], dest: &Path) {
 /// The tokens `rsbuild.config.ts` emits for the brand facts, replaced by
 /// [`stamp`] in each built page. The page title and the wordmark `alt`
 /// text take the name, and a `<style>` block in the head takes the
-/// three colours.
+/// `:root` rule of `brand.css`.
 const NAME_TOKEN: &str = "@UBOS_BRAND_NAME@";
-const ACCENT_TOKEN: &str = "@UBOS_BRAND_ACCENT@";
-const ACCENT_HI_TOKEN: &str = "@UBOS_BRAND_ACCENT_HI@";
-const ACCENT_TEXT_TOKEN: &str = "@UBOS_BRAND_ACCENT_TEXT@";
+const STYLE_TOKEN: &str = "@UBOS_BRAND_STYLE@";
 const ICON_TOKEN: &str = "@UBOS_BRAND_ICON@";
 
 /// The built pages, each beside the tokens it must carry. A page missing
 /// a token it names was built from a config that no longer matches this
 /// script, which is a bug rather than a page to ship unstamped.
 const PAGES: [(&str, &[&str]); 2] = [
-    (
-        "index",
-        &[
-            NAME_TOKEN,
-            ACCENT_TOKEN,
-            ACCENT_HI_TOKEN,
-            ACCENT_TEXT_TOKEN,
-            ICON_TOKEN,
-        ],
-    ),
-    (
-        "login",
-        &[
-            NAME_TOKEN,
-            ACCENT_TOKEN,
-            ACCENT_HI_TOKEN,
-            ACCENT_TEXT_TOKEN,
-            ICON_TOKEN,
-        ],
-    ),
+    ("index", &[NAME_TOKEN, STYLE_TOKEN, ICON_TOKEN]),
+    ("login", &[NAME_TOKEN, STYLE_TOKEN, ICON_TOKEN]),
 ];
 
 /// The brand facts a page carries, read from `$UBOS_BRAND/brand.json`.
 struct Brand {
     name: String,
-    accent: String,
-    accent_hi: String,
-    accent_text: String,
     /// The tab icon's file name inside the brand directory.
     icon: String,
 }
@@ -134,21 +111,31 @@ fn read_brand(dir: &Path) -> Brand {
     };
     Brand {
         name: string("name"),
-        accent: string("accent"),
-        accent_hi: string("accentHi"),
-        accent_text: string("accentText"),
         icon: string("icon"),
     }
 }
 
 /// Replace the brand tokens in a built page. A page that carries none of
 /// them comes back unchanged.
-fn stamp(html: &str, brand: &Brand, icon: &str) -> String {
+fn stamp(html: &str, brand: &Brand, style: &str, icon: &str) -> String {
     html.replace(NAME_TOKEN, &brand.name)
-        .replace(ACCENT_TOKEN, &brand.accent)
-        .replace(ACCENT_HI_TOKEN, &brand.accent_hi)
-        .replace(ACCENT_TEXT_TOKEN, &brand.accent_text)
+        .replace(STYLE_TOKEN, style)
         .replace(ICON_TOKEN, icon)
+}
+
+/// The `:root` rule of `$UBOS_BRAND/brand.css`, without the licence
+/// block above it.
+///
+/// Every byte of the rule ships in both pages, and the licence block
+/// would be the larger part of it. `brand-declaration` holds the file to
+/// the licence block and one `:root` rule, so the rule is all that
+/// follows the first comment.
+fn brand_style(path: &Path) -> String {
+    let css = fs::read_to_string(path).unwrap_or_else(|_| panic!("BUG: read {}", path.display()));
+    let (_, rule) = css
+        .split_once("*/")
+        .unwrap_or_else(|| panic!("BUG: {} has no licence block", path.display()));
+    rule.trim().to_string()
 }
 
 /// The brand's tab icon as a `data:` URI.
@@ -206,6 +193,8 @@ fn main() {
         "BUG: UBOS_BRAND is not set. Declare the brand directory in the board's .cargo/config.toml",
     ));
     let brand = read_brand(&brand_dir);
+    let style_path = brand_dir.join("brand.css");
+    let style = brand_style(&style_path);
     let icon_path = brand_dir.join(&brand.icon);
     let icon = icon_data_uri(&icon_path);
 
@@ -226,7 +215,7 @@ fn main() {
                 "BUG: built page {name}.html carries no {token}; rsbuild.config.ts and build.rs disagree"
             );
         }
-        let html = stamp(&html, &brand, &icon);
+        let html = stamp(&html, &brand, &style, &icon);
         gzip_to(html.as_bytes(), &out_dir.join(format!("{name}.html.gz")));
     }
 
@@ -265,7 +254,7 @@ fn main() {
     }
     println!("cargo:rerun-if-env-changed=UBOS_WEBUI_DIST");
 
-    // The brand is four files outside the crate, so each one needs its
+    // The brand is five files outside the crate, so each one needs its
     // own trigger. A trigger naming a file that does not exist makes
     // cargo run this script on every build, and each run costs a Zopfli
     // pass, so these paths are the ones read above and nothing else.
@@ -274,6 +263,7 @@ fn main() {
         "cargo:rerun-if-changed={}",
         brand_dir.join("brand.json").display()
     );
+    println!("cargo:rerun-if-changed={}", style_path.display());
     for logo_path in &logo_paths {
         println!("cargo:rerun-if-changed={}", logo_path.display());
     }

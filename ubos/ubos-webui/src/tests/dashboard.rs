@@ -36,13 +36,8 @@ use super::{
 };
 
 /// The brand tokens `build.rs` stamps, which no shipped page may still
-/// carry. Both pages carry all four, so one list serves both tests.
-const BRAND_TOKENS: [&str; 4] = [
-    "@UBOS_BRAND_NAME@",
-    "@UBOS_BRAND_ACCENT@",
-    "@UBOS_BRAND_ACCENT_HI@",
-    "@UBOS_BRAND_ACCENT_TEXT@",
-];
+/// carry. Both pages carry both, so one list serves both tests.
+const BRAND_TOKENS: [&str; 2] = ["@UBOS_BRAND_NAME@", "@UBOS_BRAND_STYLE@"];
 
 /// The brand name the build resolved, written to `OUT_DIR` by build.rs
 /// from the same `brand.json` it stamped the pages with.

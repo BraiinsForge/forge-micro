@@ -26,9 +26,9 @@ shall be considered distinct from the grant above.
   <title><%= brandName %></title>
   <!-- Inlined; index.html carries the reason. -->
   <link rel="icon" href="<%= brandIcon %>">
-  <!-- The brand's three colours; index.html carries the same block and
+  <!-- The brand's colours; index.html carries the same block and
        states why it is here rather than in common.css. -->
-  <style>:root{--accent:<%= brandAccent %>;--accent-hi:<%= brandAccentHi %>;--accent-text:<%= brandAccentText %>}</style>
+  <style><%= brandStyle %></style>
   <!-- Apply the saved theme preference before first paint so the page
        never flashes the wrong palette. -->
   <script>

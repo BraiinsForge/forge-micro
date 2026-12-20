@@ -22,9 +22,7 @@ import { boardCsrf } from './dev/board-proxy';
 // read the same file, which is what keeps the brand a single knob.
 const BRAND_TOKENS = {
   brandName: '@UBOS_BRAND_NAME@',
-  brandAccent: '@UBOS_BRAND_ACCENT@',
-  brandAccentHi: '@UBOS_BRAND_ACCENT_HI@',
-  brandAccentText: '@UBOS_BRAND_ACCENT_TEXT@',
+  brandStyle: '@UBOS_BRAND_STYLE@',
   brandIcon: '@UBOS_BRAND_ICON@',
 };
 
@@ -46,11 +44,11 @@ const brandOf = (env: string) => {
   if (env === 'production') return BRAND_TOKENS;
   const file = join(brandDir(), 'brand.json');
   const brand = JSON.parse(readFileSync(file, 'utf8'));
+  const css = readFileSync(join(brandDir(), 'brand.css'), 'utf8');
   return {
     brandName: brand.name,
-    brandAccent: brand.accent,
-    brandAccentHi: brand.accentHi,
-    brandAccentText: brand.accentText,
+    // The `:root` rule after the licence block, as build.rs takes it.
+    brandStyle: css.slice(css.indexOf('*/') + 2).trim(),
     brandIcon: `data:${ICON_MIME[extname(brand.icon)]};base64,${readFileSync(join(brandDir(), brand.icon)).toString('base64')}`,
   };
 };
@@ -125,7 +123,7 @@ export default defineConfig(({ env }) => ({
     // Each entry keeps its own template (the pre-paint theme script and
     // page shell); Rsbuild injects the entry's inlined script into it.
     template: ({ entryName }) => (entryName === 'login' ? './login.html' : './index.html'),
-    // The page title and the accent `<style>` block are in the template
+    // The page title and the brand `<style>` block are in the template
     // rather than the bundle, and `define` never substitutes into HTML.
     // Both templates are plain `.html`, so html-rspack-plugin renders
     // them with its lodash-template loader and `<%= key %>` interpolates.

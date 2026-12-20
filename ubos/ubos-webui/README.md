@@ -7,7 +7,7 @@ module doc of `build.rs` states how the build makes the pages that the
 firmware embeds.
 
 The pages carry no brand of their own. `UBOS_BRAND` names a directory
-that holds the name, the three colours, the wordmark and the tab icon,
+that holds the name, the colours, the wordmark and the tab icon,
 and each board declares which one it ships. `../../brand/README.md` is the authority;
 the section below covers what that means for the dev server.
 
@@ -66,8 +66,8 @@ error there fails the build.
 
 A production build emits a token for each brand value, and `build.rs`
 replaces it with the brand the board ships. A dev build runs no
-`build.rs`, so the dev server reads `brand.json` itself and shows the
-real values.
+`build.rs`, so the dev server reads `brand.json` and `brand.css` itself
+and shows the real values.
 
 The `dev` script sets `UBOS_BRAND` to `../../brand/ubos`, because
 cargo declares it for every build it drives and the dev server is not

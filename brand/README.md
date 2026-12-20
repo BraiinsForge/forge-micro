@@ -41,15 +41,34 @@ through this submodule and leaves that half to the call here.
 | Key | Use |
 |-----|-----|
 | `name` | the page title, and the `alt` text of the wordmark |
-| `accent` | `--accent`, the brand colour |
-| `accentHi` | `--accent-hi`, the hover colour |
-| `accentText` | `--accent-text`, the text colour on an accent background |
 | `icon` | the file name of the tab icon in this directory, `favicon.png` or `favicon.svg` |
 
 Every key is required. `ubos/ubos-webui/build.rs` reads the file and
 fails the build when a key is absent.
 
-## The five files beside it
+## brand.css
+
+`brand.css` holds the colours of the pages. It is the licence block and
+one `:root` rule, with one custom property on each line:
+
+| Property | Use |
+|----------|-----|
+| `--accent` | the brand colour |
+| `--accent-hi` | the hover colour |
+| `--accent-text` | the text colour on an accent background |
+
+`ubos/ubos-webui/build.rs` puts the rule into the `<style>` block in
+the head of each page, and it leaves out the licence block. So a new
+colour is a line in each `brand.css`, a `var()` in the stylesheet that
+uses it, and an entry in the list of properties the pages read, in
+`nix/brand-gates.nix`. No other file changes.
+
+`brand-declaration` holds each file to that form, because the rule goes
+into the page with nothing to escape it. Each value is a six-digit hex
+value, and every brand defines the same properties. A brand that lacks
+one would lose that colour with no failure.
+
+## The five files beside them
 
 | File | Use |
 |------|-----|
@@ -145,9 +164,9 @@ caps the width and scales a wider file down inside the cap rather than
 moving the page, so a wordmark past the cap is shown too small, not
 rejected.
 
-**`accentText` must reach 4.5:1 against `accent` and against
-`accentHi`.** Three rules put text on an accent background, and two of
-them lighten that background to `accentHi` on hover while the text
+**`--accent-text` must reach 4.5:1 against `--accent` and against
+`--accent-hi`.** Three rules put text on an accent background, and two
+of them lighten that background to `--accent-hi` on hover while the text
 colour stays. So the text colour meets two backgrounds, not one, and
 both pairs must clear WCAG AA for normal text. White on the Forge
 orange `#fe4e27` gives 3.32:1 and fails, which is why that brand puts
@@ -161,7 +180,7 @@ resolved.
 uBOS does not meet this rule on hover today. White on Violet 50
 `#8b7cff` gives 3.27:1. The resting pair passes at 4.98:1, and the
 failure is older than this file: the rules carried a literal `#fff`
-before `accentText` existed, so the brand knob inherited the gap rather
+before `--accent-text` existed, so the brand knob inherited the gap rather
 than opening it. Fixing it means either a darker Violet 50 or a hover
 text colour of its own, and both are design-team decisions. See the
 section on uBOS and white text below.
@@ -210,14 +229,14 @@ the `font` of `body` in `common.css` gives the reason.
 
 The Braiins palette shows Violet 60 `#6b50ff` with black text. Black on
 that violet gives 4.22:1, which fails the 4.5:1 rule above. White gives
-4.98:1, so `accentText` is white. Ask the design team before you change
+4.98:1, so `--accent-text` is white. Ask the design team before you change
 it.
 
 White on Violet 50 `#8b7cff`, the hover background, gives only 3.27:1.
 Black is the mirror of that and not an escape: it gives 6.42:1 on
 Violet 50 and 4.22:1 on Violet 60. The two violets are far enough apart
 that light text clears one and dark text clears the other, so no single
-`accentText` clears both. This brand therefore needs a changed Violet
+`--accent-text` clears both. This brand therefore needs a changed Violet
 50 or a fourth colour for text on hover, and that choice belongs to the
 design team rather than to this file.
 

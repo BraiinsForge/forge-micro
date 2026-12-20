@@ -61,9 +61,6 @@ let
   # build gets that far.
   brandKeys = [
     "name"
-    "accent"
-    "accentHi"
-    "accentText"
     "icon"
   ];
 
@@ -72,21 +69,52 @@ let
   brandIconPattern = "favicon\\.(png|svg)";
 
   # The form each value must take. `name` reaches a <title> and an alt
-  # attribute, and the three colours reach a style block in the same
-  # head, all by plain substitution in build.rs. Nothing escapes them on
-  # the way, so a value carrying markup or a stray quote would not be
-  # shown on the page, it would be parsed as part of it. A colour that
-  # is merely misspelt is the quieter half of the same fault: the
+  # attribute, and the rule of brand.css reaches a style block in the
+  # same head, all by plain substitution in build.rs. Nothing escapes
+  # them on the way, so a value carrying markup or a stray quote would
+  # not be shown on the page, it would be parsed as part of it. A colour
+  # that is merely misspelt is the quieter half of the same fault: the
   # browser discards the declaration and the page loses its accent with
   # nothing failing. These two patterns are what keeps either off a
-  # board.
-  brandColourKeys = [
-    "accent"
-    "accentHi"
-    "accentText"
-  ];
-  brandColourPattern = "#[0-9a-fA-F]{6}";
+  # board. build.rs takes everything after the licence block, so the
+  # rule pattern covers all of it.
+  brandRulePattern = "\n*:root \\{\n(  --[a-z-]+: #[0-9a-fA-F]{6};\n)+}\n";
   brandNamePattern = "[^\"'<>&]+";
+
+  hasBrandCss = dir: builtins.pathExists (root + "/${dir}/brand.css");
+
+  # What brand.css carries after its licence block. build.rs and the dev
+  # server ship everything after the first `*/`, so a file with a second
+  # one yields no rule and is reported as malformed: otherwise the text
+  # between the two would ship without this gate reading it.
+  brandRule =
+    dir:
+    let
+      parts = builtins.split "\\*/" (builtins.readFile (root + "/${dir}/brand.css"));
+    in
+    if builtins.length parts == 3 then lib.last parts else "";
+
+  # The custom properties a well-formed rule defines.
+  brandVars =
+    rule: map builtins.head (lib.filter builtins.isList (builtins.split "  (--[a-z-]+):" rule));
+
+  wellFormedRules = lib.filterAttrs (_: rule: builtins.match brandRulePattern rule != null) (
+    lib.genAttrs (lib.filter hasBrandCss brands.allDirs) brandRule
+  );
+
+  # The variables the pages read from the brand, named in common.css. A
+  # brand that lacks one loses that colour with nothing failing, and so
+  # does every brand at once when one is renamed in all of them.
+  pageVars = [
+    "--accent"
+    "--accent-hi"
+    "--accent-text"
+  ];
+
+  # Every variable the pages read or some brand defines.
+  allBrandVars = lib.unique (
+    pageVars ++ lib.concatMap brandVars (builtins.attrValues wellFormedRules)
+  );
 
   # How this tree spells the two files the gate names in a fault. A
   # consumer reaching the brand through a submodule carries the prefix
@@ -141,11 +169,16 @@ let
     ++ map (key: "${dir}/brand.json has no `${key}` key, which the pages need") (
       lib.filter (key: !(brand ? ${key})) brandKeys
     )
-    ++ map (
-      key:
-      "${dir}/brand.json: `${key}` is not ${brandColourPattern}; "
-      + "the pages put it into a style block unquoted"
-    ) (lib.filter (key: malformed brand key brandColourPattern) brandColourKeys)
+    ++ lib.optional (!hasBrandCss dir) "${dir} has no brand.css, which holds the colours of the pages"
+    ++ lib.optional (hasBrandCss dir && !(wellFormedRules ? ${dir})) (
+      "${dir}/brand.css is not the licence block and one :root rule of "
+      + "`  --name: #rrggbb;` lines; the pages put the rule into a style block unescaped"
+    )
+    ++ map (var: "${dir}/brand.css does not define ${var}, which the pages or another brand use") (
+      lib.optionals (wellFormedRules ? ${dir}) (
+        lib.filter (var: !(builtins.elem var (brandVars wellFormedRules.${dir}))) allBrandVars
+      )
+    )
     ++ lib.optional (malformed brand "name" brandNamePattern) (
       "${dir}/brand.json: `name` carries a quote or a markup character; "
       + "the pages put it into a title and an alt attribute unescaped"

@@ -29,10 +29,10 @@ shall be considered distinct from the grant above.
        does offering none, because the browser then asks for
        /favicon.ico by itself. -->
   <link rel="icon" href="<%= brandIcon %>">
-  <!-- The brand's three colours. This block is the only rule that gives
-       them, so a later rule can still redefine either accent for one
-       theme; common.css therefore carries no accent pair of its own. -->
-  <style>:root{--accent:<%= brandAccent %>;--accent-hi:<%= brandAccentHi %>;--accent-text:<%= brandAccentText %>}</style>
+  <!-- The brand's colours, from its brand.css. This block is the only
+       rule that gives them, so a later rule can still redefine any of
+       them for one theme; common.css therefore carries none of them. -->
+  <style><%= brandStyle %></style>
   <!-- Apply the saved theme preference before first paint so the page
        never flashes the wrong palette. data-theme-pref keeps the
        operator's choice (auto, light, dark) and drives the cycler icon;
