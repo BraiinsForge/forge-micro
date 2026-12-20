@@ -28,7 +28,7 @@ What this costs an edit here:
   `rsbuild.config.ts`. Both halves of that last file are needed:
   `source.define` substitutes into the bundle and never into an HTML
   template, and `html.templateParameters` the other way round.
-- `--accent`, `--accent-hi` and `--accent-text` are not in
+- `--accent`, `--accent-hi`, `--accent-text` and `--warn` are not in
   `common.css`. Each page's `<head>` carries the `<style>` block that
   defines them.
 - Text on an accent background takes `var(--accent-text)`, never

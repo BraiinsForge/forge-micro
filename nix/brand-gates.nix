@@ -109,6 +109,7 @@ let
     "--accent"
     "--accent-hi"
     "--accent-text"
+    "--warn"
   ];
 
   # Every variable the pages read or some brand defines.

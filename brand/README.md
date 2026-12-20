@@ -56,6 +56,7 @@ one `:root` rule, with one custom property on each line:
 | `--accent` | the brand colour |
 | `--accent-hi` | the hover colour |
 | `--accent-text` | the text colour on an accent background |
+| `--warn` | the colour of the warning badge on the events page |
 
 `ubos/ubos-webui/build.rs` puts the rule into the `<style>` block in
 the head of each page, and it leaves out the licence block. So a new
@@ -221,6 +222,12 @@ Gray 100, at `design.braiins.com/braiins-forge/colors`. Take the Forge
 colours from that page and not from the Braiins palette, which has an
 Orange 50 of its own.
 
+The uBOS warning colour is Orange 40 of the Braiins palette. The Forge
+warning colour is the Warning status colour of
+`design.braiins.com/braiins-forge/design-system/color-usage`. Forge has
+no status palette of its own, and that page takes its status colours
+from IBM Carbon.
+
 The design site also names Braiins Sans as the font of both brands. The
 pages do not use it, and a brand directory holds no font. The comment on
 the `font` of `body` in `common.css` gives the reason.
@@ -240,13 +247,15 @@ that light text clears one and dark text clears the other, so no single
 50 or a fourth colour for text on hover, and that choice belongs to the
 design team rather than to this file.
 
-## The Forge accent needs one more decision
+## Each brand has its own warning colour
 
-`common.css` defines `--orange: #fe8431` for warning text, and the Forge
-accent `#fe4e27` sits close to it. The two measure 1.35:1 against each
-other, which is the number behind "close": a pair that far apart is one
-colour to a reader, not two. The hues are different, because the accent
-is more red, but the lightness is almost the same. A warning chip and a
-primary button must not read as the same colour.
-Either the status orange moves, or somebody confirms on a real screen
-that the two are far enough apart.
+A warning and a primary button must not read as the same colour. The
+uBOS accent is violet and its warning is orange, so the two are far
+apart. The Forge accent is orange, so an orange warning reads as the
+accent: Braiins Orange 40 and Forge Orange 50 measure 1.35:1, and a
+pair that close is one colour to a reader. The Forge design system
+gives its warnings yellow `#f1c21b`, which keeps them apart from the
+accent, so the warning colour is a brand value and not a shared one.
+
+The warning badge has dark text, because white fails 4.5:1 on both
+warning colours.

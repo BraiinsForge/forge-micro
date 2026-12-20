@@ -31,13 +31,12 @@
   --border: #525252;
   --fg: #fff;
   --mute: #a8a8a8;
-  /* --accent, --accent-hi and --accent-text are the brand's, so they
-     are not here: each page's <head> carries a <style> block that the
-     build stamps from the declared brand directory. See brand/README.md.
+  /* --accent, --accent-hi, --accent-text and --warn are the brand's,
+     so they are not here: each page's <head> carries a <style> block
+     that the build stamps from the declared brand directory. See brand/README.md.
      A rule below or in a page stylesheet may still redefine one for a
      single theme, because that block adds no specificity. */
   --green: #34c06a;
-  --orange: #fe8431;
   --red: #d9222c;
   --logo-invert: 0;
   --hover-bg: rgba(141, 141, 141, 0.15);

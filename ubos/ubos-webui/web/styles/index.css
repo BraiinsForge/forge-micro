@@ -1889,7 +1889,10 @@ input[type="file"]::file-selector-button:hover {
 }
 
 .badge.warn {
-  background: var(--orange);
+  /* Dark text, because white fails 4.5:1 on the warning colour of
+     both brands. */
+  background: var(--warn);
+  color: #161616;
 }
 
 .badge.error {
