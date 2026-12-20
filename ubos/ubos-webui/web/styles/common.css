@@ -105,10 +105,10 @@ body {
 }
 
 .logo img {
-  /* The design site sets 24px as the smallest height a wordmark may be
-     drawn at on a screen. The width follows the file's aspect, and the
-     cap keeps a wide lockup from pushing the nav links off the bar;
-     brand/README.md states the rule. */
+  /* 24px is the larger of the smallest heights the design site sets for
+     the wordmarks of the two brands on a screen. The width follows the
+     file's aspect, and the cap keeps a wide lockup from pushing the nav
+     links off the bar; brand/README.md states the rule. */
   height: 24px;
   max-width: 290px;
   object-fit: contain;

@@ -130,9 +130,10 @@ fill obeys "one colour" and inverts to cyan, so the fill must be white
 or a grey close to white. A wordmark of more than one colour needs a
 different plan for the light theme.
 
-**The wordmark is drawn 24px high or higher.** That is the smallest
-height the design site permits on a screen, and `.logo img` in
-`common.css` sets it.
+**The wordmark is drawn 24px high or higher.** The design site gives
+the smallest height of each logo on a screen: 24px for the Forge logos
+and 20px for the Braiins logo. One rule serves both brands, so it takes
+the larger height, and `.logo img` in `common.css` sets it.
 
 **The wordmark is no wider than 290px at that height.** The height is
 fixed and the width follows the file's aspect, so a wide lockup is what
