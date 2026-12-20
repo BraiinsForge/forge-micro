@@ -35,6 +35,36 @@ What this costs an edit here:
   one nix build of it serving every board. Keep it that way: a brand
   value belongs in a token, never in the bundle.
 
+## The design system of each brand
+
+Each brand has one design system for its own values. BRAIINS Design is
+the base of the pages, so it is also the system of uBOS.
+
+| Brand | Design system | Where it lives |
+|-------|---------------|----------------|
+| uBOS | BRAIINS Design | `design.braiins.com/braiins` |
+| Forge Firmware | Braiins Forge DS | `design.braiins.com/braiins-forge` |
+
+- Braiins Forge DS gives only the files of `brand/forge`: colours,
+  logos, icons and the logo of the screens. They go in that directory,
+  never in the pages. `brand/ubos` takes the same from BRAIINS Design.
+- A layout or shape question that touches a part the two brands share
+  is answered by BRAIINS Design. Braiins Forge DS never changes it.
+
+Before you write a visual value, load the system:
+
+1. Read `design.braiins.com/llms.txt`. It lists every page.
+2. Read the pages of the system for your brand that cover your value.
+3. Use the value that the page gives. Do not copy it from another
+   page of this crate.
+
+`design.braiins.com` is the source that needs no setup. It gives brand
+rules, colours, logos and icons. It has no UI components of BRAIINS
+Design, so a missing layout value is asked for, not guessed.
+
+`../../brand/README.md` names the page of each asset. This section does
+not repeat it.
+
 ## Size is the first constraint
 
 **Every byte of the built bundle ships in firmware flash.** The pages
