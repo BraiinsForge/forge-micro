@@ -25,10 +25,24 @@
 # running the recipe.
 # Runs from the tree root. The first argument is the fewest instruction
 # files the scan must reach; the rest are top-level names to skip.
+# EXCLUDE_FILES holds the instruction files to leave out, one per line.
 
 min_files=$1
 shift
 skips=("$@")
+
+excludes=$(mktemp)
+dead=$(mktemp)
+trap 'rm -f "$dead" "$excludes"' EXIT
+printf '%s\n' "${EXCLUDE_FILES:-}" | sed '/^$/d' > "$excludes"
+# An exclusion that names no file is reported, so that one left behind
+# by a removed file does not later hide a new file at that path.
+while IFS= read -r e; do
+  if [ ! -f "$e" ]; then
+    echo "ERROR: the excluded instruction file $e does not exist." >&2
+    exit 1
+  fi
+done < "$excludes"
 
 skipped_top() {
   local s
@@ -56,9 +70,6 @@ if [ "$scanned" -lt "$min_files" ]; then
   echo ".claude is absent from the tree, or is a symlink the scan cannot follow." >&2
   exit 1
 fi
-
-dead=$(mktemp)
-trap 'rm -f "$dead"' EXIT
 
 while IFS= read -r file; do
   dir=$(dirname "$file")
@@ -109,7 +120,7 @@ while IFS= read -r file; do
     [ "$pathish" -eq 1 ] || continue
     [ -e "$p" ] || [ -e "$dir/$p" ] || echo "$file: $p does not exist"
   done
-done < <(find CLAUDE.md .claude -type f -name '*.md' | sort) | tee "$dead"
+done < <(find CLAUDE.md .claude -type f -name '*.md' | grep -vxF -f "$excludes" | sort) | tee "$dead"
 
 if [ -s "$dead" ]; then
   echo "ERROR: an instruction file names a file that does not exist." >&2

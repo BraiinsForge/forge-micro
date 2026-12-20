@@ -32,6 +32,10 @@
   # carries them: what a consumer tree reaches through the submodule,
   # or a mirror its agent definitions read.
   skipTops ? [ ],
+  # Instruction files the scan leaves out, by path from the root: a
+  # copy kept byte for byte from elsewhere names paths of its source,
+  # and an edit to pass the scan would break the compare with it.
+  excludeFiles ? [ ],
 }:
 let
   scan = pkgs.writeShellApplication {
@@ -45,8 +49,12 @@ let
     text = builtins.readFile ./instruction-paths.sh;
   };
 in
-pkgs.runCommand "instruction-paths" { } ''
-  cd ${root}
-  ${scan}/bin/instruction-paths ${toString minFiles} ${pkgs.lib.escapeShellArgs skipTops}
-  touch $out
-''
+pkgs.runCommand "instruction-paths"
+  {
+    EXCLUDE_FILES = pkgs.lib.concatLines excludeFiles;
+  }
+  ''
+    cd ${root}
+    ${scan}/bin/instruction-paths ${toString minFiles} ${pkgs.lib.escapeShellArgs skipTops}
+    touch $out
+  ''
