@@ -962,6 +962,51 @@
         ],
         "type": "object"
       },
+      "HashboardInfo": {
+        "description": "What the EEPROM of one hashboard holds, in `hashboards` of `GET /api/system/hardware`.",
+        "properties": {
+          "chipsPerDomain": {
+            "description": "The chips in parallel in each voltage domain, or `null` when the\nEEPROM records no valid geometry.",
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "eeprom": {
+            "description": "The raw EEPROM window in lowercase hex, two digits for each byte,\nor `null` on a board that keeps no window.",
+            "maxLength": 128,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "serial": {
+            "description": "The serial number, or `\"INVALID\"` for a record that read back but\nfails validation.",
+            "maxLength": 40,
+            "type": "string"
+          },
+          "voltageDomains": {
+            "description": "The voltage domains in series on the rail, or `null` when the\nEEPROM records no valid geometry.",
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "serial",
+          "voltageDomains",
+          "chipsPerDomain",
+          "eeprom"
+        ],
+        "type": "object"
+      },
       "HwInfo": {
         "description": "Hardware-identification fields embedded in the system-info response.\n\n`psuModel` is detected at runtime, at the PSU driver's first\nsuccessful init, and reads `null` where the supply is not\nidentifiable. `bootloaderVersion` and `fanControllerVersion` are\nread once at boot, on the boards that have both, and are `null`\nbefore that read and on every board that reports neither.\n`hashboardIds` comes from every board's boot-time hashboard EEPROM\nread the same way, `brandName` and `productName` from a board whose\nstored identity names the machine and its brand, `nominalHashrate`\nfrom a board that knows the hashrate its maker rates the machine at,\nand `hardwareId` from a board with a factory-unique ID.",
         "properties": {
@@ -1654,6 +1699,133 @@
             "type": "string"
           }
         ]
+      },
+      "SystemHardware": {
+        "description": "The body of `GET /api/system/hardware`: what identifies the machine.\n\n`psuModel` is detected at runtime, at the PSU driver's first\nsuccessful init, and reads `null` where the supply is not\nidentifiable. Every other field is what the board read at boot,\nbefore the API starts, and is `null` on a board that reads none.",
+        "properties": {
+          "bootloaderVersion": {
+            "description": "Bootloader CRC-32 fingerprint as 8-char lowercase hex, or `null`\non a board that reads none.",
+            "maxLength": 40,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "brandName": {
+            "description": "The brand the machine ships under, or `null` on a board that\nreads none.",
+            "maxLength": 40,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fanControllerVersion": {
+            "description": "Fan-controller co-processor version string, or `null` on a board\nthat reads none.",
+            "maxLength": 40,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hardwareId": {
+            "description": "The factory-unique ID of the control board, or `null` on a board\nthat reads none.",
+            "maxLength": 40,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hashboards": {
+            "description": "The hashboard of each chain, index-positional: element N is what\nthe EEPROM of physical chain N holds. An element is `null` when\nthat chain's boot-time probe or read failed — an absent board and\nan unreadable one both report `null`. The whole field is `null`\non a board that probes no hashboard EEPROM.",
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/HashboardInfo"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "maxItems": 3,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "hwType": {
+            "description": "The hardware type the maker gave the machine, or `null` on a\nboard that reads none.",
+            "maxLength": 64,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hwVersion": {
+            "description": "The revision of the hardware type, or `null` on a board that\nreads none.",
+            "maxLength": 40,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "model": {
+            "description": "The model the maker wrote, which can name the hashrate variant,\nor `null` on a board that reads none.",
+            "maxLength": 40,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "nominalHashrate": {
+            "description": "The hashrate the machine's maker rates it at, in hashes per\nsecond, or `null` on a board that reads none.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "productName": {
+            "description": "The machine's product name as its maker names the model, or\n`null` on a board that reads none.",
+            "maxLength": 96,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "psuModel": {
+            "description": "PSU model name, detected at the PSU driver's first successful\ninit. A driver whose protocol exposes one reports the part\ntogether with its revision letter. `null` where the supply is\nnot identifiable.",
+            "maxLength": 40,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "swType": {
+            "description": "The software type the maker gave the machine, or `null` on a\nboard that reads none.",
+            "maxLength": 64,
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "brandName",
+          "productName",
+          "nominalHashrate",
+          "model",
+          "hwType",
+          "hwVersion",
+          "swType",
+          "hardwareId",
+          "bootloaderVersion",
+          "fanControllerVersion",
+          "psuModel",
+          "hashboards"
+        ],
+        "type": "object"
       },
       "SystemInfo": {
         "description": "Full system-info snapshot for `GET /api/system/info`.",
@@ -3130,6 +3302,47 @@
           }
         },
         "summary": "Wipe persisted config and reboot"
+      }
+    },
+    "/api/system/hardware": {
+      "get": {
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemHardware"
+                }
+              }
+            },
+            "description": "Identity of the machine"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenericResponse"
+                }
+              }
+            },
+            "description": "Not on the allow-list or not authenticated"
+          },
+          "405": {
+            "description": "Method not allowed on this path"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenericResponse"
+                }
+              }
+            },
+            "description": "Body exceeds its buffer"
+          }
+        },
+        "summary": "What identifies the machine"
       }
     },
     "/api/system/identify": {

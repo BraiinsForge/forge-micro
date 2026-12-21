@@ -37,8 +37,8 @@ use schemars::{JsonSchema, SchemaGenerator, generate::SchemaSettings};
 use serde_json::{Map, Value, json};
 
 use crate::schema::{
-    API_VARIANT, Ack, GenericResponse, OtaChunkAck, SystemInfo, SystemNetwork, SystemPool,
-    SystemScoreboardEntry, SystemStatistics, SystemTemperature,
+    API_VARIANT, Ack, GenericResponse, OtaChunkAck, SystemHardware, SystemInfo, SystemNetwork,
+    SystemPool, SystemScoreboardEntry, SystemStatistics, SystemTemperature,
     events::{EventDefJson, EventsResponse},
     info::ApiInfo,
 };
@@ -320,6 +320,18 @@ fn operations() -> Vec<Operation> {
             schema::<SystemInfo>,
             "Versioned telemetry"
         ),
+        Operation {
+            method: Method::Get,
+            path: "/api/system/hardware",
+            summary: "What identifies the machine",
+            auth: Auth::Any,
+            params: &[],
+            request: None,
+            responses: std::vec![
+                ok("Identity of the machine", schema::<SystemHardware>),
+                error(500, "Body exceeds its buffer"),
+            ],
+        },
         read(
             Route::SystemAsic,
             "Chip facts and tuning bounds",

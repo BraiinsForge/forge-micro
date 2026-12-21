@@ -18,7 +18,8 @@
 // shall be considered distinct from the grant above.
 
 //! REST endpoints under `/api/system/*`, dispatched from
-//! `RestApiService::handle`. The routes are the `Route` variants;
+//! `RestApiService::handle`. The routes are the `Route` variants and
+//! `Dashboard::Hardware`;
 //! the surface is documented in the [crate documentation](crate).
 //!
 //! `route` reads every path of the service off `ROUTES`. It answers both
@@ -1459,9 +1460,7 @@ pub(crate) enum Upload {
     Chunk,
 }
 
-/// A route of the dashboard, outside the `/api/system/*` surface.
-///
-/// `RestApiService::handle` serves it itself, because each one
+/// A route that `RestApiService::handle` serves itself, because each one
 /// serializes into a buffer of its own size.
 #[derive(PartialEq, Eq, Clone, Copy, Debug)]
 pub(crate) enum Dashboard {
@@ -1469,6 +1468,8 @@ pub(crate) enum Dashboard {
     Info,
     /// `GET /api/config`
     Config,
+    /// `GET /api/system/hardware`
+    Hardware,
     /// `POST /api/config`
     ConfigUpdate,
 }
@@ -1543,6 +1544,10 @@ pub(crate) const ROUTES: &[PathRoutes] = &[
     PathRoutes {
         path: "/api/system/info",
         methods: &[(Method::Get, Endpoint::System(Route::SystemInfo))],
+    },
+    PathRoutes {
+        path: "/api/system/hardware",
+        methods: &[(Method::Get, Endpoint::Dashboard(Dashboard::Hardware))],
     },
     PathRoutes {
         path: "/api/system/asic",

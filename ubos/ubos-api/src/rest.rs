@@ -146,6 +146,7 @@ use ubos_http::{
     write_status_only,
 };
 
+use crate::schema::SystemHardware;
 use crate::schema::info::{ApiInfo, ApiInfoChain, ApiInfoOta};
 use crate::schema::state::{ApiMiningState, ApiStopReason};
 use crate::system::{Dashboard, DispatchOutcome, Endpoint, Upload, route};
@@ -207,6 +208,12 @@ mod tests;
 /// field that outgrows the buffer fails there instead of truncating the
 /// tail.
 const API_INFO_BODY_BUFFER_SIZE: usize = 2560;
+
+/// Body buffer for `GET /api/system/hardware`.
+/// `worst_case_system_hardware_fits_its_buffer` pins the length of the
+/// widest body under this size. The branch that holds it is part of the
+/// future of every connection, so each byte here costs each connection.
+pub(crate) const HARDWARE_BUFFER_SIZE: usize = 4608;
 
 const CONFIG_ACK_BODY: &[u8] = b"{\"ok\":true}";
 
@@ -456,6 +463,33 @@ impl RestApiService {
         write_json_response(connection, Status::OK, &body_buf[..length]).await
     }
 
+    /// Answer `GET /api/system/hardware` with what identifies the machine.
+    ///
+    /// A method of its own so the body buffer stays out of the branches
+    /// of `handle`.
+    async fn serve_hardware<TcpSocket, const N: usize>(
+        &self,
+        connection: &mut Connection<'_, TcpSocket, N>,
+    ) -> Result<(), HttpError<TcpSocket::Error>>
+    where
+        TcpSocket: Read + Write + TcpSplit,
+    {
+        let mut body_buf = [0u8; HARDWARE_BUFFER_SIZE];
+        let serialize_result = serde_json_core::ser::to_slice(
+            &SystemHardware::new(self.identity, self.psu.model()),
+            &mut body_buf,
+        );
+        let Ok(length) = serialize_result else {
+            warn!("hardware: the body does not fit its buffer");
+            return write_message(
+                connection,
+                Status::INTERNAL_SERVER_ERROR.with_message("hardware serialize failed"),
+            )
+            .await;
+        };
+        write_json_response(connection, Status::OK, &body_buf[..length]).await
+    }
+
     /// Answer `POST /api/config` by validating the update in `body` and
     /// sending the merged config to the config task.
     ///
@@ -637,6 +671,9 @@ impl Service for RestApiService {
             }
             DispatchOutcome::Found(Endpoint::Dashboard(Dashboard::Config)) => {
                 self.serve_config(connection).await
+            }
+            DispatchOutcome::Found(Endpoint::Dashboard(Dashboard::Hardware)) => {
+                self.serve_hardware(connection).await
             }
             DispatchOutcome::Found(Endpoint::Dashboard(Dashboard::ConfigUpdate)) => {
                 self.update_config(connection, body).await

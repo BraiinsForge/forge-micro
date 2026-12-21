@@ -778,6 +778,140 @@ fn worst_case_system_info_fits_the_scratch_buffer() {
     );
 }
 
+/// `len` copies of `byte`, leaked, since the schema takes `&'static str`.
+fn leaked(byte: u8, len: usize) -> &'static str {
+    let text =
+        std::string::String::from_utf8(std::vec![byte; len]).expect("BUG: ASCII fill is not UTF-8");
+    std::boxed::Box::leak(text.into_boxed_str())
+}
+
+/// The body of `GET /api/system/hardware` for `identity` and `psu_model`.
+fn serialize_hardware(
+    identity: &ubos_machine::hardware::Identity,
+    psu_model: Option<ubos_machine::hardware::Text>,
+) -> std::string::String {
+    let body = crate::schema::SystemHardware::new(identity, psu_model);
+    let mut buf = [0u8; crate::rest::HARDWARE_BUFFER_SIZE];
+    let len =
+        serde_json_core::to_slice(&body, &mut buf).expect("BUG: SystemHardware serialize failed");
+    std::string::String::from_utf8(buf[..len].to_vec())
+        .expect("BUG: SystemHardware output is not UTF-8")
+}
+
+fn text<const N: usize>(value: &str) -> heapless::String<N> {
+    value.parse().expect("BUG: fits in the text")
+}
+
+#[test]
+fn system_hardware_serializes_what_the_identity_holds() {
+    use ubos_machine::hardware::{Geometry, Hashboard, Identity};
+
+    let mut hashboards = heapless::Vec::new();
+    hashboards
+        .push(Some(Hashboard {
+            serial: text("SERIAL0"),
+            geometry: Some(Geometry {
+                voltage_domains: 40,
+                chips_per_domain: 4,
+            }),
+            eeprom: heapless::Vec::from_slice(&[0x00, 0xff]).expect("BUG: fits the window"),
+        }))
+        .expect("BUG: fits the chains");
+    hashboards.push(None).expect("BUG: fits the chains");
+    hashboards
+        .push(Some(Hashboard {
+            serial: text("SERIAL2"),
+            geometry: None,
+            eeprom: heapless::Vec::new(),
+        }))
+        .expect("BUG: fits the chains");
+    let identity = Identity {
+        brand_name: Some(text("Example Brand")),
+        product_name: Some(text("Example Miner 1")),
+        nominal_hashrate: Some(Hashrate::from_hps(175_000_000_000_000)),
+        model: Some(text("EX-100")),
+        hw_type: Some(text("HWTYPE_1")),
+        hw_version: Some(text("FAHB0001")),
+        sw_type: Some(text("SWTYPE_1")),
+        hardware_id: Some(text("chip:0011223344556677")),
+        bootloader_version: Some(text("deadbeef")),
+        fan_controller_version: Some(text("12.34.56 build 777")),
+        hashboards,
+    };
+    assert_eq!(
+        serialize_hardware(&identity, Some(text("PSU3300 rev a"))),
+        "{\"brandName\":\"Example Brand\",\"productName\":\"Example Miner 1\",\
+         \"nominalHashrate\":175000000000000,\"model\":\"EX-100\",\"hwType\":\"HWTYPE_1\",\
+         \"hwVersion\":\"FAHB0001\",\"swType\":\"SWTYPE_1\",\
+         \"hardwareId\":\"chip:0011223344556677\",\"bootloaderVersion\":\"deadbeef\",\
+         \"fanControllerVersion\":\"12.34.56 build 777\",\"psuModel\":\"PSU3300 rev a\",\
+         \"hashboards\":[{\"serial\":\"SERIAL0\",\"voltageDomains\":40,\"chipsPerDomain\":4,\
+         \"eeprom\":\"00ff\"},null,{\"serial\":\"SERIAL2\",\"voltageDomains\":null,\
+         \"chipsPerDomain\":null,\"eeprom\":null}]}"
+    );
+}
+
+#[test]
+fn system_hardware_of_a_board_that_reads_nothing_is_null() {
+    assert_eq!(
+        serialize_hardware(&ubos_machine::hardware::Identity::EMPTY, None),
+        "{\"brandName\":null,\"productName\":null,\"nominalHashrate\":null,\"model\":null,\
+         \"hwType\":null,\"hwVersion\":null,\"swType\":null,\"hardwareId\":null,\
+         \"bootloaderVersion\":null,\"fanControllerVersion\":null,\"psuModel\":null,\
+         \"hashboards\":null}"
+    );
+}
+
+/// Pinned exactly, so a field addition that still fits the buffer is
+/// noticed here; the `const` block keeps it under `HARDWARE_BUFFER_SIZE`.
+const WORST_CASE_SYSTEM_HARDWARE_LEN: usize = 4548;
+const _: () = assert!(WORST_CASE_SYSTEM_HARDWARE_LEN <= crate::rest::HARDWARE_BUFFER_SIZE);
+
+// Every text fills its capacity with control characters, which serialize to six
+// bytes each: each one comes from flash, an EEPROM or a peripheral, and
+// nothing on the way rejects a control character. Every chain holds a
+// hashboard with the widest window, and the nominal hashrate is
+// `u64::MAX`.
+#[test]
+fn worst_case_system_hardware_fits_its_buffer() {
+    use ubos_machine::hardware::{EEPROM_BYTES, Geometry, Hashboard, Identity};
+
+    fn control<const N: usize>() -> heapless::String<N> {
+        text(leaked(0x01, N))
+    }
+    let mut hashboards = heapless::Vec::new();
+    while hashboards
+        .push(Some(Hashboard {
+            serial: control(),
+            geometry: Some(Geometry {
+                voltage_domains: u8::MAX,
+                chips_per_domain: u8::MAX,
+            }),
+            eeprom: heapless::Vec::from_slice(&[0xff; EEPROM_BYTES])
+                .expect("BUG: fills the window"),
+        }))
+        .is_ok()
+    {}
+    let identity = Identity {
+        brand_name: Some(control()),
+        product_name: Some(control()),
+        nominal_hashrate: Some(Hashrate::from_hps(u64::MAX)),
+        model: Some(control()),
+        hw_type: Some(control()),
+        hw_version: Some(control()),
+        sw_type: Some(control()),
+        hardware_id: Some(control()),
+        bootloader_version: Some(control()),
+        fan_controller_version: Some(control()),
+        hashboards,
+    };
+    assert_eq!(
+        serialize_hardware(&identity, Some(control())).len(),
+        WORST_CASE_SYSTEM_HARDWARE_LEN,
+        "the worst-case SystemHardware moved; check the comment on HARDWARE_BUFFER_SIZE"
+    );
+}
+
 #[test]
 fn system_pools_body_at_its_widest_fits_the_scratch() {
     let pools: [crate::schema::SystemPool; ubos_config::POOL_SLOTS] =
