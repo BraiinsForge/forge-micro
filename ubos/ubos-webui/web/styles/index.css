@@ -496,10 +496,11 @@ main > * {
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto;
 }
 
-/* The hashrate is the longest value the card holds, so it takes the
-   largest share. */
+/* The voltage and the hashrate are the longest values the card holds,
+   so they take the largest shares. */
 .hbs {
-  grid-template-columns: repeat(2, minmax(0, 3fr)) minmax(0, 5fr) minmax(0, 4fr) minmax(0, 6fr) minmax(0, 4fr);
+  grid-template-columns:
+    minmax(0, 3fr) minmax(0, 4fr) minmax(0, 5fr) minmax(0, 6fr) minmax(0, 5fr) repeat(2, minmax(0, 4fr));
 }
 
 .ptr,
@@ -677,10 +678,10 @@ main > * {
     font-size: var(--fs-label);
   }
   /* The chain and the chip count hold at most three characters. The
-     hashrate is the longest value the card holds, so it takes the
-     largest share of what those two fixed tracks leave. */
+     voltage and the hashrate are the longest values the card holds, so
+     they take the largest shares of what those two fixed tracks leave. */
   .hbs {
-    grid-template-columns: 3em 3em minmax(0, 1fr) minmax(0, 1.5fr) minmax(0, 1fr) 6em;
+    grid-template-columns: 3em 3em minmax(0, 1fr) minmax(0, 1.5fr) minmax(0, 1.5fr) minmax(0, 1fr) 6em;
   }
   .ptr,
   .htr {
@@ -706,6 +707,11 @@ main > * {
   .logo {
     margin-right: 8px;
   }
+}
+
+/* A target after its reading is dimmed, so the reading leads. */
+.tg {
+  color: var(--mute);
 }
 
 /* Only the reading takes the colour, so the target beside it reads as

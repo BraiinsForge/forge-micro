@@ -88,6 +88,10 @@ function StatCard({ label, value, cls, wide }: StatCardProps) {
   );
 }
 
+// The value a reading is held to, after the reading and dimmed so the
+// reading leads; nothing where the board has no target.
+const target = (value: string) => value !== '–' && <span class="tg"> / {value}</span>;
+
 // The board's stop thresholds, one for each kind of reading it measures
 // whose threshold is on.
 // The temperature card turns red when the hottest reading of a kind
@@ -118,7 +122,11 @@ export default function Dashboard({ shown }: DashboardProps) {
   const info = dash.info;
   const temperature = dash.temperature;
   const status = statusOf(info);
-  const measuredVoltage = info?.psu_voltage_measured_mv;
+  // The PSU feeds every chain, so each chain shows its one measured
+  // voltage over the voltage it was set to, whatever the chain's state,
+  // because a fault is when the reading is needed.
+  const voltage = fmtVolts(info?.psu_voltage_measured_mv);
+  const voltageSet = fmtVolts(info?.psu_voltage_set_mv);
 
   const [poolCfg, setPoolCfg] = useState<(PoolMeta | null | undefined)[]>([undefined, undefined, undefined]);
   const [tempThresh, setTempThresh] = useState<TempThresholds | null>(null);
@@ -268,10 +276,6 @@ export default function Dashboard({ shown }: DashboardProps) {
           value={<><span>{fmtPower(info?.power_in_mw)}</span> / <span>{fmtPower(info?.power_out_mw)}</span></>}
         />
         <StatCard
-          label="Voltage set / measured"
-          value={<><span>{fmtVolts(info?.psu_voltage_set_mv)}</span> / <span>{fmtVolts(measuredVoltage)}</span></>}
-        />
-        <StatCard
           label="Fan speed / PWM"
           value={<><span>{info?.fan_rpm ? info.fan_rpm + ' RPM' : '–'}</span> / <span>{info?.fan_pwm ? info.fan_pwm + ' %' : '–'}</span></>}
         />
@@ -322,6 +326,7 @@ export default function Dashboard({ shown }: DashboardProps) {
             <span>Chain</span>
             <span>Chips</span>
             <span>Frequency</span>
+            <span>Voltage</span>
             <span>Hashrate</span>
             <span>Hottest</span>
             <span>Status</span>
@@ -335,6 +340,10 @@ export default function Dashboard({ shown }: DashboardProps) {
                 <span>{chain.chain}</span>
                 <span>{present ? chain.chips : '—'}</span>
                 <span>{present ? chain.frequency_khz / 1000 + ' MHz' : '—'}</span>
+                <span>
+                  {voltage}
+                  {target(voltageSet)}
+                </span>
                 <span>{present ? fmtHr(chain.hashrate) : '—'}</span>
                 <span>{present && hottest != null ? hottest + ' °C' : '—'}</span>
                 <StatusDot text={st.text} dot={st.dot} />
