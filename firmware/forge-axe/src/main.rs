@@ -236,7 +236,7 @@ fn main() -> ! {
 /// Read the EEPROMs and return the machine descriptor composed of the
 /// boards they specify, the MAC address of the control board when its
 /// EEPROM holds a valid one, and the identity that holds the brand and
-/// device names of the control-board EEPROM.
+/// device names and the hardware version of the control-board EEPROM.
 async fn read_machine(
     bus: &'static i2c::Bus,
 ) -> Option<(
@@ -270,6 +270,7 @@ async fn read_machine(
             .inspect_err(|e| error!("EEPROM: PSU: {}", e))
             .ok()
     });
+    let control_board_version = control_board.as_ref().ok().map(|record| record.hw_version);
     let control_board = control_board.ok().and_then(|record| {
         forge_axe_control_board(&record)
             .inspect_err(|e| error!("EEPROM: control board: {}", e))
@@ -287,6 +288,7 @@ async fn read_machine(
         product_name: control_board_eeprom
             .and_then(|eeprom| eeprom.device_name)
             .map(|name| unwrap!(name.try_into())),
+        hw_version: control_board_version.map(identity_text),
         ..ubos_machine::hardware::Identity::EMPTY
     };
     let mac = control_board_eeprom.and_then(|eeprom| parse_mac(eeprom.mac_address));
