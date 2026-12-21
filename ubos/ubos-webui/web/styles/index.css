@@ -483,6 +483,31 @@ main > .ph {
   padding: 0;
 }
 
+/* The copy button beside a label keeps the label line at the height of
+   the others. It shows while the field is hovered or the button has the
+   focus, as the copy icon of a serial does; opacity rather than
+   visibility keeps it reachable by the keyboard. */
+.row .k {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.row .k .navBtn {
+  padding: 0;
+  opacity: 0;
+}
+
+.row:hover .k .navBtn,
+.row .k .navBtn:focus-visible {
+  opacity: 1;
+}
+
+.row .k .navIcon {
+  width: 16px;
+  height: 16px;
+}
+
 /* Two short fields share a line, such as the IP and the MAC. */
 .pair {
   display: grid;

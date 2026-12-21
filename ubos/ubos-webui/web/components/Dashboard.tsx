@@ -81,10 +81,20 @@ interface RowProps {
 // One field of the Hardware card: the label over the value, so a long
 // value takes the whole width of the card. A value that still does not
 // fit ends in an ellipsis, so the field carries it whole as its tooltip.
+// A known value copies through the button beside its label.
 function Row({ label, value }: RowProps) {
   return (
     <div class="row" title={`${label}: ${value}`}>
-      <div class="k">{label}</div>
+      <div class="k">
+        {label}
+        {value !== '–' && (
+          <button type="button" class="navBtn" title="Copy" aria-label={`Copy ${label}`} onClick={() => copyText(value)}>
+            <svg class="navIcon" aria-hidden="true">
+              <use href="#iCopy" />
+            </svg>
+          </button>
+        )}
+      </div>
       <div class="v">{value}</div>
     </div>
   );
