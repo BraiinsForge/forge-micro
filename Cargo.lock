@@ -4693,6 +4693,7 @@ name = "ubos-machine"
 version = "0.1.0"
 dependencies = [
  "defmt 1.2.0",
+ "heapless",
  "ubos-asic",
  "ubos-config",
  "ubos-core",

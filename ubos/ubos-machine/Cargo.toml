@@ -23,6 +23,8 @@ workspace = true
 
 [dependencies]
 defmt            = { workspace = true, optional = true }
+# The texts and the hashboards of the hardware identity.
+heapless         = { workspace = true }
 ubos-asic        = { workspace = true }
 # A hashboard descriptor holds the values its model hands to a new
 # config, in the type the config schema declares.
