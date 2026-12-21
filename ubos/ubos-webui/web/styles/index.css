@@ -199,13 +199,15 @@
    hidden by the .defs rule above. */
 
 /* ---------- Page frame ----------
-   Make the page at least viewport-tall and let the active view grow,
-   so the build-info footer rests at the window bottom even when the
-   dashboard is shorter than a tall screen rather than floating up
-   under the content. #app uses display: contents so the Preact mount
-   point is invisible to the flex layout and nav, content, and footer
-   become direct flex children of body. The inactive view carries
-   .hide, which sets display: none, and drops out of the flex flow. */
+   Make the page at least viewport-tall and push the footer down, so
+   it rests at the window bottom even when the view is shorter than a
+   tall screen rather than floating up under the content. The view
+   itself does not grow, because the dashboard grid would hand the
+   extra height to its flexible row. #app uses display: contents so
+   the Preact mount point is invisible to the flex layout and nav,
+   content, and footer become direct flex children of body. The
+   inactive view carries .hide, which sets display: none, and drops
+   out of the flex flow. */
 body {
   display: flex;
   flex-direction: column;
@@ -216,24 +218,29 @@ body {
   display: contents;
 }
 
-/* Grow to fill the column so the footer sits at the bottom. width:
-   100% is needed because both views center themselves with
+/* width: 100% is needed because both views center themselves with
    max-width + margin: 0 auto; as flex items their auto margins would
    otherwise override the stretch and collapse them to content width,
    most visibly the narrow config form. */
 main,
 .cfg {
-  flex: 1;
   width: 100%;
+}
+
+.ft {
+  margin-top: auto;
 }
 
 /* ---------- Main dashboard grid ---------- */
 
-/* Charts on the left column, summary cards on the right, pools card
-   spans both. */
+/* Charts and the pools card under them on the left, the summary cards
+   on the right, the hashboards card across both. */
 main {
   display: grid;
   grid-template-columns: 1fr 400px;
+  /* The cards span the first two rows. A flex second row takes all of
+     its extra height, so the pools card stays right under the charts. */
+  grid-template-rows: min-content 1fr;
   grid-auto-rows: min-content;
   column-gap: 16px;
   row-gap: 8px;
@@ -390,6 +397,7 @@ main > * {
   grid-template-columns: 1fr 1fr;
   gap: 4px;
   grid-column: 2;
+  grid-row: span 2;
 }
 
 /* Height accommodates the label plus value at the current padding, so
@@ -422,11 +430,21 @@ main > * {
 
 /* ---------- Pools card ---------- */
 
-.pools {
-  grid-column: 1 / -1;
+/* Each table is one grid and each row a subgrid of it, so a column
+   takes one width down every row, sized to its widest cell. The rows
+   are separated by the page background through the 1px row gap. */
+.pools,
+.hbs {
+  display: grid;
+  row-gap: 1px;
+  align-content: start;
   background: transparent;
   padding: 0;
   margin-top: 8px;
+}
+
+.pools {
+  grid-column: 1;
 }
 
 .ph {
@@ -453,26 +471,35 @@ main > * {
   color: var(--fg);
 }
 
-/* Both tables run on one six-track grid, so the column edges of the
-   pools card line up with those of the hashboards card above it. The
-   pools row fills the first three tracks with its URL cell, which the
-   hashboards row spends on the chain, the chip count and the
-   frequency. */
+.ph,
+.ptr,
+.pool,
+.htr,
+.hb {
+  grid-column: 1 / -1;
+}
+
 .ptr,
 .pool,
 .htr,
 .hb {
   display: grid;
+  grid-template-columns: subgrid;
   align-items: center;
   font-size: var(--fs-body);
-  grid-template-columns: 3fr 3fr 5fr 4fr 6fr 4fr;
 }
 
-/* The span and the track count above are one statement written in two
-   places, and nothing checks that they agree: a seventh hashboards
-   column pulls the two cards' edges apart again. */
-.purl {
-  grid-column: span 3;
+/* The URL and the user name are the two long strings the pools card
+   holds, and they take equal shares of what the protocol and the
+   status leave. */
+.pools {
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto;
+}
+
+/* The hashrate is the longest value the card holds, so it takes the
+   largest share. */
+.hbs {
+  grid-template-columns: repeat(2, minmax(0, 3fr)) minmax(0, 5fr) minmax(0, 4fr) minmax(0, 6fr) minmax(0, 4fr);
 }
 
 .ptr,
@@ -486,7 +513,6 @@ main > * {
 .hb {
   background: var(--panel);
   height: 48px;
-  margin-top: 1px;
 }
 
 .ptr > span,
@@ -537,9 +563,6 @@ main > * {
 
 .hbs {
   grid-column: 1 / -1;
-  background: transparent;
-  padding: 0;
-  margin-top: 8px;
 }
 
 .hb.fault .pd {
@@ -615,6 +638,9 @@ main > * {
   }
   .side {
     grid-template-columns: 1fr 1fr;
+  }
+  .side,
+  .pools {
     grid-column: auto;
     grid-row: auto;
   }
@@ -622,10 +648,9 @@ main > * {
     height: auto;
   }
 
-  /* Both cards are full width and stacked from this width down, so
-     their column edges read against each other, but each track is now
-     thin enough that the wide cell padding takes a large part of it.
-     Half the padding keeps every header on one line. */
+  /* Each track is now thin enough that the wide cell padding takes a
+     large part of it. Half the padding keeps every header on one
+     line. */
   .ptr > span,
   .pool > span,
   .htr > span,
@@ -645,35 +670,17 @@ main > * {
   .card {
     padding: 10px 12px;
   }
-  /* The two cards still stand one above the other here, but the width
-     each needs its tracks to hold pulls them apart: the hashboards row
-     wants two tracks of three characters, and the pools row wants its
-     two long strings to share the width evenly. Holding one grid across
-     both costs more than the aligned edges buy, so each card weights
-     its own from this width down. */
   .ptr,
   .pool,
   .htr,
   .hb {
     font-size: var(--fs-label);
   }
-  /* The pools row is one cell per track again, so the URL spans
-     nothing. It and the user name are the two long strings the card
-     holds, and they take equal shares of what the protocol and the
-     status leave. */
-  .ptr,
-  .pool {
-    grid-template-columns: 1fr 5em 1fr 6em;
-  }
-  .purl {
-    grid-column: auto;
-  }
   /* The chain and the chip count hold at most three characters. The
      hashrate is the longest value the card holds, so it takes the
      largest share of what those two fixed tracks leave. */
-  .htr,
-  .hb {
-    grid-template-columns: 3em 3em 1fr 1.5fr 1fr 6em;
+  .hbs {
+    grid-template-columns: 3em 3em minmax(0, 1fr) minmax(0, 1.5fr) minmax(0, 1fr) 6em;
   }
   .ptr,
   .htr {

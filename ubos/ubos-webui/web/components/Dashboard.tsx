@@ -288,6 +288,31 @@ export default function Dashboard({ shown }: DashboardProps) {
         <StatCard label="Ambient Temperature" value={temperature?.ambient != null ? temperature.ambient + ' °C' : '–'} />
       </aside>
 
+      <div class="card pools">
+        <div class="ph">
+          <div class="k">Pools</div>
+          <a class="plink" href="#config/pools">Configure</a>
+        </div>
+        <div class="ptr">
+          <span>URL</span>
+          <span>Protocol</span>
+          <span>User</span>
+          <span>Status</span>
+        </div>
+        {[0, 1, 2].map((slot) => {
+          const st = poolState(slot);
+          const meta = poolCfg[slot];
+          return (
+            <div class={'pool ' + st.cls} key={slot}>
+              <span>{meta ? `${meta.host}:${meta.port}` : meta === null ? 'not configured' : ''}</span>
+              <span>{meta ? (meta.sv2 ? 'SV2' : 'SV1') : '—'}</span>
+              <span>{meta?.user || '—'}</span>
+              <StatusDot text={st.text} />
+            </div>
+          );
+        })}
+      </div>
+
       {visibleChains(info).length > 0 && (
         <div class="card hbs">
           <div class="ph">
@@ -318,31 +343,6 @@ export default function Dashboard({ shown }: DashboardProps) {
           })}
         </div>
       )}
-
-      <div class="card pools">
-        <div class="ph">
-          <div class="k">Pools</div>
-          <a class="plink" href="#config/pools">Configure</a>
-        </div>
-        <div class="ptr">
-          <span class="purl">URL</span>
-          <span>Protocol</span>
-          <span>User</span>
-          <span>Status</span>
-        </div>
-        {[0, 1, 2].map((slot) => {
-          const st = poolState(slot);
-          const meta = poolCfg[slot];
-          return (
-            <div class={'pool ' + st.cls} key={slot}>
-              <span class="purl">{meta ? `${meta.host}:${meta.port}` : meta === null ? 'not configured' : ''}</span>
-              <span>{meta ? (meta.sv2 ? 'SV2' : 'SV1') : '—'}</span>
-              <span>{meta?.user || '—'}</span>
-              <StatusDot text={st.text} />
-            </div>
-          );
-        })}
-      </div>
     </>
   );
 }
