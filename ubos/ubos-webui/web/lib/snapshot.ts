@@ -10,6 +10,7 @@ const SECTIONS: [string, string][] = [
   ['info', '/api/info'],
   ['config', '/api/config'],
   ['system_info', '/api/system/info'],
+  ['hardware', '/api/system/hardware'],
   ['asic', '/api/system/asic'],
   ['thermal', '/api/system/thermal'],
   ['temperature', '/api/system/temperature'],

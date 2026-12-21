@@ -6,7 +6,7 @@ import { getConfig } from '../lib/api';
 import { toast } from '../lib/toast';
 import { fmtHr, fmtUp, fmtPower, fmtVolts } from '../lib/format';
 import { MC_PER_C, MINING_STATE_CLASS, MINING_STATE_LABEL, STOP_LABEL, SOURCE_LABEL, SOURCES } from '../lib/types';
-import type { ChainInfo, CoolingConfig, Info, Source, SystemInfo } from '../lib/types';
+import type { ChainInfo, CoolingConfig, Hardware, Info, Source, SystemInfo } from '../lib/types';
 
 // The colour of each kind's temperature line. The temperature card puts
 // a dot of it before the reading the fan follows.
@@ -174,9 +174,11 @@ export interface DashboardProps {
   shown: boolean;
   /** The one read of `GET /api/system/info`; `null` until it answers. */
   sys: SystemInfo | null;
+  /** The read of `GET /api/system/hardware`; `null` until it answers. */
+  hw: Hardware | null;
 }
 
-export default function Dashboard({ shown, sys }: DashboardProps) {
+export default function Dashboard({ shown, sys, hw }: DashboardProps) {
   const dash = useDash();
   const info = dash.info;
   const temperature = dash.temperature;
@@ -187,7 +189,7 @@ export default function Dashboard({ shown, sys }: DashboardProps) {
   const voltage = fmtVolts(info?.psu_voltage_measured_mv);
   const voltageSet = fmtVolts(info?.psu_voltage_set_mv);
   // The serials are positional over every slot the board has.
-  const ids = sys?.hwInfo.hashboardIds;
+  const boards = hw?.hashboards;
   // Joules per terahash from the power the PSU draws, so it counts what
   // the machine costs at the wall; W / (TH/s) is J/TH.
   const efficiency =
@@ -384,8 +386,8 @@ export default function Dashboard({ shown, sys }: DashboardProps) {
               <Row label="MAC" value={info?.mac || '–'} />
             </div>
             <Row label="Hostname" value={sys?.hostname || '–'} />
-            <Row label="Hardware ID" value={sys?.hwInfo.hardwareId || '–'} />
-            <Row label="PSU" value={sys?.hwInfo.psuModel || '–'} />
+            <Row label="Hardware ID" value={hw?.hardwareId || '–'} />
+            <Row label="PSU" value={hw?.psuModel || '–'} />
           </div>
         </div>
       </aside>
@@ -434,7 +436,7 @@ export default function Dashboard({ shown, sys }: DashboardProps) {
             const st = chainStatus(chain.state);
             const present = chain.state === 'present';
             const hottest = chain.hottest_chip_c;
-            const id = ids?.[chain.chain];
+            const id = boards?.[chain.chain]?.serial;
             return (
               <div class={'hb ' + st.cls} key={chain.chain}>
                 <span>{chain.chain}</span>

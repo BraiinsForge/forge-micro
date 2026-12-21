@@ -85,8 +85,7 @@ export default function App() {
   // some networks. Until the first answer the tab carries the address
   // bar's host, which is what the login page shows.
   const ip = dash.info?.ip;
-  const sys = dash.sys;
-  const brand = sys?.hwInfo.brandName;
+  const brand = dash.hw?.brandName;
   useEffect(() => {
     document.title = tabTitle(ip, brand);
   }, [ip, brand]);
@@ -99,7 +98,7 @@ export default function App() {
       <TopNav view={view} boardNotice={boardNotice} brand={brand} />
 
       <main id="dash" class={view !== 'dash' ? 'hide' : ''}>
-        <Dashboard shown={view === 'dash'} sys={sys} />
+        <Dashboard shown={view === 'dash'} sys={dash.sys} hw={dash.hw} />
       </main>
 
       {view === 'config' && <Config hash={hash} boardNotice={boardNotice} />}

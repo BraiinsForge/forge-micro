@@ -1,19 +1,20 @@
 // Shared reactive dashboard state, driven by a single 2 s poll of
 // /api/info and /api/system/temperature, which also reads
-// /api/system/info when it is asked or lacks a value. TopNav (action state), the
+// /api/system/info when it is asked and /api/system/hardware while it
+// lacks a value. TopNav (action state), the
 // Dashboard rows and the chart buffers all read from here so there is
 // one poll for the whole page.
 
 import { createSignal } from './signal';
-import { getInfo, getSystemInfo, getTemperature } from './api';
+import { getHardware, getInfo, getSystemInfo, getTemperature } from './api';
 import { SOURCES } from './types';
-import type { Info, Source, SystemInfo, Temperature } from './types';
+import type { Hardware, Info, Source, SystemInfo, Temperature } from './types';
 
 export const SAMPLES = 150; // 150 × 2 s = 5-minute rolling window
 const FAIL_THRESHOLD = 3; // consecutive misses before the link reads Dead
-// Ticks that read the system info again while it lacks a boot-time value:
-// a minute for the page, so a board that never publishes one stops.
-const SYS_RETRIES = 30;
+// Ticks that read the hardware again while it lacks the PSU model: a
+// minute for the page, so a board whose supply names no model stops.
+const HW_RETRIES = 30;
 
 // A chart buffer holds one value per poll, with `null` for a missed or
 // absent sample so the line breaks rather than interpolating over a gap.
@@ -25,6 +26,7 @@ export interface Dash {
   info: Info | null;
   temperature: Temperature | null;
   sys: SystemInfo | null;
+  hw: Hardware | null;
   link: boolean;
   hr: Sample[];
   // The hottest reading of each kind, which the fan follows and the stop
@@ -39,6 +41,7 @@ export const dash: Dash = {
   info: null,
   temperature: null,
   sys: null,
+  hw: null,
   link: false,
   hr: emptyBuf(),
   temp: { chip: emptyBuf(), hashboard: emptyBuf() },
@@ -56,7 +59,7 @@ function push(buf: Sample[], value: Sample): void {
 
 let failures = 0;
 let timer: ReturnType<typeof setInterval> | null = null;
-let sysLeft = SYS_RETRIES;
+let hwLeft = HW_RETRIES;
 let sysWanted = true;
 
 // Read the system info on the next tick, as the hostname can change in
@@ -82,19 +85,27 @@ async function tick(): Promise<void> {
   } catch (error) {
     failures++;
     if (failures >= FAIL_THRESHOLD) dash.link = false;
-    // The system info waits for a tick the board answers.
+    // The system info and the hardware wait for a tick the board answers.
     sig.notify();
     return;
   }
   sig.notify();
-  // The PSU model and the chain serials publish during boot, and the page
-  // reloads as soon as a rebooted board answers, so a read that fails or
-  // lacks one is tried again.
-  const hw = dash.sys?.hwInfo;
-  if (sysWanted || ((hw?.psuModel == null || hw.hashboardIds == null) && sysLeft-- > 0)) {
+  if (sysWanted) {
     sysWanted = false;
     try {
       dash.sys = await getSystemInfo();
+      sig.notify();
+    } catch (_) {
+      sysWanted = true; // tried again on a later tick
+    }
+  }
+  // The board reads its hardware before the API starts, but detects the
+  // PSU model at the first init of the supply, and the page reloads as
+  // soon as a rebooted board answers, so a read that fails or lacks the
+  // model is tried again.
+  if (dash.hw == null || (dash.hw.psuModel == null && hwLeft-- > 0)) {
+    try {
+      dash.hw = await getHardware();
       sig.notify();
     } catch (_) {
       /* tried again on a later tick */

@@ -200,7 +200,8 @@ gzip delta (`## Size is the first constraint`) before committing.
 - `web/lib/store.ts` runs a **single 2 s poll** of `/api/info` and
   `/api/system/temperature`, one after the other on each tick
   (`startPoll`, `setInterval`), then `/api/system/info` when the page
-  asks for it or it lacks a boot-time value, keeps 150-sample rolling buffers
+  asks for it and `/api/system/hardware` while it lacks the PSU model,
+  keeps 150-sample rolling buffers
   (`SAMPLES` = 150 × 2 s = 5 min) for the charts, and marks the link
   dead after 3 consecutive misses. The whole page reads from this one
   poll — do not add per-component polling.
