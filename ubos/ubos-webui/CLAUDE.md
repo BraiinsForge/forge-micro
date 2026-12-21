@@ -80,8 +80,8 @@ the numbers are the stamped pages and not the tokenized `dist/`:
 
 | Page | raw | gzip (embedded) |
 |------|-----|-----------------|
-| `index.html` | 85 847 B | **27 828 B** |
-| `login.html` | 5 112 B | **2 584 B** |
+| `index.html` | 89 367 B | **28 742 B** |
+| `login.html` | 5 123 B | **2 589 B** |
 
 Before/after any change that could move the needle, measure the delta
 (the `zopfli` CLI is in the `arm` dev shell; `--i1000` matches the
