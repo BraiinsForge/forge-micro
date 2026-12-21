@@ -35,7 +35,8 @@
 //! fan at the duty it has.
 //!
 //! The task reads from the PSU handle whether the rail is cut, and the
-//! output power for the heat balance. It reads from the thermal handle
+//! power for the heat balance: the rail power, or the wall power of a
+//! supply that does not measure its rail. It reads from the thermal handle
 //! the temperature that the balance follows, and the ambient
 //! temperature. After a
 //! cut that the PSU confirmed, the fan keeps its duty for `RAIL_OFF_HOLD`

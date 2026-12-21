@@ -40,8 +40,8 @@ use super::ControlTarget;
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum FanMode {
     /// The duty of the heat balance at the thermal setpoint, on a supply
-    /// that measures its output: the fan runs at full until the supply
-    /// measures a power above zero. The temperature can pass the setpoint
+    /// that measures its rail or its input: the fan runs at full until the
+    /// supply measures a power above zero. The temperature can pass the setpoint
     /// for some minutes after a boot or a change of it, so a setpoint
     /// within 10 C of a dangerous limit can stop the mining.
     Auto,

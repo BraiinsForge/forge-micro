@@ -62,3 +62,34 @@ fn reading_with_a_sensor_fault_gives_no_power() {
 fn supply_with_no_reading_gives_no_power() {
     assert_eq!(usable_power(None), None);
 }
+
+#[test]
+fn supply_that_measures_neither_power_gives_no_power() {
+    let unmeasured = PsuReading {
+        wall_power: None,
+        rail_power: None,
+        ..reading()
+    };
+    assert_eq!(usable_power(Some(unmeasured)), None);
+}
+
+#[test]
+fn supply_that_measures_only_its_input_gives_its_wall_power() {
+    let wall_only = PsuReading {
+        rail_power: None,
+        ..reading()
+    };
+    assert_eq!(
+        usable_power(Some(wall_only)),
+        Some(Power::from_watts_f64(110.0))
+    );
+}
+
+#[test]
+fn measured_rail_at_zero_gives_zero() {
+    let idle = PsuReading {
+        rail_power: Some(Power::from_mw(0)),
+        ..reading()
+    };
+    assert_eq!(usable_power(Some(idle)), Some(Power::from_mw(0)));
+}

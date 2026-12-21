@@ -173,13 +173,17 @@ fn publish_balance(conductance: Option<ThermalConductance>) {
     metric!("cooling_conductance_wpc", conductance).try_push();
 }
 
-/// The power of the hashboard rail that the balance can use: one that
-/// the supply measured in its last round. A round whose read failed
-/// carries the power of an earlier one under `sensor_fault`.
+/// The heat of the hashboard that the balance can use: the rail power
+/// that the supply measured in its last round, or its wall power where it
+/// does not measure the rail.
+///
+/// Less than a tenth of the wall power is spent off the hashboard, most
+/// of it in the fans, so the wall power reads the heat at most a tenth
+/// high. A round whose read failed carries the power of an earlier one
+/// under `sensor_fault`.
 fn usable_power(reading: Option<PsuReading>) -> Option<Power> {
-    reading
-        .filter(|reading| !reading.sensor_fault)
-        .and_then(|reading| reading.rail_power)
+    let reading = reading.filter(|reading| !reading.sensor_fault)?;
+    reading.rail_power.or(reading.wall_power)
 }
 
 /// What the PSU says of the rail, as a free function because the handle

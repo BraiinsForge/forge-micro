@@ -105,7 +105,7 @@ map and the dependency direction.
     one `run` task. The handle is the API. The statics are not. The
     commands of the PSU are the methods of its handle over a private
     `Command` enum. Cooling takes no command: it reads from the handle
-    of the PSU whether the rail is cut and the output power, and from
+    of the PSU whether the rail is cut and the power of the board, and from
     the handle of thermal the ambient temperature. A subsystem whose one
     command is a setting that replaces the last takes it through a method
     of its handle over a private `Watch`, and it has no `State` when no

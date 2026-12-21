@@ -80,8 +80,9 @@ for the name of the LCD controller of a front panel, `ubos-api` depends
 on it for the hardware identity that it serves, and `MAX_CHAINS`, which
 `ubos-core` defines, reaches them through `ubos-machine` or `ubos-core`. `ubos-cooling` depends on
 `transitions` for the machine of its fan states, and on `ubos-psu` for
-the PSU handle, where it reads whether the rail is cut and the output
-power that the heat balance takes. It depends on `ubos-thermal` for the
+the PSU handle, where it reads whether the rail is cut and the power
+that the heat balance takes: the rail power, or the wall power of a
+supply that does not measure its rail. It depends on `ubos-thermal` for the
 temperature that the heat balance follows and for the ambient temperature.
 
 Each crate holds the state that it produces, and a consumer reads that

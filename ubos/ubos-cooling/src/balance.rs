@@ -267,7 +267,7 @@
 //!   the power in one sample look like a change of the machine.
 //! - A supply that never gives a power above zero leaves the law with no
 //!   duty to give and the fan at full, so the balance needs a supply
-//!   that measures its output.
+//!   that measures its rail or its input.
 //! - A false power reading that stands for more than
 //!   [`POWER_NEIGHBOURS`] samples passes the median. The filter takes it
 //!   for the load, and the inner rise moves by the heat that the reading
