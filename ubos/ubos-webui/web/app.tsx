@@ -11,10 +11,9 @@ import Config from './components/Config';
 import Events from './components/Events';
 import NetOverlays from './components/NetOverlays';
 import Toasts from './components/Toasts';
-import { startPoll, useDash } from './lib/store';
-import { API, getSystemInfo, loginRedirect, sleep } from './lib/api';
+import { rereadSys, startPoll, useDash } from './lib/store';
+import { API, loginRedirect, sleep } from './lib/api';
 import { tabTitle } from './lib/title';
-import type { SystemInfo } from './lib/types';
 
 // Hash-based view switch, no router. `#config[/sub]` -> config,
 // `#events` -> events, anything else -> dashboard.
@@ -66,17 +65,15 @@ export default function App() {
     }
   };
 
-  // The brand name comes from the board's stored identity, which does
-  // not change while it runs, so it is read once. A failed read leaves
-  // the build-time brand.
-  const [hw, setHw] = useState<SystemInfo['hwInfo'] | null>(null);
+  // The hostname can change in Config, so the dashboard reads the
+  // identification of the board again on each return to it.
+  const dashShown = view === 'dash';
+  useEffect(() => {
+    if (dashShown) rereadSys();
+  }, [dashShown]);
 
   useEffect(() => {
     startPoll();
-    getSystemInfo().then(
-      (info) => setHw(info.hwInfo),
-      () => {},
-    );
     const onHash = () => setHash(location.hash);
     addEventListener('hashchange', onHash);
     return () => removeEventListener('hashchange', onHash);
@@ -88,7 +85,8 @@ export default function App() {
   // some networks. Until the first answer the tab carries the address
   // bar's host, which is what the login page shows.
   const ip = dash.info?.ip;
-  const brand = hw?.brandName;
+  const sys = dash.sys;
+  const brand = sys?.hwInfo.brandName;
   useEffect(() => {
     document.title = tabTitle(ip, brand);
   }, [ip, brand]);

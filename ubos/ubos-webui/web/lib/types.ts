@@ -6,8 +6,13 @@
 
 /** The names in the `GET /api/system/info` body that the page shows. */
 export interface SystemInfo {
+  hostname: string;
   hwInfo: {
     brandName: string | null;
+    hardwareId: string | null;
+    psuModel: string | null;
+    /** The serial of each chain by its index; `null` for a chain the board could not read. */
+    hashboardIds: (string | null)[] | null;
   };
 }
 
