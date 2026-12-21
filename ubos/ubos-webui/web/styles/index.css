@@ -196,6 +196,11 @@
   padding: 0 14px;
 }
 
+/* The snapshot button takes the inset of the action button beside it. */
+.snapBtn {
+  padding: 0 10px;
+}
+
 /* Status badge. Filled Carbon-style circle with a check or X cutout;
    the parent card class drives the colour through currentColor. The
    shared symbol defs come from a `?raw` import of icons.svg and are
@@ -845,6 +850,11 @@ a.pools:hover .ph .k {
   }
   .logo {
     margin-right: 8px;
+  }
+  /* The snapshot button does not fit in that row. The Events view has
+     its own. */
+  .snapBtn {
+    display: none;
   }
 }
 

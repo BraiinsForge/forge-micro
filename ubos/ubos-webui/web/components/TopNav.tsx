@@ -1,4 +1,6 @@
+import { useState } from 'preact/hooks';
 import ActionMenu from './ActionMenu';
+import { downloadSnapshot } from '../lib/snapshot';
 import { cycleTheme } from '../lib/theme';
 import type { BoardNotice } from '../app';
 
@@ -10,6 +12,18 @@ export interface TopNavProps {
 }
 
 export default function TopNav({ view, boardNotice, brand }: TopNavProps) {
+  // A snapshot reads every endpoint in turn, so a second click waits for
+  // the first one to end.
+  const [saving, setSaving] = useState(false);
+  async function saveSnapshot(): Promise<void> {
+    setSaving(true);
+    try {
+      await downloadSnapshot();
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return (
     <nav class="bar">
       <span class="logo">
@@ -27,6 +41,19 @@ export default function TopNav({ view, boardNotice, brand }: TopNavProps) {
       <span class="sp"></span>
 
       <ActionMenu boardNotice={boardNotice} />
+
+      <button
+        type="button"
+        class="navBtn snapBtn"
+        aria-label="Download snapshot"
+        title="Download snapshot"
+        disabled={saving}
+        onClick={saveSnapshot}
+      >
+        <svg class="navIcon" aria-hidden="true">
+          <use href="#iSave" />
+        </svg>
+      </button>
 
       <button
         type="button"
