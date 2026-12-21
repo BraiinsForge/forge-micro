@@ -152,6 +152,10 @@ export default function Dashboard({ shown, sys }: DashboardProps) {
   // because a fault is when the reading is needed.
   const voltage = fmtVolts(info?.psu_voltage_measured_mv);
   const voltageSet = fmtVolts(info?.psu_voltage_set_mv);
+  // Joules per terahash from the power the PSU draws, so it counts what
+  // the machine costs at the wall; W / (TH/s) is J/TH.
+  const efficiency =
+    info?.power_in_mw && info.hashrate ? (info.power_in_mw / 1000 / (info.hashrate / 1e12)).toFixed(1) + ' J/TH' : '–';
 
   const [poolCfg, setPoolCfg] = useState<(PoolMeta | null | undefined)[]>([undefined, undefined, undefined]);
   const [tempThresh, setTempThresh] = useState<TempThresholds | null>(null);
@@ -301,6 +305,7 @@ export default function Dashboard({ shown, sys }: DashboardProps) {
             }
             tip={targetTip(fmtPower(info?.power_in_mw), fmtPower(info?.power_target_mw))}
           />
+          <Tile label="Efficiency" value={efficiency} />
           <Tile
             label="Temperature"
             value={
