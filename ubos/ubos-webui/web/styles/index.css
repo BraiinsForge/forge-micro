@@ -589,7 +589,7 @@ main > .ph {
    so they take the largest shares. */
 .hbs {
   grid-template-columns:
-    minmax(0, 3fr) minmax(0, 4fr) minmax(0, 5fr) minmax(0, 6fr) minmax(0, 5fr) repeat(2, minmax(0, 4fr));
+    minmax(0, 3fr) minmax(0, 5fr) minmax(0, 4fr) minmax(0, 5fr) minmax(0, 6fr) minmax(0, 5fr) repeat(2, minmax(0, 4fr));
 }
 
 .ptr,
@@ -653,6 +653,32 @@ main > .ph {
 
 .hbs {
   grid-column: 1 / -1;
+}
+
+/* A serial copies on a click; its icon shows on hover only, so the
+   rows stay plain. */
+.sn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.sn .navIcon {
+  width: 16px;
+  height: 16px;
+  visibility: hidden;
+}
+
+.sn:hover .navIcon,
+.sn:focus-visible .navIcon {
+  visibility: visible;
 }
 
 .hb.fault .pd {
@@ -758,11 +784,17 @@ main > .ph {
   .hb {
     font-size: var(--fs-label);
   }
-  /* The chain and the chip count hold at most three characters. The
-     voltage and the hashrate are the longest values the card holds, so
-     they take the largest shares of what those two fixed tracks leave. */
+  /* The whole Hashboards table does not fit a phone, so it keeps the
+     chain, its hashrate and its status, which still show a faulted
+     chain. */
   .hbs {
-    grid-template-columns: 3em 3em minmax(0, 1fr) minmax(0, 1.5fr) minmax(0, 1.5fr) minmax(0, 1fr) 6em;
+    grid-template-columns: 3em minmax(0, 1fr) 6em;
+  }
+  .htr > :nth-child(n + 2):nth-child(-n + 5),
+  .hb > :nth-child(n + 2):nth-child(-n + 5),
+  .htr > :nth-child(7),
+  .hb > :nth-child(7) {
+    display: none;
   }
   .ptr,
   .htr {

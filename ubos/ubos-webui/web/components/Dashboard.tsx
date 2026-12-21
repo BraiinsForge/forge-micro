@@ -3,6 +3,7 @@ import type { ComponentChildren } from 'preact';
 import Chart from './Chart';
 import { useDash } from '../lib/store';
 import { getConfig } from '../lib/api';
+import { toast } from '../lib/toast';
 import { fmtHr, fmtUp, fmtPower, fmtVolts } from '../lib/format';
 import { MC_PER_C, MINING_STATE_CLASS, MINING_STATE_LABEL, STOP_LABEL, SOURCE_LABEL, SOURCES } from '../lib/types';
 import type { ChainInfo, CoolingConfig, Info, Source, SystemInfo } from '../lib/types';
@@ -108,6 +109,29 @@ function Tile({ label, value, tip, cls }: TileProps) {
   );
 }
 
+// Put a text on the clipboard through a selected text area. The board
+// serves plain HTTP, where the browser offers no Clipboard API.
+function copyText(text: string) {
+  const area = document.createElement('textarea');
+  area.value = text;
+  // Fixed in the corner and read-only, so the focus that select() moves
+  // to it neither scrolls the page nor opens a phone's keyboard.
+  area.readOnly = true;
+  area.style.cssText = 'position:fixed;top:0;opacity:0';
+  document.body.appendChild(area);
+  area.select();
+  // iOS Safari selects nothing in a read-only field on select() alone.
+  area.setSelectionRange(0, text.length);
+  const copied = document.execCommand('copy');
+  area.remove();
+  if (copied) toast.ok('Copied to the clipboard');
+  else toast.err('Could not copy to the clipboard');
+}
+
+// A serial differs between boards mostly at its end, so the short form
+// keeps the end; the tooltip and the copy carry the whole serial.
+const shortSerial = (id: string) => (id.length > 9 ? id.slice(0, 4) + '…' + id.slice(-4) : id);
+
 // The value a reading is held to, after the reading and dimmed so the
 // reading leads; nothing where the board has no target.
 const target = (value: string) => value !== '–' && <span class="tg"> / {value}</span>;
@@ -152,6 +176,8 @@ export default function Dashboard({ shown, sys }: DashboardProps) {
   // because a fault is when the reading is needed.
   const voltage = fmtVolts(info?.psu_voltage_measured_mv);
   const voltageSet = fmtVolts(info?.psu_voltage_set_mv);
+  // The serials are positional over every slot the board has.
+  const ids = sys?.hwInfo.hashboardIds;
   // Joules per terahash from the power the PSU draws, so it counts what
   // the machine costs at the wall; W / (TH/s) is J/TH.
   const efficiency =
@@ -386,6 +412,7 @@ export default function Dashboard({ shown, sys }: DashboardProps) {
           </div>
           <div class="htr">
             <span>Chain</span>
+            <span>Serial</span>
             <span>Chips</span>
             <span>Frequency</span>
             <span>Voltage</span>
@@ -397,9 +424,22 @@ export default function Dashboard({ shown, sys }: DashboardProps) {
             const st = chainStatus(chain.state);
             const present = chain.state === 'present';
             const hottest = chain.hottest_chip_c;
+            const id = ids?.[chain.chain];
             return (
               <div class={'hb ' + st.cls} key={chain.chain}>
                 <span>{chain.chain}</span>
+                <span>
+                  {id ? (
+                    <button type="button" class="sn" title={id} aria-label={`Copy the serial ${id}`} onClick={() => copyText(id)}>
+                      {shortSerial(id)}
+                      <svg class="navIcon" aria-hidden="true">
+                        <use href="#iCopy" />
+                      </svg>
+                    </button>
+                  ) : (
+                    '—'
+                  )}
+                </span>
                 <span>{present ? chain.chips : '—'}</span>
                 <span>{present ? chain.frequency_khz / 1000 + ' MHz' : '—'}</span>
                 <span>
