@@ -1,8 +1,8 @@
 // Shared reactive dashboard state, driven by a single 2 s poll of
 // /api/info and /api/system/temperature, which also reads
 // /api/system/info when it is asked or lacks a value. TopNav (action state), the
-// Dashboard cards, the chart buffers, and the footer all read from here
-// so there is one poll for the whole page.
+// Dashboard rows and the chart buffers all read from here so there is
+// one poll for the whole page.
 
 import { createSignal } from './signal';
 import { getInfo, getSystemInfo, getTemperature } from './api';

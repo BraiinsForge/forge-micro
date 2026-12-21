@@ -99,16 +99,21 @@ export default function App() {
       <TopNav view={view} boardNotice={boardNotice} brand={brand} />
 
       <main id="dash" class={view !== 'dash' ? 'hide' : ''}>
-        <Dashboard shown={view === 'dash'} />
+        <Dashboard shown={view === 'dash'} sys={sys} />
       </main>
 
       {view === 'config' && <Config hash={hash} boardNotice={boardNotice} />}
 
       {view === 'events' && <Events />}
 
-      <footer class="bar ft">
-        <span class="bi">
-          IP: {dash.info?.ip || '–'} · MAC: {dash.info?.mac || '–'} · {dash.info?.build || '–'}
+      {/* The link to the board, the build and its clock stand on every
+          view. The clock goes last, so the text before it holds still as
+          it ticks. */}
+      <footer class={'bar ft' + (dash.link ? ' live' : '')}>
+        <span class="bi ps">
+          <span class="pd" />
+          Link: {dash.link ? 'Alive' : 'Dead'} · {dash.info?.build || '–'} · Time UTC:{' '}
+          {dash.info?.time?.replace(/ UTC$/, '') || '–'}
         </span>
       </footer>
 

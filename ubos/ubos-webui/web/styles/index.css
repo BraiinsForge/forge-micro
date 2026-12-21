@@ -43,8 +43,9 @@
 
 /* Sticky top header and bottom footer. The navigation links sit in
    the .bar at the top and the .bar.ft variant at the bottom carries
-   build provenance. Both bars are pinned via position: sticky so
-   they stay on screen while the page scrolls. */
+   the link state, the build and the board's clock. Both bars are
+   pinned via position: sticky so they stay on screen while the page
+   scrolls. */
 .bar {
   display: flex;
   align-items: stretch;
@@ -70,10 +71,12 @@
   flex: 1;
 }
 
+/* Digits of one width keep the centred line still as the clock ticks. */
 .bi {
   color: var(--field-border);
   font-size: var(--fs-body);
   line-height: 18px;
+  font-variant-numeric: tabular-nums;
 }
 
 
@@ -93,7 +96,7 @@
    script before first paint, so a missing-attribute fallback is
    not needed in practice. The button carries only visual rules,
    because the nav row is the one place it sits: the footer holds
-   the build line alone, and the login page loads neither this
+   one status line alone, and the login page loads neither this
    stylesheet nor a bar of any kind. */
 .thm {
   background: none;
@@ -233,16 +236,16 @@ main,
 
 /* ---------- Main dashboard grid ---------- */
 
-/* Charts and the pools card under them on the left, the summary cards
+/* Charts and the pools card under them on the left, the side panel
    on the right, the hashboards card across both. */
 main {
   display: grid;
   grid-template-columns: 1fr 400px;
   /* The title takes the first row across both columns, so the charts
-     and the cards start on one line. The cards span the two rows under
-     it, and a flex last row takes all of its extra height, so the pools
-     card stays right under the charts. */
-  grid-template-rows: min-content min-content 1fr;
+     and the panel start on one line. The panel spans the two rows under
+     it, and the flex one of them takes all of its extra height, so the
+     charts grow and the pools card ends on the line of the panel. */
+  grid-template-rows: min-content 1fr min-content;
   grid-auto-rows: min-content;
   column-gap: 16px;
   row-gap: 8px;
@@ -267,7 +270,8 @@ main > * {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  height: 416px;
+  min-height: 416px;
+  align-self: stretch;
 }
 
 /* ---------- Charts ----------
@@ -283,7 +287,10 @@ main > * {
   background: var(--panel);
   padding: 4px 12px;
   position: relative;
-  flex: 1;
+  /* A zero basis in pixels, because a percent basis in a column of no
+     set height falls back to the content, and the charts would then
+     size the column instead of sharing it. */
+  flex: 1 1 0px;
   min-height: 0;
 }
 
@@ -336,7 +343,7 @@ main > .ph {
 
 .plot {
   position: relative;
-  flex: 1;
+  flex: 1 1 0px;
   min-height: 0;
 }
 
@@ -395,27 +402,103 @@ main > .ph {
 
 /* ---------- Sidebar summary cards ---------- */
 
-/* Two cards per row, matching bos-main's stat grid; a card that needs
-   the full row (a long or compound value) opts in via .wide. Grid
-   auto-flow drops it on its own row and resumes 2-up after, so callers
-   don't need to reorder cards around it. */
+/* The live readings as tiles over the identification card, which holds
+   one field per reading with the label over the value and a rule
+   between the fields. The panel spans both rows of the left column, so
+   the pools card sits under the charts beside it. The charts take the
+   slack where the panel is the taller, and the Hardware card where the
+   charts are at their least height. */
 .side {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  grid-column: 2;
+  grid-row: span 2;
+  align-self: stretch;
+}
+
+/* The same gap above the heading as the pools card has. */
+.hw {
+  margin-top: 8px;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.hw .card {
+  flex: 1;
+}
+
+/* Two tiles to a line, each holding its label over its value. The
+   fixed height keeps the tiles of a line even whatever their values. */
+.tiles {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 4px;
-  grid-column: 2;
-  grid-row: span 2;
 }
 
-/* Height accommodates the label plus value at the current padding, so
-   overflow: hidden does not clip the value. */
-.side .card {
+.tl {
+  background: var(--panel);
+  padding: 16px 24px;
   height: 80px;
-  overflow: hidden;
+  min-width: 0;
 }
 
-.side .wide {
-  grid-column: 1 / -1;
+.tl .v {
+  margin-top: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* A value set in a dot and text cuts its text and not the whole value,
+   so the text ends in an ellipsis rather than at the tile's edge. */
+.tl .ps > :last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* A field puts its label over its value. A value line never wraps:
+   what does not fit ends in an ellipsis, and the tooltip carries it. */
+/* A field takes the insets of a tile, so the labels of the panel stand
+   on one line, every field has one height, and the space above a label
+   is the space below its value. The rule between two fields runs the
+   whole width of the card, as the rows of the other cards do. */
+.row {
+  padding: 16px 24px;
+}
+
+.row .v {
+  margin-top: 4px;
+}
+
+.row .v {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.side .card {
+  padding: 0;
+}
+
+/* Two short fields share a line, such as the IP and the MAC. */
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+.pair > .row {
+  min-width: 0;
+}
+
+.hw .card > * + * {
+  border-top: 1px solid var(--bg);
+}
+
+.pair > .row + .row {
+  border-left: 1px solid var(--bg);
 }
 
 .card {
@@ -430,7 +513,6 @@ main > .ph {
 
 .v {
   font-size: var(--fs-body);
-  margin-top: 4px;
   font-family: var(--ff-mono);
   font-variant-numeric: tabular-nums;
 }
@@ -581,14 +663,14 @@ main > .ph {
   color: var(--red);
 }
 
-/* The Status and Link cards show the same dot and text as a table row,
-   in the monospaced face the cards use for a value. */
+/* The Status tile shows the same dot and text as a table row,
+   in the monospaced face the tables use for a value. */
 .lkc .ps {
-  margin-top: 4px;
   font-family: var(--ff-mono);
 }
 
-.lkc.live .pd {
+.lkc.live .pd,
+.ft.live .pd {
   background: var(--green);
 }
 
@@ -600,18 +682,19 @@ main > .ph {
    breakpoint's declarations always come last and win. */
 
 @media (max-width: 1000px) {
-  /* Below 1000px the 400px sidebar leaves too little width for two
-     readable card columns once the chart column has run out of slack,
-     so the cards stack and the track halves to give the width back to
-     the charts. The track still clears the widest value a card holds:
-     the firmware formats the clock as a fixed twelve-character
-     "HH:MM:SS UTC", which needs about 149px of the 216px once the card
-     padding is taken out. */
+  /* Below 1000px the chart column has run out of slack, so the panel
+     track narrows to give the width back to the charts. */
   main {
-    grid-template-columns: 1fr 216px;
+    grid-template-columns: 1fr 320px;
   }
-  .side {
-    grid-template-columns: 1fr;
+
+  /* Less padding keeps a reading over its target whole in a tile at
+     half of the 320px track. */
+  .tl {
+    padding: 16px;
+  }
+  .row {
+    padding: 16px;
   }
 
   /* Centre the view links between the logo and the right-hand controls.
@@ -636,24 +719,14 @@ main > .ph {
 }
 
 @media (max-width: 760px) {
-  /* The sidebar moves below the charts and spans the full width, so
-     there is room for two card columns again. */
+  /* The panel moves below the charts and spans the full width. */
   main {
     grid-template-columns: 1fr;
-  }
-  .left {
-    height: auto;
-  }
-  .side {
-    grid-template-columns: 1fr 1fr;
   }
   .side,
   .pools {
     grid-column: auto;
     grid-row: auto;
-  }
-  .side .card {
-    height: auto;
   }
 
   /* Each track is now thin enough that the wide cell padding takes a
@@ -672,10 +745,11 @@ main > .ph {
     padding: 10px;
     gap: 10px;
   }
-  .side {
-    grid-template-columns: 1fr;
+  .card,
+  .tl {
+    padding: 10px 12px;
   }
-  .card {
+  .row {
     padding: 10px 12px;
   }
   .ptr,

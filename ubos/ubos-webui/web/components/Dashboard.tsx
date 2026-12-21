@@ -5,7 +5,7 @@ import { useDash } from '../lib/store';
 import { getConfig } from '../lib/api';
 import { fmtHr, fmtUp, fmtPower, fmtVolts } from '../lib/format';
 import { MC_PER_C, MINING_STATE_CLASS, MINING_STATE_LABEL, STOP_LABEL, SOURCE_LABEL, SOURCES } from '../lib/types';
-import type { ChainInfo, CoolingConfig, Info, Source } from '../lib/types';
+import type { ChainInfo, CoolingConfig, Info, Source, SystemInfo } from '../lib/types';
 
 // The colour of each kind's temperature line. The temperature card puts
 // a dot of it before the reading the fan follows.
@@ -72,18 +72,38 @@ function chainStatus(state: ChainInfo['state']): Status {
   }
 }
 
-interface StatCardProps {
-  label: ComponentChildren;
-  value: ComponentChildren;
-  cls?: string;
-  wide?: boolean;
+interface RowProps {
+  label: string;
+  value: string;
 }
 
-function StatCard({ label, value, cls, wide }: StatCardProps) {
+// One field of the Hardware card: the label over the value, so a long
+// value takes the whole width of the card. A value that still does not
+// fit ends in an ellipsis, so the field carries it whole as its tooltip.
+function Row({ label, value }: RowProps) {
   return (
-    <div class={'card' + (wide ? ' wide' : '')}>
+    <div class="row" title={`${label}: ${value}`}>
       <div class="k">{label}</div>
-      <div class={'v' + (cls ? ' ' + cls : '')}>{value}</div>
+      <div class="v">{value}</div>
+    </div>
+  );
+}
+
+interface TileProps {
+  label: string;
+  value: ComponentChildren;
+  /** The tooltip text, where the value is markup rather than text. */
+  tip?: string;
+  cls?: string;
+}
+
+// One live reading of the side panel: the label over the value.
+function Tile({ label, value, tip, cls }: TileProps) {
+  const text = tip ?? (typeof value === 'string' ? value : null);
+  return (
+    <div class={'tl' + (cls ? ' ' + cls : '')} title={text ? `${label}: ${text}` : label}>
+      <div class="k">{label}</div>
+      <div class="v">{value}</div>
     </div>
   );
 }
@@ -91,6 +111,9 @@ function StatCard({ label, value, cls, wide }: StatCardProps) {
 // The value a reading is held to, after the reading and dimmed so the
 // reading leads; nothing where the board has no target.
 const target = (value: string) => value !== '–' && <span class="tg"> / {value}</span>;
+
+// The same reading and target as the tooltip text of a tile.
+const targetTip = (reading: string, value: string) => (value === '–' ? reading : `${reading} / ${value}`);
 
 // The board's stop thresholds, one for each kind of reading it measures
 // whose threshold is on.
@@ -108,16 +131,18 @@ function StatusDot({ text, dot = true }: { text: string; dot?: boolean }) {
   return (
     <span class="ps">
       {dot && <span class="pd" />}
-      {text}
+      <span>{text}</span>
     </span>
   );
 }
 
 export interface DashboardProps {
   shown: boolean;
+  /** The one read of `GET /api/system/info`; `null` until it answers. */
+  sys: SystemInfo | null;
 }
 
-export default function Dashboard({ shown }: DashboardProps) {
+export default function Dashboard({ shown, sys }: DashboardProps) {
   const dash = useDash();
   const info = dash.info;
   const temperature = dash.temperature;
@@ -256,48 +281,72 @@ export default function Dashboard({ shown }: DashboardProps) {
       </div>
 
       <aside class="side">
-        <StatCard label="Real Hashrate" value={fmtHr(info?.hashrate)} />
-        <StatCard
-          label="Temperature / Target"
-          value={
-            cardKind && cardTemp != null ? (
-              <span class="ps">
-                <span class="pd" style={{ background: TEMP_COLOR[cardKind] }} />
-                <span class={tempCls()}>{cardTemp} °C</span> / {cardTarget}
-              </span>
-            ) : (
-              '–'
-            )
-          }
-        />
-        {SOURCES.map(
-          (kind) =>
-            temperature?.[`${kind}Max`] != null && (
-              <StatCard
-                label={`${SOURCE_LABEL[kind]} Temp. min / mean / max`}
-                value={`${temperature[`${kind}Min`]} / ${temperature[`${kind}Mean`]} / ${temperature[`${kind}Max`]} °C`}
-              />
-            ),
-        )}
-        <StatCard
-          label="Power in / out"
-          value={<><span>{fmtPower(info?.power_in_mw)}</span> / <span>{fmtPower(info?.power_out_mw)}</span></>}
-        />
-        <StatCard
-          label="Fan speed / PWM"
-          value={<><span>{info?.fan_rpm ? info.fan_rpm + ' RPM' : '–'}</span> / <span>{info?.fan_pwm ? info.fan_pwm + ' %' : '–'}</span></>}
-        />
-        <StatCard label="Uptime" value={fmtUp(info?.uptime)} />
-        <div class={'card lkc' + (status.cls === 'running' ? ' live' : status.cls ? ' dead' : '')}>
-          <div class="k">Status</div>
-          <StatusDot text={status.text} dot={status.dot} />
+        {/* The live readings as tiles, two to a line, in the order an
+            operator scans them. */}
+        <div class="tiles">
+          <Tile label="Hashrate" value={fmtHr(info?.hashrate)} />
+          <Tile
+            label="Status"
+            value={<StatusDot text={status.text} dot={status.dot} />}
+            tip={status.text}
+            cls={'lkc' + (status.cls === 'running' ? ' live' : status.cls ? ' dead' : '')}
+          />
+          <Tile
+            label="Power"
+            value={
+              <>
+                {fmtPower(info?.power_in_mw)}
+                {target(fmtPower(info?.power_target_mw))}
+              </>
+            }
+            tip={targetTip(fmtPower(info?.power_in_mw), fmtPower(info?.power_target_mw))}
+          />
+          <Tile
+            label="Temperature"
+            value={
+              cardKind && cardTemp != null ? (
+                <span class="ps">
+                  <span class="pd" style={{ background: TEMP_COLOR[cardKind] }} />
+                  <span>
+                    <span class={tempCls()}>{cardTemp} °C</span>
+                    {target(cardTarget)}
+                  </span>
+                </span>
+              ) : (
+                '–'
+              )
+            }
+            tip={cardKind && cardTemp != null ? targetTip(cardTemp + ' °C', cardTarget) : undefined}
+          />
+          {/* The speed the fans turn at, over the duty they are driven
+              at. */}
+          <Tile
+            label="Fans"
+            value={
+              <>
+                {info?.fan_rpm ? info.fan_rpm + ' RPM' : '–'}
+                {target(info?.fan_pwm ? info.fan_pwm + ' %' : '–')}
+              </>
+            }
+            tip={targetTip(info?.fan_rpm ? info.fan_rpm + ' RPM' : '–', info?.fan_pwm ? info.fan_pwm + ' %' : '–')}
+          />
+          <Tile label="Ambient" value={temperature?.ambient != null ? temperature.ambient + ' °C' : '–'} />
+          <Tile label="Uptime" value={fmtUp(info?.uptime)} />
         </div>
-        <div class={'card lkc' + (dash.link ? ' live' : ' dead')}>
-          <div class="k">Link</div>
-          <StatusDot text={dash.link ? 'Alive' : 'Dead'} />
+        <div class="hw">
+          <div class="ph">
+            <div class="k">Hardware</div>
+          </div>
+          <div class="card">
+            <div class="pair">
+              <Row label="IP" value={info?.ip || '–'} />
+              <Row label="MAC" value={info?.mac || '–'} />
+            </div>
+            <Row label="Hostname" value={sys?.hostname || '–'} />
+            <Row label="Hardware ID" value={sys?.hwInfo.hardwareId || '–'} />
+            <Row label="PSU" value={sys?.hwInfo.psuModel || '–'} />
+          </div>
         </div>
-        <StatCard label="Time UTC" value={info?.time ? info.time.replace(/ UTC$/, '') : '–'} />
-        <StatCard label="Ambient Temperature" value={temperature?.ambient != null ? temperature.ambient + ' °C' : '–'} />
       </aside>
 
       <div class="card pools">
