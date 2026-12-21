@@ -37,7 +37,10 @@ map and the dependency direction.
      several tasks share and that has no task of its own, such as the
      core-1 park, is a plain type with private fields. The firmware owns
      it as a `static` in `main.rs` and passes a `&'static` reference at
-     spawn time. `ubos-events` and `ubos-metrics` are logging, as `defmt`
+     spawn time. Data that the boot writes once, before it shares the
+     data, and that no task changes after that, such as the hardware
+     identity, is a plain type with public fields. It is passed in the
+     same way. `ubos-events` and `ubos-metrics` are logging, as `defmt`
      is, and helper libraries such as `ubos-auth` and `ubos-core` have no
      task, so these crates keep their global access.
    - **Shape.** Each subsystem that runs a task exposes one `…Handle`.

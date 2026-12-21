@@ -73,7 +73,7 @@ above them. `ubos-net` and `ubos-http` depend on
 `ubos-metrics`, and it depends on none of them. `ubos-manager` sits beside the chain
 and drives the mining handle from the stop reasons it aggregates;
 hardware and protocol crates sit beside the chain without participating
-in it. `ubos-machine`'s pure descriptor data sits below the crates
+in it. `ubos-machine`'s descriptor data sits below the crates
 that read it: `ubos-mining` depends on
 `ubos-machine` for the machine descriptor, `ubos-display` depends on it
 for the name of the LCD controller of a front panel, and `MAX_CHAINS`, which
@@ -156,7 +156,7 @@ typed `TaskPool` static and so rejects generic task functions.
 | `transitions`      | state machine types: states own their data and name the states they lead to, checked for unreachable states and dead ends |
 | `ubos-psu`         | async PSU drivers over I2C, the `PsuDescriptor` of each supply with the builder of its driver, and the PSU task every other task reaches through its handle |
 | `ubos-temperature` | LM75A, TMP102, TMP461 and TMP464 drivers, the sensor descriptor types a board declares its topology with, the `Sensor` trait of a driver, the `TempSensor` that samples one driver and tells when it is down, the descriptor-driven `SensorArray`, the `ReadingSource` trait, and the task that samples the sources. It produces the readings and reads nothing back: it depends on `ubos-thermal`. Its metrics are the two series of each sensor |
-| `ubos-machine`     | the `HashboardDescriptor` consts, and the per-board `MachineDescriptor` consts composing the hashboard and PSU descriptors with a control-board and platform descriptor; the `FrontPanelDescriptor`, which names its LCD controller; pure const data read by firmware and the host runner, and the re-exported `MAX_CHAINS` ceiling |
+| `ubos-machine`     | the `HashboardDescriptor` consts, and the per-board `MachineDescriptor` consts composing the hashboard and PSU descriptors with a control-board and platform descriptor; the `FrontPanelDescriptor`, which names its LCD controller; pure const data read by firmware and the host runner; the hardware `Identity` that each board reads at boot; and the re-exported `MAX_CHAINS` ceiling |
 | `ubos-rp`          | per-platform support for the RP2040 and RP2350 control boards: the `#[panic_handler]` and `HardFault` symbols, reset diagnostic, `BoardWatchdog`, fan PWM and tachometer, the shared I2C bus aliases, `MinerUart`, the WS2812 adapter for the breathing status LED, the boot glue for the MAC, the seeds, the in-place view of a flash partition and the WIZnet bring-up, the Cortex-M executor shell `run_cortex_m_executor`, the idle counter of each core, the `cpu_load_task!` macro, the `embassy-boot` OTA backend, and the `spawn_miner_core1!` macro |
 | `rp-bootloader`    | the `embassy-boot-rp` swap sequence shared by `rp2040-bootloader` and `rp2350-bootloader`; no `ubos` library above it |
 | `ubos-esp32`       | per-platform support for the ESP32-S3 control board: reset diagnostic, idle-accounting executor callbacks, the persistent event ring, `BoardWatchdog`, `MinerUart`, fan PWM and tachometer, the shared I2C bus aliases, the expander-driven reset pin, the idle counter of each core, the one flash driver with its lock and the view of the config partition, the esp-idf OTA backend, the `cpu_load_task!` macro, and the `spawn_miner_core1!` macro |

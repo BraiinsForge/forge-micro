@@ -28,8 +28,10 @@
 //! [`ControlBoardDescriptor`] and [`PlatformDescriptor`] for the board
 //! the firmware runs on.
 //!
-//! The crate is pure `const` data with no hardware dependency, so the
-//! firmware binaries and the host runner build from the same definitions.
+//! The descriptors are pure `const` data with no hardware dependency, so
+//! the firmware binaries and the host runner build from the same
+//! definitions. The one runtime value is the [`hardware::Identity`] that
+//! a board reads at boot, which is data too and drives no hardware.
 //! The firmware binary supplies only the typed peripheral bindings that
 //! data cannot express; see
 //! [The data / binding boundary](#the-data--binding-boundary).
@@ -43,6 +45,7 @@
 //! | [`ControlBoardDescriptor`] | this crate | `CONTROL_BOARD_*` |
 //! | [`MachineDescriptor`] | this crate | `MINIMINER_*`, [`HASHNODE`] |
 //! | [`FrontPanelDescriptor`] | this crate | [`FRONT_PANEL_FORGE_AXE`] |
+//! | [`hardware::Identity`] | this crate | [`hardware::Identity::EMPTY`], and the one each board builds at boot |
 //! | [`ubos_psu::PsuDescriptor`] | `ubos-psu` | [`ubos_psu::BMM_PSU`], [`ubos_psu::BFM_PSU`], and the one that [`forge_axe::forge_axe_psu`] returns for the PSU an EEPROM names |
 //! | [`ubos_asic::ChipDescriptor`] | `ubos-asic` | one for each chip model, from [`ubos_asic::Chip::chip_descriptor`] |
 //! | [`ubos_temperature::SensorDescriptor`] | `ubos-temperature` | none: the `temp` field of a hashboard lists the sensors |
@@ -169,6 +172,7 @@
 pub mod control_board;
 pub mod forge_axe;
 pub mod front_panel;
+pub mod hardware;
 pub mod hashboard;
 pub mod machine;
 pub mod platform;
