@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { getJSON } from '../lib/api';
 import { toast, errMsg } from '../lib/toast';
-import { collectSnapshot } from '../lib/snapshot';
+import { downloadSnapshot } from '../lib/snapshot';
 import type { EventCatalogArg, EventCatalogEntry, EventEntry, EventSeverity, EventsResponse } from '../lib/types';
 
 // A catalog entry's format string plus the widths of the `{}` values
@@ -141,22 +141,7 @@ export default function Events() {
     if (saving) return;
     setSaving(true);
     try {
-      const snapshot = await collectSnapshot();
-      // collectSnapshot's return type is a generic Record<string, unknown>
-      // since its sections are heterogeneous API payloads; `meta` is known
-      // from that module's own construction, so this cast is a local,
-      // unavoidable narrowing rather than trusting an arbitrary shape.
-      const meta = snapshot.meta as { generated_at: string };
-      const stamp = meta.generated_at.slice(0, 19).replace(/:/g, '-') + 'Z';
-      const blob = new Blob([JSON.stringify(snapshot, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = 'ubos-snapshot-' + location.hostname + '-' + stamp + '.json';
-      link.click();
-      // Revoking synchronously can race the browser starting the
-      // download, so free it after a delay.
-      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      await downloadSnapshot();
     } finally {
       setSaving(false);
     }
