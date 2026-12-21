@@ -238,9 +238,11 @@ main,
 main {
   display: grid;
   grid-template-columns: 1fr 400px;
-  /* The cards span the first two rows. A flex second row takes all of
-     its extra height, so the pools card stays right under the charts. */
-  grid-template-rows: min-content 1fr;
+  /* The title takes the first row across both columns, so the charts
+     and the cards start on one line. The cards span the two rows under
+     it, and a flex last row takes all of its extra height, so the pools
+     card stays right under the charts. */
+  grid-template-rows: min-content min-content 1fr;
   grid-auto-rows: min-content;
   column-gap: 16px;
   row-gap: 8px;
@@ -287,6 +289,11 @@ main > * {
 
 .chart:first-child {
   padding-top: 12px;
+}
+
+/* The gap of the grid row completes the space under the title. */
+main > .ph {
+  margin-bottom: 8px;
 }
 
 .chart:last-child {

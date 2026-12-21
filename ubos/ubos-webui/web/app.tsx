@@ -12,7 +12,6 @@ import Events from './components/Events';
 import NetOverlays from './components/NetOverlays';
 import Toasts from './components/Toasts';
 import { startPoll, useDash } from './lib/store';
-import { fmtHr } from './lib/format';
 import { API, getSystemInfo, loginRedirect, sleep } from './lib/api';
 import { tabTitle } from './lib/title';
 import type { SystemInfo } from './lib/types';
@@ -67,9 +66,9 @@ export default function App() {
     }
   };
 
-  // The brand and product names come from the board's stored identity,
-  // which does not change while it runs, so they are read once. A failed
-  // read leaves the build-time brand and no product name.
+  // The brand name comes from the board's stored identity, which does
+  // not change while it runs, so it is read once. A failed read leaves
+  // the build-time brand.
   const [hw, setHw] = useState<SystemInfo['hwInfo'] | null>(null);
 
   useEffect(() => {
@@ -109,12 +108,8 @@ export default function App() {
 
       {view === 'events' && <Events />}
 
-      {/* The product name and the nominal hashrate lead, so an operator
-          can match the page to the sticker on the machine. */}
       <footer class="bar ft">
         <span class="bi">
-          {hw?.productName ? hw.productName + ' · ' : ''}
-          {dash.info?.nominal_hashrate ? fmtHr(dash.info.nominal_hashrate) + ' · ' : ''}
           IP: {dash.info?.ip || '–'} · MAC: {dash.info?.mac || '–'} · {dash.info?.build || '–'}
         </span>
       </footer>

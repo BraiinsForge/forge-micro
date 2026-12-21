@@ -8,7 +8,6 @@
 export interface SystemInfo {
   hwInfo: {
     brandName: string | null;
-    productName: string | null;
   };
 }
 

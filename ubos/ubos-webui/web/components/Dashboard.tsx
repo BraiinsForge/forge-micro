@@ -208,6 +208,14 @@ export default function Dashboard({ shown }: DashboardProps) {
 
   return (
     <>
+      {/* The product name and the nominal hashrate title the page, so an
+          operator can match it to the sticker on the machine. */}
+      <div class="ph">
+        <div class="k">
+          {info?.product_name || '–'}
+          {info?.nominal_hashrate ? <span class="tg"> ({fmtHr(info.nominal_hashrate)})</span> : null}
+        </div>
+      </div>
       <div class="left" onPointerLeave={() => setCursor(null)}>
         <Chart
           lines={[{ buf: dash.hr, color: '#6b50ff', label: 'Hashrate (TH/s)' }]}
