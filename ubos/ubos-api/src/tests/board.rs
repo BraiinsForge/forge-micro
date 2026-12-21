@@ -161,6 +161,9 @@ fn board() -> Board {
         config,
         stratum_client::PoolCountersHandle::take(),
         stack,
+        std::boxed::Box::leak(std::boxed::Box::new(
+            ubos_machine::hardware::Identity::EMPTY,
+        )),
     );
     let manager_runner = std::boxed::Box::leak(std::boxed::Box::new(manager_runner));
     let config_runner = std::boxed::Box::leak(std::boxed::Box::new(config_runner));

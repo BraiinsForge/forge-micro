@@ -66,6 +66,10 @@ mod config;
 mod mining;
 mod psu;
 
+/// The hardware identity of the machine, which the boot fills once and
+/// passes to every task that reads it.
+static HARDWARE_IDENTITY: StaticCell<ubos_machine::hardware::Identity> = StaticCell::new();
+
 static CORE1_STACK: ConstStaticCell<embassy_rp::multicore::Stack<{ config::Core1::STACK_BYTES }>> =
     ConstStaticCell::new(embassy_rp::multicore::Stack::new());
 
@@ -292,6 +296,7 @@ async fn boot(spawner: Spawner) {
     // Leaked to keep the pad's pull-up; see `firmware/rp2040/src/main.rs`.
     core::mem::forget(Input::new(hw.hb_plug, Pull::Up));
 
+    let mut identity = ubos_machine::hardware::Identity::EMPTY;
     {
         static I2C1_BUS: StaticCell<i2c::Bus> = StaticCell::new();
         let mut i2c_config = I2cConfig::default();
@@ -305,7 +310,7 @@ async fn boot(spawner: Spawner) {
             let serial = ubos_eeprom::i2c::I2cEeprom::new(address, &mut device)
                 .log_identity(ubos_core::index::HashboardIndex(0))
                 .await;
-            ubos_api::publish_hashboard_id(serial);
+            identity = ubos_machine::hardware::Identity::single_hashboard(serial);
         }
 
         let psu = psu::init(
@@ -486,5 +491,13 @@ async fn boot(spawner: Spawner) {
         handles.config
     )));
 
-    serve_all(spawner, stack, handles, config::MACHINE.control_board.name).await;
+    let hardware_identity = HARDWARE_IDENTITY.init(identity);
+    serve_all(
+        spawner,
+        stack,
+        handles,
+        config::MACHINE.control_board.name,
+        hardware_identity,
+    )
+    .await;
 }

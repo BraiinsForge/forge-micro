@@ -54,7 +54,7 @@ use ubos_mining::stats::ChainPresence;
 
 /// Pinned exactly, so a field addition that still fits the buffer is
 /// noticed here.
-const WORST_CASE_INFO_BODY_LEN: usize = 1816;
+const WORST_CASE_INFO_BODY_LEN: usize = 2152;
 
 /// A `&'static str` of `len` copies of `text`. [`ApiInfo`] takes
 /// `&'static str`, and a leak in a test costs nothing.
@@ -104,9 +104,9 @@ fn api_info_body_fits_in_buffer() {
         time: "23:59:59 UTC".parse().expect("BUG: a UTC time fits time"),
         build: leaked("\"", MAX_BUILD_ID_LEN),
         product_name: Some(
-            leaked("\u{1}", crate::HW_STRING_LEN)
+            leaked("\u{1}", ubos_machine::hardware::PRODUCT_NAME_BYTES)
                 .parse()
-                .expect("BUG: fills HwString exactly"),
+                .expect("BUG: fills the product name exactly"),
         ),
         nominal_hashrate: Some(Hashrate::from_hps(u64::MAX)),
         ota: Some(ApiInfoOta {
@@ -129,7 +129,7 @@ fn api_info_body_fits_in_buffer() {
     // in `ubos-webui/web/lib/types.ts` holds.
     let board_name = "A".repeat(42);
     let build = "\\\"".repeat(MAX_BUILD_ID_LEN);
-    let product_name = "\\u0001".repeat(crate::HW_STRING_LEN);
+    let product_name = "\\u0001".repeat(ubos_machine::hardware::PRODUCT_NAME_BYTES);
     let max_u64 = u64::MAX;
     let max_u32 = u32::MAX;
     let max_u8 = u8::MAX;

@@ -93,6 +93,10 @@ mod fan;
 mod mining;
 mod psu;
 
+/// The hardware identity of the machine, which the boot fills once and
+/// passes to every task that reads it.
+static HARDWARE_IDENTITY: StaticCell<ubos_machine::hardware::Identity> = StaticCell::new();
+
 static CORE1_STACK: ConstStaticCell<embassy_rp::multicore::Stack<{ config::Core1::STACK_BYTES }>> =
     ConstStaticCell::new(embassy_rp::multicore::Stack::new());
 
@@ -345,13 +349,14 @@ async fn boot(spawner: Spawner) {
     let i2c = I2c::new_async(hw.i2c, hw.scl, hw.sda, Irqs, i2c_config);
     let bus: &'static i2c::Bus = I2C1_BUS.init(Mutex::new(i2c));
 
+    let mut identity = ubos_machine::hardware::Identity::EMPTY;
     // Before anything is powered; see `HashboardEeprom::log_identity`.
     if let Some(address) = config::BOARD.eeprom_i2c_address {
         let mut device = embassy_embedded_hal::shared_bus::asynch::i2c::I2cDevice::new(bus);
         let serial = ubos_eeprom::i2c::I2cEeprom::new(address, &mut device)
             .log_identity(ubos_core::index::HashboardIndex(0))
             .await;
-        ubos_api::publish_hashboard_id(serial);
+        identity = ubos_machine::hardware::Identity::single_hashboard(serial);
     }
 
     // SIC_EN starts low; the rail stays off until the miner task enables it.
@@ -550,5 +555,13 @@ async fn boot(spawner: Spawner) {
         handles.config
     )));
 
-    serve_all(spawner, stack, handles, config::MACHINE.control_board.name).await;
+    let hardware_identity = HARDWARE_IDENTITY.init(identity);
+    serve_all(
+        spawner,
+        stack,
+        handles,
+        config::MACHINE.control_board.name,
+        hardware_identity,
+    )
+    .await;
 }

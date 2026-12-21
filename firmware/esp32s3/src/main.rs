@@ -54,6 +54,10 @@ use ubos_esp32::i2c;
 use ubos_net::net;
 use {defmt_rtt as _, esp_backtrace as _};
 
+/// The hardware identity of the machine, which the boot fills once and
+/// passes to every task that reads it.
+static HARDWARE_IDENTITY: StaticCell<ubos_machine::hardware::Identity> = StaticCell::new();
+
 /// Placed in RTC fast RAM, which retains across a warm reset. See
 /// [`ubos_firmware::events::install`].
 #[esp_hal::ram(unstable(rtc_fast, persistent))]
@@ -533,6 +537,7 @@ async fn boot(spawner: Spawner) {
         display_sources
     )));
 
+    let mut identity = ubos_machine::hardware::Identity::EMPTY;
     {
         static I2C0_BUS: StaticCell<i2c::Bus> = StaticCell::new();
         // Valid I2C0 peripheral with GPIO15/7 routed via the GPIO matrix; cannot fail.
@@ -552,7 +557,7 @@ async fn boot(spawner: Spawner) {
             let serial = ubos_eeprom::i2c::I2cEeprom::new(address, &mut device)
                 .log_identity(ubos_core::index::HashboardIndex(0))
                 .await;
-            ubos_api::publish_hashboard_id(serial);
+            identity = ubos_machine::hardware::Identity::single_hashboard(serial);
         }
 
         let psu = psu::init(
@@ -633,5 +638,13 @@ async fn boot(spawner: Spawner) {
     ubos_api::register_ota_target(ota_target).await;
     spawner.spawn(unwrap!(ota_watchdog_task(handles.manager)));
 
-    serve_all(spawner, stack, handles, config::MACHINE.control_board.name).await;
+    let hardware_identity = HARDWARE_IDENTITY.init(identity);
+    serve_all(
+        spawner,
+        stack,
+        handles,
+        config::MACHINE.control_board.name,
+        hardware_identity,
+    )
+    .await;
 }

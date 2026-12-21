@@ -206,7 +206,7 @@ mod tests;
 /// array at `MAX_CHAINS`, and pins its length under this size, so a new
 /// field that outgrows the buffer fails there instead of truncating the
 /// tail.
-const API_INFO_BODY_BUFFER_SIZE: usize = 2048;
+const API_INFO_BODY_BUFFER_SIZE: usize = 2560;
 
 const CONFIG_ACK_BODY: &[u8] = b"{\"ok\":true}";
 
@@ -291,6 +291,7 @@ pub struct RestApiService {
     pub(crate) config: ubos_config::Handle,
     pub(crate) stratum: stratum_client::PoolCountersHandle,
     pub(crate) stack: Stack<'static>,
+    pub(crate) identity: &'static ubos_machine::hardware::Identity,
 }
 
 impl RestApiService {
@@ -312,6 +313,7 @@ impl RestApiService {
         config: ubos_config::Handle,
         stratum: stratum_client::PoolCountersHandle,
         stack: Stack<'static>,
+        identity: &'static ubos_machine::hardware::Identity,
     ) -> Self {
         Self {
             board_name,
@@ -327,6 +329,7 @@ impl RestApiService {
             config,
             stratum,
             stack,
+            identity,
         }
     }
 
@@ -385,8 +388,8 @@ impl RestApiService {
             mac: crate::system::build_mac_string(self.net),
             time: crate::system::build_time_string(self.net),
             build: self.build,
-            product_name: crate::hw_info::product_name(),
-            nominal_hashrate: crate::hw_info::nominal_hashrate(),
+            product_name: self.identity.product_name.clone(),
+            nominal_hashrate: self.identity.nominal_hashrate,
             ota,
         }
     }

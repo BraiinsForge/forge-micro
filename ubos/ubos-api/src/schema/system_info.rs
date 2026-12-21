@@ -22,9 +22,12 @@
 use heapless::String;
 use serde::Serialize;
 use ubos_core::units::{FanPwm, FanRpm, Frequency, Hashrate, Shares, Voltage};
+use ubos_machine::hardware::Text;
 
-use crate::hw_info::{HashboardIds, HwString};
 use crate::schema::state::{ApiMiningState, ApiStopReason};
+
+/// Per-chain hashboard serials, indexed by physical chain.
+pub type HashboardIds = heapless::Vec<Option<Text>, { ubos_mining::stats::MAX_CHAINS }>;
 
 /// OTA-related fields embedded in the system-info response.
 ///
@@ -59,46 +62,41 @@ pub struct OtaInfo {
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct HwInfo {
-    /// The brand the machine ships under, or `null` before the boot-time
-    /// read publishes it and on boards that publish none.
-    #[cfg_attr(feature = "schema", schemars(with = "Option<&str>", length(max = crate::hw_info::HW_STRING_LEN)))]
-    pub brand_name: Option<HwString>,
+    /// The brand the machine ships under, or `null` on a board that
+    /// reads none.
+    #[cfg_attr(feature = "schema", schemars(with = "Option<&str>", length(max = ubos_machine::hardware::TEXT_BYTES)))]
+    pub brand_name: Option<Text>,
     /// The machine's product name as its maker names the model, or
-    /// `null` before the boot-time read publishes it and on boards that
-    /// publish none.
-    #[cfg_attr(feature = "schema", schemars(with = "Option<&str>", length(max = crate::hw_info::HW_STRING_LEN)))]
-    pub product_name: Option<HwString>,
+    /// `null` on a board that reads none.
+    #[cfg_attr(feature = "schema", schemars(with = "Option<&str>", length(max = ubos_machine::hardware::PRODUCT_NAME_BYTES)))]
+    pub product_name: Option<String<{ ubos_machine::hardware::PRODUCT_NAME_BYTES }>>,
     /// The hashrate the machine's maker rates it at, in hashes per
-    /// second, or `null` before the boot-time read publishes it and on
-    /// boards that publish none.
+    /// second, or `null` on a board that reads none.
     pub nominal_hashrate: Option<Hashrate>,
-    /// The factory-unique ID of the control board, or `null` before the
-    /// boot-time read publishes it and on boards that publish none.
-    #[cfg_attr(feature = "schema", schemars(with = "Option<&str>", length(max = crate::hw_info::HW_STRING_LEN)))]
-    pub hardware_id: Option<HwString>,
+    /// The factory-unique ID of the control board, or `null` on a board
+    /// that reads none.
+    #[cfg_attr(feature = "schema", schemars(with = "Option<&str>", length(max = ubos_machine::hardware::TEXT_BYTES)))]
+    pub hardware_id: Option<Text>,
     /// Bootloader CRC-32 fingerprint as 8-char lowercase hex, or `null`
-    /// before the boot-time capture runs or on boards that do not
-    /// publish one.
-    #[cfg_attr(feature = "schema", schemars(with = "Option<&str>", length(max = crate::hw_info::HW_STRING_LEN)))]
-    pub bootloader_version: Option<HwString>,
-    /// Fan-controller co-processor version string, or `null`
-    /// before the boot-time capture runs or on boards that do not
-    /// publish one.
-    #[cfg_attr(feature = "schema", schemars(with = "Option<&str>", length(max = crate::hw_info::HW_STRING_LEN)))]
-    pub fan_controller_version: Option<HwString>,
+    /// on a board that reads none.
+    #[cfg_attr(feature = "schema", schemars(with = "Option<&str>", length(max = ubos_machine::hardware::TEXT_BYTES)))]
+    pub bootloader_version: Option<Text>,
+    /// Fan-controller co-processor version string, or `null` on a board
+    /// that reads none.
+    #[cfg_attr(feature = "schema", schemars(with = "Option<&str>", length(max = ubos_machine::hardware::TEXT_BYTES)))]
+    pub fan_controller_version: Option<Text>,
     /// PSU model name, detected at the PSU driver's first successful
     /// init. A driver whose protocol exposes one reports the part
     /// together with its revision letter. `null` where the supply is
     /// not identifiable.
-    #[cfg_attr(feature = "schema", schemars(with = "Option<&str>", length(max = crate::hw_info::HW_STRING_LEN)))]
-    pub psu_model: Option<HwString>,
+    #[cfg_attr(feature = "schema", schemars(with = "Option<&str>", length(max = ubos_machine::hardware::TEXT_BYTES)))]
+    pub psu_model: Option<Text>,
     /// Per-chain hashboard serials, index-positional: element N is the
     /// serial read off physical chain N. An element is `null` when that
     /// chain's boot-time probe or read failed — an absent board and an
     /// unreadable one both report `null`, distinct from a successful
     /// read of a corrupt record, which still returns `"INVALID"`. The
-    /// whole field is `null` until the boot-time read publishes, and
-    /// stays `null` forever on a board with no EEPROM producer wired up.
+    /// whole field is `null` on a board that probes no hashboard EEPROM.
     #[cfg_attr(
         feature = "schema",
         schemars(with = "Option<&[Option<&str>]>", length(max = ubos_mining::stats::MAX_CHAINS))

@@ -162,18 +162,12 @@
 extern crate std;
 
 pub mod boot;
-pub mod hw_info;
 pub mod ota;
 pub mod rest;
 pub mod schema;
 pub mod system;
 
 pub use boot::{Boot, BootReason, Crash};
-pub use hw_info::{
-    HW_STRING_LEN, HashboardIds, HwString, publish_bootloader_version, publish_brand_name,
-    publish_fan_controller_version, publish_hardware_id, publish_hashboard_id,
-    publish_hashboard_ids, publish_nominal_hashrate, publish_product_name,
-};
 pub use ota::{
     ConfirmOutcome, OtaCause, OtaError, OtaTarget, OtaWritePhase, ResetReason, StagedConfig,
     publish_reset_diag, record_confirm, register_ota_target,

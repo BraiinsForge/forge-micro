@@ -92,7 +92,7 @@ use crate::rest::RestApiService;
 use crate::schema::events::{EventDefJson, EventRecordJson};
 use crate::schema::{
     API_VARIANT, SystemInfo, SystemNetwork, SystemPool, SystemScoreboardEntry, SystemStatistics,
-    SystemTemperature, system_info::HwInfo, system_statistics::LABELS,
+    SystemTemperature, system_info::HashboardIds, system_info::HwInfo, system_statistics::LABELS,
 };
 
 #[cfg(test)]
@@ -104,7 +104,7 @@ mod tests;
 /// The largest schema struct is `SystemInfo`. Its worst case has every
 /// list full and every string field at its maximum: the string fields
 /// of `hwInfo` (hardware ID, bootloader and fan-controller versions, PSU
-/// model, three hashboard serials) each hold up to `HW_STRING_LEN`
+/// model, three hashboard serials) each hold up to `TEXT_BYTES`
 /// characters.
 /// The build id is written through a JSON string escaper, so its worst
 /// case is twice `crate::ota::MAX_BUILD_ID_LEN` rather than that bound
@@ -637,14 +637,14 @@ impl RestApiService {
         );
 
         let hw_info = HwInfo {
-            brand_name: crate::hw_info::brand_name(),
-            product_name: crate::hw_info::product_name(),
-            nominal_hashrate: crate::hw_info::nominal_hashrate(),
-            hardware_id: crate::hw_info::hardware_id(),
-            bootloader_version: crate::hw_info::bootloader_version(),
-            fan_controller_version: crate::hw_info::fan_controller_version(),
+            brand_name: self.identity.brand_name.clone(),
+            product_name: self.identity.product_name.clone(),
+            nominal_hashrate: self.identity.nominal_hashrate,
+            hardware_id: self.identity.hardware_id.clone(),
+            bootloader_version: self.identity.bootloader_version.clone(),
+            fan_controller_version: self.identity.fan_controller_version.clone(),
             psu_model: self.psu.model(),
-            hashboard_ids: crate::hw_info::hashboard_ids(),
+            hashboard_ids: hashboard_ids(self.identity),
             chains_present: chain_stats.present_chain_count(),
         };
 
@@ -1659,4 +1659,19 @@ pub(crate) fn route(method: Method, path: &str) -> DispatchOutcome {
         .map_or(DispatchOutcome::MethodNotAllowed(entry), |(_, endpoint)| {
             DispatchOutcome::Found(*endpoint)
         })
+}
+
+/// The serial of each chain that `identity` holds, or `None` for a board
+/// that probes no hashboard EEPROM.
+fn hashboard_ids(identity: &ubos_machine::hardware::Identity) -> Option<HashboardIds> {
+    if identity.hashboards.is_empty() {
+        return None;
+    }
+    Some(
+        identity
+            .hashboards
+            .iter()
+            .map(|hashboard| hashboard.as_ref().map(|hashboard| hashboard.serial.clone()))
+            .collect(),
+    )
 }

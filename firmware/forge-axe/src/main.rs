@@ -74,6 +74,10 @@ mod mining;
 mod psu;
 mod rgb;
 
+/// The hardware identity of the machine, which the boot fills once and
+/// passes to every task that reads it.
+static HARDWARE_IDENTITY: StaticCell<ubos_machine::hardware::Identity> = StaticCell::new();
+
 static CORE1_STACK: ConstStaticCell<embassy_rp::multicore::Stack<{ config::Core1::STACK_BYTES }>> =
     ConstStaticCell::new(embassy_rp::multicore::Stack::new());
 
@@ -230,12 +234,16 @@ fn main() -> ! {
 }
 
 /// Read the EEPROMs and return the machine descriptor composed of the
-/// boards they specify, and the MAC address of the control board when
-/// its EEPROM holds a valid one. Publishes the brand and device names
-/// that the control-board EEPROM holds.
+/// boards they specify, the MAC address of the control board when its
+/// EEPROM holds a valid one, and the identity that holds the brand and
+/// device names of the control-board EEPROM.
 async fn read_machine(
     bus: &'static i2c::Bus,
-) -> Option<(MachineDescriptor<ForgeAxePsu>, Option<EthernetAddress>)> {
+) -> Option<(
+    MachineDescriptor<ForgeAxePsu>,
+    Option<EthernetAddress>,
+    ubos_machine::hardware::Identity,
+)> {
     let mut device = I2cDevice::new(bus);
     let mut raw = [[0; RECORD_LEN]; 3];
     let [hashboard, psu, control_board] = &mut raw;
@@ -270,16 +278,22 @@ async fn read_machine(
     // TODO: the LED ring shows the brand color of the control-board data.
     let (control_board, control_board_eeprom) = control_board?;
     let (hashboard, psu) = (hashboard?, psu?);
-    if let Some(brand) = control_board_eeprom.and_then(|eeprom| eeprom.brand_name) {
-        publish_name(brand, ubos_api::publish_brand_name);
-    }
-    if let Some(device) = control_board_eeprom.and_then(|eeprom| eeprom.device_name) {
-        publish_name(device, ubos_api::publish_product_name);
-    }
+    let identity = ubos_machine::hardware::Identity {
+        brand_name: control_board_eeprom
+            .and_then(|eeprom| eeprom.brand_name)
+            .map(identity_text),
+        // The device name field is narrower than a product name, so the
+        // conversion cannot fail.
+        product_name: control_board_eeprom
+            .and_then(|eeprom| eeprom.device_name)
+            .map(|name| unwrap!(name.try_into())),
+        ..ubos_machine::hardware::Identity::EMPTY
+    };
     let mac = control_board_eeprom.and_then(|eeprom| parse_mac(eeprom.mac_address));
     Some((
         MachineDescriptor::forge_axe(control_board, hashboard, psu),
         mac,
+        identity,
     ))
 }
 
@@ -297,11 +311,11 @@ fn parse_mac(mac_address: [u8; 6]) -> Option<EthernetAddress> {
     Some(mac)
 }
 
-/// Publish `name` with `publish`.
-fn publish_name(name: &str, publish: fn(ubos_api::HwString)) {
-    let name = &name[..name.floor_char_boundary(ubos_api::HW_STRING_LEN)];
+/// `name` cut to the capacity of an identity text.
+fn identity_text(name: &str) -> ubos_machine::hardware::Text {
+    let name = &name[..name.floor_char_boundary(ubos_machine::hardware::TEXT_BYTES)];
     // The cut above makes the name fit, so the conversion cannot fail.
-    publish(unwrap!(ubos_api::HwString::try_from(name)));
+    unwrap!(ubos_machine::hardware::Text::try_from(name))
 }
 
 /// Logs what the brand asset partition holds.
@@ -462,7 +476,7 @@ async fn boot(spawner: Spawner) {
     // Without a known hashboard, PSU and control board, the hardware is not
     // known, so the rail stays off and the chips stay in reset. The
     // watchdog and the LED already run, so the board does not reboot-loop.
-    let Some((machine, eeprom_mac)) = read_machine(bus).await else {
+    let Some((machine, eeprom_mac, identity)) = read_machine(bus).await else {
         // TODO: keep the network and OTA up without a known machine.
         error!("boot: the EEPROMs name no known machine, so it stays off");
         return;
@@ -637,5 +651,13 @@ async fn boot(spawner: Spawner) {
         handles.config
     )));
 
-    serve_all(spawner, stack, handles, machine.control_board.name).await;
+    let hardware_identity = HARDWARE_IDENTITY.init(identity);
+    serve_all(
+        spawner,
+        stack,
+        handles,
+        machine.control_board.name,
+        hardware_identity,
+    )
+    .await;
 }

@@ -157,6 +157,10 @@ ubos_metrics::metrics_statics!(
     METRICS_CHANNEL_DEPTH
 );
 
+/// The hardware identity of the machine, which the boot fills once and
+/// passes to every task that reads it.
+static HARDWARE_IDENTITY: StaticCell<ubos_machine::hardware::Identity> = StaticCell::new();
+
 /// The request counters of the two listeners, one for each pool.
 static HTTP_REQUESTS: ubos_http::RequestCounter =
     ubos_http::RequestCounter::new(ubos_http::consts::Http::PORT);
@@ -609,6 +613,8 @@ fn main() {
             http_tcp,
             ubos_http::consts::Http::PORT,
         ));
+        // The host reads no hardware fact at boot.
+        let hardware_identity = HARDWARE_IDENTITY.init(ubos_machine::hardware::Identity::EMPTY);
         let http_service: &'static HttpService = HTTP_SERVICE.init(ubos_http::PrefixRouter {
             prefix: ubos_api::PATH_PREFIX,
             matched: ubos_api::RestApiService::new(
@@ -625,6 +631,7 @@ fn main() {
                 config_handle,
                 stratum_handle,
                 stack,
+                hardware_identity,
             ),
             fallback: ubos_webui::DashboardService,
         });

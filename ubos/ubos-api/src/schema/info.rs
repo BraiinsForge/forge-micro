@@ -31,7 +31,6 @@ use ubos_core::units::{FanPwm, FanRpm, Frequency, Hashrate, Power, Voltage};
 use ubos_mining::stats::{ChainSnapshot, MAX_CHAINS};
 use ubos_thermal::TempStats;
 
-use crate::hw_info::HwString;
 use crate::ota::{OtaPhase, OtaSessionSnapshot, OtaWritePhase, ResetDiag, ResetReason};
 use crate::schema::state::{ApiChainFailure, ApiChainState, ApiMiningState, ApiStopReason};
 use crate::schema::system_info::OtaInfo;
@@ -113,11 +112,11 @@ pub struct ApiInfo {
     /// checkout that the tag does not name alone.
     pub build: &'static str,
     /// The machine's product name as its maker names the model, or `null`
-    /// before a board publishes one.
-    #[cfg_attr(feature = "schema", schemars(with = "Option<&str>", length(max = crate::hw_info::HW_STRING_LEN)))]
-    pub product_name: Option<HwString>,
+    /// on a board that reads none.
+    #[cfg_attr(feature = "schema", schemars(with = "Option<&str>", length(max = ubos_machine::hardware::PRODUCT_NAME_BYTES)))]
+    pub product_name: Option<String<{ ubos_machine::hardware::PRODUCT_NAME_BYTES }>>,
     /// The hashrate the machine's maker rates it at, in hashes per second,
-    /// or `null` before a board publishes one.
+    /// or `null` on a board that reads none.
     pub nominal_hashrate: Option<Hashrate>,
     /// OTA slot and session state. The key is left out on a board with no
     /// OTA target, and the dashboard renders its firmware card only when

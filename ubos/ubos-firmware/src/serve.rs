@@ -46,7 +46,7 @@
 /// ubos_firmware::spawn_metrics_ingest!(spawner);
 ///
 /// // Once the stack has an address:
-/// serve_all(spawner, stack, handles, board_name).await;
+/// serve_all(spawner, stack, handles, board_name, identity).await;
 /// ```
 ///
 /// The expansion is one `async fn serve_all`, which seeds each
@@ -56,6 +56,9 @@
 /// worker-pool shells live inside that function, so a board declares no HTTP task of its own and the
 /// pool sizes stay with the board, which passes them as
 /// `$http_pool_sizes`.
+///
+/// `identity` is what the board read about its machine at boot, which
+/// the REST API serves, an `ubos_machine::hardware::Identity`.
 ///
 /// The web UI and the REST API reach one pool behind a
 /// [`ubos_http::PrefixRouter`]. This crate wires that router rather than
@@ -100,6 +103,7 @@ macro_rules! serve_all {
             stack: embassy_net::Stack<'static>,
             handles: $crate::Handles,
             board_name: &'static str,
+            identity: &'static ubos_machine::hardware::Identity,
         ) {
             let id = ubos_core::build_id::build_id();
             for (label, part) in [
@@ -155,6 +159,7 @@ macro_rules! serve_all {
                     handles.config,
                     handles.stratum,
                     stack,
+                    identity,
                 ),
                 fallback: ubos_webui::DashboardService,
             });

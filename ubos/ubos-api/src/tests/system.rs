@@ -668,27 +668,23 @@ fn system_info_user_request_serializes_stopped_true_and_reason() {
 
 #[test]
 fn system_info_hw_info_serializes_published_versions() {
-    let mut hashboard_ids: crate::hw_info::HashboardIds = heapless::Vec::new();
+    let mut hashboard_ids: crate::schema::system_info::HashboardIds = heapless::Vec::new();
     hashboard_ids
-        .push(Some("SERIAL0".parse().expect("BUG: fits in HwString")))
+        .push(Some("SERIAL0".parse().expect("BUG: fits in Text")))
         .expect("BUG: fits in HashboardIds");
     hashboard_ids.push(None).expect("BUG: fits in HashboardIds");
     hashboard_ids
-        .push(Some("SERIAL2".parse().expect("BUG: fits in HwString")))
+        .push(Some("SERIAL2".parse().expect("BUG: fits in Text")))
         .expect("BUG: fits in HashboardIds");
 
     let hw_info = crate::schema::system_info::HwInfo {
-        brand_name: Some("Example Brand".parse().expect("BUG: fits in HwString")),
-        product_name: Some("Example Miner 1".parse().expect("BUG: fits in HwString")),
+        brand_name: Some("Example Brand".parse().expect("BUG: fits in Text")),
+        product_name: Some("Example Miner 1".parse().expect("BUG: fits in Text")),
         nominal_hashrate: Some(Hashrate::from_hps(175_000_000_000_000)),
-        hardware_id: Some(
-            "chip:0011223344556677"
-                .parse()
-                .expect("BUG: fits in HwString"),
-        ),
-        bootloader_version: Some("deadbeef".parse().expect("BUG: fits in HwString")),
-        fan_controller_version: Some("12.34.56 build 777".parse().expect("BUG: fits in HwString")),
-        psu_model: Some("PSU3300 rev a".parse().expect("BUG: fits in HwString")),
+        hardware_id: Some("chip:0011223344556677".parse().expect("BUG: fits in Text")),
+        bootloader_version: Some("deadbeef".parse().expect("BUG: fits in Text")),
+        fan_controller_version: Some("12.34.56 build 777".parse().expect("BUG: fits in Text")),
+        psu_model: Some("PSU3300 rev a".parse().expect("BUG: fits in Text")),
         hashboard_ids: Some(hashboard_ids),
         chains_present: 2,
     };
@@ -707,7 +703,7 @@ fn system_info_hw_info_serializes_published_versions() {
 
 /// Pinned exactly, so a field addition that still fits the buffer is
 /// noticed here; the `const` block keeps it under `SCRATCH_SIZE`.
-const WORST_CASE_SYSTEM_INFO_LEN: usize = 1665;
+const WORST_CASE_SYSTEM_INFO_LEN: usize = 2001;
 const _: () = assert!(WORST_CASE_SYSTEM_INFO_LEN <= super::SCRATCH_SIZE);
 
 // The scratch buffer `system.rs` serializes into must hold the largest
@@ -719,15 +715,15 @@ const _: () = assert!(WORST_CASE_SYSTEM_INFO_LEN <= super::SCRATCH_SIZE);
 // `MAX_BUILD_ID_LEN` double quotes, the widest character a build id
 // can carry: the build environment can hand the id whole with a quote
 // or a backslash in it. The brand and product
-// names are `HW_STRING_LEN` control characters, which serialize to six
-// bytes each, and the nominal hashrate is `u64::MAX`.
+// names fill their capacities with control characters, which serialize
+// to six bytes each, and the nominal hashrate is `u64::MAX`.
 //
 // Without this, nothing measures the body and the comment on
 // `SCRATCH_SIZE` is the only thing holding its size.
 #[test]
 fn worst_case_system_info_fits_the_scratch_buffer() {
-    use crate::hw_info::HW_STRING_LEN;
     use crate::ota::MAX_BUILD_ID_LEN;
+    use ubos_machine::hardware::{PRODUCT_NAME_BYTES, TEXT_BYTES};
 
     /// Leaked, since the schema takes `&'static str`.
     fn leaked(byte: u8, len: usize) -> &'static str {
@@ -736,22 +732,22 @@ fn worst_case_system_info_fits_the_scratch_buffer() {
         std::boxed::Box::leak(text.into_boxed_str())
     }
 
-    let max_string: crate::hw_info::HwString = leaked(b'x', HW_STRING_LEN)
+    let max_string: ubos_machine::hardware::Text = leaked(b'x', TEXT_BYTES)
         .parse()
-        .expect("BUG: fills HwString exactly");
-    let mut hashboard_ids = crate::hw_info::HashboardIds::new();
+        .expect("BUG: fills Text exactly");
+    let mut hashboard_ids = crate::schema::system_info::HashboardIds::new();
     while hashboard_ids.push(Some(max_string.clone())).is_ok() {}
 
     let hw_info = crate::schema::system_info::HwInfo {
         brand_name: Some(
-            leaked(0x01, HW_STRING_LEN)
+            leaked(0x01, TEXT_BYTES)
                 .parse()
-                .expect("BUG: fills HwString exactly"),
+                .expect("BUG: fills Text exactly"),
         ),
         product_name: Some(
-            leaked(0x01, HW_STRING_LEN)
-                .parse()
-                .expect("BUG: fills HwString exactly"),
+            leaked(0x01, PRODUCT_NAME_BYTES)
+                .try_into()
+                .expect("BUG: fills the product name exactly"),
         ),
         nominal_hashrate: Some(Hashrate::from_hps(u64::MAX)),
         hardware_id: Some(max_string.clone()),
