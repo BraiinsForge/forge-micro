@@ -76,7 +76,8 @@ hardware and protocol crates sit beside the chain without participating
 in it. `ubos-machine`'s descriptor data sits below the crates
 that read it: `ubos-mining` depends on
 `ubos-machine` for the machine descriptor, `ubos-display` depends on it
-for the name of the LCD controller of a front panel, and `MAX_CHAINS`, which
+for the name of the LCD controller of a front panel, `ubos-api` depends
+on it for the hardware identity that it serves, and `MAX_CHAINS`, which
 `ubos-core` defines, reaches them through `ubos-machine` or `ubos-core`. `ubos-cooling` depends on
 `transitions` for the machine of its fan states, and on `ubos-psu` for
 the PSU handle, where it reads whether the rail is cut and the output

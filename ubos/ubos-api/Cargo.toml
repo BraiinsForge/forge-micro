@@ -37,6 +37,9 @@ ubos-events       = { workspace = true, default-features = false }
 ubos-http         = { workspace = true, default-features = false }
 ubos-mdns         = { workspace = true, default-features = false }
 ubos-logging      = { workspace = true }
+# The hardware identity that the board passes to the REST API, and
+# the descriptors that the service tests start from.
+ubos-machine      = { workspace = true }
 ubos-manager      = { workspace = true, default-features = false }
 ubos-mining       = { workspace = true, default-features = false }
 ubos-net          = { workspace = true, default-features = false }
@@ -44,9 +47,6 @@ ubos-psu          = { workspace = true, default-features = false }
 ubos-thermal      = { workspace = true, default-features = false }
 
 [dev-dependencies]
-# The config task of the service tests starts on the defaults of a
-# hashboard, and this crate names the descriptor it takes.
-ubos-machine      = { workspace = true }
 serde_json        = { workspace = true }
 critical-section  = { workspace = true, features = ["std"] }
 # Each test that takes handles runs in a process of its own.
