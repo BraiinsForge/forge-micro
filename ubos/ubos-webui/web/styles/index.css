@@ -575,14 +575,15 @@ main > .ph {
   color: var(--fg);
 }
 
-.plink {
-  color: var(--accent);
-  font-size: var(--fs-body);
+/* The pools card is a link to their configuration, so it keeps the
+   colours of a card and shows that it opens with the heading. */
+a.pools {
+  color: inherit;
   text-decoration: none;
 }
 
-.plink:hover {
-  color: var(--fg);
+a.pools:hover .ph .k {
+  color: var(--accent);
 }
 
 .ph,

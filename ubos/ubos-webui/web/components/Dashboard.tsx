@@ -390,10 +390,10 @@ export default function Dashboard({ shown, sys }: DashboardProps) {
         </div>
       </aside>
 
-      <div class="card pools">
+      {/* The whole card opens the configuration of the pools. */}
+      <a class="card pools" href="#config/pools" title="Configure the pools">
         <div class="ph">
           <div class="k">Pools</div>
-          <a class="plink" href="#config/pools">Configure</a>
         </div>
         <div class="ptr">
           <span>URL</span>
@@ -413,7 +413,7 @@ export default function Dashboard({ shown, sys }: DashboardProps) {
             </div>
           );
         })}
-      </div>
+      </a>
 
       {visibleChains(info).length > 0 && (
         <div class="card hbs">
