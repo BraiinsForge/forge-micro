@@ -22,12 +22,8 @@
 use heapless::String;
 use serde::Serialize;
 use ubos_core::units::{FanPwm, FanRpm, Frequency, Hashrate, Shares, Voltage};
-use ubos_machine::hardware::Text;
 
 use crate::schema::state::{ApiMiningState, ApiStopReason};
-
-/// Per-chain hashboard serials, indexed by physical chain.
-pub type HashboardIds = heapless::Vec<Option<Text>, { ubos_mining::stats::MAX_CHAINS }>;
 
 /// OTA-related fields embedded in the system-info response.
 ///
@@ -44,67 +40,6 @@ pub struct OtaInfo {
     /// Maximum firmware image size in bytes this board accepts for an OTA
     /// upload, so a client can cap its file picker at the real slot size.
     pub max_image_bytes: u64,
-}
-
-/// Hardware-identification fields embedded in the system-info response.
-///
-/// `psuModel` is detected at runtime, at the PSU driver's first
-/// successful init, and reads `null` where the supply is not
-/// identifiable. `bootloaderVersion` and `fanControllerVersion` are
-/// read once at boot, on the boards that have both, and are `null`
-/// before that read and on every board that reports neither.
-/// `hashboardIds` comes from every board's boot-time hashboard EEPROM
-/// read the same way, `brandName` and `productName` from a board whose
-/// stored identity names the machine and its brand, `nominalHashrate`
-/// from a board that knows the hashrate its maker rates the machine at,
-/// and `hardwareId` from a board with a factory-unique ID.
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct HwInfo {
-    /// The brand the machine ships under, or `null` on a board that
-    /// reads none.
-    #[cfg_attr(feature = "schema", schemars(with = "Option<&str>", length(max = ubos_machine::hardware::TEXT_BYTES)))]
-    pub brand_name: Option<Text>,
-    /// The machine's product name as its maker names the model, or
-    /// `null` on a board that reads none.
-    #[cfg_attr(feature = "schema", schemars(with = "Option<&str>", length(max = ubos_machine::hardware::PRODUCT_NAME_BYTES)))]
-    pub product_name: Option<String<{ ubos_machine::hardware::PRODUCT_NAME_BYTES }>>,
-    /// The hashrate the machine's maker rates it at, in hashes per
-    /// second, or `null` on a board that reads none.
-    pub nominal_hashrate: Option<Hashrate>,
-    /// The factory-unique ID of the control board, or `null` on a board
-    /// that reads none.
-    #[cfg_attr(feature = "schema", schemars(with = "Option<&str>", length(max = ubos_machine::hardware::TEXT_BYTES)))]
-    pub hardware_id: Option<Text>,
-    /// Bootloader CRC-32 fingerprint as 8-char lowercase hex, or `null`
-    /// on a board that reads none.
-    #[cfg_attr(feature = "schema", schemars(with = "Option<&str>", length(max = ubos_machine::hardware::TEXT_BYTES)))]
-    pub bootloader_version: Option<Text>,
-    /// Fan-controller co-processor version string, or `null` on a board
-    /// that reads none.
-    #[cfg_attr(feature = "schema", schemars(with = "Option<&str>", length(max = ubos_machine::hardware::TEXT_BYTES)))]
-    pub fan_controller_version: Option<Text>,
-    /// PSU model name, detected at the PSU driver's first successful
-    /// init. A driver whose protocol exposes one reports the part
-    /// together with its revision letter. `null` where the supply is
-    /// not identifiable.
-    #[cfg_attr(feature = "schema", schemars(with = "Option<&str>", length(max = ubos_machine::hardware::TEXT_BYTES)))]
-    pub psu_model: Option<Text>,
-    /// Per-chain hashboard serials, index-positional: element N is the
-    /// serial read off physical chain N. An element is `null` when that
-    /// chain's boot-time probe or read failed — an absent board and an
-    /// unreadable one both report `null`, distinct from a successful
-    /// read of a corrupt record, which still returns `"INVALID"`. The
-    /// whole field is `null` on a board that probes no hashboard EEPROM.
-    #[cfg_attr(
-        feature = "schema",
-        schemars(with = "Option<&[Option<&str>]>", length(max = ubos_mining::stats::MAX_CHAINS))
-    )]
-    pub hashboard_ids: Option<HashboardIds>,
-    /// Count of chains whose most recently recorded presence is
-    /// present.
-    pub chains_present: u8,
 }
 
 /// Full system-info snapshot for `GET /api/system/info`.
@@ -188,7 +123,7 @@ pub struct SystemInfo<'response> {
     /// The highest-priority active stop reason, or `null` when `stopped`
     /// is `false`.
     pub stop_reason: Option<ApiStopReason>,
-    /// Hardware-identification fields: PSU model and the
-    /// boot-time-captured version strings a board may publish.
-    pub hw_info: HwInfo,
+    /// Count of chains whose most recently recorded presence is
+    /// present.
+    pub chains_present: u8,
 }

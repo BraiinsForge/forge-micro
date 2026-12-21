@@ -551,36 +551,17 @@ rusty_fork_test! {
 // SystemInfo stopped / stop_reason serialization
 // ---------------------------------------------------------------------------
 
-/// Build a default `HwInfo` for tests that do not exercise hardware
-/// version fields: no PSU model and no published brand or product name,
-/// nominal hashrate, hardware ID, versions or hashboard serials.
-fn default_hw_info() -> crate::schema::system_info::HwInfo {
-    crate::schema::system_info::HwInfo {
-        brand_name: None,
-        product_name: None,
-        nominal_hashrate: None,
-        hardware_id: None,
-        bootloader_version: None,
-        fan_controller_version: None,
-        psu_model: None,
-        hashboard_ids: None,
-        chains_present: 0,
-    }
-}
-
 /// A minimal `SystemInfo`, serialized.
 fn serialize_system_info(
     stopped: bool,
     stop_reason: Option<crate::schema::state::ApiStopReason>,
-    hw_info: crate::schema::system_info::HwInfo,
 ) -> std::string::String {
-    serialize_system_info_with_ota(stopped, stop_reason, hw_info, "test", None)
+    serialize_system_info_with_ota(stopped, stop_reason, "test", None)
 }
 
 fn serialize_system_info_with_ota(
     stopped: bool,
     stop_reason: Option<crate::schema::state::ApiStopReason>,
-    hw_info: crate::schema::system_info::HwInfo,
     build: &'static str,
     ota: Option<crate::schema::system_info::OtaInfo>,
 ) -> std::string::String {
@@ -611,7 +592,7 @@ fn serialize_system_info_with_ota(
         mining_state: Some(crate::schema::state::ApiMiningState::WaitingForPool),
         stopped,
         stop_reason,
-        hw_info,
+        chains_present: u8::MAX,
     };
     let mut buf = [0u8; super::SCRATCH_SIZE];
     let len = serde_json_core::to_slice(&info, &mut buf).expect("BUG: SystemInfo serialize failed");
@@ -621,7 +602,7 @@ fn serialize_system_info_with_ota(
 
 #[test]
 fn system_info_running_serializes_stopped_false_and_null_reason() {
-    let json = serialize_system_info(false, None, default_hw_info());
+    let json = serialize_system_info(false, None);
     assert!(
         json.contains("\"stopped\":false"),
         "expected stopped:false in {json}"
@@ -634,7 +615,7 @@ fn system_info_running_serializes_stopped_false_and_null_reason() {
 
 #[test]
 fn system_info_units_serialize_as_integers_under_their_names() {
-    let json = serialize_system_info(false, None, default_hw_info());
+    let json = serialize_system_info(false, None);
     for expected in [
         "\"fanSpeedsRpm\":[4294967295,",
         "\"fanPwmPercent\":100",
@@ -647,11 +628,7 @@ fn system_info_units_serialize_as_integers_under_their_names() {
 
 #[test]
 fn system_info_user_request_serializes_stopped_true_and_reason() {
-    let json = serialize_system_info(
-        true,
-        Some(crate::schema::state::ApiStopReason::UserRequest),
-        default_hw_info(),
-    );
+    let json = serialize_system_info(true, Some(crate::schema::state::ApiStopReason::UserRequest));
     assert!(
         json.contains("\"stopped\":true"),
         "expected stopped:true in {json}"
@@ -662,48 +639,9 @@ fn system_info_user_request_serializes_stopped_true_and_reason() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// SystemInfo hwInfo serialization
-// ---------------------------------------------------------------------------
-
-#[test]
-fn system_info_hw_info_serializes_published_versions() {
-    let mut hashboard_ids: crate::schema::system_info::HashboardIds = heapless::Vec::new();
-    hashboard_ids
-        .push(Some("SERIAL0".parse().expect("BUG: fits in Text")))
-        .expect("BUG: fits in HashboardIds");
-    hashboard_ids.push(None).expect("BUG: fits in HashboardIds");
-    hashboard_ids
-        .push(Some("SERIAL2".parse().expect("BUG: fits in Text")))
-        .expect("BUG: fits in HashboardIds");
-
-    let hw_info = crate::schema::system_info::HwInfo {
-        brand_name: Some("Example Brand".parse().expect("BUG: fits in Text")),
-        product_name: Some("Example Miner 1".parse().expect("BUG: fits in Text")),
-        nominal_hashrate: Some(Hashrate::from_hps(175_000_000_000_000)),
-        hardware_id: Some("chip:0011223344556677".parse().expect("BUG: fits in Text")),
-        bootloader_version: Some("deadbeef".parse().expect("BUG: fits in Text")),
-        fan_controller_version: Some("12.34.56 build 777".parse().expect("BUG: fits in Text")),
-        psu_model: Some("PSU3300 rev a".parse().expect("BUG: fits in Text")),
-        hashboard_ids: Some(hashboard_ids),
-        chains_present: 2,
-    };
-    let json = serialize_system_info(false, None, hw_info);
-    assert!(
-        json.contains(
-            "\"hwInfo\":{\"brandName\":\"Example Brand\",\"productName\":\"Example Miner 1\",\
-             \"nominalHashrate\":175000000000000,\"hardwareId\":\"chip:0011223344556677\",\
-             \"bootloaderVersion\":\"deadbeef\",\
-             \"fanControllerVersion\":\"12.34.56 build 777\",\"psuModel\":\"PSU3300 rev a\",\
-             \"hashboardIds\":[\"SERIAL0\",null,\"SERIAL2\"],\"chainsPresent\":2}"
-        ),
-        "expected populated hwInfo object in {json}"
-    );
-}
-
 /// Pinned exactly, so a field addition that still fits the buffer is
 /// noticed here; the `const` block keeps it under `SCRATCH_SIZE`.
-const WORST_CASE_SYSTEM_INFO_LEN: usize = 2001;
+const WORST_CASE_SYSTEM_INFO_LEN: usize = 718;
 const _: () = assert!(WORST_CASE_SYSTEM_INFO_LEN <= super::SCRATCH_SIZE);
 
 // The scratch buffer `system.rs` serializes into must hold the largest
@@ -714,49 +652,13 @@ const _: () = assert!(WORST_CASE_SYSTEM_INFO_LEN <= super::SCRATCH_SIZE);
 // Every string field stands at its maximum, and the build id is
 // `MAX_BUILD_ID_LEN` double quotes, the widest character a build id
 // can carry: the build environment can hand the id whole with a quote
-// or a backslash in it. The brand and product
-// names fill their capacities with control characters, which serialize
-// to six bytes each, and the nominal hashrate is `u64::MAX`.
+// or a backslash in it.
 //
 // Without this, nothing measures the body and the comment on
 // `SCRATCH_SIZE` is the only thing holding its size.
 #[test]
 fn worst_case_system_info_fits_the_scratch_buffer() {
     use crate::ota::MAX_BUILD_ID_LEN;
-    use ubos_machine::hardware::{PRODUCT_NAME_BYTES, TEXT_BYTES};
-
-    /// Leaked, since the schema takes `&'static str`.
-    fn leaked(byte: u8, len: usize) -> &'static str {
-        let text = std::string::String::from_utf8(std::vec![byte; len])
-            .expect("BUG: ASCII fill is not UTF-8");
-        std::boxed::Box::leak(text.into_boxed_str())
-    }
-
-    let max_string: ubos_machine::hardware::Text = leaked(b'x', TEXT_BYTES)
-        .parse()
-        .expect("BUG: fills Text exactly");
-    let mut hashboard_ids = crate::schema::system_info::HashboardIds::new();
-    while hashboard_ids.push(Some(max_string.clone())).is_ok() {}
-
-    let hw_info = crate::schema::system_info::HwInfo {
-        brand_name: Some(
-            leaked(0x01, TEXT_BYTES)
-                .parse()
-                .expect("BUG: fills Text exactly"),
-        ),
-        product_name: Some(
-            leaked(0x01, PRODUCT_NAME_BYTES)
-                .try_into()
-                .expect("BUG: fills the product name exactly"),
-        ),
-        nominal_hashrate: Some(Hashrate::from_hps(u64::MAX)),
-        hardware_id: Some(max_string.clone()),
-        bootloader_version: Some(max_string.clone()),
-        fan_controller_version: Some(max_string.clone()),
-        psu_model: Some(max_string),
-        hashboard_ids: Some(hashboard_ids),
-        chains_present: u8::MAX,
-    };
 
     let ota = crate::schema::system_info::OtaInfo {
         running_slot: "INACTIVE",
@@ -767,7 +669,6 @@ fn worst_case_system_info_fits_the_scratch_buffer() {
     let json = serialize_system_info_with_ota(
         true,
         Some(crate::schema::state::ApiStopReason::TemperatureUnreadable),
-        hw_info,
         leaked(b'"', MAX_BUILD_ID_LEN),
         Some(ota),
     );
@@ -952,20 +853,6 @@ fn system_temperature_body_at_its_widest() {
     );
 }
 
-#[test]
-fn system_info_hw_info_serializes_unpublished_versions_as_null() {
-    let json = serialize_system_info(false, None, default_hw_info());
-    assert!(
-        json.contains(
-            "\"productName\":null,\"nominalHashrate\":null,\"hardwareId\":null,\
-             \"bootloaderVersion\":null,\"fanControllerVersion\":null,\"psuModel\":null,\
-             \"hashboardIds\":null,\"chainsPresent\":0"
-        ),
-        "expected null productName, nominalHashrate, hardwareId, bootloaderVersion, \
-         fanControllerVersion, and hashboardIds in {json}"
-    );
-}
-
 // ---------------------------------------------------------------------------
 // One-request OTA upload tests
 // ---------------------------------------------------------------------------
@@ -1136,11 +1023,9 @@ fn system_info_schema_uses_camel_case() {
     let schema = schemars::schema_for!(crate::schema::SystemInfo);
     let value = serde_json::to_value(&schema).expect("schema is JSON");
     let properties = value["properties"].as_object().expect("root is an object");
-    for key in ["apiVariant", "hwInfo", "uptimeSeconds", "stopReason"] {
+    for key in ["apiVariant", "chainsPresent", "uptimeSeconds", "stopReason"] {
         assert!(properties.contains_key(key), "missing key {key}");
     }
-    let hw = &value["$defs"]["HwInfo"]["properties"]["hashboardIds"];
-    assert_eq!(hw["type"], serde_json::json!(["array", "null"]));
 }
 
 // --- event bodies serialize from structs ---

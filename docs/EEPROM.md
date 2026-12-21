@@ -94,12 +94,12 @@ address, the wire format, and the `BMM101_HASHBOARD` rename all at once.
   real hardware. A wrong address only produces a bus error or a failed
   parse. Each one logs a warning and records an event, and has no
   effect on bring-up.
-- The serial number is surfaced through the `system_info` REST API: the
+- The serial number is surfaced through the REST API. The
   boot function puts the parsed serial in the
   `ubos_machine::hardware::Identity` that it passes to `serve_all`, and
-  `GET /api/system/info` serves it in `hwInfo.hashboardIds`, a
-  positional array indexed by physical chain. Product name and batch
-  are not part of the identity and stay log-only.
+  `GET /api/system/hardware` serves it in `hashboards`, a positional
+  array indexed by physical chain. Product name and batch are not part
+  of the identity and stay log-only.
 - No mismatch warning exists between the EEPROM's `product_name` and
   the compiled descriptor: `HashboardDescriptor::model` holds a
   board-family name (`"miniminer"`, `"Braiins Forge Miner x4"`), while

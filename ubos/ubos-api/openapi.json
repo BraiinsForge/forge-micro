@@ -1007,101 +1007,6 @@
         ],
         "type": "object"
       },
-      "HwInfo": {
-        "description": "Hardware-identification fields embedded in the system-info response.\n\n`psuModel` is detected at runtime, at the PSU driver's first\nsuccessful init, and reads `null` where the supply is not\nidentifiable. `bootloaderVersion` and `fanControllerVersion` are\nread once at boot, on the boards that have both, and are `null`\nbefore that read and on every board that reports neither.\n`hashboardIds` comes from every board's boot-time hashboard EEPROM\nread the same way, `brandName` and `productName` from a board whose\nstored identity names the machine and its brand, `nominalHashrate`\nfrom a board that knows the hashrate its maker rates the machine at,\nand `hardwareId` from a board with a factory-unique ID.",
-        "properties": {
-          "bootloaderVersion": {
-            "description": "Bootloader CRC-32 fingerprint as 8-char lowercase hex, or `null`\non a board that reads none.",
-            "maxLength": 40,
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "brandName": {
-            "description": "The brand the machine ships under, or `null` on a board that\nreads none.",
-            "maxLength": 40,
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "chainsPresent": {
-            "description": "Count of chains whose most recently recorded presence is\npresent.",
-            "format": "uint8",
-            "maximum": 255,
-            "minimum": 0,
-            "type": "integer"
-          },
-          "fanControllerVersion": {
-            "description": "Fan-controller co-processor version string, or `null` on a board\nthat reads none.",
-            "maxLength": 40,
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "hardwareId": {
-            "description": "The factory-unique ID of the control board, or `null` on a board\nthat reads none.",
-            "maxLength": 40,
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "hashboardIds": {
-            "description": "Per-chain hashboard serials, index-positional: element N is the\nserial read off physical chain N. An element is `null` when that\nchain's boot-time probe or read failed — an absent board and an\nunreadable one both report `null`, distinct from a successful\nread of a corrupt record, which still returns `\"INVALID\"`. The\nwhole field is `null` on a board that probes no hashboard EEPROM.",
-            "items": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "maxItems": 3,
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "nominalHashrate": {
-            "description": "The hashrate the machine's maker rates it at, in hashes per\nsecond, or `null` on a board that reads none.",
-            "format": "uint64",
-            "minimum": 0,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "productName": {
-            "description": "The machine's product name as its maker names the model, or\n`null` on a board that reads none.",
-            "maxLength": 96,
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "psuModel": {
-            "description": "PSU model name, detected at the PSU driver's first successful\ninit. A driver whose protocol exposes one reports the part\ntogether with its revision letter. `null` where the supply is\nnot identifiable.",
-            "maxLength": 40,
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "brandName",
-          "productName",
-          "nominalHashrate",
-          "hardwareId",
-          "bootloaderVersion",
-          "fanControllerVersion",
-          "psuModel",
-          "hashboardIds",
-          "chainsPresent"
-        ],
-        "type": "object"
-      },
       "MinerConfig": {
         "description": "Miner-level configuration.",
         "properties": {
@@ -1865,6 +1770,13 @@
             "description": "The version of the image, which a step after the build wrote: the\nrelease tag, with the time of the stamp and the commit for a\ncheckout that the tag does not name alone.",
             "type": "string"
           },
+          "chainsPresent": {
+            "description": "Count of chains whose most recently recorded presence is\npresent.",
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
           "defaultFrequencyKhz": {
             "description": "Default mining frequency programmed at boot. The body carries it\nas integer kHz under `defaultFrequencyKhz`.",
             "format": "uint32",
@@ -1904,10 +1816,6 @@
           "hostname": {
             "description": "Network hostname: the configured hostname when one is saved,\nelse `boardName`.",
             "type": "string"
-          },
-          "hwInfo": {
-            "$ref": "#/components/schemas/HwInfo",
-            "description": "Hardware-identification fields: PSU model and the\nboot-time-captured version strings a board may publish."
           },
           "ip": {
             "description": "IPv4 address as a dotted-quad string, or empty if DHCP has not\nyet assigned an address.",
@@ -2013,7 +1921,7 @@
           "miningState",
           "stopped",
           "stopReason",
-          "hwInfo"
+          "chainsPresent"
         ],
         "type": "object"
       },
@@ -2503,7 +2411,7 @@
   "info": {
     "description": "The /api/* surface of the ubos firmware. Generated from the Rust wire types by the ubos-api host tests.",
     "title": "ubos REST API",
-    "version": "ubos-0.8"
+    "version": "ubos-0.9"
   },
   "openapi": "3.1.0",
   "paths": {

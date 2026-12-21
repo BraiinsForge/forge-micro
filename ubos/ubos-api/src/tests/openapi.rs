@@ -728,7 +728,7 @@ fn bounded_arrays_state_their_capacity() {
         json!(ubos_config::pool::MAX_POOLS)
     );
     assert_eq!(
-        schemas["HwInfo"]["properties"]["hashboardIds"]["maxItems"],
+        schemas["SystemHardware"]["properties"]["hashboards"]["maxItems"],
         json!(ubos_mining::stats::MAX_CHAINS)
     );
     assert_eq!(

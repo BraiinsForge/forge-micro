@@ -93,7 +93,7 @@ use crate::rest::RestApiService;
 use crate::schema::events::{EventDefJson, EventRecordJson};
 use crate::schema::{
     API_VARIANT, SystemInfo, SystemNetwork, SystemPool, SystemScoreboardEntry, SystemStatistics,
-    SystemTemperature, system_info::HashboardIds, system_info::HwInfo, system_statistics::LABELS,
+    SystemTemperature, system_statistics::LABELS,
 };
 
 #[cfg(test)]
@@ -103,17 +103,11 @@ mod tests;
 /// Serialization scratch buffer size in bytes.
 ///
 /// The largest schema struct is `SystemInfo`. Its worst case has every
-/// list full and every string field at its maximum: the string fields
-/// of `hwInfo` (hardware ID, bootloader and fan-controller versions, PSU
-/// model, three hashboard serials) each hold up to `TEXT_BYTES`
-/// characters.
-/// The build id is written through a JSON string escaper, so its worst
-/// case is twice `crate::ota::MAX_BUILD_ID_LEN` rather than that bound
-/// itself: the build environment can hand the id whole with a quote or a
-/// backslash in it. The brand and product names
-/// come from a board's stored identity and can be all control
-/// characters, each escaped to six bytes. 2048
-/// bytes covers all of it.
+/// list full and every string field at its maximum. The build id is
+/// written through a JSON string escaper, so its worst case is twice
+/// `crate::ota::MAX_BUILD_ID_LEN` rather than that bound itself: the
+/// build environment can hand the id whole with a quote or a backslash
+/// in it. 2048 bytes covers all of it.
 ///
 /// `worst_case_system_info_fits_the_scratch_buffer` in `tests/system.rs`
 /// pins the length of that worst case, so a field added to this body
@@ -637,18 +631,6 @@ impl RestApiService {
             self.manager.stop_reasons(),
         );
 
-        let hw_info = HwInfo {
-            brand_name: self.identity.brand_name.clone(),
-            product_name: self.identity.product_name.clone(),
-            nominal_hashrate: self.identity.nominal_hashrate,
-            hardware_id: self.identity.hardware_id.clone(),
-            bootloader_version: self.identity.bootloader_version.clone(),
-            fan_controller_version: self.identity.fan_controller_version.clone(),
-            psu_model: self.psu.model(),
-            hashboard_ids: hashboard_ids(self.identity),
-            chains_present: chain_stats.present_chain_count(),
-        };
-
         let info = SystemInfo {
             api_variant: API_VARIANT,
             board_name,
@@ -674,7 +656,7 @@ impl RestApiService {
             mining_state: mining_state.map(crate::schema::state::ApiMiningState::from),
             stopped,
             stop_reason,
-            hw_info,
+            chains_present: chain_stats.present_chain_count(),
         };
 
         serialize_and_respond(connection, scratch, &info).await
@@ -1664,19 +1646,4 @@ pub(crate) fn route(method: Method, path: &str) -> DispatchOutcome {
         .map_or(DispatchOutcome::MethodNotAllowed(entry), |(_, endpoint)| {
             DispatchOutcome::Found(*endpoint)
         })
-}
-
-/// The serial of each chain that `identity` holds, or `None` for a board
-/// that probes no hashboard EEPROM.
-fn hashboard_ids(identity: &ubos_machine::hardware::Identity) -> Option<HashboardIds> {
-    if identity.hashboards.is_empty() {
-        return None;
-    }
-    Some(
-        identity
-            .hashboards
-            .iter()
-            .map(|hashboard| hashboard.as_ref().map(|hashboard| hashboard.serial.clone()))
-            .collect(),
-    )
 }
