@@ -21,16 +21,16 @@
 //! stage: one TPS53647 multiphase `PMBus` VRM. All telemetry comes
 //! from the controller itself — there is no separate output monitor.
 
+use core::convert::Infallible;
 use core::range::RangeInclusive;
 
-use embassy_time::Duration;
+use embassy_time::{Duration, Timer};
 use embedded_hal::digital::{InputPin, OutputPin};
 use embedded_hal_async::i2c::{I2c, SevenBitAddress};
 use ubos_core::units::{Power, Temperature, Voltage};
 use ubos_logging::info;
 
 use crate::bus::{Bounded, Timed};
-use crate::gated::{GatedPsu, InnerGate};
 use crate::init::InitGate;
 use crate::tps53647::{self, Phases, Tps53647Config};
 use crate::{Error, PsuBuilder, PsuDescriptor, PsuDriver, VoltageSource, heartbeat, tmp102};
@@ -83,23 +83,21 @@ impl ForgeAxePsu {
     }
 }
 
-impl<I: I2c + 'static, EN: OutputPin, PG: InputPin> PsuBuilder<(I, EN, PG)> for ForgeAxePsu {
-    type Driver = GatedPsu<ForgeAxePsuDriver<I>, EN, PG, 1>;
+impl<I, EN, PG> PsuBuilder<(I, EN, PG)> for ForgeAxePsu
+where
+    I: I2c + 'static,
+    EN: OutputPin<Error = Infallible>,
+    PG: InputPin<Error = Infallible>,
+{
+    type Driver = ForgeAxePsuDriver<I, EN, PG>;
 
-    /// The regulator is gated by `PWR_EN`, which arrives driven low, with
-    /// a check of `VR_RDY` after the ramp.
+    /// `PWR_EN` arrives driven low.
     fn build(
         self,
         descriptor: &PsuDescriptor<Self>,
-        (i2c, enable, power_good): (I, EN, PG),
+        (i2c, pwr_en, vr_rdy): (I, EN, PG),
     ) -> Self::Driver {
-        GatedPsu::new(
-            ForgeAxePsuDriver::new(i2c, self.config(descriptor)),
-            [enable],
-            Some(power_good),
-            Some(VR_RDY_SETTLE),
-            InnerGate::DriveOperation,
-        )
+        ForgeAxePsuDriver::new(i2c, pwr_en, vr_rdy, self.config(descriptor))
     }
 }
 
@@ -115,17 +113,35 @@ struct ForgeAxePsuConfig {
 }
 
 /// The driver of the Forge Axe PSU, over the bus it reaches the power
-/// stage by.
-pub struct ForgeAxePsuDriver<I: I2c + 'static> {
+/// stage by and the two pins of the regulator.
+pub struct ForgeAxePsuDriver<I, EN, PG>
+where
+    I: I2c + 'static,
+    EN: OutputPin<Error = Infallible>,
+    PG: InputPin<Error = Infallible>,
+{
     i2c: Bounded<I>,
+    /// The enable of the regulator. The rail is up only while both this
+    /// pin and the `OPERATION` on-bit are set.
+    pwr_en: EN,
+    /// The power-good output of the regulator, sampled once after each
+    /// enable.
+    vr_rdy: PG,
     config: ForgeAxePsuConfig,
     init: InitGate,
 }
 
-impl<I: I2c + 'static> ForgeAxePsuDriver<I> {
-    fn new(i2c: I, config: ForgeAxePsuConfig) -> Self {
+impl<I, EN, PG> ForgeAxePsuDriver<I, EN, PG>
+where
+    I: I2c + 'static,
+    EN: OutputPin<Error = Infallible>,
+    PG: InputPin<Error = Infallible>,
+{
+    fn new(i2c: I, pwr_en: EN, vr_rdy: PG, config: ForgeAxePsuConfig) -> Self {
         Self {
             i2c: Bounded::new(i2c),
+            pwr_en,
+            vr_rdy,
             config,
             init: InitGate::new(),
         }
@@ -133,24 +149,53 @@ impl<I: I2c + 'static> ForgeAxePsuDriver<I> {
 
     /// Bring the TPS53647 VRM up on the first call.
     async fn ready(&mut self) -> Result<(), Error<Timed<I::Error>>> {
-        let Self { i2c, config, init } = self;
+        let Self {
+            i2c, config, init, ..
+        } = self;
         init.ensure(tps53647::init(i2c, &config.tps)).await
     }
 }
 
-impl<I: I2c + 'static> PsuDriver for ForgeAxePsuDriver<I> {
+impl<I, EN, PG> PsuDriver for ForgeAxePsuDriver<I, EN, PG>
+where
+    I: I2c + 'static,
+    EN: OutputPin<Error = Infallible>,
+    PG: InputPin<Error = Infallible>,
+{
     type BusError = Timed<I::Error>;
 
+    /// Program the limits, pulse the supervisor, raise `PWR_EN`, set the
+    /// `OPERATION` on-bit, then sample `VR_RDY` after the ramp.
+    ///
+    /// A refused on command takes the rail down as `disable` does, because
+    /// the caller reads the error as a rail that is off, and an on command
+    /// whose answer was lost has landed.
     async fn enable(&mut self) -> Result<(), Error<Self::BusError>> {
         self.ready().await?;
+        // The supervisor sees a pulse before `PWR_EN` rises.
+        self.heartbeat().await?;
+        let _ = self.pwr_en.set_high();
         let Self { i2c, config, .. } = self;
-        tps53647::enable(i2c, &config.tps).await
+        if let Err(error) = tps53647::enable(i2c, &config.tps).await {
+            let _ = self.disable().await;
+            return Err(error);
+        }
+        Timer::after(VR_RDY_SETTLE).await;
+        if self.vr_rdy.is_low().unwrap_or(true) {
+            crate::events::psu_power_good_low();
+        }
+        Ok(())
     }
 
+    /// Clear the `OPERATION` on-bit, then drop `PWR_EN`. The pin drops
+    /// even when the bus fails, and the bus error is returned.
     async fn disable(&mut self) -> Result<(), Error<Self::BusError>> {
-        self.ready().await?;
-        let Self { i2c, config, .. } = self;
-        tps53647::disable(i2c, &config.tps).await
+        let result = match self.ready().await {
+            Ok(()) => tps53647::disable(&mut self.i2c, &self.config.tps).await,
+            Err(error) => Err(error),
+        };
+        let _ = self.pwr_en.set_low();
+        result
     }
 
     async fn set_voltage(&mut self, voltage: Voltage) -> Result<Voltage, Error<Self::BusError>> {

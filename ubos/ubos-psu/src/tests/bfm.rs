@@ -18,6 +18,7 @@
 // shall be considered distinct from the grant above.
 
 use super::*;
+use crate::pin::Line;
 use embedded_hal_mock::eh1::i2c::{Mock, Transaction};
 use ubos_core::units::Current;
 
@@ -26,9 +27,9 @@ fn run<F: core::future::Future>(future: F) -> F::Output {
     future.block_on_mock()
 }
 
-fn make_handle(bus: Mock, config: BfmPsuConfig) -> (BfmPsuDriver<Mock>, Mock) {
+fn make_handle(bus: Mock, config: BfmPsuConfig) -> (BfmPsuDriver<Mock, Line>, Mock) {
     let bus_handle = bus.clone();
-    (BfmPsuDriver::new(bus, config), bus_handle)
+    (BfmPsuDriver::new(bus, Line::default(), config), bus_handle)
 }
 
 /// `INA230` CONFIG word (averaging=Avg1, `VBus` CT=1.1ms, Shunt CT=1.1ms,
@@ -160,30 +161,29 @@ fn init_transactions(config: &BfmPsuConfig) -> Vec<Transaction> {
     transactions
 }
 
-/// Build the `SIC45x` enable sequence: read `OPERATION`, write it with
-/// the on-bit set, then write `CLEAR_FAULTS`.
-fn sic_enable_transactions() -> [Transaction; 3] {
-    use crate::sic45x::{CLEAR_FAULTS, OPERATION};
-    let address = BfmPsuConfig::DEFAULT.sic.address;
-    [
-        Transaction::write_read(address, vec![OPERATION], vec![0x00]),
-        Transaction::write(address, vec![OPERATION, 0x80]),
-        Transaction::write(address, vec![CLEAR_FAULTS]),
-    ]
-}
-
 #[test]
-fn init_wire_sequence_ina_then_sic_then_enable() {
+fn enable_programs_the_limits_then_raises_sic_en() {
     let config = BfmPsuConfig::DEFAULT;
-
-    let mut transactions = init_transactions(&config);
-    transactions.extend_from_slice(&sic_enable_transactions());
-
-    let bus = Mock::new(&transactions);
-    let (mut psu, mut bus) = make_handle(bus, config);
+    let mut bus = Mock::new(&init_transactions(&config));
+    let sic_en = Line::default();
+    let mut psu = BfmPsuDriver::new(bus.clone(), sic_en.clone(), config);
 
     run(psu.enable()).expect("BUG: enable failed");
 
+    assert_eq!(sic_en.level(), Some(true));
+    bus.done();
+}
+
+#[test]
+fn disable_drops_sic_en_with_no_bus_traffic() {
+    let config = BfmPsuConfig::DEFAULT;
+    let mut bus = Mock::new(&[]);
+    let sic_en = Line::default();
+    let mut psu = BfmPsuDriver::new(bus.clone(), sic_en.clone(), config);
+
+    run(psu.disable()).expect("BUG: disable failed");
+
+    assert_eq!(sic_en.level(), Some(false));
     bus.done();
 }
 

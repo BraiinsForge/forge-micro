@@ -40,7 +40,6 @@ use crate::pmbus::{decode_status, write_word};
 mod tests;
 
 // Register addresses (PMBus command codes).
-pub(crate) const OPERATION: u8 = 0x01;
 pub(crate) const CLEAR_FAULTS: u8 = 0x03;
 pub(crate) const RESTORE_USER_ALL: u8 = 0x16;
 pub(crate) const VOUT_COMMAND: u8 = 0x21;
@@ -64,9 +63,6 @@ pub(crate) const POWER_GOOD_OFF: u8 = 0x5F;
 pub(crate) const STATUS_BYTE: u8 = 0x78;
 pub(crate) const READ_VOUT: u8 = 0x8B;
 pub(crate) const IC_DEVICE_ID: u8 = 0xAD;
-
-/// OPERATION register on-bit: sets the output enabled state.
-const OPERATION_ON: u8 = 1 << 7;
 
 // Fault-response register defaults, per the converter's own documented
 // encoding.
@@ -269,9 +265,8 @@ impl Sic45xConfig {
 /// Issue the full power-up register write sequence to the `SIC45x`.
 ///
 /// Programs all protection limits, fault responses, and the initial
-/// output voltage. Does not touch `OPERATION`: the rail is gated by the
-/// board's hardware enable pin, and the output is already off during
-/// programming.
+/// output voltage. Does not touch `OPERATION`: the converter rejects
+/// it, and the board's enable pin alone switches the rail.
 ///
 /// # Errors
 ///
@@ -292,10 +287,8 @@ where
         .await
         .map_err(Error::Bus)?;
 
-    // No OPERATION write here: the output must stay off while registers
-    // are programmed, which RESTORE_USER_ALL's cleared on-bit and the
-    // caller's low SIC_EN both ensure. OPERATION is asserted later by
-    // `enable`, once every protection limit is in place.
+    // The caller's low SIC_EN holds the output off while the limits are
+    // programmed.
     i2c.write(address, &[CLEAR_FAULTS])
         .await
         .map_err(Error::Bus)?;
@@ -404,50 +397,6 @@ where
     .await?;
 
     i2c.write(address, &[CLEAR_FAULTS])
-        .await
-        .map_err(Error::Bus)
-}
-
-/// Enable the converter output by setting the OPERATION on-bit: read
-/// the current value, OR in bit 7, and write it back.
-///
-/// # Errors
-///
-/// Returns [`Error::Bus`] on any I2C transaction failure.
-pub async fn enable<I, E>(i2c: &mut I, config: &Sic45xConfig) -> Result<(), Error<E>>
-where
-    I: I2c<Error = E>,
-    E: embedded_hal_async::i2c::Error,
-{
-    let mut buffer = [0u8; 1];
-    i2c.write_read(config.address, &[OPERATION], &mut buffer)
-        .await
-        .map_err(Error::Bus)?;
-    let new_value = buffer[0] | OPERATION_ON;
-    i2c.write(config.address, &[OPERATION, new_value])
-        .await
-        .map_err(Error::Bus)?;
-    i2c.write(config.address, &[CLEAR_FAULTS])
-        .await
-        .map_err(Error::Bus)
-}
-
-/// Disable the converter output by clearing the OPERATION on-bit.
-///
-/// # Errors
-///
-/// Returns [`Error::Bus`] on any I2C transaction failure.
-pub async fn disable<I, E>(i2c: &mut I, config: &Sic45xConfig) -> Result<(), Error<E>>
-where
-    I: I2c<Error = E>,
-    E: embedded_hal_async::i2c::Error,
-{
-    let mut buffer = [0u8; 1];
-    i2c.write_read(config.address, &[OPERATION], &mut buffer)
-        .await
-        .map_err(Error::Bus)?;
-    let new_value = buffer[0] & !OPERATION_ON;
-    i2c.write(config.address, &[OPERATION, new_value])
         .await
         .map_err(Error::Bus)
 }

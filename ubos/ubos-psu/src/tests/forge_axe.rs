@@ -21,14 +21,21 @@ use super::*;
 use embedded_hal_mock::eh1::i2c::{Mock, Transaction};
 use rusty_fork::rusty_fork_test;
 
+use crate::pin::{Level, Line};
+
 fn run<F: core::future::Future>(future: F) -> F::Output {
     use crate::clock::BlockOnMock as _;
     future.block_on_mock()
 }
 
-fn make_handle(bus: Mock) -> (ForgeAxePsuDriver<Mock>, Mock) {
+type Driver = ForgeAxePsuDriver<Mock, Line, Level>;
+
+fn make_handle(bus: Mock) -> (Driver, Mock) {
     let bus_handle = bus.clone();
-    (ForgeAxePsuDriver::new(bus, CONFIG), bus_handle)
+    (
+        ForgeAxePsuDriver::new(bus, Line::default(), Level(true), CONFIG),
+        bus_handle,
+    )
 }
 
 /// The config that the wire sequences below are written for: a regulator
@@ -144,45 +151,93 @@ fn heartbeat_pulses_only_an_initialized_supply() {
     bus.done();
 }
 
+/// The `OPERATION` read and the write of `value` that the on and the off
+/// command both send.
+fn operation_transactions(read: u8, value: u8) -> [Transaction; 2] {
+    use crate::tps53647::OPERATION;
+    let address = CONFIG.tps.address;
+    [
+        Transaction::write_read(address, vec![OPERATION], vec![read]),
+        Transaction::write(address, vec![OPERATION, value]),
+    ]
+}
+
+/// The wire sequence of an `enable` that succeeds.
+fn enable_transactions() -> Vec<Transaction> {
+    use crate::tps53647::CLEAR_FAULTS;
+    let mut transactions = init_transactions();
+    transactions.extend(pulse_transactions());
+    transactions.extend(operation_transactions(0x00, 0x80));
+    transactions.push(Transaction::write(CONFIG.tps.address, vec![CLEAR_FAULTS]));
+    transactions
+}
+
+/// A driver over `transactions` with `VR_RDY` at `vr_rdy`, and the
+/// handles of its bus and of `PWR_EN`.
+fn driver(transactions: &[Transaction], vr_rdy: bool) -> (Driver, Mock, Line) {
+    let bus = Mock::new(transactions);
+    let pwr_en = Line::default();
+    let psu = ForgeAxePsuDriver::new(bus.clone(), pwr_en.clone(), Level(vr_rdy), CONFIG);
+    (psu, bus, pwr_en)
+}
+
 rusty_fork_test! {
     // The test asserts that a wait is still pending, so it owns the mock
     // clock: another test moving it would end the wait.
     #[test]
-    fn gated_enable_raises_pwr_en_only_after_a_heartbeat() {
-        use crate::tps53647::{CLEAR_FAULTS, OPERATION, STATUS_BYTE};
-        use crate::{GatedPsu, InnerGate};
-        use embedded_hal_mock::eh1::digital::{Mock as Pin, State, Transaction as PinTransaction};
-        let address = CONFIG.tps.address;
-        let mut transactions = init_transactions();
-        transactions.push(Transaction::write_read(
-            address,
-            vec![STATUS_BYTE],
-            vec![0x00],
-        ));
-        transactions.extend(pulse_transactions());
-        transactions.extend([
-            Transaction::write_read(address, vec![OPERATION], vec![0x00]),
-            Transaction::write(address, vec![OPERATION, 0x80]),
-            Transaction::write(address, vec![CLEAR_FAULTS]),
-        ]);
-        let (inner, mut bus) = make_handle(Mock::new(&transactions));
-        let mut pwr_en = Pin::new(&[]);
-        let mut psu = GatedPsu::new(
-            inner,
-            [pwr_en.clone()],
-            None::<Pin>,
-            None,
-            InnerGate::DriveOperation,
-        );
+    fn enable_raises_pwr_en_only_after_a_heartbeat() {
+        let (mut psu, mut bus, pwr_en) = driver(&enable_transactions(), true);
         let mut enable = core::pin::pin!(psu.enable());
-        // The enable holds the heartbeat high, and PWR_EN, which expects nothing
-        // yet, would panic if it rose before the pulse.
+        // The enable holds the heartbeat high.
         assert!(embassy_futures::poll_once(enable.as_mut()).is_pending());
-        pwr_en.update_expectations(&[PinTransaction::set(State::High)]);
+        assert_eq!(pwr_en.level(), None);
         run(enable).expect("enable should succeed");
+        assert_eq!(pwr_en.level(), Some(true));
         bus.done();
-        pwr_en.done();
     }
+
+    #[test]
+    fn enable_succeeds_and_records_an_event_when_vr_rdy_reads_low() {
+        ubos_events::test_util::install();
+        let (mut psu, mut bus, _) = driver(&enable_transactions(), false);
+
+        run(psu.enable()).expect("enable should succeed");
+
+        assert_eq!(
+            ubos_events::test_util::codes_after(0),
+            [ubos_events::const_fnv1a("psu_power_good_low")]
+        );
+        bus.done();
+    }
+}
+
+#[test]
+fn enable_takes_the_rail_down_when_the_on_command_fails() {
+    use embedded_hal::i2c::ErrorKind;
+    let mut transactions = init_transactions();
+    transactions.extend(pulse_transactions());
+    let [read, write] = operation_transactions(0x00, 0x80);
+    transactions.extend([read, write.with_error(ErrorKind::Other)]);
+    transactions.extend(operation_transactions(0x80, 0x00));
+    let (mut psu, mut bus, pwr_en) = driver(&transactions, true);
+
+    assert!(run(psu.enable()).is_err());
+
+    assert_eq!(pwr_en.level(), Some(false));
+    bus.done();
+}
+
+#[test]
+fn disable_drops_pwr_en_when_the_off_command_fails() {
+    let mut transactions = init_transactions();
+    let [read, _] = operation_transactions(0x80, 0x00);
+    transactions.push(read.with_error(embedded_hal::i2c::ErrorKind::Other));
+    let (mut psu, mut bus, pwr_en) = driver(&transactions, true);
+
+    assert!(run(psu.disable()).is_err());
+
+    assert_eq!(pwr_en.level(), Some(false));
+    bus.done();
 }
 
 #[test]

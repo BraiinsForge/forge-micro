@@ -84,10 +84,12 @@ mod clock;
 mod descriptor;
 mod error;
 pub mod forge_axe;
-pub mod gated;
 mod heartbeat;
 mod ina230;
 mod init;
+#[cfg(test)]
+#[path = "tests/pin.rs"]
+mod pin;
 mod pmbus;
 mod psu;
 mod sic45x;
@@ -103,7 +105,6 @@ pub use bus::{Bounded, TRANSFER_TIMEOUT, Timed};
 pub use descriptor::{PsuBuilder, PsuDescriptor};
 pub use error::{BusFault, CommandError, Error, PsuFailure};
 pub use forge_axe::{FAPS0001_PSU, ForgeAxePsu, ForgeAxePsuDriver};
-pub use gated::{GatedPsu, InnerGate, NoPin};
 pub use init::InitGate;
 pub use psu::{MODEL_LEN, ModelString, PsuDriver, StatusHold, VoltageSource};
 pub use status::{FaultKind, StatusFlags};

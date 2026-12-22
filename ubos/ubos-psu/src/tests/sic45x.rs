@@ -300,37 +300,6 @@ mod bus_tests {
     }
 
     #[test]
-    fn enable_reads_operation_then_sets_on_bit_then_clears_faults() {
-        let config = &Sic45xConfig::DEFAULT;
-        let address = config.address;
-
-        let expectations = [
-            Transaction::write_read(address, vec![OPERATION], vec![0x00]),
-            Transaction::write(address, vec![OPERATION, OPERATION_ON]),
-            Transaction::write(address, vec![CLEAR_FAULTS]),
-        ];
-
-        let mut bus = Mock::new(&expectations);
-        run(enable(&mut bus, config)).expect("BUG: enable failed");
-        bus.done();
-    }
-
-    #[test]
-    fn disable_reads_operation_then_clears_on_bit() {
-        let config = &Sic45xConfig::DEFAULT;
-        let address = config.address;
-
-        let expectations = [
-            Transaction::write_read(address, vec![OPERATION], vec![OPERATION_ON]),
-            Transaction::write(address, vec![OPERATION, 0x00]),
-        ];
-
-        let mut bus = Mock::new(&expectations);
-        run(disable(&mut bus, config)).expect("BUG: disable failed");
-        bus.done();
-    }
-
-    #[test]
     fn set_voltage_out_of_range_does_not_touch_bus() {
         let config = &Sic45xConfig::DEFAULT;
         // Below minimum (400 mV).

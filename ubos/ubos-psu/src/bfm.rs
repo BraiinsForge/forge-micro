@@ -21,6 +21,7 @@
 //! power stage: one `SIC45x` `PMBus` DC/DC converter and one INA230
 //! output monitor.
 
+use core::convert::Infallible;
 use core::fmt::Write as _;
 use core::range::RangeInclusive;
 
@@ -29,7 +30,6 @@ use embedded_hal_async::i2c::{I2c, SevenBitAddress};
 use ubos_core::units::{Current, Power, Temperature, Voltage};
 
 use crate::bus::{Bounded, Timed};
-use crate::gated::{GatedPsu, InnerGate, NoPin};
 use crate::init::InitGate;
 use crate::sic45x::{LoopScale, Sic45xConfig};
 use crate::{
@@ -96,21 +96,12 @@ const fn hashnode_config(voltage: RangeInclusive<Voltage>) -> BfmPsuConfig {
     }
 }
 
-impl<I: I2c + 'static, EN: OutputPin> PsuBuilder<(I, EN)> for BfmPsu {
-    type Driver = GatedPsu<BfmPsuDriver<I>, EN, NoPin, 1>;
+impl<I: I2c + 'static, EN: OutputPin<Error = Infallible>> PsuBuilder<(I, EN)> for BfmPsu {
+    type Driver = BfmPsuDriver<I, EN>;
 
-    /// The converter is gated by its `SIC_EN` pin alone, because it
-    /// rejects the `PMBus` `OPERATION` register, so the driver is built
-    /// with no settle delay, no power-good input and no inner enable.
-    /// The pin arrives driven low.
-    fn build(self, descriptor: &PsuDescriptor<Self>, (i2c, enable): (I, EN)) -> Self::Driver {
-        GatedPsu::new(
-            BfmPsuDriver::new(i2c, hashnode_config(descriptor.voltage)),
-            [enable],
-            None,
-            None,
-            InnerGate::PinsOnly,
-        )
+    /// The `SIC_EN` pin arrives driven low.
+    fn build(self, descriptor: &PsuDescriptor<Self>, (i2c, sic_en): (I, EN)) -> Self::Driver {
+        BfmPsuDriver::new(i2c, sic_en, hashnode_config(descriptor.voltage))
     }
 }
 
@@ -138,9 +129,13 @@ impl BfmPsuConfig {
     };
 }
 
-/// The driver of the BFM PSU, over the bus it reaches the power stage by.
-pub struct BfmPsuDriver<I: I2c + 'static> {
+/// The driver of the BFM PSU, over the bus it reaches the power stage by
+/// and the pin that switches its rail.
+pub struct BfmPsuDriver<I: I2c + 'static, EN: OutputPin<Error = Infallible>> {
     i2c: Bounded<I>,
+    /// The one switch of the rail, because the converter rejects the
+    /// `PMBus` `OPERATION` register.
+    sic_en: EN,
     config: BfmPsuConfig,
     init: InitGate,
     /// The model that the init identified, or `None` before a successful
@@ -148,10 +143,11 @@ pub struct BfmPsuDriver<I: I2c + 'static> {
     model: Option<ModelString>,
 }
 
-impl<I: I2c + 'static> BfmPsuDriver<I> {
-    fn new(i2c: I, config: BfmPsuConfig) -> Self {
+impl<I: I2c + 'static, EN: OutputPin<Error = Infallible>> BfmPsuDriver<I, EN> {
+    fn new(i2c: I, sic_en: EN, config: BfmPsuConfig) -> Self {
         Self {
             i2c: Bounded::new(i2c),
+            sic_en,
             config,
             init: InitGate::new(),
             model: None,
@@ -166,6 +162,7 @@ impl<I: I2c + 'static> BfmPsuDriver<I> {
             config,
             init,
             model,
+            ..
         } = self;
         init.ensure(async {
             // The INA230's VS pin is powered from the SIC output rail, so
@@ -201,19 +198,22 @@ impl<I: I2c + 'static> BfmPsuDriver<I> {
     }
 }
 
-impl<I: I2c + 'static> PsuDriver for BfmPsuDriver<I> {
+impl<I: I2c + 'static, EN: OutputPin<Error = Infallible>> PsuDriver for BfmPsuDriver<I, EN> {
     type BusError = Timed<I::Error>;
 
+    /// Program the protection limits, then raise `SIC_EN`. A failed init
+    /// leaves the pin low.
     async fn enable(&mut self) -> Result<(), Error<Self::BusError>> {
         self.ready().await?;
-        let Self { i2c, config, .. } = self;
-        sic45x::enable(i2c, &config.sic).await
+        let _ = self.sic_en.set_high();
+        Ok(())
     }
 
+    /// Drop `SIC_EN`, with no bus traffic, so the rail goes down whatever
+    /// the bus does.
     async fn disable(&mut self) -> Result<(), Error<Self::BusError>> {
-        self.ready().await?;
-        let Self { i2c, config, .. } = self;
-        sic45x::disable(i2c, &config.sic).await
+        let _ = self.sic_en.set_low();
+        Ok(())
     }
 
     async fn set_voltage(&mut self, voltage: Voltage) -> Result<Voltage, Error<Self::BusError>> {
