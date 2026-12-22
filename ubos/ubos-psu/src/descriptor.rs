@@ -41,10 +41,10 @@ pub struct PsuDescriptor<B> {
     pub voltage: RangeInclusive<Voltage>,
     /// The step of the output command, to the nearest millivolt.
     pub voltage_step: Voltage,
-    /// The lowest and the highest input power that the supply delivers.
+    /// The lowest and the highest wall power that the supply draws.
     /// `None` until someone measures it, so that a machine cannot offer
     /// a power target on an estimate.
-    pub input_power: Option<RangeInclusive<Power>>,
+    pub wall_power_range: Option<RangeInclusive<Power>>,
     /// How often the supply needs its heartbeat, or `None` for a supply
     /// with no heartbeat.
     pub heartbeat_period: Option<Duration>,

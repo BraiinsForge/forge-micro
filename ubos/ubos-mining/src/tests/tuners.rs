@@ -43,7 +43,7 @@ fn fixed_at_safe_boot() -> Tuning {
 
 fn power_config() -> ubos_config::PowerTarget {
     ubos_config::PowerTarget {
-        input_power: Power::from_mw(40_000),
+        wall_power: Power::from_mw(40_000),
         efficiency: Efficiency::from_mj_per_th(NonZeroU32::new(40_000).expect("nonzero")),
     }
 }
@@ -72,7 +72,7 @@ fn commands_nothing(plan: &Plan<1>) -> bool {
 fn power_target_copies_both_fields_of_the_config() {
     let config = power_config();
     let target = PowerTarget::from(config);
-    assert_eq!(target.input_power, config.input_power);
+    assert_eq!(target.wall_power, config.wall_power);
     assert_eq!(target.efficiency, config.efficiency);
 }
 

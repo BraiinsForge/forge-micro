@@ -143,7 +143,7 @@ map and the dependency direction.
     the chain, when it confirms a frequency, at each publish interval,
     when it parks and when it stops. The miner sends the entries of
     all chains once when it is built, and the entry of a chain when the
-    presence of that chain changes. A third private watch carries the input power
+    presence of that chain changes. A third private watch carries the wall power
     that a power tuner plans for. The miner alone sends it, at each
     step under a power tuning and when it cuts the rail, and the API
     reads it through the handle.

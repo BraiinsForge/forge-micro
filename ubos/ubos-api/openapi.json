@@ -247,13 +247,13 @@
             "type": "integer"
           },
           "power_in_mw": {
-            "description": "Supply input power, or zero before the first reading. The body\ncarries it as integer milliwatts under `power_in_mw`.",
+            "description": "Wall power: what the supply draws on its input, or zero before the\nfirst reading. The body carries it as integer milliwatts under\n`power_in_mw`.",
             "format": "uint32",
             "minimum": 0,
             "type": "integer"
           },
           "power_out_mw": {
-            "description": "Supply output power, or zero before the first reading. The body\ncarries it as integer milliwatts under `power_out_mw`.",
+            "description": "Rail power: what the supply delivers to the hashboard rail, or zero\nbefore the first reading. The body carries it as integer milliwatts\nunder `power_out_mw`.",
             "format": "uint32",
             "minimum": 0,
             "type": "integer"
@@ -799,12 +799,12 @@
           },
           {
             "additionalProperties": false,
-            "description": "The given PSU input power in mW, at the board's default\nefficiency.",
+            "description": "The given wall power in mW, at the board's default\nefficiency.",
             "properties": {
               "Power": {
                 "properties": {
                   "inputPowerMw": {
-                    "description": "The PSU input power, in milliwatts on the wire.",
+                    "description": "The wall power, in milliwatts on the wire.",
                     "format": "uint32",
                     "minimum": 0,
                     "type": "integer"
@@ -1041,7 +1041,7 @@
                 "type": "null"
               }
             ],
-            "description": "Accepted range for the target input power. Present exactly when\none of `tuners` reads a power target. The API names it\n`inputPowerMw`."
+            "description": "Accepted range for the target wall power. Present exactly when\none of `tuners` reads a power target. The API names it\n`inputPowerMw`."
           },
           "tuners": {
             "description": "The tuners the machine offers, in the order the mining form\nshows them.",
@@ -1385,16 +1385,16 @@
         "type": "object"
       },
       "PowerTarget": {
-        "description": "The power a power tuner holds the machine at.\n\nPSU input power, so it is the figure a site meters and bills, not\nthe hashboard draw. What range a machine accepts follows from its\nsupply and its boards, and the tuner that reads this is the only\nthing that knows it.",
+        "description": "The power a power tuner holds the machine at.\n\nThe wall power, so it is the figure a site meters and bills, not\nthe hashboard draw. What range a machine accepts follows from its\nsupply and its boards, and the tuner that reads this is the only\nthing that knows it.",
         "properties": {
           "efficiency_mj_per_th": {
-            "description": "Target input power per theoretical hashrate, which caps the clock\nthe tuner ramps to. It is stored and exchanged as integer mJ/TH\nunder `efficiency_mj_per_th`.",
+            "description": "Target wall power per theoretical hashrate, which caps the clock\nthe tuner ramps to. It is stored and exchanged as integer mJ/TH\nunder `efficiency_mj_per_th`.",
             "format": "uint32",
             "minimum": 1,
             "type": "integer"
           },
           "input_power_mw": {
-            "description": "Target PSU input power, stored and exchanged as integer mW under\n`input_power_mw`.",
+            "description": "Target wall power, stored and exchanged as integer mW under\n`input_power_mw`.",
             "format": "uint32",
             "minimum": 0,
             "type": "integer"
@@ -2337,7 +2337,7 @@
           },
           {
             "additionalProperties": false,
-            "description": "Reads a power tuning: its input power, and its efficiency when\n`readsEfficiency` is set.",
+            "description": "Reads a power tuning: its wall power, and its efficiency when\n`readsEfficiency` is set.",
             "properties": {
               "Power": {
                 "properties": {
@@ -2346,7 +2346,7 @@
                     "type": "string"
                   },
                   "readsEfficiency": {
-                    "description": "Whether the tuner holds the efficiency of the target, or the\ninput power alone.",
+                    "description": "Whether the tuner holds the efficiency of the target, or the\nwall power alone.",
                     "type": "boolean"
                   }
                 },

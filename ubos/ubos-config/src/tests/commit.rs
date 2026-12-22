@@ -236,7 +236,7 @@ fn load_replaces_unoffered_tuning_and_keeps_the_rest() {
     let (stored, loaded) = boot_with_stored(
         "unoffered",
         Tuning::Power(PowerTarget {
-            input_power: Power::from_mw(44_000),
+            wall_power: Power::from_mw(44_000),
             efficiency: Efficiency::from_mj_per_th(
                 core::num::NonZeroU32::new(40_000).expect("nonzero"),
             ),

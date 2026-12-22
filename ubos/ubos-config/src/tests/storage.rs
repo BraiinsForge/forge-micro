@@ -209,7 +209,7 @@ fn widest_record_fills_the_buffer() {
         },
         miner: MinerConfig {
             tuning: Tuning::Power(PowerTarget {
-                input_power: Power::from_mw(u32::MAX),
+                wall_power: Power::from_mw(u32::MAX),
                 efficiency: Efficiency::from_mj_per_th(NonZeroU32::MAX),
             }),
             allow_failed_chains: true,
@@ -282,7 +282,7 @@ fn tuning_encoding_is_unchanged() {
         ]
     );
     let power = Tuning::Power(PowerTarget {
-        input_power: Power::from_mw(44_000),
+        wall_power: Power::from_mw(44_000),
         efficiency: Efficiency::from_mj_per_th(NonZeroU32::new(40_000).expect("nonzero")),
     });
     let written = postcard::to_slice(&power, &mut buffer).expect("BUG: the buffer holds a tuning");
@@ -290,7 +290,7 @@ fn tuning_encoding_is_unchanged() {
         written,
         [
             1, // Power
-            224, 215, 2, // input power = 44000
+            224, 215, 2, // wall power = 44000
             192, 184, 2, // efficiency = 40000
         ]
     );

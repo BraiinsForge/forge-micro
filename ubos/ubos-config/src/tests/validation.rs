@@ -647,7 +647,7 @@ fn miner_power_json_shape_deserializes() {
         update.miner,
         Some(MinerConfig {
             tuning: Tuning::Power(PowerTarget {
-                input_power: Power::from_mw(44_000),
+                wall_power: Power::from_mw(44_000),
                 efficiency: Efficiency::from_mj_per_th(
                     core::num::NonZeroU32::new(40_000).expect("nonzero")
                 ),
@@ -668,7 +668,7 @@ fn miner_power_json_shape_deserializes() {
 #[test]
 fn power_target_encodes_as_bare_integers() {
     let target = PowerTarget {
-        input_power: Power::from_mw(44_000),
+        wall_power: Power::from_mw(44_000),
         efficiency: Efficiency::from_mj_per_th(
             core::num::NonZeroU32::new(40_000).expect("nonzero"),
         ),
@@ -725,7 +725,7 @@ fn tuning_not_offered_is_rejected() {
     let mut update = empty_update();
     update.miner = Some(MinerConfig {
         tuning: Tuning::Power(PowerTarget {
-            input_power: Power::from_mw(44_000),
+            wall_power: Power::from_mw(44_000),
             efficiency: Efficiency::from_mj_per_th(
                 core::num::NonZeroU32::new(40_000).expect("nonzero"),
             ),
@@ -738,9 +738,9 @@ fn tuning_not_offered_is_rejected() {
     );
 }
 
-fn power_tuning(input_power_mw: u32) -> Tuning {
+fn power_tuning(wall_power_mw: u32) -> Tuning {
     Tuning::Power(PowerTarget {
-        input_power: Power::from_mw(input_power_mw),
+        wall_power: Power::from_mw(wall_power_mw),
         efficiency: Efficiency::from_mj_per_th(
             core::num::NonZeroU32::new(40_000).expect("nonzero"),
         ),
@@ -748,15 +748,15 @@ fn power_tuning(input_power_mw: u32) -> Tuning {
 }
 
 #[test]
-fn tuning_input_power_range() {
-    let range = BOUNDS.input_power.clone().expect("a power tuner is listed");
+fn tuning_wall_power_range() {
+    let range = BOUNDS.wall_power.clone().expect("a power tuner is listed");
     let (start, end) = (range.start().mw(), range.end().mw());
-    for input_power_mw in [start, end] {
-        assert_eq!(power_tuning(input_power_mw).validate(&BOUNDS), Ok(()));
+    for wall_power_mw in [start, end] {
+        assert_eq!(power_tuning(wall_power_mw).validate(&BOUNDS), Ok(()));
     }
-    for input_power_mw in [0, start - 1, end + 1] {
+    for wall_power_mw in [0, start - 1, end + 1] {
         assert_eq!(
-            power_tuning(input_power_mw).validate(&BOUNDS),
+            power_tuning(wall_power_mw).validate(&BOUNDS),
             Err("miner.tuning.Power.input_power_mw outside the accepted range")
         );
     }
@@ -766,7 +766,7 @@ fn tuning_input_power_range() {
 fn tuning_clamped_into_bounds() {
     let frequency = BOUNDS.frequency.clone();
     let voltage = BOUNDS.voltage.clone();
-    let power = BOUNDS.input_power.clone().expect("a power tuner is listed");
+    let power = BOUNDS.wall_power.clone().expect("a power tuner is listed");
     let fixed = |frequency_khz, voltage_mv| {
         Tuning::Fixed(FrequencyVoltageTarget {
             frequency: Frequency::from_khz(frequency_khz),
@@ -1409,7 +1409,7 @@ fn mining_info_json_names_and_numbers() {
         assert!(json.contains(expected), "{expected} missing from {json}");
     }
     let power = crate::DefaultTuning::Power {
-        input_power: Power::from_mw(44_000),
+        wall_power: Power::from_mw(44_000),
     };
     let length = serde_json_core::to_slice(&power, &mut buffer).expect("fits");
     assert_eq!(&buffer[..length], br#"{"Power":{"inputPowerMw":44000}}"#);

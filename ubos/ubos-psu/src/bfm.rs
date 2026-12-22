@@ -53,7 +53,7 @@ pub const BFM_PSU: PsuDescriptor<BfmPsu> = PsuDescriptor {
         last: Voltage::from_mv(4800),
     },
     voltage_step: Voltage::from_mv(2),
-    input_power: None,
+    wall_power_range: None,
     heartbeat_period: None,
     builder: BfmPsu,
 };
@@ -222,15 +222,15 @@ impl<I: I2c + 'static, EN: OutputPin<Error = Infallible>> PsuDriver for BfmPsuDr
         sic45x::set_voltage(i2c, &config.sic, voltage).await
     }
 
-    async fn read_input_power(&mut self) -> Result<Power, Error<Self::BusError>> {
+    async fn read_wall_power(&mut self) -> Result<Power, Error<Self::BusError>> {
         // This stage has no input-side power monitor: the only sensor,
         // INA230, sits on the output rail and is reported by
-        // read_output_power. Report zero so callers leave input blank
+        // read_rail_power. Report zero so callers leave input blank
         // instead of echoing the output reading under the wrong label.
         Ok(Power::from_mw(0))
     }
 
-    async fn read_output_power(&mut self) -> Result<Power, Error<Self::BusError>> {
+    async fn read_rail_power(&mut self) -> Result<Power, Error<Self::BusError>> {
         // The INA230 measures the output (chip) rail directly and is the
         // accurate figure. The SIC's own READ_POUT is less accurate and
         // intentionally not reported.

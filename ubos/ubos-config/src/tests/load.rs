@@ -277,7 +277,7 @@ fn stored_tuning_outside_a_range_is_clamped_and_the_rest_kept() {
 fn stored_tuning_of_an_unoffered_tuner_takes_the_default_tuning() {
     let mut saved = operator();
     saved.miner.tuning = Tuning::Power(PowerTarget {
-        input_power: Power::from_mw(44_000),
+        wall_power: Power::from_mw(44_000),
         efficiency: Efficiency::from_mj_per_th(
             core::num::NonZeroU32::new(40_000).expect("nonzero"),
         ),

@@ -61,7 +61,7 @@
 //!
 //! The set lists the tuners it offers in `MachineTuner::TUNERS`: each one's name, the `Tuning` variant it reads, and whether a power tuner reads the efficiency.
 //! The firmware passes the list to `MachineDescriptor::bounds`, so the config accepts only a tuning one of these tuners reads, and the mining form shows only these tuners and the fields they read.
-//! The machine states the other ranges: the PSU descriptor holds the input-power range a power target may ask for, and the voltage range runs from the lowest output of the PSU to the rail ceiling of the hashboard.
+//! The machine states the other ranges: the PSU descriptor holds the wall-power range a power target may ask for, and the voltage range runs from the lowest output of the PSU to the rail ceiling of the hashboard.
 //! The frequency range is the chip's own.
 //! A new config starts on the `DefaultTuning` the firmware passes to `HashboardDescriptor::mining_info`.
 //! At boot, a stored tuning outside the accepted ranges is clamped into them, and one that no listed tuner reads is replaced by the default tuning; the rest of the stored config is kept.
@@ -100,14 +100,14 @@ impl From<FrequencyVoltageTarget> for FixedTarget {
 /// Tuner-facing snapshot of the active [`ubos_config::PowerTarget`].
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct PowerTarget {
-    pub(crate) input_power: Power,
+    pub(crate) wall_power: Power,
     pub(crate) efficiency: Efficiency,
 }
 
 impl From<ubos_config::PowerTarget> for PowerTarget {
     fn from(target: ubos_config::PowerTarget) -> Self {
         Self {
-            input_power: target.input_power,
+            wall_power: target.wall_power,
             efficiency: target.efficiency,
         }
     }
@@ -187,7 +187,7 @@ pub enum Tuners {
     /// The policy that holds one frequency and voltage, for a
     /// [`Tuning`] with a fixed target.
     Fixed(fixed::FixedTuner),
-    /// The policy that ramps the clock to an input power, for a
+    /// The policy that ramps the clock to a wall power, for a
     /// [`Tuning`] with a power target.
     PowerRamp(power_ramp::PowerRampTuner),
 }

@@ -87,9 +87,9 @@ pub trait PsuDriver {
     async fn set_voltage(&mut self, voltage: Voltage) -> Result<Voltage, Error<Self::BusError>>;
     /// Read the power the supply draws. A supply with no monitor on its
     /// input answers zero, and the reading is then left blank.
-    async fn read_input_power(&mut self) -> Result<Power, Error<Self::BusError>>;
+    async fn read_wall_power(&mut self) -> Result<Power, Error<Self::BusError>>;
     /// Read the power the supply delivers on the output rail.
-    async fn read_output_power(&mut self) -> Result<Power, Error<Self::BusError>>;
+    async fn read_rail_power(&mut self) -> Result<Power, Error<Self::BusError>>;
     /// Read the actual output rail voltage; see
     /// [`crate::PsuReading::output_voltage_measured`] for why. The source
     /// register is implementation-defined.

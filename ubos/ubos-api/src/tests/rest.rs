@@ -86,8 +86,8 @@ fn api_info_body_fits_in_buffer() {
         uptime: u64::MAX,
         fan_rpm: FanRpm::from_rpm(u32::MAX),
         fan_pwm: FanPwm::FULL,
-        power_in: Power::from_mw(u32::MAX),
-        power_out: Power::from_mw(u32::MAX),
+        wall_power: Power::from_mw(u32::MAX),
+        rail_power: Power::from_mw(u32::MAX),
         power_target: Some(Power::from_mw(u32::MAX)),
         psu_voltage_set: Voltage::from_mv(u32::MAX),
         psu_voltage_measured: Voltage::from_mv(u32::MAX),
@@ -219,8 +219,8 @@ fn api_info_without_ota_leaves_the_key_out() {
         uptime: 0,
         fan_rpm: FanRpm::default(),
         fan_pwm: FanPwm::default(),
-        power_in: Power::default(),
-        power_out: Power::default(),
+        wall_power: Power::default(),
+        rail_power: Power::default(),
         power_target: None,
         psu_voltage_set: Voltage::default(),
         psu_voltage_measured: Voltage::default(),
@@ -330,7 +330,7 @@ fn config_response_body_fits_in_buffer() {
         }),
         miner: Some(ubos_config::MinerConfig {
             tuning: ubos_config::Tuning::Power(ubos_config::PowerTarget {
-                input_power: Power::from_mw(u32::MAX),
+                wall_power: Power::from_mw(u32::MAX),
                 efficiency: Efficiency::from_mj_per_th(core::num::NonZeroU32::MAX),
             }),
             // The longer of the two words.

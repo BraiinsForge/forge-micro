@@ -51,7 +51,7 @@ pub const BMM_PSU: PsuDescriptor<BmmPsu> = PsuDescriptor {
         last: Voltage::from_mv(1675),
     },
     voltage_step: Voltage::from_mv(5),
-    input_power: Some(RangeInclusive {
+    wall_power_range: Some(RangeInclusive {
         start: Power::from_mw(19_000),
         last: Power::from_mw(67_000),
     }),
@@ -205,7 +205,7 @@ impl<I: I2c + 'static> PsuDriver for BmmPsuDriver<I> {
         tps6287x::set_voltage(i2c, &config.dcdc, voltage).await
     }
 
-    async fn read_input_power(&mut self) -> Result<Power, Error<Self::BusError>> {
+    async fn read_wall_power(&mut self) -> Result<Power, Error<Self::BusError>> {
         self.ready().await?;
         let Self { i2c, config, .. } = self;
         ina230::read_power(i2c, config.ina_input_address, config.ina_input_max_current)
@@ -213,7 +213,7 @@ impl<I: I2c + 'static> PsuDriver for BmmPsuDriver<I> {
             .map_err(Error::Bus)
     }
 
-    async fn read_output_power(&mut self) -> Result<Power, Error<Self::BusError>> {
+    async fn read_rail_power(&mut self) -> Result<Power, Error<Self::BusError>> {
         self.ready().await?;
         let Self { i2c, config, .. } = self;
         ina230::read_power(

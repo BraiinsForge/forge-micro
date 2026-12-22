@@ -17,10 +17,10 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
-//! Measured-input-power policy.
+//! Measured-wall-power policy.
 //!
 //! Every ramp starts at safe boot: the minimum clock at the open-core rail.
-//! Phase A raises the clock until measured PSU input power reaches the
+//! Phase A raises the clock until measured wall power reaches the
 //! target. Phase B keeps raising it while it lowers the rail according to
 //! `P = alpha * V^2 * f`. Only a healthy PSU sample taken after the last
 //! command advances the ramp.
@@ -125,13 +125,13 @@ impl OperatingPoint {
     /// Predict a higher-frequency operating point at the target power with no voltage increase.
     fn raise_frequency_lower_voltage(
         self,
-        input_power: Power,
+        wall_power: Power,
         target_power: Power,
         frequency_limit: Frequency,
         frequency_step: Frequency,
     ) -> Self {
         let frequency = self.frequency.step_toward(frequency_limit, frequency_step);
-        let alpha = power_alpha(input_power, self.voltage, self.frequency);
+        let alpha = power_alpha(wall_power, self.voltage, self.frequency);
         // TODO: Floor the rail at the chips' minimum working voltage once the
         // board descriptor carries one. Until then only a failed rail write,
         // or the power collapse that restores the previous point, stops the
@@ -180,14 +180,14 @@ impl TuningAction {
     fn next(
         limits: &Limits,
         frequency: Frequency,
-        input_power: Power,
+        wall_power: Power,
         target_reached: bool,
     ) -> TuningAction {
         // Check termination conditions.
-        if input_power >= limits.max_power {
+        if wall_power >= limits.max_power {
             return Self::PowerTooHigh;
         }
-        if target_reached && input_power <= limits.min_power_after_target {
+        if target_reached && wall_power <= limits.min_power_after_target {
             return Self::RestoreBetterState;
         }
         if frequency >= limits.max_frequency && target_reached {
@@ -254,7 +254,7 @@ impl PowerRampTuner {
         target: PowerTarget,
         readings: &Readings<CHAINS>,
     ) -> Limits {
-        let target_mw = target.input_power.mw();
+        let target_mw = target.wall_power.mw();
         let cores: u64 = readings
             .chains
             .iter()
@@ -271,7 +271,7 @@ impl PowerRampTuner {
             ),
             // Without a clock from the efficiency, the chip's maximum is the only cap.
             max_frequency: Frequency::try_from_power_and_efficiency(
-                target.input_power,
+                target.wall_power,
                 target.efficiency,
                 cores,
             )
@@ -364,22 +364,22 @@ impl PowerRampTuner {
             return (waiting, unchanged);
         };
 
-        let target = progress.target.input_power;
+        let target = progress.target.wall_power;
         let limits = self.limits(progress.target, readings);
-        let reached = target_reached || psu.input_power >= target;
-        let action = TuningAction::next(&limits, point.frequency, psu.input_power, reached);
+        let reached = target_reached || psu.wall_power >= target;
+        let action = TuningAction::next(&limits, point.frequency, psu.wall_power, reached);
         // A sample above the limit ends the ramp, so it reaches no target.
         let newly_reached = reached && !target_reached;
         if newly_reached && action != TuningAction::PowerTooHigh {
-            crate::events::frequency_ramp_target_reached(psu.input_power);
+            crate::events::frequency_ramp_target_reached(psu.wall_power);
         }
         let next = match action {
             TuningAction::PowerTooHigh => {
-                crate::events::tuner_power_limit_exceeded(psu.input_power, limits.max_power);
+                crate::events::tuner_power_limit_exceeded(psu.wall_power, limits.max_power);
                 return self.retreat(point, RetreatCause::PowerLimit, readings);
             }
             TuningAction::MaxFrequencyBelowTarget => {
-                crate::events::frequency_ramp_target_unreachable(psu.input_power, target);
+                crate::events::frequency_ramp_target_unreachable(psu.wall_power, target);
                 return (Phase::Complete, unchanged);
             }
             TuningAction::MaxFrequencyAtTarget => return (Phase::Complete, unchanged),
@@ -397,14 +397,14 @@ impl PowerRampTuner {
                     point.frequency.khz(),
                     frequency.khz(),
                     point.voltage.mv(),
-                    psu.input_power.mw(),
+                    psu.wall_power.mw(),
                     target.mw()
                 );
                 OperatingPoint { frequency, ..point }
             }
             TuningAction::RaiseFrequencyLowerVoltageAtTarget => point
                 .raise_frequency_lower_voltage(
-                    psu.input_power,
+                    psu.wall_power,
                     target,
                     limits.max_frequency,
                     self.board.chip.frequency_step,
@@ -472,8 +472,8 @@ impl<const CHAINS: usize> Tuner<CHAINS> for PowerRampTuner {
         let mut progress = match self.progress.take() {
             Some(progress) if progress.target == target => progress,
             _ => {
-                let phase = if target.input_power.mw() == 0 {
-                    warn!("power-ramp-tuner: zero input-power target; staying at safe boot");
+                let phase = if target.wall_power.mw() == 0 {
+                    warn!("power-ramp-tuner: zero wall-power target; staying at safe boot");
                     Phase::Retreat
                 } else {
                     Phase::Restart
@@ -524,9 +524,9 @@ impl<const CHAINS: usize> Tuner<CHAINS> for PowerRampTuner {
     }
 }
 
-/// Estimate the coefficient in `P = alpha * V^2 * f` from measured input power.
-fn power_alpha(input_power: Power, voltage: Voltage, frequency: Frequency) -> f64 {
-    f64::from(input_power.mw()) / (voltage.as_volts() * voltage.as_volts() * frequency.as_mhz())
+/// Estimate the coefficient in `P = alpha * V^2 * f` from measured wall power.
+fn power_alpha(wall_power: Power, voltage: Voltage, frequency: Frequency) -> f64 {
+    f64::from(wall_power.mw()) / (voltage.as_volts() * voltage.as_volts() * frequency.as_mhz())
 }
 
 /// Estimate the rail voltage needed for the target power at a candidate frequency.

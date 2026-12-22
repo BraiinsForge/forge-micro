@@ -34,9 +34,9 @@ const TARGET: PowerTarget = power_target(40_000, 40_000);
 /// The efficiency limit of [`TARGET`], on the chip's frequency grid.
 const EFFICIENCY_LIMIT: Frequency = Frequency::from_khz(481_250);
 
-const fn power_target(input_power_mw: u32, efficiency_mj_per_th: u32) -> PowerTarget {
+const fn power_target(wall_power_mw: u32, efficiency_mj_per_th: u32) -> PowerTarget {
     PowerTarget {
-        input_power: Power::from_mw(input_power_mw),
+        wall_power: Power::from_mw(wall_power_mw),
         efficiency: Efficiency::from_mj_per_th(
             core::num::NonZeroU32::new(efficiency_mj_per_th).expect("nonzero"),
         ),
@@ -74,8 +74,8 @@ fn apply(readings: &mut Readings<1>, plan: &Plan<1>, power: u32) {
         chain.frequency = next;
     }
     readings.psu = Some(PsuReading {
-        input_power: Power::from_mw(power),
-        output_power: Power::from_mw(power),
+        wall_power: Power::from_mw(power),
+        rail_power: Power::from_mw(power),
         output_voltage_set: readings.voltage,
         output_voltage_measured: readings.voltage,
         timestamp_ms: readings.now.as_millis(),
@@ -100,7 +100,7 @@ fn zero_target_stays_at_safe_boot() {
     let mut tuner = PowerRampTuner::new(&BMM101_HASHBOARD);
     let mut readings = safe_boot();
     let zero = PowerTarget {
-        input_power: Power::from_mw(0),
+        wall_power: Power::from_mw(0),
         ..TARGET
     };
     for _ in 0..4 {
@@ -151,7 +151,7 @@ fn ramp_lowers_the_rail_after_reaching_the_target_and_stops_at(
     let mut plan = tuner.step(target, &readings, &());
     for _ in 0..1000 {
         apply(&mut readings, &plan, power);
-        power = (power + 1_000).min(target.input_power.mw());
+        power = (power + 1_000).min(target.wall_power.mw());
         plan = tuner.step(target, &readings, &());
         if is_empty(&plan) && frequency(&readings) == limit {
             break;
@@ -166,7 +166,7 @@ fn ramp_lowers_the_rail_after_reaching_the_target_and_stops_at(
 #[test]
 fn ramp_stops_at_the_chip_maximum_below_the_efficiency_limit() {
     ramp_lowers_the_rail_after_reaching_the_target_and_stops_at(
-        power_target(TARGET.input_power.mw(), 1),
+        power_target(TARGET.wall_power.mw(), 1),
         BMM101_HASHBOARD.chip.frequency_range.max(),
     );
 }
@@ -236,7 +236,7 @@ rusty_fork_test! {
         let mut tuner = PowerRampTuner::new(&BMM101_HASHBOARD);
         let readings = safe_boot();
         let zero = PowerTarget {
-            input_power: Power::from_mw(0),
+            wall_power: Power::from_mw(0),
             ..TARGET
         };
         assert!(is_empty(&tuner.step(zero, &readings, &())));
@@ -252,7 +252,7 @@ rusty_fork_test! {
         let mut tuner = PowerRampTuner::new(&BMM101_HASHBOARD);
         let mut readings = safe_boot();
         let plan = tuner.step(TARGET, &readings, &());
-        apply(&mut readings, &plan, TARGET.input_power.mw());
+        apply(&mut readings, &plan, TARGET.wall_power.mw());
         let plan = tuner.step(TARGET, &readings, &());
         let previous = (frequency(&readings), readings.voltage);
         apply(&mut readings, &plan, 30_000);
@@ -293,7 +293,7 @@ fn a_new_target_restarts_from_safe_boot() {
     apply(&mut readings, &plan, 10_000);
     assert_ne!(readings.chains, safe_boot().chains);
     let lower = PowerTarget {
-        input_power: Power::from_mw(20_000),
+        wall_power: Power::from_mw(20_000),
         ..TARGET
     };
     let plan = tuner.step(lower, &readings, &());

@@ -35,8 +35,8 @@ const KNOWN: Snapshot = Snapshot {
     fan_rpm: Some(FanRpm::from_rpm(4_200)),
     fan_pwm: Some(FanPwm::from_percent(55)),
     psu: Some(PsuReading {
-        input_power: Power::from_mw(1_250_000),
-        output_power: Power::from_mw(1_200_999),
+        wall_power: Power::from_mw(1_250_000),
+        rail_power: Power::from_mw(1_200_999),
         output_voltage_set: Voltage::from_mv(12_000),
         output_voltage_measured: Voltage::from_mv(11_985),
         timestamp_ms: 0,

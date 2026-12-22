@@ -181,9 +181,9 @@
 //! A machine that mines with that field on plans for a scaled power
 //! target: before a policy reads a power target, the miner scales the
 //! target to the chains that are present, in `Miner::scaled_tuning`.
-//! A machine with 2 of 3 chains thus plans for two thirds of the configured input power.
+//! A machine with 2 of 3 chains thus plans for two thirds of the configured wall power.
 //! [`crate::Handle::power_target`] gives the scaled target to the API.
-//! When the scaled target is less than the lowest input power that the
+//! When the scaled target is less than the lowest wall power that the
 //! configuration accepts, the tuner records `tuner_power_limit_exceeded`,
 //! and the run stays at the lowest frequency until the next bring-up.
 
@@ -545,11 +545,11 @@ where
     /// The tuning a tuner plans for: a power target scaled to the chains
     /// that `readings` holds, and any other tuning as it is.
     ///
-    /// The scale takes the whole input power, and the power of the fans
+    /// The scale takes the whole wall power, and the power of the fans
     /// and the controller does not fall with the chains, so the chains
     /// get less than their share and never more.
     ///
-    /// The scaled target has no floor. It can fall below the input power
+    /// The scaled target has no floor. It can fall below the wall power
     /// range that the config accepts, and the chains that stay can then
     /// sit at the lowest clock. That is the intended cost: a machine with
     /// a chain absent runs low rather than load a chain above its part.
@@ -565,10 +565,10 @@ where
                 u8::try_from(self.expected_chains()).unwrap_or(u8::MAX),
             );
         }
-        let input_power = self.scale_power_to_chains(target.input_power, present);
-        self.mining.publish_power_target(input_power);
+        let wall_power = self.scale_power_to_chains(target.wall_power, present);
+        self.mining.publish_power_target(wall_power);
         Tuning::Power(PowerTarget {
-            input_power,
+            wall_power,
             ..target
         })
     }

@@ -169,7 +169,7 @@ impl<S: Storage> Context<'_, S> {
                     crate::events::tuning_changed_fixed(target.frequency, target.voltage);
                 }
                 Tuning::Power(target) => {
-                    crate::events::tuning_changed_power(target.input_power, target.efficiency);
+                    crate::events::tuning_changed_power(target.wall_power, target.efficiency);
                 }
             }
         }

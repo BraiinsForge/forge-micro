@@ -47,7 +47,7 @@ impl Tuning {
                 }
             }
             Self::Power(target) => {
-                if !bounds.accepts_input_power(target.input_power) {
+                if !bounds.accepts_wall_power(target.wall_power) {
                     return Err("miner.tuning.Power.input_power_mw outside the accepted range");
                 }
             }
@@ -72,11 +72,11 @@ impl Tuning {
                 voltage: clamp(target.voltage, &bounds.voltage),
             }),
             Self::Power(target) => Self::Power(PowerTarget {
-                input_power: match &bounds.input_power {
-                    Some(range) if !bounds.accepts_input_power(target.input_power) => {
-                        clamp(target.input_power, range)
+                wall_power: match &bounds.wall_power {
+                    Some(range) if !bounds.accepts_wall_power(target.wall_power) => {
+                        clamp(target.wall_power, range)
                     }
-                    _ => target.input_power,
+                    _ => target.wall_power,
                 },
                 ..target
             }),

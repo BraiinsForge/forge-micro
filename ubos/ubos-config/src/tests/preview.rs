@@ -53,7 +53,7 @@ const CREDENTIALS_CHANGED: u32 = const_fnv1a("config_credentials_changed");
 
 /// A power target that differs from the tuning of the defaults.
 const OTHER_TARGET: PowerTarget = PowerTarget {
-    input_power: Power::from_mw(44_000),
+    wall_power: Power::from_mw(44_000),
     efficiency: Efficiency::from_mj_per_th(NonZeroU32::new(40_000).expect("nonzero")),
 };
 

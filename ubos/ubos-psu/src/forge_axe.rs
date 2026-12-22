@@ -55,7 +55,7 @@ pub const FAPS0001_PSU: PsuDescriptor<ForgeAxePsu> = PsuDescriptor {
         last: Voltage::from_mv(1200),
     },
     voltage_step: Voltage::from_mv(5),
-    input_power: None,
+    wall_power_range: None,
     heartbeat_period: Some(Duration::from_secs(5)),
     builder: ForgeAxePsu::Faps0001,
 };
@@ -204,13 +204,13 @@ where
         tps53647::set_voltage(i2c, &config.tps, voltage).await
     }
 
-    async fn read_input_power(&mut self) -> Result<Power, Error<Self::BusError>> {
+    async fn read_wall_power(&mut self) -> Result<Power, Error<Self::BusError>> {
         self.ready().await?;
         let Self { i2c, config, .. } = self;
         tps53647::read_pin(i2c, &config.tps).await
     }
 
-    async fn read_output_power(&mut self) -> Result<Power, Error<Self::BusError>> {
+    async fn read_rail_power(&mut self) -> Result<Power, Error<Self::BusError>> {
         self.ready().await?;
         let Self { i2c, config, .. } = self;
         tps53647::read_pout(i2c, &config.tps).await

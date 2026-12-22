@@ -41,7 +41,7 @@ pub struct FrequencyVoltageTarget {
 
 /// The power a power tuner holds the machine at.
 ///
-/// PSU input power, so it is the figure a site meters and bills, not
+/// The wall power, so it is the figure a site meters and bills, not
 /// the hashboard draw. What range a machine accepts follows from its
 /// supply and its boards, and the tuner that reads this is the only
 /// thing that knows it.
@@ -51,11 +51,11 @@ pub struct FrequencyVoltageTarget {
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct PowerTarget {
-    /// Target PSU input power, stored and exchanged as integer mW under
+    /// Target wall power, stored and exchanged as integer mW under
     /// `input_power_mw`.
     #[serde(rename = "input_power_mw")]
-    pub input_power: Power,
-    /// Target input power per theoretical hashrate, which caps the clock
+    pub wall_power: Power,
+    /// Target wall power per theoretical hashrate, which caps the clock
     /// the tuner ramps to. It is stored and exchanged as integer mJ/TH
     /// under `efficiency_mj_per_th`.
     #[serde(rename = "efficiency_mj_per_th")]

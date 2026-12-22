@@ -844,10 +844,10 @@ impl PsuDriver for &TestPsu {
         }
         Ok(voltage)
     }
-    async fn read_input_power(&mut self) -> Result<Power, PsuError<Infallible>> {
+    async fn read_wall_power(&mut self) -> Result<Power, PsuError<Infallible>> {
         Ok(Power::from_mw(0))
     }
-    async fn read_output_power(&mut self) -> Result<Power, PsuError<Infallible>> {
+    async fn read_rail_power(&mut self) -> Result<Power, PsuError<Infallible>> {
         Ok(Power::from_mw(0))
     }
     async fn read_output_voltage(&mut self) -> Result<Voltage, PsuError<Infallible>> {
@@ -879,7 +879,7 @@ fn test_psu(driver: TestPsu) -> (&'static TestPsu, &'static TestSupply) {
             &ubos_psu::PsuDescriptor {
                 voltage: (Voltage::from_mv(0)..=Voltage::from_mv(u32::MAX)).into(),
                 voltage_step: Voltage::from_mv(1),
-                input_power: None,
+                wall_power_range: None,
                 heartbeat_period: None,
                 builder: (),
             },

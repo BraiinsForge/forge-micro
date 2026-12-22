@@ -49,7 +49,7 @@ pub const POOL_LABEL: &str = "pool";
 pub const ID_LABEL: &str = "id";
 
 /// The label that tells apart two readings of one quantity, such as the
-/// input and the output power of the supply.
+/// wall and the rail power of the supply.
 pub const TYPE_LABEL: &str = "type";
 
 /// The label that tells apart the statistics of one quantity, such as

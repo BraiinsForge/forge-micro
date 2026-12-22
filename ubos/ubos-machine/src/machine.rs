@@ -93,7 +93,7 @@ impl<B> MachineDescriptor<B> {
 
     /// Accepted tuning ranges on this machine, and its `tuners`. The
     /// frequency range is that of the chip and the voltage range is
-    /// [`Self::voltage_range`]. The input power range of the PSU is one
+    /// [`Self::voltage_range`]. The wall power range of the PSU is one
     /// of them when a tuner reads a power target. It panics as
     /// [`ubos_config::bounds`] does, so a power tuner on a PSU with no
     /// measured range stops the build.
@@ -103,7 +103,7 @@ impl<B> MachineDescriptor<B> {
         while index < tuners.len() && !matches!(tuners[index], TunerInfo::Power { .. }) {
             index += 1;
         }
-        let input_power = match self.psu.input_power {
+        let wall_power = match self.psu.wall_power_range {
             Some(power) if index < tuners.len() => Some(power.start..=power.last),
             _ => None,
         };
@@ -112,7 +112,7 @@ impl<B> MachineDescriptor<B> {
             frequency.min()..=frequency.max(),
             self.voltage_range(),
             tuners,
-            input_power,
+            wall_power,
         )
     }
 }

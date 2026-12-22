@@ -36,7 +36,7 @@ const LANDED: Voltage = Voltage::from_mv(1200);
 #[derive(Default)]
 struct FakePsu {
     /// Each rail command as it starts, the end of each enable, and each
-    /// output power read.
+    /// rail power read.
     calls: RefCell<Vec<&'static str>>,
     enable_hangs: Cell<bool>,
     set_voltage_hangs: Cell<bool>,
@@ -51,8 +51,8 @@ struct FakePsu {
     /// Makes the two power reads and the voltage read fail, as a supply
     /// whose sensors stopped answering does.
     sensors_fail: Cell<bool>,
-    input_power: Cell<Power>,
-    output_power: Cell<Power>,
+    wall_power: Cell<Power>,
+    rail_power: Cell<Power>,
     output_voltage: Cell<Voltage>,
     status: Cell<StatusFlags>,
     status_fails: Cell<bool>,
@@ -95,16 +95,16 @@ impl PsuDriver for &FakePsu {
         }
         Ok(LANDED)
     }
-    async fn read_input_power(&mut self) -> Result<Power, Error<Infallible>> {
+    async fn read_wall_power(&mut self) -> Result<Power, Error<Infallible>> {
         self.polls.set(self.polls.get() + 1);
         while self.reads_hang.get() {
             yield_now().await;
         }
-        self.sensor(self.input_power.get())
+        self.sensor(self.wall_power.get())
     }
-    async fn read_output_power(&mut self) -> Result<Power, Error<Infallible>> {
-        self.calls.borrow_mut().push("read_output_power");
-        self.sensor(self.output_power.get())
+    async fn read_rail_power(&mut self) -> Result<Power, Error<Infallible>> {
+        self.calls.borrow_mut().push("read_rail_power");
+        self.sensor(self.rail_power.get())
     }
     async fn read_output_voltage(&mut self) -> Result<Voltage, Error<Infallible>> {
         self.sensor(self.output_voltage.get())
@@ -154,7 +154,7 @@ fn fake_descriptor(heartbeat_period: Option<embassy_time::Duration>) -> PsuDescr
     PsuDescriptor {
         voltage: (Voltage::from_mv(0)..=LANDED).into(),
         voltage_step: Voltage::from_mv(1),
-        input_power: None,
+        wall_power_range: None,
         heartbeat_period,
         builder: (),
     }
@@ -359,8 +359,8 @@ rusty_fork_test! {
         let mut poll = fresh_poll();
         let sample = Sample {
             since: embassy_time::Instant::from_millis(0),
-            input_power: Power::from_mw(11_000),
-            output_power: Power::from_mw(10_000),
+            wall_power: Power::from_mw(11_000),
+            rail_power: Power::from_mw(10_000),
             output_voltage: Voltage::from_mv(1190),
         };
         poll.publish_reading(None);
@@ -371,16 +371,16 @@ rusty_fork_test! {
         let stale = published(handle);
         assert!(stale.sensor_fault);
         assert_eq!(
-            (stale.input_power, stale.output_power, stale.output_voltage_measured),
-            (sample.input_power, sample.output_power, sample.output_voltage),
+            (stale.wall_power, stale.rail_power, stale.output_voltage_measured),
+            (sample.wall_power, sample.rail_power, sample.output_voltage),
         );
         let recovered = Sample {
-            input_power: Power::from_mw(12_000),
+            wall_power: Power::from_mw(12_000),
             ..sample
         };
         poll.publish_reading(Some(recovered));
         assert!(!published(handle).sensor_fault);
-        assert_eq!(published(handle).input_power, recovered.input_power);
+        assert_eq!(published(handle).wall_power, recovered.wall_power);
     }
 
     #[test]
@@ -642,7 +642,7 @@ rusty_fork_test! {
             poll_until(pending::<()>(), || !driver.calls.borrow().is_empty()).await;
             input_read.elapsed()
         });
-        assert_eq!(*driver.calls.borrow(), ["read_output_power"]);
+        assert_eq!(*driver.calls.borrow(), ["read_rail_power"]);
         assert_eq!(apart, READ_INTERVAL);
     }
 
@@ -659,7 +659,7 @@ rusty_fork_test! {
             poll_until(pending::<()>(), || driver.calls.borrow().len() > 2).await;
             input_read.elapsed()
         });
-        assert_eq!(*driver.calls.borrow(), ["enable", "enabled", "read_output_power"]);
+        assert_eq!(*driver.calls.borrow(), ["enable", "enabled", "read_rail_power"]);
         assert_eq!(apart, READ_INTERVAL);
     }
 
@@ -671,7 +671,7 @@ rusty_fork_test! {
             embassy_time::Instant::now()
         });
         let dated = embassy_time::Instant::from_millis(published(handle).timestamp_ms);
-        // The status read ends a round four ticks behind the input power
+        // The status read ends a round four ticks behind the wall power
         // read, which is the first read of the sample.
         let age = published_at - dated;
         assert!(age >= READ_INTERVAL * 4, "{age:?}");
@@ -688,7 +688,7 @@ rusty_fork_test! {
             disabled
         });
         assert!(disabled.is_ok());
-        assert_eq!(*driver.calls.borrow(), ["disable", "read_output_power"]);
+        assert_eq!(*driver.calls.borrow(), ["disable", "read_rail_power"]);
         assert_eq!(driver.status_reads.get(), 0);
     }
 
@@ -705,7 +705,7 @@ rusty_fork_test! {
             disabled
         });
         assert!(disabled.is_ok());
-        assert_eq!(*driver.calls.borrow(), ["disable", "read_output_power"]);
+        assert_eq!(*driver.calls.borrow(), ["disable", "read_rail_power"]);
         assert_eq!(driver.polls.get(), 2);
     }
 

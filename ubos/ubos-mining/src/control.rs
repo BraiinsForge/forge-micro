@@ -64,7 +64,7 @@ static STATE_WATCH: StateWatch = Watch::new();
 /// miner sends it when the presence of a chain changes.
 pub(crate) static CHAINS_WATCH: Watch<CSMutex, Chains, 0> = Watch::new();
 
-/// The input power a power tuner plans for, `None` while none runs.
+/// The wall power a power tuner plans for, `None` while none runs.
 static POWER_TARGET_WATCH: Watch<CSMutex, Option<Power>, 0> = Watch::new();
 
 pub(crate) static COMMAND_CHANNEL: CommandChannel = Channel::new();
@@ -145,7 +145,7 @@ pub enum Message {
 /// Per-task subscription returned by [`Handle::subscribe`].
 pub type MiningSubscription = Receiver<'static, CSMutex, MiningState, WATCH_CAPACITY>;
 
-/// The input power a power tuning plans for, after the miner scaled it to
+/// The wall power a power tuning plans for, after the miner scaled it to
 /// the present chains. It is zero while no power tuning runs, so a panel
 /// draws the target and its absence on one series.
 pub(crate) fn power_target(target: Option<Power>) -> Metric {
@@ -207,7 +207,7 @@ impl Handle {
         CHAINS_WATCH.try_get().unwrap_or_default()
     }
 
-    /// The input power the running power tuner plans for: the configured
+    /// The wall power the running power tuner plans for: the configured
     /// target scaled to the chains that are present. `None` until the
     /// tuner plans its first step of a run, after the rail is cut, and
     /// under a tuning with no power target.

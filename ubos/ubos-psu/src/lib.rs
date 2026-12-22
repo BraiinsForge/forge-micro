@@ -47,10 +47,10 @@
 //!   label is the [`VoltageSource`] of the read, and a board that has
 //!   both sources has one series for each.
 //! - `psu_power_watts` is the power of the supply, and its `type` label
-//!   is `input` or `output`. A sum over `type` adds the input to the
-//!   output, so a query selects one type. The two reads of a round are
-//!   one [`READ_INTERVAL`] apart, so a query that subtracts one from the
-//!   other joins the values of two moments.
+//!   is `input` for the wall power and `output` for the rail power. A sum
+//!   over `type` adds the two, so a query selects one type. The two reads
+//!   of a round are one [`READ_INTERVAL`] apart, so a query that
+//!   subtracts one from the other joins the values of two moments.
 //! - `psu_status` has one series for each status flag of the supply
 //!   under the label `flag`: `current_limit`, `thermal_shutdown`,
 //!   `overvoltage` and `undervoltage`. A series reads 1 while the supply

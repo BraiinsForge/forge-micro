@@ -261,8 +261,8 @@ fn applied_voltage_takes_precedence_over_psu_samples() {
         now: Instant::from_millis(1000),
         voltage: target.voltage,
         psu: Some(ubos_psu::PsuReading {
-            input_power: ubos_core::units::Power::from_mw(0),
-            output_power: ubos_core::units::Power::from_mw(0),
+            wall_power: ubos_core::units::Power::from_mw(0),
+            rail_power: ubos_core::units::Power::from_mw(0),
             output_voltage_set: Voltage::from_mv(1200),
             output_voltage_measured: Voltage::from_mv(1000),
             timestamp_ms: 0,

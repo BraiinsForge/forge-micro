@@ -37,11 +37,11 @@ export default function ConfigMining({ miner, bounds, defaults }: ConfigMiningPr
   const powerTuner = tuners.find((tuner) => tuner.Power)?.Power;
   const [mode, setMode] = useState<TunerMode>(() => (power ? 'Power' : 'Fixed'));
   // Each field offers the board's default until the operator stores
-  // their own. The board states no default input power unless it
+  // their own. The board states no default wall power unless it
   // starts on a power target, so that field may start empty.
   const [freqMhz, setFreqMhz] = useState(() => fromMilli(fixed?.frequency_khz ?? defaults.defaultFrequencyKhz));
   const [voltV, setVoltV] = useState(() => fromMilli(fixed?.voltage_mv ?? defaults.defaultVoltageMv));
-  const [inputPowerW, setInputPowerW] = useState(() =>
+  const [wallPowerW, setWallPowerW] = useState(() =>
     fromMilli(
       power?.input_power_mw ??
         (typeof defaults.defaultTuning === 'object' ? defaults.defaultTuning.Power.inputPowerMw : undefined),
@@ -55,7 +55,7 @@ export default function ConfigMining({ miner, bounds, defaults }: ConfigMiningPr
 
   const freq = scaled(bounds.frequencyKhz);
   const volt = scaled(bounds.voltageMv);
-  const inputPower = scaled(bounds.inputPowerMw);
+  const wallPower = scaled(bounds.inputPowerMw);
   const isPower = mode === 'Power';
 
   // Only the selected tuner's fields are on the page. They are required
@@ -67,7 +67,7 @@ export default function ConfigMining({ miner, bounds, defaults }: ConfigMiningPr
     const tuning: Tuning = isPower
       ? {
           Power: {
-            input_power_mw: milli(inputPowerW),
+            input_power_mw: milli(wallPowerW),
             efficiency_mj_per_th: milli(efficiencyJPerTh),
           },
         }
@@ -105,15 +105,15 @@ export default function ConfigMining({ miner, bounds, defaults }: ConfigMiningPr
         {isPower ? (
           <>
             <Field
-              label="Input power"
-              desc={fmtRange(inputPower.start, inputPower.end)}
+              label="Wall power"
+              desc={fmtRange(wallPower.start, wallPower.end)}
               unit="W"
-              value={inputPowerW}
-              onInput={(e) => setInputPowerW(e.currentTarget.value)}
+              value={wallPowerW}
+              onInput={(e) => setWallPowerW(e.currentTarget.value)}
               type="number"
               step="0.001"
-              min={inputPower.start}
-              max={inputPower.end}
+              min={wallPower.start}
+              max={wallPower.end}
               required
             />
             {powerTuner?.readsEfficiency ? (

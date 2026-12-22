@@ -20,7 +20,7 @@
 //! Mining tuning configuration, bounds, and static chip metadata.
 //!
 //! Re-exports [`FrequencyVoltageTarget`] for ASIC frequency and voltage
-//! overrides and [`PowerTarget`] for a PSU input-power target from the
+//! overrides and [`PowerTarget`] for a wall-power target from the
 //! live version of the config schema. Defines [`TunerInfo`] and
 //! [`DefaultTuning`] for the tuners a machine offers, [`MiningBounds`]
 //! with the accepted ranges, and [`MiningInfo`] for the static chip
@@ -46,13 +46,13 @@ pub enum TunerInfo {
         /// The name the mining form shows for the tuner.
         name: &'static str,
     },
-    /// Reads a power tuning: its input power, and its efficiency when
+    /// Reads a power tuning: its wall power, and its efficiency when
     /// `readsEfficiency` is set.
     Power {
         /// The name the mining form shows for the tuner.
         name: &'static str,
         /// Whether the tuner holds the efficiency of the target, or the
-        /// input power alone.
+        /// wall power alone.
         reads_efficiency: bool,
     },
 }
@@ -76,12 +76,12 @@ impl TunerInfo {
 pub enum DefaultTuning {
     /// The board's default frequency and voltage.
     Fixed,
-    /// The given PSU input power in mW, at the board's default
+    /// The given wall power in mW, at the board's default
     /// efficiency.
     Power {
-        /// The PSU input power, in milliwatts on the wire.
+        /// The wall power, in milliwatts on the wire.
         #[serde(rename = "inputPowerMw")]
-        input_power: Power,
+        wall_power: Power,
     },
 }
 
@@ -95,8 +95,8 @@ impl DefaultTuning {
                 frequency: defaults.frequency,
                 voltage: defaults.voltage,
             }),
-            Self::Power { input_power } => Tuning::Power(PowerTarget {
-                input_power,
+            Self::Power { wall_power } => Tuning::Power(PowerTarget {
+                wall_power,
                 efficiency: defaults.efficiency,
             }),
         }
@@ -118,23 +118,23 @@ pub struct MiningBounds {
     /// `voltageMv`.
     #[serde(rename = "voltageMv")]
     pub voltage: RangeInclusive<Voltage>,
-    /// Accepted range for the target input power. Present exactly when
+    /// Accepted range for the target wall power. Present exactly when
     /// one of `tuners` reads a power target. The API names it
     /// `inputPowerMw`.
     #[serde(rename = "inputPowerMw")]
-    pub input_power: Option<RangeInclusive<Power>>,
+    pub wall_power: Option<RangeInclusive<Power>>,
     /// The tuners the machine offers, in the order the mining form
     /// shows them.
     pub tuners: &'static [TunerInfo],
 }
 
 impl MiningBounds {
-    /// Whether a power target may ask for `input_power`.
+    /// Whether a power target may ask for `wall_power`.
     #[must_use]
-    pub const fn accepts_input_power(&self, input_power: Power) -> bool {
-        match &self.input_power {
+    pub const fn accepts_wall_power(&self, wall_power: Power) -> bool {
+        match &self.wall_power {
             Some(range) => {
-                range.start().mw() <= input_power.mw() && input_power.mw() <= range.end().mw()
+                range.start().mw() <= wall_power.mw() && wall_power.mw() <= range.end().mw()
             }
             None => true,
         }
@@ -151,27 +151,27 @@ impl MiningBounds {
 ///
 /// # Panics
 ///
-/// When `input_power` is given and no tuner reads a power target, or a
+/// When `wall_power` is given and no tuner reads a power target, or a
 /// tuner reads one and it is not given.
 #[must_use]
 pub const fn bounds(
     frequency: RangeInclusive<Frequency>,
     voltage: RangeInclusive<Voltage>,
     tuners: &'static [TunerInfo],
-    input_power: Option<RangeInclusive<Power>>,
+    wall_power: Option<RangeInclusive<Power>>,
 ) -> MiningBounds {
     let mut index = 0;
     while index < tuners.len() && !matches!(tuners[index], TunerInfo::Power { .. }) {
         index += 1;
     }
     assert!(
-        (index < tuners.len()) == input_power.is_some(),
-        "BUG: an input-power range is given exactly when a tuner reads a power target"
+        (index < tuners.len()) == wall_power.is_some(),
+        "BUG: a wall-power range is given exactly when a tuner reads a power target"
     );
     MiningBounds {
         frequency,
         voltage,
-        input_power,
+        wall_power,
         tuners,
     }
 }
@@ -219,7 +219,7 @@ pub struct MiningInfo {
 ///
 /// # Panics
 ///
-/// When no tuner in `bounds` reads `default_tuning`, or its input power is
+/// When no tuner in `bounds` reads `default_tuning`, or its wall power is
 /// outside the accepted range.
 #[must_use]
 pub const fn mining_info(
@@ -240,10 +240,10 @@ pub const fn mining_info(
         index < bounds.tuners.len(),
         "BUG: no tuner reads the default tuning"
     );
-    if let DefaultTuning::Power { input_power } = default_tuning {
+    if let DefaultTuning::Power { wall_power } = default_tuning {
         assert!(
-            bounds.accepts_input_power(input_power),
-            "BUG: the default input power is outside the accepted range"
+            bounds.accepts_wall_power(wall_power),
+            "BUG: the default wall power is outside the accepted range"
         );
     }
     MiningInfo {

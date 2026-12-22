@@ -226,20 +226,20 @@ fn set_voltage_out_of_range_runs_init_first_then_errors() {
 }
 
 #[test]
-fn read_input_power_reports_zero() {
-    // See `BfmPsuDriver::read_input_power` for why this reports zero.
+fn read_wall_power_reports_zero() {
+    // See `BfmPsuDriver::read_wall_power` for why this reports zero.
     let config = BfmPsuConfig::DEFAULT;
     let bus = Mock::new(&[]);
     let (mut psu, mut bus) = make_handle(bus, config);
 
-    let power = run(psu.read_input_power()).expect("BUG: read_input_power failed");
+    let power = run(psu.read_wall_power()).expect("BUG: read_wall_power failed");
     assert_eq!(power.mw(), 0);
 
     bus.done();
 }
 
 #[test]
-fn read_output_power_reads_ina230_power_register() {
+fn read_rail_power_reads_ina230_power_register() {
     let config = BfmPsuConfig::DEFAULT;
 
     let mut transactions = init_transactions(&config);
@@ -253,7 +253,7 @@ fn read_output_power_reads_ina230_power_register() {
     let bus = Mock::new(&transactions);
     let (mut psu, mut bus) = make_handle(bus, config);
 
-    let power = run(psu.read_output_power()).expect("BUG: read_output_power failed");
+    let power = run(psu.read_rail_power()).expect("BUG: read_rail_power failed");
     // power_register=1000, current_lsb=30*1e6/32768=915 µA,
     // power_lsb=25*915=22875 µW/LSB; total=1000*22875=22_875_000 µW=22875 mW.
     assert_eq!(power.mw(), 22875);

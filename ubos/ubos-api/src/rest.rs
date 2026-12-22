@@ -367,8 +367,8 @@ impl RestApiService {
             uptime: Instant::now().as_secs(),
             fan_rpm: fan.map_or_else(FanRpm::default, |f| f.rpms.fastest()),
             fan_pwm: fan.map_or_else(FanPwm::default, |f| f.pwm),
-            power_in: psu_reading.map_or_else(Power::default, |r| r.input_power),
-            power_out: psu_reading.map_or_else(Power::default, |r| r.output_power),
+            wall_power: psu_reading.map_or_else(Power::default, |r| r.wall_power),
+            rail_power: psu_reading.map_or_else(Power::default, |r| r.rail_power),
             power_target: self.mining.power_target(),
             psu_voltage_set: psu_reading.map_or_else(Voltage::default, |r| r.output_voltage_set),
             psu_voltage_measured: psu_reading

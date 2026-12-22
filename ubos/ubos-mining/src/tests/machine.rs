@@ -482,7 +482,7 @@ rusty_fork_test! {
             let mut miner =
                 test_miner::<crate::tuner::fixed::FixedTuner, 1>(psu_driver, psu, [&CHAIN]);
             let power = ubos_config::Tuning::Power(ubos_config::PowerTarget {
-                input_power: ubos_core::units::Power::from_mw(3_000_000),
+                wall_power: ubos_core::units::Power::from_mw(3_000_000),
                 efficiency: ubos_core::units::Efficiency::from_mj_per_th(core::num::NonZeroU32::MIN),
             });
             // The fixed tuner does not serve a power target, which is what
@@ -812,7 +812,7 @@ rusty_fork_test! {
             publish(ubos_config::Config {
                 miner: ubos_config::MinerConfig {
                     tuning: ubos_config::Tuning::Power(ubos_config::PowerTarget {
-                        input_power: ubos_core::units::Power::from_mw(3_000_000),
+                        wall_power: ubos_core::units::Power::from_mw(3_000_000),
                         efficiency: ubos_core::units::Efficiency::from_mj_per_th(
                             core::num::NonZeroU32::MIN,
                         ),
@@ -1158,7 +1158,7 @@ rusty_fork_test! {
             seed_voltage(psu_driver, psu, BMM101_HASHBOARD.max_rail_voltage());
             let mut miner = test_miner(psu_driver, psu, [&A, &ABSENT, &B]);
             let target = ubos_config::PowerTarget {
-                input_power: Power::from_mw(900_000),
+                wall_power: Power::from_mw(900_000),
                 efficiency: BMM101_HASHBOARD.defaults.efficiency,
             };
             let two_thirds = Power::from_mw(600_000);
@@ -1184,7 +1184,7 @@ rusty_fork_test! {
                 Some(MinerState::Settle(_))
             ));
             let scaled = ubos_config::Tuning::Power(ubos_config::PowerTarget {
-                input_power: two_thirds,
+                wall_power: two_thirds,
                 ..target
             });
             assert_eq!(

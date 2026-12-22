@@ -67,7 +67,7 @@
 //! work. The docs of the states `NoTemperature` and `ChainFailed` say
 //! what holds the rail off while their series reads 1.
 //!
-//! `tuner_power_target_watts` is the input power that a power tuning
+//! `tuner_power_target_watts` is the wall power that a power tuning
 //! plans for, after the miner scaled it to the present chains. It reads
 //! 0 while no power tuning runs: under a fixed tuning, and while the
 //! rail is cut. A panel compares it with `psu_power_watts{type="input"}`.
@@ -213,7 +213,7 @@ ubos_events::events! {
     tuner_point_restored(frequency: Frequency, voltage: Voltage)
                                                    warn  = "Power fell after the target. The tuner restored {} MHz, {} V",
     tuner_power_limit_exceeded(measured: Power, limit: Power)
-                                                   warn  = "Input power {} W is above the limit of {} W",
+                                                   warn  = "Wall power {} W is above the limit of {} W",
     tuner_power_target_scaled(present: u8, total: u8)
                                                    info  = "The power target follows {} of {} chains",
     frequency_ramp_retreated(frequency: Frequency, cause: RetreatCause)

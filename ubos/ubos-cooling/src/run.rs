@@ -179,7 +179,7 @@ fn publish_balance(conductance: Option<ThermalConductance>) {
 fn usable_power(reading: Option<PsuReading>) -> Option<Power> {
     reading
         .filter(|reading| !reading.sensor_fault)
-        .map(|reading| reading.output_power)
+        .map(|reading| reading.rail_power)
 }
 
 /// What the PSU says of the rail, as a free function because the handle

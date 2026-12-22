@@ -53,16 +53,21 @@ mod test_util;
 
 type CSMutex = CriticalSectionRawMutex;
 
+/// The `type` label of the wall power gauge.
+const WALL_LABEL: &str = "input";
+/// The `type` label of the rail power gauge.
+const RAIL_LABEL: &str = "output";
+
 /// One PSU sample, published at the end of every round of reads. Its
 /// values are those of one round, read [`READ_INTERVAL`] apart. A round
 /// with a failed read republishes the last good values with
 /// `sensor_fault` set, so consumers see a stable reading beside the fault.
 #[derive(Clone, Copy)]
 pub struct PsuReading {
-    /// Input-side power (DC-DC primary).
-    pub input_power: Power,
-    /// Output-side power (hashboard rail).
-    pub output_power: Power,
+    /// Wall power: what the supply draws on its input.
+    pub wall_power: Power,
+    /// Rail power: what the supply delivers to the hashboard rail.
+    pub rail_power: Power,
     /// Voltage the rail was last set to. Zero before the first
     /// successful command.
     pub output_voltage_set: Voltage,
@@ -307,8 +312,8 @@ pub struct PowerSupply<P> {
 struct Sample {
     /// When the first read of the sample began.
     since: embassy_time::Instant,
-    input_power: Power,
-    output_power: Power,
+    wall_power: Power,
+    rail_power: Power,
     output_voltage: Voltage,
 }
 
@@ -465,15 +470,15 @@ impl<P: PsuDriver> PowerSupply<P> {
                 let temperature = self.driver.read_temperature().await;
                 seen.record_temperature(thermal, temperature);
             }
-            Read::InputPower => {
+            Read::WallPower => {
                 let since = embassy_time::Instant::now();
-                let power = self.driver.read_input_power().await;
+                let power = self.driver.read_wall_power().await;
                 seen.round.since = Some(since);
-                seen.round.input_power = publish_power("input", power);
+                seen.round.wall_power = publish_power(WALL_LABEL, power);
             }
-            Read::OutputPower => {
-                let power = self.driver.read_output_power().await;
-                seen.round.output_power = publish_power("output", power);
+            Read::RailPower => {
+                let power = self.driver.read_rail_power().await;
+                seen.round.rail_power = publish_power(RAIL_LABEL, power);
             }
             Read::OutputVoltage => {
                 let voltage = self.driver.read_output_voltage().await;
@@ -516,8 +521,8 @@ async fn finish<T>(call: impl Future<Output = T>) -> Option<T> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Read {
     Temperature,
-    InputPower,
-    OutputPower,
+    WallPower,
+    RailPower,
     OutputVoltage,
     SecondaryVoltage,
     Status,
@@ -531,9 +536,9 @@ impl Read {
     /// and the round is recorded behind it.
     const fn following(self) -> Self {
         match self {
-            Self::Temperature => Self::InputPower,
-            Self::InputPower => Self::OutputPower,
-            Self::OutputPower => Self::OutputVoltage,
+            Self::Temperature => Self::WallPower,
+            Self::WallPower => Self::RailPower,
+            Self::RailPower => Self::OutputVoltage,
             Self::OutputVoltage => Self::SecondaryVoltage,
             Self::SecondaryVoltage => Self::Status,
             Self::Status => Self::Temperature,
@@ -545,11 +550,11 @@ impl Read {
 /// its value out.
 #[derive(Default)]
 struct Round {
-    /// When the input power read began, which is the first read of a
+    /// When the wall power read began, which is the first read of a
     /// sample.
     since: Option<embassy_time::Instant>,
-    input_power: Option<Power>,
-    output_power: Option<Power>,
+    wall_power: Option<Power>,
+    rail_power: Option<Power>,
     output_voltage: Option<Voltage>,
 }
 
@@ -574,7 +579,7 @@ impl Seen {
     ///
     /// A read of the output that succeeded ran the init of the driver,
     /// which is where it identifies its part, so its answer on such a
-    /// round is final. The input power read is no such proof, because a
+    /// round is final. The wall power read is no such proof, because a
     /// supply with no part for it answers with no call to its device.
     fn end_round<E: BusFault>(
         &mut self,
@@ -583,7 +588,7 @@ impl Seen {
     ) {
         let round = core::mem::take(&mut self.round);
         if !self.model_settled {
-            let initialized = round.output_power.is_some() || round.output_voltage.is_some();
+            let initialized = round.rail_power.is_some() || round.output_voltage.is_some();
             self.model_settled = initialized || model.is_some();
             if let Some(model) = model {
                 STATE.model.sender().send(model);
@@ -592,13 +597,13 @@ impl Seen {
         let sample = match round {
             Round {
                 since: Some(since),
-                input_power: Some(input_power),
-                output_power: Some(output_power),
+                wall_power: Some(wall_power),
+                rail_power: Some(rail_power),
                 output_voltage: Some(output_voltage),
             } => Some(Sample {
                 since,
-                input_power,
-                output_power,
+                wall_power,
+                rail_power,
                 output_voltage,
             }),
             _ => None,
@@ -622,8 +627,8 @@ impl Seen {
             return;
         };
         STATE.reading.sender().send(PsuReading {
-            input_power: sample.input_power,
-            output_power: sample.output_power,
+            wall_power: sample.wall_power,
+            rail_power: sample.rail_power,
             output_voltage_set: set_voltage,
             output_voltage_measured: sample.output_voltage,
             timestamp_ms: sample.since.as_millis(),

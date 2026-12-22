@@ -143,9 +143,8 @@ const CELLS: [(&str, Value); 8] = [
     }),
     ("Power in / out", |snapshot, buffer| {
         let psu = snapshot.psu?;
-        let [input, output] =
-            [psu.input_power, psu.output_power].map(|power| power.mw() / MW_PER_W);
-        text(buffer, format_args!("{input} W / {output} W"))
+        let [wall, rail] = [psu.wall_power, psu.rail_power].map(|power| power.mw() / MW_PER_W);
+        text(buffer, format_args!("{wall} W / {rail} W"))
     }),
     ("Voltage set / measured", |snapshot, buffer| {
         let psu = snapshot.psu?;
