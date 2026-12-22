@@ -54,17 +54,17 @@ pub struct ApiInfo {
     /// Fan PWM duty cycle, or zero where no fan reports. The body carries
     /// it as integer percent.
     pub fan_pwm: FanPwm,
-    /// Wall power: what the supply draws on its input, or zero before the
-    /// first reading. The body carries it as integer milliwatts under
-    /// `power_in_mw`.
+    /// Wall power: what the supply draws on its input. `null` before the
+    /// first reading and on a supply that does not measure it. The body
+    /// carries it as integer milliwatts under `power_in_mw`.
     #[serde(rename = "power_in_mw")]
-    pub wall_power: Power,
-    /// Rail power: what the supply delivers to the hashboard rail, or zero
-    /// before the first reading. The body carries it as integer milliwatts
-    /// under `power_out_mw`.
+    pub wall_power: Option<Power>,
+    /// Rail power: what the supply delivers to the hashboard rail. `null`
+    /// before the first reading and on a supply that does not measure it.
+    /// The body carries it as integer milliwatts under `power_out_mw`.
     #[serde(rename = "power_out_mw")]
-    pub rail_power: Power,
-    /// The input power the power tuner plans for: the configured target
+    pub rail_power: Option<Power>,
+    /// The wall power the power tuner plans for: the configured target
     /// scaled to the chains that are present. `null` until the tuner plans
     /// its first step of a run, after the rail is cut, and under a tuning
     /// with no power target. The body carries it as integer milliwatts

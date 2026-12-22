@@ -74,8 +74,8 @@ fn apply(readings: &mut Readings<1>, plan: &Plan<1>, power: u32) {
         chain.frequency = next;
     }
     readings.psu = Some(PsuReading {
-        wall_power: Power::from_mw(power),
-        rail_power: Power::from_mw(power),
+        wall_power: Some(Power::from_mw(power)),
+        rail_power: Some(Power::from_mw(power)),
         output_voltage_set: readings.voltage,
         output_voltage_measured: readings.voltage,
         timestamp_ms: readings.now.as_millis(),
@@ -203,6 +203,24 @@ rusty_fork_test! {
             plan = tuner.step(TARGET, &readings, &());
         }
         assert_eq!(readings.chains, safe_boot().chains);
+        assert_eq!(test_util::codes_after(0), [RAMP_BEGAN, RAMP_RETREATED]);
+    }
+
+    #[test]
+    fn a_reading_without_wall_power_is_a_lost_reading() {
+        test_util::install();
+        let mut tuner = PowerRampTuner::new(&BMM101_HASHBOARD);
+        let mut readings = safe_boot();
+        let plan = tuner.step(TARGET, &readings, &());
+        apply(&mut readings, &plan, 10_000);
+        let plan = tuner.step(TARGET, &readings, &());
+        apply(&mut readings, &plan, 10_000);
+        readings.now += embassy_time::Duration::from_secs(61);
+        let mut psu = readings.psu.expect("the fixture carries a sample");
+        psu.wall_power = None;
+        psu.timestamp_ms = readings.now.as_millis();
+        readings.psu = Some(psu);
+        tuner.step(TARGET, &readings, &());
         assert_eq!(test_util::codes_after(0), [RAMP_BEGAN, RAMP_RETREATED]);
     }
 

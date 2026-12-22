@@ -226,14 +226,12 @@ fn set_voltage_out_of_range_runs_init_first_then_errors() {
 }
 
 #[test]
-fn read_wall_power_reports_zero() {
-    // See `BfmPsuDriver::read_wall_power` for why this reports zero.
+fn read_wall_power_reports_no_monitor() {
     let config = BfmPsuConfig::DEFAULT;
     let bus = Mock::new(&[]);
     let (mut psu, mut bus) = make_handle(bus, config);
 
-    let power = run(psu.read_wall_power()).expect("BUG: read_wall_power failed");
-    assert_eq!(power.mw(), 0);
+    assert_eq!(run(psu.read_wall_power()).ok(), Some(None));
 
     bus.done();
 }
@@ -253,7 +251,9 @@ fn read_rail_power_reads_ina230_power_register() {
     let bus = Mock::new(&transactions);
     let (mut psu, mut bus) = make_handle(bus, config);
 
-    let power = run(psu.read_rail_power()).expect("BUG: read_rail_power failed");
+    let power = run(psu.read_rail_power())
+        .expect("BUG: read_rail_power failed")
+        .expect("BUG: the supply measures its rail");
     // power_register=1000, current_lsb=30*1e6/32768=915 µA,
     // power_lsb=25*915=22875 µW/LSB; total=1000*22875=22_875_000 µW=22875 mW.
     assert_eq!(power.mw(), 22875);

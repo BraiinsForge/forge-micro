@@ -64,10 +64,12 @@ const RAIL_LABEL: &str = "output";
 /// `sensor_fault` set, so consumers see a stable reading beside the fault.
 #[derive(Clone, Copy)]
 pub struct PsuReading {
-    /// Wall power: what the supply draws on its input.
-    pub wall_power: Power,
-    /// Rail power: what the supply delivers to the hashboard rail.
-    pub rail_power: Power,
+    /// Wall power: what the supply draws on its input. `None` for a
+    /// supply that does not measure it.
+    pub wall_power: Option<Power>,
+    /// Rail power: what the supply delivers to the hashboard rail. `None`
+    /// for a supply that does not measure it.
+    pub rail_power: Option<Power>,
     /// Voltage the rail was last set to. Zero before the first
     /// successful command.
     pub output_voltage_set: Voltage,
@@ -312,8 +314,10 @@ pub struct PowerSupply<P> {
 struct Sample {
     /// When the first read of the sample began.
     since: embassy_time::Instant,
-    wall_power: Power,
-    rail_power: Power,
+    /// `None` for a supply that does not measure its input.
+    wall_power: Option<Power>,
+    /// `None` for a supply that does not measure its rail.
+    rail_power: Option<Power>,
     output_voltage: Voltage,
 }
 
@@ -474,11 +478,11 @@ impl<P: PsuDriver> PowerSupply<P> {
                 let since = embassy_time::Instant::now();
                 let power = self.driver.read_wall_power().await;
                 seen.round.since = Some(since);
-                seen.round.wall_power = publish_power(WALL_LABEL, power);
+                seen.round.wall_power = PowerAnswer::of(WALL_LABEL, power);
             }
             Read::RailPower => {
                 let power = self.driver.read_rail_power().await;
-                seen.round.rail_power = publish_power(RAIL_LABEL, power);
+                seen.round.rail_power = PowerAnswer::of(RAIL_LABEL, power);
             }
             Read::OutputVoltage => {
                 let voltage = self.driver.read_output_voltage().await;
@@ -553,9 +557,40 @@ struct Round {
     /// When the wall power read began, which is the first read of a
     /// sample.
     since: Option<embassy_time::Instant>,
-    wall_power: Option<Power>,
-    rail_power: Option<Power>,
+    wall_power: Option<PowerAnswer>,
+    rail_power: Option<PowerAnswer>,
     output_voltage: Option<Voltage>,
+}
+
+/// What a power read of a round answered.
+#[derive(Clone, Copy)]
+enum PowerAnswer {
+    /// The supply has no monitor on this power.
+    Unmeasured,
+    Measured(Power),
+}
+
+impl PowerAnswer {
+    /// The answer of a driver read that gave `power`, labelled `kind` in
+    /// the gauge and the log, or `None` for a read that failed.
+    fn of<E: core::fmt::Debug>(
+        kind: &'static str,
+        power: Result<Option<Power>, Error<E>>,
+    ) -> Option<Self> {
+        match power.transpose() {
+            None => Some(Self::Unmeasured),
+            Some(power) => publish_power(kind, power).map(Self::Measured),
+        }
+    }
+}
+
+impl From<PowerAnswer> for Option<Power> {
+    fn from(answer: PowerAnswer) -> Self {
+        match answer {
+            PowerAnswer::Unmeasured => None,
+            PowerAnswer::Measured(power) => Some(power),
+        }
+    }
 }
 
 impl Seen {
@@ -588,7 +623,8 @@ impl Seen {
     ) {
         let round = core::mem::take(&mut self.round);
         if !self.model_settled {
-            let initialized = round.rail_power.is_some() || round.output_voltage.is_some();
+            let initialized = matches!(round.rail_power, Some(PowerAnswer::Measured(_)))
+                || round.output_voltage.is_some();
             self.model_settled = initialized || model.is_some();
             if let Some(model) = model {
                 STATE.model.sender().send(model);
@@ -602,8 +638,8 @@ impl Seen {
                 output_voltage: Some(output_voltage),
             } => Some(Sample {
                 since,
-                wall_power,
-                rail_power,
+                wall_power: wall_power.into(),
+                rail_power: rail_power.into(),
                 output_voltage,
             }),
             _ => None,

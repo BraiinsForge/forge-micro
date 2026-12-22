@@ -95,16 +95,16 @@ impl PsuDriver for &FakePsu {
         }
         Ok(LANDED)
     }
-    async fn read_wall_power(&mut self) -> Result<Power, Error<Infallible>> {
+    async fn read_wall_power(&mut self) -> Result<Option<Power>, Error<Infallible>> {
         self.polls.set(self.polls.get() + 1);
         while self.reads_hang.get() {
             yield_now().await;
         }
-        self.sensor(self.wall_power.get())
+        self.sensor(self.wall_power.get()).map(Some)
     }
-    async fn read_rail_power(&mut self) -> Result<Power, Error<Infallible>> {
+    async fn read_rail_power(&mut self) -> Result<Option<Power>, Error<Infallible>> {
         self.calls.borrow_mut().push("read_rail_power");
-        self.sensor(self.rail_power.get())
+        self.sensor(self.rail_power.get()).map(Some)
     }
     async fn read_output_voltage(&mut self) -> Result<Voltage, Error<Infallible>> {
         self.sensor(self.output_voltage.get())
@@ -359,8 +359,8 @@ rusty_fork_test! {
         let mut poll = fresh_poll();
         let sample = Sample {
             since: embassy_time::Instant::from_millis(0),
-            wall_power: Power::from_mw(11_000),
-            rail_power: Power::from_mw(10_000),
+            wall_power: Some(Power::from_mw(11_000)),
+            rail_power: Some(Power::from_mw(10_000)),
             output_voltage: Voltage::from_mv(1190),
         };
         poll.publish_reading(None);
@@ -375,12 +375,46 @@ rusty_fork_test! {
             (sample.wall_power, sample.rail_power, sample.output_voltage),
         );
         let recovered = Sample {
-            wall_power: Power::from_mw(12_000),
+            wall_power: Some(Power::from_mw(12_000)),
             ..sample
         };
         poll.publish_reading(Some(recovered));
         assert!(!published(handle).sensor_fault);
         assert_eq!(published(handle).wall_power, recovered.wall_power);
+    }
+
+    #[test]
+    fn round_of_a_supply_with_no_rail_monitor_is_healthy_with_no_rail_power() {
+        let (_, handle) = Handle::take();
+        let mut poll = fresh_poll();
+        poll.round = Round {
+            since: Some(embassy_time::Instant::from_millis(0)),
+            wall_power: Some(PowerAnswer::Measured(Power::from_mw(11_000))),
+            rail_power: Some(PowerAnswer::Unmeasured),
+            output_voltage: Some(Voltage::from_mv(1190)),
+        };
+        poll.end_round::<Infallible>(Ok(StatusFlags::default()), None);
+        let reading = published(handle);
+        assert!(!reading.sensor_fault);
+        assert_eq!(reading.wall_power, Some(Power::from_mw(11_000)));
+        assert_eq!(reading.rail_power, None);
+    }
+
+    #[test]
+    fn round_of_a_supply_with_no_input_monitor_is_healthy_with_no_wall_power() {
+        let (_, handle) = Handle::take();
+        let mut poll = fresh_poll();
+        poll.round = Round {
+            since: Some(embassy_time::Instant::from_millis(0)),
+            wall_power: Some(PowerAnswer::Unmeasured),
+            rail_power: Some(PowerAnswer::Measured(Power::from_mw(10_000))),
+            output_voltage: Some(Voltage::from_mv(1190)),
+        };
+        poll.end_round::<Infallible>(Ok(StatusFlags::default()), None);
+        let reading = published(handle);
+        assert!(!reading.sensor_fault);
+        assert_eq!(reading.wall_power, None);
+        assert_eq!(reading.rail_power, Some(Power::from_mw(10_000)));
     }
 
     #[test]

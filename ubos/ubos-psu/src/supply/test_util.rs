@@ -40,8 +40,8 @@ impl Runner {
     /// round whose reads all succeeded does.
     pub fn publish_power(&self, power: Power) {
         STATE.reading.sender().send(PsuReading {
-            wall_power: power,
-            rail_power: power,
+            wall_power: Some(power),
+            rail_power: Some(power),
             output_voltage_set: Voltage::from_mv(0),
             output_voltage_measured: Voltage::from_mv(0),
             timestamp_ms: 0,

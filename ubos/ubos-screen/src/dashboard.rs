@@ -143,8 +143,9 @@ const CELLS: [(&str, Value); 8] = [
     }),
     ("Power in / out", |snapshot, buffer| {
         let psu = snapshot.psu?;
-        let [wall, rail] = [psu.wall_power, psu.rail_power].map(|power| power.mw() / MW_PER_W);
-        text(buffer, format_args!("{wall} W / {rail} W"))
+        let [wall, rail] = [psu.wall_power, psu.rail_power]
+            .map(|power| Watts(power.map(|power| power.mw() / MW_PER_W)));
+        text(buffer, format_args!("{wall} / {rail}"))
     }),
     ("Voltage set / measured", |snapshot, buffer| {
         let psu = snapshot.psu?;
@@ -187,6 +188,20 @@ impl core::fmt::Display for Hundredths {
             hundredths / HUNDREDTHS_PER_UNIT,
             hundredths % HUNDREDTHS_PER_UNIT
         )
+    }
+}
+
+/// A power in whole watts, or `-` for a power the supply does not
+/// measure.
+struct Watts(Option<u32>);
+
+impl core::fmt::Display for Watts {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let Self(watts) = self;
+        match watts {
+            Some(watts) => write!(formatter, "{watts} W"),
+            None => formatter.write_str("-"),
+        }
     }
 }
 

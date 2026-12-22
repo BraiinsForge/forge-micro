@@ -222,15 +222,13 @@ impl<I: I2c + 'static, EN: OutputPin<Error = Infallible>> PsuDriver for BfmPsuDr
         sic45x::set_voltage(i2c, &config.sic, voltage).await
     }
 
-    async fn read_wall_power(&mut self) -> Result<Power, Error<Self::BusError>> {
-        // This stage has no input-side power monitor: the only sensor,
-        // INA230, sits on the output rail and is reported by
-        // read_rail_power. Report zero so callers leave input blank
-        // instead of echoing the output reading under the wrong label.
-        Ok(Power::from_mw(0))
+    async fn read_wall_power(&mut self) -> Result<Option<Power>, Error<Self::BusError>> {
+        // The stage has no monitor on its input: its one sensor, the
+        // INA230, sits on the output rail.
+        Ok(None)
     }
 
-    async fn read_rail_power(&mut self) -> Result<Power, Error<Self::BusError>> {
+    async fn read_rail_power(&mut self) -> Result<Option<Power>, Error<Self::BusError>> {
         // The INA230 measures the output (chip) rail directly and is the
         // accurate figure. The SIC's own READ_POUT is less accurate and
         // intentionally not reported.
@@ -238,6 +236,7 @@ impl<I: I2c + 'static, EN: OutputPin<Error = Infallible>> PsuDriver for BfmPsuDr
         let Self { i2c, config, .. } = self;
         ina230::read_power(i2c, config.ina_address, config.ina_max_current)
             .await
+            .map(Some)
             .map_err(Error::Bus)
     }
 

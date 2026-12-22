@@ -32,8 +32,8 @@ const MEASURED: Instant = Instant::from_secs(100);
 /// A reading of 100 W that the supply measured at [`MEASURED`].
 fn reading() -> PsuReading {
     PsuReading {
-        wall_power: Power::from_watts_f64(110.0),
-        rail_power: Power::from_watts_f64(100.0),
+        wall_power: Some(Power::from_watts_f64(110.0)),
+        rail_power: Some(Power::from_watts_f64(100.0)),
         output_voltage_set: Voltage::from_mv(1200),
         output_voltage_measured: Voltage::from_mv(1200),
         timestamp_ms: MEASURED.as_millis(),

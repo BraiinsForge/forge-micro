@@ -351,35 +351,40 @@ impl PowerRampTuner {
             last,
         };
         // TODO: Reject a sample dated after `readings.now`, which a clock fault could produce.
-        let healthy = readings.psu.filter(|psu| !psu.sensor_fault);
+        // The ramp steers on the wall power, so a reading without it is
+        // no healthy reading.
+        let healthy = readings
+            .psu
+            .filter(|psu| !psu.sensor_fault && psu.wall_power.is_some());
         if let Some(psu) = healthy {
             progress.healthy_at = Instant::from_millis(psu.timestamp_ms);
         }
         if readings.now.saturating_duration_since(progress.healthy_at) > PSU_READING_MAX_DELAY {
             return self.retreat(point, RetreatCause::PsuReadingLost, readings);
         }
-        let Some(psu) =
-            healthy.filter(|psu| Instant::from_millis(psu.timestamp_ms) > progress.commanded_at)
+        let Some(wall_power) = healthy
+            .filter(|psu| Instant::from_millis(psu.timestamp_ms) > progress.commanded_at)
+            .and_then(|psu| psu.wall_power)
         else {
             return (waiting, unchanged);
         };
 
         let target = progress.target.wall_power;
         let limits = self.limits(progress.target, readings);
-        let reached = target_reached || psu.wall_power >= target;
-        let action = TuningAction::next(&limits, point.frequency, psu.wall_power, reached);
+        let reached = target_reached || wall_power >= target;
+        let action = TuningAction::next(&limits, point.frequency, wall_power, reached);
         // A sample above the limit ends the ramp, so it reaches no target.
         let newly_reached = reached && !target_reached;
         if newly_reached && action != TuningAction::PowerTooHigh {
-            crate::events::frequency_ramp_target_reached(psu.wall_power);
+            crate::events::frequency_ramp_target_reached(wall_power);
         }
         let next = match action {
             TuningAction::PowerTooHigh => {
-                crate::events::tuner_power_limit_exceeded(psu.wall_power, limits.max_power);
+                crate::events::tuner_power_limit_exceeded(wall_power, limits.max_power);
                 return self.retreat(point, RetreatCause::PowerLimit, readings);
             }
             TuningAction::MaxFrequencyBelowTarget => {
-                crate::events::frequency_ramp_target_unreachable(psu.wall_power, target);
+                crate::events::frequency_ramp_target_unreachable(wall_power, target);
                 return (Phase::Complete, unchanged);
             }
             TuningAction::MaxFrequencyAtTarget => return (Phase::Complete, unchanged),
@@ -397,14 +402,14 @@ impl PowerRampTuner {
                     point.frequency.khz(),
                     frequency.khz(),
                     point.voltage.mv(),
-                    psu.wall_power.mw(),
+                    wall_power.mw(),
                     target.mw()
                 );
                 OperatingPoint { frequency, ..point }
             }
             TuningAction::RaiseFrequencyLowerVoltageAtTarget => point
                 .raise_frequency_lower_voltage(
-                    psu.wall_power,
+                    wall_power,
                     target,
                     limits.max_frequency,
                     self.board.chip.frequency_step,

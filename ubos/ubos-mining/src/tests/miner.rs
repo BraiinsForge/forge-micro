@@ -844,11 +844,11 @@ impl PsuDriver for &TestPsu {
         }
         Ok(voltage)
     }
-    async fn read_wall_power(&mut self) -> Result<Power, PsuError<Infallible>> {
-        Ok(Power::from_mw(0))
+    async fn read_wall_power(&mut self) -> Result<Option<Power>, PsuError<Infallible>> {
+        Ok(None)
     }
-    async fn read_rail_power(&mut self) -> Result<Power, PsuError<Infallible>> {
-        Ok(Power::from_mw(0))
+    async fn read_rail_power(&mut self) -> Result<Option<Power>, PsuError<Infallible>> {
+        Ok(None)
     }
     async fn read_output_voltage(&mut self) -> Result<Voltage, PsuError<Infallible>> {
         Ok(Voltage::from_mv(0))

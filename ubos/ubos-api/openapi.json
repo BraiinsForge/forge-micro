@@ -247,19 +247,25 @@
             "type": "integer"
           },
           "power_in_mw": {
-            "description": "Wall power: what the supply draws on its input, or zero before the\nfirst reading. The body carries it as integer milliwatts under\n`power_in_mw`.",
+            "description": "Wall power: what the supply draws on its input. `null` before the\nfirst reading and on a supply that does not measure it. The body\ncarries it as integer milliwatts under `power_in_mw`.",
             "format": "uint32",
             "minimum": 0,
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "power_out_mw": {
-            "description": "Rail power: what the supply delivers to the hashboard rail, or zero\nbefore the first reading. The body carries it as integer milliwatts\nunder `power_out_mw`.",
+            "description": "Rail power: what the supply delivers to the hashboard rail. `null`\nbefore the first reading and on a supply that does not measure it.\nThe body carries it as integer milliwatts under `power_out_mw`.",
             "format": "uint32",
             "minimum": 0,
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "power_target_mw": {
-            "description": "The input power the power tuner plans for: the configured target\nscaled to the chains that are present. `null` until the tuner plans\nits first step of a run, after the rail is cut, and under a tuning\nwith no power target. The body carries it as integer milliwatts\nunder `power_target_mw`.",
+            "description": "The wall power the power tuner plans for: the configured target\nscaled to the chains that are present. `null` until the tuner plans\nits first step of a run, after the rail is cut, and under a tuning\nwith no power target. The body carries it as integer milliwatts\nunder `power_target_mw`.",
             "format": "uint32",
             "minimum": 0,
             "type": [

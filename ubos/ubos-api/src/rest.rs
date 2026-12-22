@@ -136,7 +136,7 @@ use embassy_net::Stack;
 use embassy_time::{Duration, Instant, Ticker, Timer};
 use embedded_io_async::{Read, Write};
 use ubos_core::index::HashboardIndex;
-use ubos_core::units::{FanPwm, FanRpm, Power, Voltage};
+use ubos_core::units::{FanPwm, FanRpm, Voltage};
 use ubos_logging::{info, warn};
 use ubos_manager::{Handle as ManagerHandle, Message as ManagerMessage};
 use ubos_thermal::Handle as ThermalHandle;
@@ -367,8 +367,8 @@ impl RestApiService {
             uptime: Instant::now().as_secs(),
             fan_rpm: fan.map_or_else(FanRpm::default, |f| f.rpms.fastest()),
             fan_pwm: fan.map_or_else(FanPwm::default, |f| f.pwm),
-            wall_power: psu_reading.map_or_else(Power::default, |r| r.wall_power),
-            rail_power: psu_reading.map_or_else(Power::default, |r| r.rail_power),
+            wall_power: psu_reading.and_then(|r| r.wall_power),
+            rail_power: psu_reading.and_then(|r| r.rail_power),
             power_target: self.mining.power_target(),
             psu_voltage_set: psu_reading.map_or_else(Voltage::default, |r| r.output_voltage_set),
             psu_voltage_measured: psu_reading

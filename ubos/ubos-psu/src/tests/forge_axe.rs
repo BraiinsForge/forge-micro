@@ -107,9 +107,13 @@ fn first_call_runs_init_then_the_operation() {
         vec![raw[0], raw[1]],
     ));
     let (mut psu, mut bus) = make_handle(Mock::new(&transactions));
-    let power = run(psu.read_rail_power()).expect("read should succeed");
+    let power = run(psu.read_rail_power())
+        .expect("read should succeed")
+        .expect("BUG: the supply measures its rail");
     assert_eq!(power.mw(), 50_000);
-    let power = run(psu.read_rail_power()).expect("read should succeed");
+    let power = run(psu.read_rail_power())
+        .expect("read should succeed")
+        .expect("BUG: the supply measures its rail");
     assert_eq!(power.mw(), 50_000);
     bus.done();
 }
@@ -146,7 +150,9 @@ fn heartbeat_pulses_only_an_initialized_supply() {
     let (mut psu, mut bus) = make_handle(Mock::new(&transactions));
     // Before init the heartbeat reaches no register.
     run(psu.heartbeat()).expect("heartbeat should succeed");
-    run(psu.read_rail_power()).expect("read should succeed");
+    run(psu.read_rail_power())
+        .expect("read should succeed")
+        .expect("BUG: the supply measures its rail");
     run(psu.heartbeat()).expect("heartbeat should succeed");
     bus.done();
 }

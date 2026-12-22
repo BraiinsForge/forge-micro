@@ -35,8 +35,8 @@ const KNOWN: Snapshot = Snapshot {
     fan_rpm: Some(FanRpm::from_rpm(4_200)),
     fan_pwm: Some(FanPwm::from_percent(55)),
     psu: Some(PsuReading {
-        wall_power: Power::from_mw(1_250_000),
-        rail_power: Power::from_mw(1_200_999),
+        wall_power: Some(Power::from_mw(1_250_000)),
+        rail_power: Some(Power::from_mw(1_200_999)),
         output_voltage_set: Voltage::from_mv(12_000),
         output_voltage_measured: Voltage::from_mv(11_985),
         timestamp_ms: 0,
@@ -115,6 +115,19 @@ fn pixel(screen: &[Option<Rgb888>], point: Point) -> Option<Rgb888> {
 fn has_ink(screen: &[Option<Rgb888>], area: Rectangle) -> bool {
     area.points()
         .any(|point| pixel(screen, point).is_some_and(|color| color != BACKGROUND_COLOR))
+}
+
+#[test]
+fn a_power_the_supply_does_not_measure_shows_a_dash() {
+    let psu = KNOWN.psu.expect("the known snapshot carries a reading");
+    let snapshot = Snapshot {
+        psu: Some(PsuReading {
+            wall_power: None,
+            ..psu
+        }),
+        ..KNOWN
+    };
+    assert_eq!(texts(&snapshot)[2].as_deref(), Some("- / 1200 W"));
 }
 
 #[test]

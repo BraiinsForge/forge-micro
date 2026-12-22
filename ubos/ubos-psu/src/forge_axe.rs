@@ -204,16 +204,16 @@ where
         tps53647::set_voltage(i2c, &config.tps, voltage).await
     }
 
-    async fn read_wall_power(&mut self) -> Result<Power, Error<Self::BusError>> {
+    async fn read_wall_power(&mut self) -> Result<Option<Power>, Error<Self::BusError>> {
         self.ready().await?;
         let Self { i2c, config, .. } = self;
-        tps53647::read_pin(i2c, &config.tps).await
+        tps53647::read_pin(i2c, &config.tps).await.map(Some)
     }
 
-    async fn read_rail_power(&mut self) -> Result<Power, Error<Self::BusError>> {
+    async fn read_rail_power(&mut self) -> Result<Option<Power>, Error<Self::BusError>> {
         self.ready().await?;
         let Self { i2c, config, .. } = self;
-        tps53647::read_pout(i2c, &config.tps).await
+        tps53647::read_pout(i2c, &config.tps).await.map(Some)
     }
 
     async fn read_output_voltage(&mut self) -> Result<Voltage, Error<Self::BusError>> {

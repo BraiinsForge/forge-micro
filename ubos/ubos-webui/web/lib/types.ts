@@ -44,9 +44,11 @@ export interface Info {
   uptime?: number;
   fan_rpm?: number;
   fan_pwm?: number;
-  power_in_mw?: number;
-  power_out_mw?: number;
-  /** The input power the power tuner plans for; `null` until it plans its first step. */
+  /** The wall power the supply draws; `null` before the first reading and where it is not measured. */
+  power_in_mw?: number | null;
+  /** The rail power the supply delivers; `null` before the first reading and where it is not measured. */
+  power_out_mw?: number | null;
+  /** The wall power the power tuner plans for; `null` until it plans its first step. */
   power_target_mw?: number | null;
   psu_voltage_set_mv?: number;
   psu_voltage_measured_mv?: number;
