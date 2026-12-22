@@ -47,10 +47,10 @@
 //!   label is the [`VoltageSource`] of the read, and a board that has
 //!   both sources has one series for each.
 //! - `psu_power_watts` is the power of the supply, and its `type` label
-//!   is `input` for the wall power and `output` for the rail power. A sum
+//!   is `wall` for the wall power and `rail` for the rail power. A sum
 //!   over `type` adds the two, so a query selects one type. A supply with
-//!   no monitor on its input has no `input` series, and one with no
-//!   monitor on its rail has no `output` series. The two reads of a round
+//!   no monitor on its input has no `wall` series, and one with no
+//!   monitor on its rail has no `rail` series. The two reads of a round
 //!   are one [`READ_INTERVAL`] apart, so a query that subtracts one from
 //!   the other joins the values of two moments.
 //! - `psu_status` has one series for each status flag of the supply

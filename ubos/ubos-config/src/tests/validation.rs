@@ -640,7 +640,7 @@ fn miner_fixed_json_shape_deserializes() {
 
 #[test]
 fn miner_power_json_shape_deserializes() {
-    let json = r#"{"miner":{"tuning":{"Power":{"input_power_mw":44000,"efficiency_mj_per_th":40000}},"allow_failed_chains":false}}"#;
+    let json = r#"{"miner":{"tuning":{"Power":{"wall_power_mw":44000,"efficiency_mj_per_th":40000}},"allow_failed_chains":false}}"#;
     let (update, _) =
         serde_json_core::de::from_str::<ConfigUpdate>(json).expect("deserialize succeeds");
     assert_eq!(
@@ -677,7 +677,7 @@ fn power_target_encodes_as_bare_integers() {
     let length = serde_json_core::ser::to_slice(&target, &mut json).expect("the target fits");
     assert_eq!(
         &json[..length],
-        br#"{"input_power_mw":44000,"efficiency_mj_per_th":40000}"#
+        br#"{"wall_power_mw":44000,"efficiency_mj_per_th":40000}"#
     );
     let mut stored = [0u8; 16];
     let mut bare = [0u8; 16];
@@ -689,8 +689,7 @@ fn power_target_encodes_as_bare_integers() {
 // A zero efficiency would leave the tuner no frequency to aim for.
 #[test]
 fn miner_power_zero_efficiency_is_rejected() {
-    let json =
-        r#"{"miner":{"tuning":{"Power":{"input_power_mw":44000,"efficiency_mj_per_th":0}}}}"#;
+    let json = r#"{"miner":{"tuning":{"Power":{"wall_power_mw":44000,"efficiency_mj_per_th":0}}}}"#;
     assert!(serde_json_core::de::from_str::<ConfigUpdate>(json).is_err());
 }
 
@@ -757,7 +756,7 @@ fn tuning_wall_power_range() {
     for wall_power_mw in [0, start - 1, end + 1] {
         assert_eq!(
             power_tuning(wall_power_mw).validate(&BOUNDS),
-            Err("miner.tuning.Power.input_power_mw outside the accepted range")
+            Err("miner.tuning.Power.wall_power_mw outside the accepted range")
         );
     }
 }

@@ -33,8 +33,8 @@ export interface Dash {
   // judges. The board sends `null` for a kind that a sample did not read,
   // so a stale kind breaks its line.
   temp: Record<Source, Sample[]>;
-  pin: Sample[];
-  pout: Sample[];
+  wall: Sample[];
+  rail: Sample[];
 }
 
 export const dash: Dash = {
@@ -45,8 +45,8 @@ export const dash: Dash = {
   link: false,
   hr: emptyBuf(),
   temp: { chip: emptyBuf(), hashboard: emptyBuf() },
-  pin: emptyBuf(),
-  pout: emptyBuf(),
+  wall: emptyBuf(),
+  rail: emptyBuf(),
 };
 
 const sig = createSignal(dash);
@@ -80,8 +80,8 @@ async function tick(): Promise<void> {
     dash.temperature = temperature;
     push(dash.hr, data.hashrate ?? null);
     for (const kind of SOURCES) push(dash.temp[kind], temperature[`${kind}Max`]);
-    push(dash.pin, data.power_in_mw == null ? null : data.power_in_mw / 1000);
-    push(dash.pout, data.power_out_mw == null ? null : data.power_out_mw / 1000);
+    push(dash.wall, data.wall_power_mw == null ? null : data.wall_power_mw / 1000);
+    push(dash.rail, data.rail_power_mw == null ? null : data.rail_power_mw / 1000);
   } catch (error) {
     failures++;
     if (failures >= FAIL_THRESHOLD) dash.link = false;

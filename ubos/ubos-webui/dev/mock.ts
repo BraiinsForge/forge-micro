@@ -29,7 +29,7 @@ function info() {
   // an independent figure, so the dashboard's total and per-chain rows
   // never disagree.
   const hashrate = CHAINS.reduce((sum, chain) => sum + chain.hashrate, 0);
-  const powerIn = 3200 + Math.round(Math.sin(tick / 7) * 120);
+  const wallPower = 3200 + Math.round(Math.sin(tick / 7) * 120);
   const stopReason = stopAt(tick);
   return {
     // The board name the API reports, not the brand: the brand reaches
@@ -40,8 +40,8 @@ function info() {
     uptime,
     fan_rpm: 4200,
     fan_pwm: 65,
-    power_in_mw: powerIn * 1000,
-    power_out_mw: (powerIn - 180) * 1000,
+    wall_power_mw: wallPower * 1000,
+    rail_power_mw: (wallPower - 180) * 1000,
     power_target_mw: 3200 * 1000,
     psu_voltage_set_mv: 12000,
     psu_voltage_measured_mv: 11940,

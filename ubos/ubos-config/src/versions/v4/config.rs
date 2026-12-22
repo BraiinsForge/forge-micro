@@ -48,7 +48,7 @@ pub struct Config {
 }
 
 impl Versioned for Config {
-    const HASH: [u8; 8] = [0xB0, 0x81, 0x1F, 0x1A, 0xF2, 0xC2, 0xAE, 0x8E];
+    const HASH: [u8; 8] = [0x80, 0x0D, 0xBF, 0x97, 0x28, 0x4D, 0xFD, 0x4F];
 }
 
 const _: () = assert!(
@@ -59,7 +59,8 @@ const _: () = assert!(
 impl Step for v3::Config {
     type Next = Config;
 
-    /// The statistic of the target is dropped.
+    /// The statistic of the target is dropped, and the power target keeps
+    /// its values under its new name.
     fn up(self, _defaults: &HashboardDefaults) -> Config {
         let v3::Config {
             pool,
@@ -73,13 +74,14 @@ impl Step for v3::Config {
             pool,
             thermal,
             cooling: cooling.into(),
-            miner,
+            miner: miner.into(),
             api,
             network,
         }
     }
 
-    /// The target takes the statistic of the hottest reading.
+    /// The target takes the statistic of the hottest reading, and the power
+    /// target keeps its values under its old name.
     fn down(next: &Config, _defaults: &HashboardDefaults) -> Self {
         let Config {
             pool,
@@ -93,7 +95,7 @@ impl Step for v3::Config {
             pool,
             thermal,
             cooling: cooling.into(),
-            miner,
+            miner: miner.into(),
             api,
             network,
         }

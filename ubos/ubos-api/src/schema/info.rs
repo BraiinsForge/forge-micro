@@ -56,13 +56,13 @@ pub struct ApiInfo {
     pub fan_pwm: FanPwm,
     /// Wall power: what the supply draws on its input. `null` before the
     /// first reading and on a supply that does not measure it. The body
-    /// carries it as integer milliwatts under `power_in_mw`.
-    #[serde(rename = "power_in_mw")]
+    /// carries it as integer milliwatts under `wall_power_mw`.
+    #[serde(rename = "wall_power_mw")]
     pub wall_power: Option<Power>,
     /// Rail power: what the supply delivers to the hashboard rail. `null`
     /// before the first reading and on a supply that does not measure it.
-    /// The body carries it as integer milliwatts under `power_out_mw`.
-    #[serde(rename = "power_out_mw")]
+    /// The body carries it as integer milliwatts under `rail_power_mw`.
+    #[serde(rename = "rail_power_mw")]
     pub rail_power: Option<Power>,
     /// The wall power the power tuner plans for: the configured target
     /// scaled to the chains that are present. `null` until the tuner plans

@@ -54,9 +54,9 @@ mod test_util;
 type CSMutex = CriticalSectionRawMutex;
 
 /// The `type` label of the wall power gauge.
-const WALL_LABEL: &str = "input";
+const WALL_LABEL: &str = "wall";
 /// The `type` label of the rail power gauge.
-const RAIL_LABEL: &str = "output";
+const RAIL_LABEL: &str = "rail";
 
 /// One PSU sample, published at the end of every round of reads. Its
 /// values are those of one round, read [`READ_INTERVAL`] apart. A round

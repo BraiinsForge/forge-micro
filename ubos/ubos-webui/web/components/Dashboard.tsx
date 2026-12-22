@@ -193,7 +193,7 @@ export default function Dashboard({ shown, sys, hw }: DashboardProps) {
   // Joules per terahash from the power the PSU draws, so it counts what
   // the machine costs at the wall; W / (TH/s) is J/TH.
   const efficiency =
-    info?.power_in_mw && info.hashrate ? (info.power_in_mw / 1000 / (info.hashrate / 1e12)).toFixed(1) + ' J/TH' : '–';
+    info?.wall_power_mw && info.hashrate ? (info.wall_power_mw / 1000 / (info.hashrate / 1e12)).toFixed(1) + ' J/TH' : '–';
 
   const [poolCfg, setPoolCfg] = useState<(PoolMeta | null | undefined)[]>([undefined, undefined, undefined]);
   const [tempThresh, setTempThresh] = useState<TempThresholds | null>(null);
@@ -309,8 +309,8 @@ export default function Dashboard({ shown, sys, hw }: DashboardProps) {
         />
         <Chart
           lines={[
-            { buf: dash.pin, color: '#f9c74f', label: 'Power IN (W)' },
-            { buf: dash.pout, color: '#4cc9f0', label: 'Power OUT (W)' },
+            { buf: dash.wall, color: '#f9c74f', label: 'Wall power (W)' },
+            { buf: dash.rail, color: '#4cc9f0', label: 'Rail power (W)' },
           ]}
           min={0}
           max={60}
@@ -337,11 +337,11 @@ export default function Dashboard({ shown, sys, hw }: DashboardProps) {
             label="Power"
             value={
               <>
-                {fmtPower(info?.power_in_mw)}
+                {fmtPower(info?.wall_power_mw)}
                 {target(fmtPower(info?.power_target_mw))}
               </>
             }
-            tip={targetTip(fmtPower(info?.power_in_mw), fmtPower(info?.power_target_mw))}
+            tip={targetTip(fmtPower(info?.wall_power_mw), fmtPower(info?.power_target_mw))}
           />
           <Tile label="Efficiency" value={efficiency} />
           <Tile

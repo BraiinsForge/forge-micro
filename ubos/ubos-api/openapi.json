@@ -246,24 +246,6 @@
             "minimum": 0,
             "type": "integer"
           },
-          "power_in_mw": {
-            "description": "Wall power: what the supply draws on its input. `null` before the\nfirst reading and on a supply that does not measure it. The body\ncarries it as integer milliwatts under `power_in_mw`.",
-            "format": "uint32",
-            "minimum": 0,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "power_out_mw": {
-            "description": "Rail power: what the supply delivers to the hashboard rail. `null`\nbefore the first reading and on a supply that does not measure it.\nThe body carries it as integer milliwatts under `power_out_mw`.",
-            "format": "uint32",
-            "minimum": 0,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
           "power_target_mw": {
             "description": "The wall power the power tuner plans for: the configured target\nscaled to the chains that are present. `null` until the tuner plans\nits first step of a run, after the rail is cut, and under a tuning\nwith no power target. The body carries it as integer milliwatts\nunder `power_target_mw`.",
             "format": "uint32",
@@ -297,6 +279,15 @@
             "minimum": 0,
             "type": "integer"
           },
+          "rail_power_mw": {
+            "description": "Rail power: what the supply delivers to the hashboard rail. `null`\nbefore the first reading and on a supply that does not measure it.\nThe body carries it as integer milliwatts under `rail_power_mw`.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "running": {
             "description": "`true` while the miner is in its running state.",
             "type": "boolean"
@@ -326,6 +317,15 @@
             "format": "uint64",
             "minimum": 0,
             "type": "integer"
+          },
+          "wall_power_mw": {
+            "description": "Wall power: what the supply draws on its input. `null` before the\nfirst reading and on a supply that does not measure it. The body\ncarries it as integer milliwatts under `wall_power_mw`.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "required": [
@@ -334,8 +334,8 @@
           "uptime",
           "fan_rpm",
           "fan_pwm",
-          "power_in_mw",
-          "power_out_mw",
+          "wall_power_mw",
+          "rail_power_mw",
           "power_target_mw",
           "psu_voltage_set_mv",
           "psu_voltage_measured_mv",
@@ -1399,15 +1399,15 @@
             "minimum": 1,
             "type": "integer"
           },
-          "input_power_mw": {
-            "description": "Target wall power, stored and exchanged as integer mW under\n`input_power_mw`.",
+          "wall_power_mw": {
+            "description": "Target wall power, stored and exchanged as integer mW under\n`wall_power_mw`.",
             "format": "uint32",
             "minimum": 0,
             "type": "integer"
           }
         },
         "required": [
-          "input_power_mw",
+          "wall_power_mw",
           "efficiency_mj_per_th"
         ],
         "type": "object"

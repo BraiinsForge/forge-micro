@@ -24,8 +24,10 @@
 //! version 2 adds the hostname, and the live [`Config`] follows version 2.
 //! The real list is tested on the records of its versions.
 
+use core::num::NonZeroU32;
+
 use serde::{Deserialize, Serialize};
-use ubos_core::units::Temperature;
+use ubos_core::units::{Efficiency, Power, Temperature};
 
 use crate::network::HOSTNAME_MAX;
 use crate::storage::LOAD_BUFFER_SIZE;
@@ -35,8 +37,8 @@ use crate::versions::{
     older_version,
 };
 use crate::{
-    ApiConfig, Config, HashboardDefaults, NetworkConfig, Source, StagedConfig,
-    TemperatureDescriptor, decode_blob,
+    ApiConfig, Config, HashboardDefaults, NetworkConfig, PowerTarget, Source, StagedConfig,
+    TemperatureDescriptor, Tuning, decode_blob,
 };
 
 /// Version 1 of the synthetic chain: the API login alone.
@@ -392,8 +394,8 @@ const VERSION_3_RECORD: &[u8] = &[
 /// A record of version 4: the same config without the statistic of the
 /// target.
 const VERSION_4_RECORD: &[u8] = &[
-    176, 129, 31, 26, 242, 194, 174, 142, // schema hash of version 4
-    1,   // pool: length 1
+    128, 13, 191, 151, 40, 77, 253, 79, // schema hash of version 4
+    1,  // pool: length 1
     19, 115, 116, 114, 97, 116, 117, 109, 46, 98, 114, 97, 105, 105, 110, 115, 46, 99, 111,
     109, // pool[0].host = "stratum.braiins.com"
     133, 26, // pool[0].port = 3333
@@ -558,6 +560,26 @@ fn live_config_converts_down_to_version_3_and_up_again() {
     let length =
         (VERSIONS[2].downgrade)(&config, &DEFAULTS, &mut buffer).expect("BUG: the record fits");
     assert_eq!(buffer[..length], *VERSION_3_RECORD);
+    assert_eq!(
+        (VERSIONS[2].upgrade)(&buffer[8..length], &DEFAULTS),
+        Some(config)
+    );
+}
+
+// Version 3 stores the power target under its old name, so a power
+// tuning goes down to version 3 and comes up with the same values.
+#[test]
+fn power_tuning_converts_down_to_version_3_and_up_again() {
+    let mut config = fixture_config();
+    config.miner.tuning = Tuning::Power(PowerTarget {
+        wall_power: Power::from_mw(44_000),
+        efficiency: Efficiency::from_mj_per_th(
+            NonZeroU32::new(40_000).expect("BUG: efficiency is zero"),
+        ),
+    });
+    let mut buffer = [0u8; LOAD_BUFFER_SIZE];
+    let length =
+        (VERSIONS[2].downgrade)(&config, &DEFAULTS, &mut buffer).expect("BUG: the record fits");
     assert_eq!(
         (VERSIONS[2].upgrade)(&buffer[8..length], &DEFAULTS),
         Some(config)

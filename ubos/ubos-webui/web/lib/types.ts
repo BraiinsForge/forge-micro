@@ -45,9 +45,9 @@ export interface Info {
   fan_rpm?: number;
   fan_pwm?: number;
   /** The wall power the supply draws; `null` before the first reading and where it is not measured. */
-  power_in_mw?: number | null;
+  wall_power_mw?: number | null;
   /** The rail power the supply delivers; `null` before the first reading and where it is not measured. */
-  power_out_mw?: number | null;
+  rail_power_mw?: number | null;
   /** The wall power the power tuner plans for; `null` until it plans its first step. */
   power_target_mw?: number | null;
   psu_voltage_set_mv?: number;
@@ -213,7 +213,7 @@ export interface FixedTarget {
 }
 
 export interface PowerTarget {
-  input_power_mw: number;
+  wall_power_mw: number;
   efficiency_mj_per_th: number;
 }
 

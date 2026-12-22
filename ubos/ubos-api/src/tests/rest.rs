@@ -54,7 +54,7 @@ use ubos_mining::stats::ChainPresence;
 
 /// Pinned exactly, so a field addition that still fits the buffer is
 /// noticed here.
-const WORST_CASE_INFO_BODY_LEN: usize = 2152;
+const WORST_CASE_INFO_BODY_LEN: usize = 2155;
 
 /// A `&'static str` of `len` copies of `text`. [`ApiInfo`] takes
 /// `&'static str`, and a leak in a test costs nothing.
@@ -139,8 +139,8 @@ fn api_info_body_fits_in_buffer() {
          \"uptime\":{max_u64},\
          \"fan_rpm\":{max_u32},\
          \"fan_pwm\":100,\
-         \"power_in_mw\":{max_u32},\
-         \"power_out_mw\":{max_u32},\
+         \"wall_power_mw\":{max_u32},\
+         \"rail_power_mw\":{max_u32},\
          \"power_target_mw\":{max_u32},\
          \"psu_voltage_set_mv\":{max_u32},\
          \"psu_voltage_measured_mv\":{max_u32},\
@@ -264,7 +264,7 @@ fn filled<const N: usize>() -> heapless::String<N> {
 /// Pinned exactly, so a field addition that still fits the buffer is
 /// noticed here. The probe carries the `fee` entry whatever the build's
 /// switch, so the pin holds in both states.
-const WORST_CASE_BODY_LEN: usize = 2594;
+const WORST_CASE_BODY_LEN: usize = 2593;
 
 #[test]
 fn config_response_body_fits_in_buffer() {

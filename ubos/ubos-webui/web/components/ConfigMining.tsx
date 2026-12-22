@@ -43,7 +43,7 @@ export default function ConfigMining({ miner, bounds, defaults }: ConfigMiningPr
   const [voltV, setVoltV] = useState(() => fromMilli(fixed?.voltage_mv ?? defaults.defaultVoltageMv));
   const [wallPowerW, setWallPowerW] = useState(() =>
     fromMilli(
-      power?.input_power_mw ??
+      power?.wall_power_mw ??
         (typeof defaults.defaultTuning === 'object' ? defaults.defaultTuning.Power.inputPowerMw : undefined),
     ),
   );
@@ -67,7 +67,7 @@ export default function ConfigMining({ miner, bounds, defaults }: ConfigMiningPr
     const tuning: Tuning = isPower
       ? {
           Power: {
-            input_power_mw: milli(wallPowerW),
+            wall_power_mw: milli(wallPowerW),
             efficiency_mj_per_th: milli(efficiencyJPerTh),
           },
         }

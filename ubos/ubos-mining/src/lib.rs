@@ -70,7 +70,7 @@
 //! `tuner_power_target_watts` is the wall power that a power tuning
 //! plans for, after the miner scaled it to the present chains. It reads
 //! 0 while no power tuning runs: under a fixed tuning, and while the
-//! rail is cut. A panel compares it with `psu_power_watts{type="input"}`.
+//! rail is cut. A panel compares it with `psu_power_watts{type="wall"}`.
 //!
 //! ## One chain
 //!

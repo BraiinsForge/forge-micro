@@ -48,7 +48,7 @@ impl Tuning {
             }
             Self::Power(target) => {
                 if !bounds.accepts_wall_power(target.wall_power) {
-                    return Err("miner.tuning.Power.input_power_mw outside the accepted range");
+                    return Err("miner.tuning.Power.wall_power_mw outside the accepted range");
                 }
             }
         }

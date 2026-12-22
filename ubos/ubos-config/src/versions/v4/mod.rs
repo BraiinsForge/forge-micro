@@ -19,14 +19,19 @@
 
 //! Version 4 of the config schema, whose control target names no
 //! statistic: the fan control follows the hottest reading of one kind.
+//! Its power target exchanges the wall power under `wall_power_mw`.
 
 mod config;
 mod cooling;
+mod miner;
+mod mining;
 
 pub use super::v3::{
-    ApiConfig, DNS_SERVERS, FanMode, FrequencyVoltageTarget, HOSTNAME_MAX, MAX_POOLS, MinerConfig,
-    NAME_CAPACITY, NetworkConfig, NetworkMode, PoolEntry, PowerTarget, ProtocolKind, Source,
-    TemperatureDescriptor, ThermalConfig, Tuning,
+    ApiConfig, DNS_SERVERS, FanMode, FrequencyVoltageTarget, HOSTNAME_MAX, MAX_POOLS,
+    NAME_CAPACITY, NetworkConfig, NetworkMode, PoolEntry, ProtocolKind, Source,
+    TemperatureDescriptor, ThermalConfig,
 };
 pub use config::Config;
 pub use cooling::{ControlTarget, CoolingConfig};
+pub use miner::{MinerConfig, Tuning};
+pub use mining::PowerTarget;

@@ -70,7 +70,7 @@
 //!
 //! `miner.tuning` has the variant name as its one key. A fixed target is
 //! `{"Fixed":{"frequency_khz":525000,"voltage_mv":1400}}`. A power target
-//! is `{"Power":{"input_power_mw":44000,"efficiency_mj_per_th":40000}}`.
+//! is `{"Power":{"wall_power_mw":44000,"efficiency_mj_per_th":40000}}`.
 //!
 //! `miner.allow_failed_chains` is a boolean, and a `miner` object must
 //! hold it. If it is `true`, the machine mines without a chain that the
@@ -225,7 +225,7 @@ const CONFIG_ACK_BODY: &[u8] = b"{\"ok\":true}";
 /// and user strings and an
 /// SV1 password, a static `network` mode with three resolvers and a
 /// 32-byte hostname, a 32-byte `api` username and password, and every
-/// numeric field at its longest decimal form — serializes to 2594
+/// numeric field at its longest decimal form — serializes to 2593
 /// bytes. The SV1 password is what makes a pool slot
 /// widest: 128 bytes of string outruns the SV2 key, which travels as a
 /// base58check string rather than as a JSON number array. That total
