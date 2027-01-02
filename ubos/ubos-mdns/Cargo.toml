@@ -26,5 +26,13 @@ static_cell      = { workspace = true }
 defmt            = { workspace = true, optional = true }
 ubos-logging     = { workspace = true }
 
+[dev-dependencies]
+# The mock clock locks through `critical-section`, which a host test
+# binary links from the std impl.
+critical-section = { workspace = true, features = ["std"] }
+# A test moves the clock past the address poll with no real delay.
+# `generic-queue-8` gives the mock clock its timer queue.
+embassy-time     = { workspace = true, features = ["mock-driver", "generic-queue-8"] }
+
 [package.metadata.cargo-shear]
 ignored = ["defmt"]
