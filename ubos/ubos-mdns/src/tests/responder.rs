@@ -17,9 +17,17 @@
 // to this program, or any part thereof, under any terms, and such a grant
 // shall be considered distinct from the grant above.
 
+use core::cell::Cell;
+use core::net::Ipv4Addr;
+use core::pin::pin;
+
+use embassy_futures::poll_once;
+use embassy_time::MockDriver;
 use static_cell::StaticCell;
 
-use super::{HOSTNAME_SUFFIX_LEN, compose_hostname_configured};
+use super::{
+    ADDRESS_POLL_INTERVAL, HOSTNAME_SUFFIX_LEN, address_changed, compose_hostname_configured,
+};
 
 const BASE: &str = "ab";
 const BASE_LEN: usize = 2;
@@ -58,4 +66,31 @@ fn over_long_configured_falls_back_to_composed() {
         hostname.contains("ab"),
         "expected hex suffix in fallback hostname, got {hostname}"
     );
+}
+
+// One test holds every step, because the tests of this binary share the
+// mock clock.
+#[test]
+fn a_run_ends_only_when_the_announced_address_is_gone() {
+    const ANNOUNCED: Ipv4Addr = Ipv4Addr::new(192, 168, 1, 20);
+    const OTHER: Ipv4Addr = Ipv4Addr::new(192, 168, 1, 50);
+
+    for next in [Some(OTHER), None] {
+        let current = Cell::new(Some(ANNOUNCED));
+        let mut changed = pin!(address_changed(ANNOUNCED, || current.get()));
+        assert!(poll_once(changed.as_mut()).is_pending());
+
+        MockDriver::get().advance(ADDRESS_POLL_INTERVAL);
+        assert!(
+            poll_once(changed.as_mut()).is_pending(),
+            "the same address must not end the run"
+        );
+
+        current.set(next);
+        MockDriver::get().advance(ADDRESS_POLL_INTERVAL);
+        assert!(
+            poll_once(changed.as_mut()).is_ready(),
+            "{next:?} must end the run"
+        );
+    }
 }

@@ -36,6 +36,7 @@ use edge_mdns::{HostAnswer, HostAnswers, HostAnswersMdnsHandler, MdnsError};
 use edge_nal::UdpSplit;
 use edge_nal_embassy::{Udp, UdpBuffers, UdpError};
 use embassy_futures::join::join;
+use embassy_futures::select::{Either, select};
 use embassy_net::Stack;
 use embassy_sync::blocking_mutex::raw::NoopRawMutex;
 use embassy_sync::signal::Signal;
@@ -56,6 +57,9 @@ const TCP_PROTOCOL: &str = "_tcp";
 /// RFC 6762 §10 recommends 120 s for volatile addresses such as DHCP leases.
 const TTL_SECS: u32 = 120;
 const RETRY_DELAY_SECS: u64 = 5;
+/// How often a run compares the address it announces with the address of
+/// the stack.
+const ADDRESS_POLL_INTERVAL: Duration = Duration::from_secs(2);
 /// Gap between the first two announcements, which RFC 6762 §8.3 asks for.
 const ANNOUNCE_GAP_SECS: u64 = 1;
 /// RFC 6762 §17 caps mDNS messages at the interface UDP payload max.
@@ -236,8 +240,8 @@ fn build_service<'a>(
 ///
 /// Each iteration reads the stack's current IPv4 config afresh and waits
 /// `RETRY_DELAY_SECS` when there is no lease or the responder returns
-/// an error, so a DHCP renewal that changes the address is picked up on
-/// the next restart and needs no reboot.
+/// an error. An iteration also ends when the stack no longer holds the
+/// address it announces, so a new address needs no reboot.
 ///
 /// # Panics
 ///
@@ -285,20 +289,34 @@ pub async fn run_mdns(
                 .expect("BUG: built sized for MAX_SERVICES entries; services slice must not exceed MAX_SERVICES");
         }
 
-        if let Err(error) = bind_and_run(
+        let responder = bind_and_run(
             &udp,
             recv_buffer,
             send_buffer,
             host_ipv4,
             hostname,
             built.as_slice(),
-        )
-        .await
-        {
-            warn!("mdns: {:?}", Debug2Format(&error));
+        );
+        let changed = address_changed(host_ipv4, || {
+            stack.config_v4().map(|config| config.address.address())
+        });
+        match select(responder, changed).await {
+            Either::First(Ok(())) => {}
+            Either::First(Err(error)) => warn!("mdns: {:?}", Debug2Format(&error)),
+            Either::Second(()) => {
+                info!("mdns: the address changed");
+                continue;
+            }
         }
 
         Timer::after(Duration::from_secs(RETRY_DELAY_SECS)).await;
+    }
+}
+
+/// Return once `current` gives anything but `announced`.
+async fn address_changed(announced: Ipv4Addr, current: impl Fn() -> Option<Ipv4Addr>) {
+    while current() == Some(announced) {
+        Timer::after(ADDRESS_POLL_INTERVAL).await;
     }
 }
 

@@ -634,7 +634,6 @@ hostClippyChecks
       "ubos-tuner"
       "ubos-events"
       "ubos-metrics"
-      "ubos-mdns"
       "transitions"
     ];
     # No default features, because the default `defmt` of ubos-metrics
@@ -647,6 +646,12 @@ hostClippyChecks
   # one build links one time driver.
   doctest-stratum-client = mkDocTest {
     crates = [ "stratum-client" ];
+    features = "--no-default-features";
+  };
+
+  # A derivation of its own for the same reason as `doctest-stratum-client`.
+  doctest-ubos-mdns = mkDocTest {
+    crates = [ "ubos-mdns" ];
     features = "--no-default-features";
   };
 

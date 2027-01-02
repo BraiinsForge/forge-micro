@@ -4724,6 +4724,7 @@ dependencies = [
 name = "ubos-mdns"
 version = "0.1.0"
 dependencies = [
+ "critical-section",
  "defmt 1.2.0",
  "edge-mdns",
  "edge-nal",
