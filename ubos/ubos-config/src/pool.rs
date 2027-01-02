@@ -183,6 +183,25 @@ impl PoolEntry {
         }
         Ok(())
     }
+
+    /// Whether a session opened for `self` also serves `other`. The weight
+    /// only splits the work, and the scheduler takes a new one on its own.
+    #[must_use]
+    pub fn same_session(&self, other: &Self) -> bool {
+        // Destructured so that a new field stops the build until it is
+        // placed on one side or the other.
+        let Self {
+            host,
+            port,
+            user,
+            protocol,
+            weight: _,
+        } = self;
+        *host == other.host
+            && *port == other.port
+            && *user == other.user
+            && *protocol == other.protocol
+    }
 }
 
 #[cfg(test)]

@@ -175,9 +175,9 @@ fn log_session_error(slot: usize, error: &SessionError) {
 
 /// Maintains one connection to the pool that `slot` resolves to
 /// through [`ubos_config::Handle::pool_slot`], reconnecting on error
-/// and restarting on pool-config changes. A slot with no entry parks
-/// until the next config update, which never fills a slot past
-/// `ubos_config::POOL_SLOTS`.
+/// and restarting when the connection of that pool changes. A slot with
+/// no entry parks until the next config update, which never fills a slot
+/// past `ubos_config::POOL_SLOTS`.
 ///
 /// `N` is the board's session-slot count, chosen by a `POOL_SLOTS`
 /// const in each board's `main.rs` and carried here by the generic:
@@ -335,14 +335,25 @@ pub async fn run_stratum_session<const N: usize>(
             state.restart();
             Timer::after(end.retry_delay()).await;
         };
+        // Every stored setting bumps the generation, so the slot is read
+        // again and the session ends only when its own pool changed.
+        let pool_changed = async {
+            loop {
+                config_generation.changed().await;
+                let next = config.pool_slot(slot).await;
+                if !next.is_some_and(|next| next.same_session(&entry)) {
+                    break;
+                }
+            }
+        };
         if matches!(
             select3(
                 one_session,
-                config_generation.changed(),
+                pool_changed,
                 handle.push_counters_periodically(&mut counts_told),
             )
             .await,
-            Either3::Second(_)
+            Either3::Second(())
         ) {
             // A session cut short while connected never reached its own
             // end. The restart keeps a second change, which comes before

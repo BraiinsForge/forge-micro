@@ -27,3 +27,58 @@ fn a_protocol_names_the_scheme_of_its_url() {
         "stratum2+tcp"
     );
 }
+
+fn sv1_entry() -> PoolEntry {
+    PoolEntry {
+        host: heapless::String::try_from("pool.example.com").expect("a host that fits"),
+        port: 3333,
+        user: heapless::String::try_from("worker").expect("a user that fits"),
+        protocol: ProtocolKind::Sv1 { password: None },
+        weight: 1,
+    }
+}
+
+#[test]
+fn a_new_weight_keeps_the_session() {
+    let entry = sv1_entry();
+    let heavier = PoolEntry {
+        weight: 2,
+        ..entry.clone()
+    };
+
+    assert!(entry.same_session(&entry.clone()));
+    assert!(entry.same_session(&heavier));
+}
+
+#[test]
+fn a_change_to_the_connection_ends_the_session() {
+    let entry = sv1_entry();
+    let changed = [
+        PoolEntry {
+            host: heapless::String::try_from("other.example.com").expect("a host that fits"),
+            ..entry.clone()
+        },
+        PoolEntry {
+            port: 3334,
+            ..entry.clone()
+        },
+        PoolEntry {
+            user: heapless::String::try_from("other").expect("a user that fits"),
+            ..entry.clone()
+        },
+        PoolEntry {
+            protocol: ProtocolKind::Sv1 {
+                password: Some(heapless::String::try_from("x").expect("a password that fits")),
+            },
+            ..entry.clone()
+        },
+        PoolEntry {
+            protocol: ProtocolKind::Sv2 { pool_pubkey: None },
+            ..entry.clone()
+        },
+    ];
+
+    for other in &changed {
+        assert!(!entry.same_session(other), "{other:?}");
+    }
+}
